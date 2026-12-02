@@ -247,16 +247,35 @@ def test_ansi_text_is_decoded_as_ansi():
 
 # -- containment ------------------------------------------------------------------
 
-GOOD_CHILD = (
-    "import sys, json\n"
-    "for line in sys.stdin:\n"
-    "    sys.stdout.write(json.dumps({'ok': True, 'value': {'kind': 'text', 'hash': 'abc', 'length': 3}}) + chr(10))\n"
-    "    sys.stdout.flush()\n"
-)
+GOOD_CHILD = """\
+import sys, json
 
-DYING_CHILD = "import sys, os\nsys.stdin.readline()\nos._exit(3)\n"
+for line in sys.stdin:
+    reply = {"ok": True, "value": {"kind": "text", "hash": "abc", "length": 3}}
+    sys.stdout.write(json.dumps(reply) + chr(10))
+    sys.stdout.flush()
+"""
 
-WEDGED_CHILD = "import sys, time\nsys.stdin.readline()\ntime.sleep(60)\n"
+DYING_CHILD = """\
+import sys, os
+
+sys.stdin.readline()
+os._exit(3)
+"""
+
+WEDGED_CHILD = """\
+import sys, time
+
+sys.stdin.readline()
+time.sleep(60)
+"""
+
+
+def _child(tmp_path, name: str, program: str) -> list[str]:
+    """A fixture program on disk, never on the command line (CONTRIBUTING.md)."""
+    script = tmp_path / name
+    script.write_text(program, encoding="utf-8")
+    return [sys.executable, str(script)]
 
 
 class ReaderDesktop:
@@ -297,8 +316,8 @@ def _service(tmp_path, provider) -> AwarenessService:
     )
 
 
-def test_a_working_reader_answers_repeatedly_from_one_child():
-    reader = ClipboardReader(command=[sys.executable, "-c", GOOD_CHILD], timeout=5.0)
+def test_a_working_reader_answers_repeatedly_from_one_child(tmp_path):
+    reader = ClipboardReader(command=_child(tmp_path, "good.py", GOOD_CHILD), timeout=5.0)
     try:
         first, first_reason = reader.read()
         second, second_reason = reader.read()
@@ -312,7 +331,7 @@ def test_a_working_reader_answers_repeatedly_from_one_child():
 
 
 def test_a_reader_that_dies_marks_the_capability_unavailable_and_the_service_still_serves(tmp_path):
-    reader = ClipboardReader(command=[sys.executable, "-c", DYING_CHILD], timeout=5.0)
+    reader = ClipboardReader(command=_child(tmp_path, "dying.py", DYING_CHILD), timeout=5.0)
     service = _service(tmp_path, ReaderDesktop(reader))
     try:
         first = service.poll_once()["snapshot"]
@@ -327,8 +346,8 @@ def test_a_reader_that_dies_marks_the_capability_unavailable_and_the_service_sti
     assert second["clipboard"]["ok"] is False
 
 
-def test_a_reader_that_stops_answering_is_a_fault_not_a_hang():
-    reader = ClipboardReader(command=[sys.executable, "-c", WEDGED_CHILD], timeout=0.2)
+def test_a_reader_that_stops_answering_is_a_fault_not_a_hang(tmp_path):
+    reader = ClipboardReader(command=_child(tmp_path, "wedged.py", WEDGED_CHILD), timeout=0.2)
     try:
         value, reason = reader.read()
     finally:
@@ -339,8 +358,8 @@ def test_a_reader_that_stops_answering_is_a_fault_not_a_hang():
     assert reader.faults == 1
 
 
-def test_a_reader_past_its_fault_limit_stops_trying_and_says_so():
-    reader = ClipboardReader(command=[sys.executable, "-c", DYING_CHILD], timeout=5.0, max_faults=1)
+def test_a_reader_past_its_fault_limit_stops_trying_and_says_so(tmp_path):
+    reader = ClipboardReader(command=_child(tmp_path, "dying.py", DYING_CHILD), timeout=5.0, max_faults=1)
     try:
         reader.read()
         value, reason = reader.read()
@@ -352,8 +371,8 @@ def test_a_reader_past_its_fault_limit_stops_trying_and_says_so():
     assert reader.faults == 1
 
 
-def test_a_reader_that_spent_its_faults_tries_again_once_the_fault_is_old():
-    reader = ClipboardReader(command=[sys.executable, "-c", DYING_CHILD], timeout=5.0, max_faults=1)
+def test_a_reader_that_spent_its_faults_tries_again_once_the_fault_is_old(tmp_path):
+    reader = ClipboardReader(command=_child(tmp_path, "dying.py", DYING_CHILD), timeout=5.0, max_faults=1)
     try:
         reader.read()
         reader._last_fault = time.monotonic() - cr.FAULT_MEMORY_SECONDS - 1.0
@@ -362,6 +381,18 @@ def test_a_reader_that_spent_its_faults_tries_again_once_the_fault_is_old():
         reader.close()
 
     assert reader.faults == 1, "an ancient fault must not keep the reader switched off forever"
+
+
+def test_a_reader_that_cannot_start_pauses_instead_of_respawning_every_poll(tmp_path):
+    reader = ClipboardReader(command=[str(tmp_path / "not-a-program")], timeout=5.0, max_faults=1)
+    value, reason = reader.read()
+    value_again, reason_again = reader.read()
+
+    assert value is None and value_again is None
+    assert "could not start" in reason
+    assert reason_again == reason
+    assert reader.faults == 1
+    assert reader._last_fault > 0, "a failed start must record when it happened, or the pause never bounds a retry"
 
 
 def test_a_frozen_build_reports_why_it_cannot_read(monkeypatch):

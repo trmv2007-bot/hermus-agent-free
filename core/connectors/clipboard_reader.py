@@ -392,8 +392,11 @@ class ClipboardReader:
                 creationflags=flags,
             )
         except Exception as exc:  # noqa: BLE001 - no reader is a reading, not a crash
+            # A start that fails is a fault like any other, and it must record when
+            # it happened: the pause that follows is only bounded if the clock is.
             self._process = None
             self._faults = self._max_faults
+            self._last_fault = time.monotonic()
             self._reason = f"the clipboard reader could not start: {type(exc).__name__}: {exc}"[:200]
             return None
         self._reply = queue.Queue()

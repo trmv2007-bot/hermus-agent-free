@@ -1642,12 +1642,15 @@ poller that runs every second.
 - **The read happens in a child process.** `ClipboardReader` runs it in its own short-lived child
   and answers over a pipe. A native fault there ends the child, not the gateway: the capability
   reads as unavailable with the child's exit code, the child is restarted after a cooldown, and
-  after three faults the reader stops trying and says clipboard awareness is off until Hermus
-  restarts. A read that wedges (a hung clipboard owner blocks `OpenClipboard` indefinitely) is
-  abandoned after three seconds and treated the same way.
+  after three faults the reader pauses the capability for ten minutes and says so — one more
+  attempt after that, never a spawn loop. A read that wedges (a hung clipboard owner blocks
+  `OpenClipboard` indefinitely) is abandoned after three seconds and treated the same way, and a
+  child that cannot be started at all is a fault with its own timestamp, so a refused process
+  creation cannot become one spawn attempt per poll.
 
 `tests/test_clipboard_reader.py` proves the pairing rules with every OS call faked — success, empty
 clipboard, refused open, exception mid-read, failed lock, a bitmap handle never sized, a DIB sized
 but never locked, a 300 MB payload read only to the bound — and proves the containment with real
 child processes: a reader that dies leaves the service serving with the capability marked
-unavailable, a wedged reader is a fault rather than a hang, and a reader past its fault limit says so.
+unavailable, a wedged reader is a fault rather than a hang, a reader past its fault limit says so,
+and a reader that cannot start pauses instead of respawning every poll.
