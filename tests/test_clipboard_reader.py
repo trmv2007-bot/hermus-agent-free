@@ -64,14 +64,14 @@ class FakeClipboard(ClipboardApi):
             raise AssertionError(f"{name} was called after CloseClipboard")
         self.calls.append((name, *args))
 
-    def open(self) -> bool:
+    def open_clipboard(self) -> bool:
         self.calls.append(("open",))
         if not self.open_ok:
             return False
         self.closed = False
         return True
 
-    def close(self) -> None:
+    def close_clipboard(self) -> None:
         self.calls.append(("close",))
         self.closed = True
 

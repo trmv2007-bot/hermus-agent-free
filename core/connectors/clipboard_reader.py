@@ -110,10 +110,10 @@ class ClipboardApi:
     pairing rules below are proved without a real clipboard.
     """
 
-    def open(self) -> bool:
+    def open_clipboard(self) -> bool:
         raise NotImplementedError
 
-    def close(self) -> None:
+    def close_clipboard(self) -> None:
         raise NotImplementedError
 
     def formats(self) -> list[int]:
@@ -140,7 +140,7 @@ def read_clipboard(api: ClipboardApi) -> dict[str, Any]:
 
     Contents are never returned, only a kind, a one-way digest and a length.
     """
-    if not api.open():
+    if not api.open_clipboard():
         return _unavailable("clipboard is locked by another process")
     try:
         formats = set(api.formats())
@@ -162,7 +162,7 @@ def read_clipboard(api: ClipboardApi) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 - a read that fails is a reading, not a crash
         return _unavailable(f"{type(exc).__name__}: {exc}")
     finally:
-        api.close()
+        api.close_clipboard()
 
 
 def _text_summary(api: ClipboardApi, format_id: int) -> dict[str, Any]:
@@ -223,10 +223,10 @@ class Win32Clipboard(ClipboardApi):
         kernel32.GlobalUnlock.argtypes = [handle]
         kernel32.GlobalUnlock.restype = wintypes.BOOL
 
-    def open(self) -> bool:
+    def open_clipboard(self) -> bool:
         return bool(self._user32.OpenClipboard(None))
 
-    def close(self) -> None:
+    def close_clipboard(self) -> None:
         self._user32.CloseClipboard()
 
     def formats(self) -> list[int]:
