@@ -1581,6 +1581,15 @@ itself: the request was answered, and the turn behind it never ended.
   that was never pulled. It now checks the requested model is in the listing (bare names
   normalising to `:latest`), so the mission reports the honest blocker immediately.
 
+The council's budget is now a real bound on every member call, not just a check between
+phases: `FreeLLM` takes a per-request budget and the council clamps each call — execution
+tool rounds included — to what is left. A missing local tag only refuses a mission when no
+hosted key can answer, an explicit model means one the caller named (so an unpinned council
+keeps fleet discovery), and a plan cut short by the budget is marked `partial`, not `done`.
+The inline `/command` timeout raises the run's cooperative cancel flag before answering, so
+the agent loop stops at its next step instead of mutating after the person is told it
+stopped.
+
 Twelve tests failed in one process and passed alone, all of them reading state an
 earlier test left behind: the tool policy store (an onboarding test applied the `watch`
 profile and never put it back), `HERMUS_DATA_DIR` (documented as the isolation knob, but
@@ -1603,6 +1612,8 @@ already installs) so the precondition is explicit.
   inline turn past its budget answers 504 with `timeout: true`; the model-presence check
   accepts `llama3.1` against `llama3.1:latest` and rejects a stripped namespace; a
   namespaced tag survives the provider split; an explicit model reaches every member.
-- `pytest -q --ignore=tests/browser` completes in one invocation: **2214 passed, 12
-  skipped** in 738.83 s (12m18s), exit 0, no hang — and the process exits on its own,
-  where before it printed its last line and sat for seventeen minutes.
+- `pytest -q --ignore=tests/browser` completes in one invocation: **2218 passed, 12
+  skipped** in 869.77 s (14m29s), exit 0, the process gone 1.2 s after the summary —
+  where before it printed its last line and sat 17–23 minutes waiting on interpreter
+  finalisation (`logging.shutdown()` behind a daemon mid-`emit`), which `tests/conftest.py`
+  now ends with the session's own exit status.
