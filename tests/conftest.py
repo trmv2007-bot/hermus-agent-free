@@ -8,6 +8,7 @@ explicitly retired instead of being allowed to fail every hosted run.
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 os.environ["HERMUS_NO_DOTENV"] = "1"
@@ -48,6 +49,46 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     data_dir = os.environ.get("HERMUS_DATA_DIR")
     if data_dir:
         refuse_real_home(data_dir, "HERMUS_DATA_DIR")
+
+
+@pytest.fixture()
+def no_model_backend(monkeypatch):
+    """Make "there is no model backend" true instead of inherited.
+
+    Several tests pin the honest no-backend contract: a mission reports the
+    blocker instead of faking work, and a turn still answers. On the machine
+    this product is developed on, Ollama is usually running, so the same code
+    path ran a real inference and the test measured the developer's PC instead
+    of the contract. A closed port makes the precondition explicit and
+    machine-independent; the empty key store above finishes the job.
+    """
+    from core.config import config
+
+    monkeypatch.setattr(config, "ollama_base_url", "http://127.0.0.1:1")
+    monkeypatch.setattr(config, "nollama_port", 1)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_permission_policy(tmp_path_factory, monkeypatch):
+    """Every test gets its own tool policy, in memory and on disk.
+
+    The policy store outlives a test: an onboarding profile or a granted approval
+    written by one test was read by the next in the same process, which then saw
+    `web_search` denied or `credential_access` allowed. Eleven tests failed in a
+    full run and passed alone for exactly this reason.
+
+    The store lives in its own directory rather than the test's `tmp_path`, so a
+    test that asserts what it wrote there still sees only its own files.
+    """
+    from core.approval import ApprovalStore
+    from core.permissions import permission_manager
+
+    store = tmp_path_factory.mktemp("policy")
+    monkeypatch.setattr(permission_manager, "overrides_path", store / "permissions.json", raising=False)
+    monkeypatch.setattr(
+        permission_manager, "overrides", {"tools": {}, "agents": {}, "allowlist": [], "denylist": []}, raising=False
+    )
+    monkeypatch.setattr(permission_manager, "approvals", ApprovalStore(store / "approval_grants.json"), raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -126,6 +167,39 @@ def _redirect_capability_ledger(_ledger_tmp_path):
         os.environ.pop("HERMUS_CAPABILITY_LEDGER_PATH", None)
     else:
         os.environ["HERMUS_CAPABILITY_LEDGER_PATH"] = previous
+
+
+#: Exit status of a session that actually finished; None means it never did
+#: (a sessionstart refusal, for instance) and pytest must choose its own.
+_session_exitstatus: int | None = None
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    global _session_exitstatus
+    _session_exitstatus = int(exitstatus)
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    """End the process instead of waiting on interpreter finalisation.
+
+    Measured on this PC twice (2026-11-27): a full run printed its summary and
+    then sat 17 and 23 minutes before being killed, while every surviving thread
+    was a daemon — APScheduler, the awareness poller, tqdm's monitor and an
+    asyncio loop — which Python does not join. So the wait was not a thread join;
+    it was finalisation, and the last thing finalisation does is
+    ``logging.shutdown()``, which takes each handler's lock and can wait behind a
+    daemon that is mid-``emit`` into a stream pytest has already closed (this
+    suite logs exactly those ``I/O operation on closed file`` tracebacks). Flush
+    what is ours and leave with the session's own exit status.
+    """
+    if _session_exitstatus is None:
+        return
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except Exception:
+        pass
+    os._exit(_session_exitstatus)
 
 
 def pytest_collection_modifyitems(config, items):

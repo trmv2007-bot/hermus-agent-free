@@ -23,6 +23,9 @@ from .config import config
 from .providers import get_provider, parse_model_ref
 from .token_counter import token_counter
 
+# Default per-request HTTP budget for a provider call (seconds).
+_DEFAULT_REQUEST_TIMEOUT = 120
+
 
 class LLMResponse:
     def __init__(self, content: str, tool_calls: list[dict] | None = None, usage: dict | None = None, error: str = ""):
@@ -75,15 +78,24 @@ class FreeLLM:
         base_url: str = None,
         provider: str = None,
         temperature: float | None = None,
+        timeout: int | None = None,
     ):
         self.model = model or config.model
         self.temperature = temperature
+        # Per-call HTTP budget. A caller that owns a wall clock (a council under
+        # its own deadline) lowers this so one stalled member cannot outlive the
+        # budget by a full socket timeout.
+        self.request_timeout = int(timeout or _DEFAULT_REQUEST_TIMEOUT)
         # Allow override of provider/model
         if provider:
             self.provider = provider.lower()
-            self.model_name = (
-                model.split("/", 1)[-1] if model and "/" in model else (model or get_provider(provider).get("default_model"))
-            )
+            name = model or get_provider(provider).get("default_model")
+            # Only drop a leading segment that *is* this provider. Ollama serves
+            # namespaced tags (``SparkLLM/Spark-X2.6-4B:q4_k_m``), and stripping
+            # the namespace turned an installed model into a 404 on every call.
+            if model and "/" in model and model.split("/", 1)[0].lower() == self.provider:
+                name = model.split("/", 1)[1]
+            self.model_name = name
         else:
             self.provider, self.model_name = parse_model_ref(self.model)
         self.api_key_override = api_key
@@ -435,7 +447,7 @@ class FreeLLM:
                     api_key=current_key,
                     base_url=base_url,
                     tools=tools,
-                    timeout=120,
+                    timeout=self.request_timeout,
                     **extra_kwargs,
                 )
                 if model_catalog.is_keyless(used_provider):
@@ -520,7 +532,7 @@ class FreeLLM:
                     api_key="ollama",
                     base_url=base_v1,
                     tools=tools,
-                    timeout=120,
+                    timeout=self.request_timeout,
                 )
                 return LLMResponse(resp.content, resp.tool_calls, usage=resp.usage)
             except CompatAPIError:
@@ -547,7 +559,7 @@ class FreeLLM:
         if tools:
             payload["tools"] = tools
         try:
-            resp = requests.post(url, json=payload, timeout=120)
+            resp = requests.post(url, json=payload, timeout=self.request_timeout)
             _raise_model_missing(resp, self.model_name)
             resp.raise_for_status()
             data = resp.json()
@@ -610,7 +622,7 @@ class FreeLLM:
                         api_key=fb.get("key") or "",
                         base_url=fb.get("base_url") or "",
                         tools=fallback_tools,
-                        timeout=120,
+                        timeout=self.request_timeout,
                     )
                     try:
                         multi_key_manager.mark_key_success(
@@ -755,7 +767,7 @@ class FreeLLM:
         if self.temperature is not None:
             payload["options"] = {"temperature": self.temperature}
         try:
-            resp = requests.post(url, json=payload, timeout=120)
+            resp = requests.post(url, json=payload, timeout=self.request_timeout)
         except requests.exceptions.ConnectionError:
             raise requests.exceptions.ConnectionError(
                 f"Ollama not running at {base}. Start: ollama serve && ollama pull {self.model_name}"
@@ -884,7 +896,7 @@ class FreeLLM:
                     api_key=current_key,
                     base_url=base_url,
                     tools=tools,
-                    timeout=120,
+                    timeout=self.request_timeout,
                     client=client,
                     **extra_kwargs,
                 )
@@ -962,7 +974,7 @@ class FreeLLM:
                     api_key="ollama",
                     base_url=base_v1,
                     tools=tools,
-                    timeout=120,
+                    timeout=self.request_timeout,
                     client=client,
                 )
                 return LLMResponse(resp.content, resp.tool_calls, usage=resp.usage)
@@ -990,7 +1002,7 @@ class FreeLLM:
             payload["tools"] = tools
         http = client or get_async_client()
         try:
-            resp = await http.post(url, json=payload, timeout=120)
+            resp = await http.post(url, json=payload, timeout=self.request_timeout)
             _raise_model_missing(resp, self.model_name)
             resp.raise_for_status()
             data = resp.json()
@@ -1049,7 +1061,7 @@ class FreeLLM:
                         api_key=fb.get("key") or "",
                         base_url=fb.get("base_url") or "",
                         tools=fallback_tools,
-                        timeout=120,
+                        timeout=self.request_timeout,
                         client=client,
                     )
                     try:
@@ -1220,7 +1232,7 @@ class FreeLLM:
                     base_url=target.get("base_url"),
                     tools=stream_tools,
                     temperature=self.temperature if self.temperature is not None else 0.7,
-                    timeout=120,
+                    timeout=self.request_timeout,
                     on_delta=on_delta,
                 )
                 if model_catalog.is_keyless(target["provider"]):
