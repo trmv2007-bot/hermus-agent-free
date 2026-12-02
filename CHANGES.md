@@ -1681,18 +1681,18 @@ report naming exactly what could not be restored and why.
   `test_undo_inventory.py` fails when a registered mutating tool has no row. It found two real
   gaps on its first run: `backend_execute` was never journaled, and `file_write`'s siblings
   classified as `read` by the permission table.
-- **Recovery only touches what it can prove it wrote.** Before an action, the journal records the
-  bytes it intends to write (digests plus the whole intended content as a blob); after a crash,
-  a file is restored over or deleted only if it is those bytes or a byte-exact prefix of them. A
-  crashed *shell* command's output cannot be proven by content, so a file the command created is
-  removed only when the approved command text names the path and the file appeared while it ran.
-  Anything else is left alone and reported, and a refusal stays a refusal: the next plain undo of
-  the same entry repeats it instead of deleting the file, with `force=True` as the only way through.
-  A shell command's *edit* of a tracked file is restored on the same evidence (the approved command
-  names it and it changed while the command ran), and a command names a path only as a whole token —
-  `mary.txt` is not named by `> summary.txt`. Entries written before the `sealed` flag existed are
-  treated as sealed, so a journal from an older run keeps its old behaviour instead of being
-  re-diffed against a tree that has moved on since.
+- **Recovery only touches what it can prove it wrote — and never loses what it displaces.** Before
+  an action, the journal records the bytes it intends to write (digests plus the whole intended
+  content as a blob); after a crash, a file is restored over or deleted without asking only if it is
+  those bytes or a byte-exact prefix of them. A crashed *shell* command's output cannot be proven by
+  content at all, and a timestamp cannot prove who wrote a file, so those paths are left alone and
+  reported; `force=True` completes the recovery, and before anything is overwritten or deleted the
+  bytes there now are journaled in their own entry — one more `undo` puts them back. A refusal stays
+  a refusal: the next plain undo repeats it rather than acting on it.
+- **A crashed entry is never mistaken for a sealed one.** `begin()` records `sealed: false` and only
+  `finalize()` sets it true; an entry in `pending` is treated as unsealed whatever keys its file
+  carries, so a journal written by an older build is not re-diffed against a tree that has moved on
+  since, and a genuinely interrupted action is still recovered or honestly refused.
 - **`GET /api/v1/undo/inventory`** serves that table with its gap list; the Control Room's undo
   table now offers Undo for `partial` and interrupted (`pending`) entries and labels both.
 - **`tests/test_undo_adversarial.py`** covers all five shapes through `ToolGateway`; one test

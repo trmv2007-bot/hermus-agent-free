@@ -20,6 +20,7 @@ Never a silent partial. The five shapes:
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -287,10 +288,23 @@ def test_a_killed_shell_command_is_recovered_from_its_journaled_pre_state(tmp_pa
     assert len(pending) == 1
     assert pending[0].meta.get("git_pre"), "the pre-state was written before the command, which is why this works"
 
-    report = revived.recover()
+    refused = revived.recover()
 
-    assert report["success"] is True, report
+    assert refused["success"] is False, "the files it cannot attribute are named, never deleted blind"
+    assert {Path(item["path"]).name for item in refused["recovered"][0]["unrestored"]} == {"g0.txt", "g1.txt", "g2.txt"}
+    assert (repo / "g0.txt").exists()
+
+    forced = revived.undo(refused["recovered"][0]["id"], force=True)
+
+    assert forced["success"] is True, forced
     assert tree(repo) == before, "every renamed file is back where it was"
+    preserved = {Path(item["path"]).name: item["undo_id"] for item in forced["preserved"]}
+    assert set(preserved) == {"g0.txt", "g1.txt", "g2.txt"}, "what was removed is saved, not lost"
+
+    back = revived.undo(preserved["g0.txt"])
+
+    assert back["success"] is True, back
+    assert (repo / "g0.txt").read_bytes() == b"original 0\n", "one more undo returns the displaced bytes"
 
 
 def test_recovery_leaves_a_live_action_alone(journal, tmp_path):
@@ -568,8 +582,7 @@ def test_recovery_does_not_overwrite_an_edit_made_after_the_crash(tmp_path):
     report = revived.recover()
 
     assert report["success"] is False
-    assert "cannot" in report["recovered"][0]["unrestored"][0]["reason"]
-    assert "prove" in report["recovered"][0]["unrestored"][0]["reason"]
+    assert "cannot be shown to have written" in report["recovered"][0]["unrestored"][0]["reason"]
     assert target.read_bytes() == b"an edit the person made after the crash", "the newer bytes are never overwritten"
 
     entry_id = report["recovered"][0]["id"]
@@ -577,6 +590,12 @@ def test_recovery_does_not_overwrite_an_edit_made_after_the_crash(tmp_path):
 
     assert forced["success"] is True, forced
     assert target.read_bytes() == prior
+    assert forced["preserved"], "the person's edit is journaled before it is displaced"
+
+    back = revived.undo(forced["preserved"][0]["undo_id"])
+
+    assert back["success"] is True, back
+    assert target.read_bytes() == b"an edit the person made after the crash"
 
 
 def test_shell_recovery_keeps_a_file_the_person_created_after_the_crash(tmp_path, repo):
@@ -590,16 +609,24 @@ def test_shell_recovery_keeps_a_file_the_person_created_after_the_crash(tmp_path
     revived = UndoJournal(journal_root)
     report = revived.recover()
 
-    assert report["success"] is False, "the product must report the file it could not attribute"
-    unrestored = report["recovered"][0]["unrestored"]
-    assert [Path(item["path"]).name for item in unrestored] == ["notes-from-the-person.txt"]
-    assert "does not name it" in unrestored[0]["reason"]
-    assert later.read_bytes() == b"written after the crash, by hand"
-    assert not (repo / "g0.txt").exists(), "the files the command did name are still put back"
+    assert report["success"] is False, "the product must report every file it could not attribute"
+    names = {Path(item["path"]).name for item in report["recovered"][0]["unrestored"]}
+    assert "notes-from-the-person.txt" in names
+    assert later.read_bytes() == b"written after the crash, by hand", "nothing is deleted on a guess"
+    assert (repo / "g0.txt").exists(), "and nothing else is touched either"
 
-    expected = dict(before)
-    expected["notes-from-the-person.txt"] = sha(later)
-    assert tree(repo) == expected
+    entry_id = report["recovered"][0]["id"]
+    forced = revived.undo(entry_id, force=True)
+
+    assert forced["success"] is True, forced
+    assert tree(repo) == before, "with force the pre-crash tree comes back exactly"
+    preserved = {Path(item["path"]).name: item["undo_id"] for item in forced["preserved"]}
+    assert "notes-from-the-person.txt" in preserved, "the person's file is journaled before it is displaced"
+
+    back = revived.undo(preserved["notes-from-the-person.txt"])
+
+    assert back["success"] is True, back
+    assert later.read_bytes() == b"written after the crash, by hand"
 
 
 def test_the_partial_write_proof_is_exact_beyond_its_first_bytes(journal, tmp_path):
@@ -690,10 +717,21 @@ def test_a_crashed_shell_edit_of_a_tracked_file_is_recovered_from_its_pre_state(
     )
     (repo / "f0.txt").write_bytes(b"reformatted 0\n")
 
-    report = journal.recover()
+    refused = journal.recover()
 
-    assert report["success"] is True, report
+    assert refused["success"] is False, "a shell command's output cannot be proven from its content"
+    assert (repo / "f0.txt").read_bytes() == b"reformatted 0\n"
+
+    forced = journal.undo(refused["recovered"][0]["id"], force=True)
+
+    assert forced["success"] is True, forced
     assert (repo / "f0.txt").read_bytes() == b"original 0\n"
+    assert forced["preserved"], "the bytes it replaced are journaled first"
+
+    back = journal.undo(forced["preserved"][0]["undo_id"])
+
+    assert back["success"] is True, back
+    assert (repo / "f0.txt").read_bytes() == b"reformatted 0\n"
 
 
 def test_a_crashed_shell_command_does_not_restore_a_file_it_never_named(tmp_path, repo):
@@ -722,15 +760,6 @@ def test_a_crashed_shell_command_does_not_restore_a_file_it_never_named(tmp_path
 
     assert report["success"] is False
     assert (repo / "f9.txt").read_bytes() == b"an edit nobody can attribute\n"
-
-
-def test_a_command_names_a_path_as_a_whole_token_only():
-    matcher = undo_mod._named_by_command
-
-    assert matcher(Path("/x/summary.txt"), "python report.py > summary.txt") is True
-    assert matcher(Path("/x/mary.txt"), "python report.py > summary.txt") is False
-    assert matcher(Path("/x/note.txt"), "echo hi > d/note.txt") is True
-    assert matcher(Path("/x/other.txt"), "echo hi > d/note.txt") is False
 
 
 def test_a_journal_written_before_the_sealed_flag_keeps_its_old_behaviour(tmp_path, repo):
@@ -767,3 +796,34 @@ def test_a_journal_written_before_the_sealed_flag_keeps_its_old_behaviour(tmp_pa
     assert result.get("nothing_to_do") is True, result
     assert tree(repo) == after_their_edit, "an old sealed no-op entry must not revert work done since"
     assert before != after_their_edit
+
+
+def test_a_crashed_entry_without_a_sealed_key_is_still_treated_as_unsealed(tmp_path):
+    """A journal written before the flag existed: pending is never assumed sealed."""
+    import socket
+
+    journal_root = tmp_path / "journal"
+    journal = UndoJournal(journal_root)
+    target = tmp_path / "person.txt"
+    target.write_bytes(b"the person's own file")
+    legacy = {
+        "id": "undo_legacy_pending",
+        "created_at": "2026-01-01T00:00:00+00:00",
+        "tool": "file_write",
+        "kind": "file_write",
+        "description": "write person.txt",
+        "targets": [str(target)],
+        "reversible": True,
+        "reason": "",
+        "steps": [{"op": "remove_file", "path": str(target), "verify": str(target)}],
+        "state": "pending",
+        "undone_at": "",
+        "error": "",
+        "meta": {"owner": {"pid": 999_999_999, "token": "gone", "host": socket.gethostname()}},
+    }
+    (journal.entries_dir / "undo_legacy_pending.json").write_text(json.dumps(legacy), encoding="utf-8")
+
+    result = journal.undo_last()
+
+    assert result["success"] is False, "a pending entry with no evidence must not be treated as sealed"
+    assert target.read_bytes() == b"the person's own file"

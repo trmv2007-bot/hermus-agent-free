@@ -64,7 +64,6 @@ import hashlib
 import json
 import os
 import secrets
-import shlex
 import socket
 import subprocess
 import threading
@@ -270,23 +269,6 @@ def _missing_ancestors(path: Path) -> list[Path]:
             break
         current = current.parent
     return list(reversed(missing))
-
-
-def _appeared_since(path: Path, since_iso: str) -> bool:
-    """Whether ``path`` was written at or after the journaled action began.
-
-    Used only for an action that died before it could record what it left: a
-    file git reports as new *and* whose timestamp is inside the action's window
-    is the action's own file. Anything older is left alone.
-    """
-    if not since_iso:
-        return False
-    try:
-        written = Path(path).stat().st_mtime
-        since = datetime.fromisoformat(since_iso).timestamp()
-    except (OSError, TypeError, ValueError):
-        return False
-    return written >= since - 2.0  # filesystems with coarse timestamps round to 2s
 
 
 def _step_path(step: dict[str, Any]) -> str | None:
@@ -608,12 +590,6 @@ class UndoJournal:
         if not pre:
             return
         steps, unknown = build_shell_inverse(self, pre, Path(entry.meta.get("cwd") or Path.cwd()))
-        command = str(entry.meta.get("command") or "")
-        for step in steps:
-            # Which files this command could have written is only knowable from
-            # the command itself, so carry its text into the step that would
-            # delete something.
-            step["evidence_command"] = command[:500]
         with self._lock:
             if unknown:
                 entry.reversible = False
@@ -627,6 +603,45 @@ class UndoJournal:
                     entry.state = FAILED
                     entry.error = "the interrupted command left no change behind"
             self._write(entry)
+
+    def _preserve_current(self, entry: UndoEntry, step: dict[str, Any], path: Path) -> str | None:
+        """Journal the bytes an undo is about to displace, so one more undo puts them back.
+
+        Recovery of a crashed action sometimes has to overwrite or delete bytes it
+        cannot prove it wrote. Those bytes are not discarded: they are journaled in
+        their own entry, whose id the result reports.
+        """
+        try:
+            if not path.is_file() or path.stat().st_size > self.max_blob_bytes:
+                return None
+            data = path.read_bytes()
+            mode = path.stat().st_mode & 0o777
+        except OSError:
+            return None
+        with self._lock:
+            shadow: UndoEntry | None = None
+            shadow_id = str(entry.meta.get("shadow_id") or "")
+            if shadow_id:
+                try:
+                    shadow = self.get(shadow_id)
+                except KeyError:
+                    shadow = None
+            if shadow is None:
+                shadow = self.begin(
+                    tool=entry.tool,
+                    kind="recovery_backup",
+                    description=f"bytes displaced by recovering: {entry.description}",
+                    targets=[str(path)],
+                    reversible=True,
+                    deferred_steps=True,
+                )
+                entry.meta["shadow_id"] = shadow.id
+                self._write(entry)
+            if all(existing.get("path") != str(path) for existing in shadow.steps):
+                shadow.steps.append({"op": "restore_file", "path": str(path), "blob": self.put_blob(data), "mode": mode})
+                if str(path) not in shadow.targets:
+                    shadow.targets.append(str(path))
+            return self.finalize(shadow, ok=True).id
 
     def _undo_entry(self, entry: UndoEntry, *, force: bool, recovered: bool = False) -> dict[str, Any]:
         if not entry.reversible:
@@ -654,7 +669,7 @@ class UndoJournal:
         # Entries written before this flag existed carry no key and are treated as
         # sealed: a journal from an older run must keep its old behaviour rather
         # than be re-diffed against a tree that has moved on since.
-        unsealed = entry.meta.get("sealed") is False
+        unsealed = entry.state == PENDING or entry.meta.get("sealed") is False
         if unsealed and entry.state not in (PENDING, PARTIAL, FAILED):
             unsealed = False
         if unsealed and not entry.steps:
@@ -686,7 +701,13 @@ class UndoJournal:
             if step.get("done"):
                 results.append({"op": str(step.get("op") or ""), "path": _step_path(step), "ok": True, "already_undone": True})
                 continue
-            outcome = self._apply_step(step, force=force, unsealed=unsealed, since=entry.created_at)
+            outcome = self._apply_step(
+                step,
+                force=force,
+                unsealed=unsealed,
+                since=entry.created_at,
+                preserve=lambda s, p: self._preserve_current(entry, s, p),
+            )
             if outcome.get("ok"):
                 step["done"] = True
             results.append(outcome)
@@ -705,6 +726,9 @@ class UndoJournal:
             for item in results
             if not item.get("ok")
         ]
+        preserved = [
+            {"path": item.get("path") or "", "undo_id": item["preserved_undo"]} for item in results if item.get("preserved_undo")
+        ]
         with self._lock:
             entry.state = UNDONE if ok else (PARTIAL if entry.state == PENDING else entry.state)
             entry.undone_at = _now() if ok else ""
@@ -717,12 +741,21 @@ class UndoJournal:
             "state": entry.state,
             "steps": results,
             "unrestored": unrestored,
+            "preserved": preserved,
             "remaining": entry.steps_remaining(),
             "nothing_to_do": not entry.steps,
             "error": "" if ok else entry.error,
         }
 
-    def _apply_step(self, step: dict[str, Any], *, force: bool, unsealed: bool = False, since: str = "") -> dict[str, Any]:
+    def _apply_step(
+        self,
+        step: dict[str, Any],
+        *,
+        force: bool,
+        unsealed: bool = False,
+        since: str = "",
+        preserve: Any = None,
+    ) -> dict[str, Any]:
         op = str(step.get("op") or "")
         handler = {
             "restore_file": self._step_restore_file,
@@ -735,7 +768,7 @@ class UndoJournal:
         if handler is None:
             return {"op": op, "ok": False, "error": f"unknown undo step '{op}'"}
         try:
-            return handler(step, force=force, unsealed=unsealed, since=since)
+            return handler(step, force=force, unsealed=unsealed, since=since, preserve=preserve)
         except Exception as exc:  # noqa: BLE001 - one step's failure never aborts the rest
             return {"op": op, "path": step.get("path") or step.get("src"), "ok": False, "error": str(exc)}
 
@@ -764,30 +797,39 @@ class UndoJournal:
         except OSError:
             return False
 
-    def _step_restore_file(self, step: dict[str, Any], *, force: bool, unsealed: bool = False, since: str = "") -> dict[str, Any]:
+    def _step_restore_file(
+        self,
+        step: dict[str, Any],
+        *,
+        force: bool,
+        unsealed: bool = False,
+        since: str = "",
+        preserve: Any = None,
+    ) -> dict[str, Any]:
         path = Path(step["path"])
         data = self.get_blob(step["blob"])
         digest = sha256_bytes(data)
         if path.exists() and file_sha256(path) == digest:
             return {"op": "restore_file", "path": str(path), "ok": True, "already_restored": True, "sha256": digest}
-        if unsealed and not step.get("expected") and path.exists() and not force and not self._proves_ours(step, path):
-            # The action died before it recorded what it left. Its own bytes are
-            # provable from the content journaled before it ran, or — for a shell
-            # command, whose output cannot be known by content — from the approved
-            # command naming this path and the file changing while it ran. Anything
-            # else at the path may be a person's later edit, and is not overwritten.
-            attributed = _named_by_command(path, str(step.get("evidence_command") or "")) and _appeared_since(path, since)
-            if not attributed:
+        preserved: str | None = None
+        if unsealed and not step.get("expected") and path.exists() and not self._proves_ours(step, path):
+            # The action died before it recorded what it left, and these bytes are
+            # not provably its own: a shell command's output cannot be proven by
+            # content at all, and a clock cannot prove who wrote a file. So the
+            # bytes stay until the person says otherwise; force saves them first.
+            if not force:
                 return {
                     "op": "restore_file",
                     "path": str(path),
                     "ok": False,
                     "error": (
-                        f"{path} changed during an action that never recorded what it wrote, and recovery cannot"
-                        f" prove the change is that action's own (it is now sha256 {str(file_sha256(path))[:12]})."
-                        f" The prior bytes are still in the journal: rerun with force=True to restore them."
+                        f"{path} holds bytes the interrupted action cannot be shown to have written"
+                        f" (sha256 {str(file_sha256(path))[:12]}), so recovery left them alone. The prior bytes are"
+                        f" still in the journal: rerun with force=True to restore them, and the bytes there now"
+                        f" are saved to a new undo entry first."
                     ),
                 }
+            preserved = preserve(step, path) if preserve is not None else None
         if path.exists() and not _matches(path, step.get("expected")) and not force:
             return {
                 "op": "restore_file",
@@ -814,50 +856,52 @@ class UndoJournal:
                 "ok": False,
                 "error": f"{path} did not match the journaled bytes after the write (sha256 {file_sha256(path) or 'unreadable'} != {digest}); the path may be locked or a filter is rewriting it",
             }
-        return {"op": "restore_file", "path": str(path), "ok": True, "sha256": digest, "created_dirs": len(missing)}
+        outcome = {"op": "restore_file", "path": str(path), "ok": True, "sha256": digest, "created_dirs": len(missing)}
+        if preserved:
+            outcome["preserved_undo"] = preserved
+        return outcome
 
-    def _step_remove_file(self, step: dict[str, Any], *, force: bool, unsealed: bool = False, since: str = "") -> dict[str, Any]:
+    def _step_remove_file(
+        self,
+        step: dict[str, Any],
+        *,
+        force: bool,
+        unsealed: bool = False,
+        since: str = "",
+        preserve: Any = None,
+    ) -> dict[str, Any]:
         path = Path(step["path"])
         if not path.exists():
             return {"op": "remove_file", "path": str(path), "ok": True, "note": "already absent"}
         if path.is_dir():
             return {"op": "remove_file", "path": str(path), "ok": False, "error": "path is a directory"}
         expected = step.get("expected")
+        preserved: str | None = None
         if unsealed and not expected:
             # The action died before it could seal what it left here, so verify
             # the bytes against what the call said it would write. A file this
-            # action did not write is never deleted.
+            # action did not write is only removed on an explicit force, and then
+            # its bytes are saved to a new undo entry first.
             candidates = list(step.get("expected_after") or [])
             live = file_sha256(path)
-            if candidates:
-                if live not in candidates and not self._proves_ours(step, path) and not force:
+            if not candidates or (live not in candidates and not self._proves_ours(step, path)):
+                if not force:
+                    why = (
+                        f"it is not the file the interrupted action would have written (sha256 {str(live)[:12]},"
+                        f" expected one of {[c[:12] for c in candidates]})"
+                        if candidates
+                        else "the action never recorded what it wrote there"
+                    )
                     return {
                         "op": "remove_file",
                         "path": str(path),
                         "ok": False,
                         "error": (
-                            f"{path} exists, but it is not the file the interrupted action would have written"
-                            f" (sha256 {str(live)[:12]}, expected one of {[c[:12] for c in candidates]}). "
-                            f"Undo left it alone; remove it by hand, or rerun undo with force=true."
+                            f"{path} exists, but {why}. Undo left it alone; rerun with force=true to remove it,"
+                            f" and the bytes there now are saved to a new undo entry first."
                         ),
                     }
-            elif not force and not (
-                _named_by_command(path, str(step.get("evidence_command") or "")) and _appeared_since(path, since)
-            ):
-                # A shell command's output cannot be proven by content, so the
-                # only evidence is that the approved command named this path and
-                # the file appeared while it ran. Otherwise it may be the person's.
-                named = _named_by_command(path, str(step.get("evidence_command") or ""))
-                why = "the command that ran does not name it" if not named else "it predates the interrupted command"
-                return {
-                    "op": "remove_file",
-                    "path": str(path),
-                    "ok": False,
-                    "error": (
-                        f"{path} exists and undo cannot prove the interrupted command wrote it ({why}). "
-                        "It was left alone; remove it by hand, or rerun undo with force=true."
-                    ),
-                }
+                preserved = preserve(step, path) if preserve is not None else None
         elif not _matches(path, expected) and not force:
             return {
                 "op": "remove_file",
@@ -866,9 +910,20 @@ class UndoJournal:
                 "error": _changed_since("action", path, expected, live_state(path)),
             }
         path.unlink()
-        return {"op": "remove_file", "path": str(path), "ok": True}
+        outcome = {"op": "remove_file", "path": str(path), "ok": True}
+        if preserved:
+            outcome["preserved_undo"] = preserved
+        return outcome
 
-    def _step_create_dir(self, step: dict[str, Any], *, force: bool, unsealed: bool = False, since: str = "") -> dict[str, Any]:
+    def _step_create_dir(
+        self,
+        step: dict[str, Any],
+        *,
+        force: bool,
+        unsealed: bool = False,
+        since: str = "",
+        preserve: Any = None,
+    ) -> dict[str, Any]:
         path = Path(step["path"])
         if path.is_dir():
             return {"op": "create_dir", "path": str(path), "ok": True, "note": "already present"}
@@ -877,7 +932,15 @@ class UndoJournal:
         path.mkdir(parents=True)
         return {"op": "create_dir", "path": str(path), "ok": True}
 
-    def _step_remove_dir(self, step: dict[str, Any], *, force: bool, unsealed: bool = False, since: str = "") -> dict[str, Any]:
+    def _step_remove_dir(
+        self,
+        step: dict[str, Any],
+        *,
+        force: bool,
+        unsealed: bool = False,
+        since: str = "",
+        preserve: Any = None,
+    ) -> dict[str, Any]:
         path = Path(step["path"])
         if not path.exists():
             return {"op": "remove_dir", "path": str(path), "ok": True, "note": "already absent"}
@@ -893,7 +956,15 @@ class UndoJournal:
         path.rmdir()
         return {"op": "remove_dir", "path": str(path), "ok": True}
 
-    def _step_move(self, step: dict[str, Any], *, force: bool, unsealed: bool = False, since: str = "") -> dict[str, Any]:
+    def _step_move(
+        self,
+        step: dict[str, Any],
+        *,
+        force: bool,
+        unsealed: bool = False,
+        since: str = "",
+        preserve: Any = None,
+    ) -> dict[str, Any]:
         source = Path(step["src"])
         dest = Path(step["dst"])
         if not source.exists():
@@ -930,7 +1001,15 @@ class UndoJournal:
         os.replace(source, dest)
         return {"op": "move", "src": str(source), "dst": str(dest), "ok": True}
 
-    def _step_set_setting(self, step: dict[str, Any], *, force: bool, unsealed: bool = False, since: str = "") -> dict[str, Any]:
+    def _step_set_setting(
+        self,
+        step: dict[str, Any],
+        *,
+        force: bool,
+        unsealed: bool = False,
+        since: str = "",
+        preserve: Any = None,
+    ) -> dict[str, Any]:
         path = Path(step["path"])
         keys = list(step.get("keys") or [])
         if not keys:
@@ -1112,30 +1191,6 @@ def expected_after_bytes(tool: str, args: dict[str, Any], before: bytes | None) 
 def expected_after_digests(tool: str, args: dict[str, Any], before: bytes | None) -> list[str]:
     """sha256 candidates of the bytes ``tool`` should leave behind."""
     return sorted({_sha256(candidate) for candidate in expected_after_bytes(tool, args, before)})
-
-
-def _named_by_command(path: Path, command: str) -> bool:
-    """Whether the command that ran names this exact path.
-
-    An interrupted shell command's inverse is built from git's view of the tree,
-    which cannot tell a file the command wrote from one the person created
-    afterwards. The command text can tell, because the person approved that text —
-    but only as a whole token: ``mary.txt`` is not named by ``> summary.txt``.
-    """
-    if not command:
-        return False
-    try:
-        tokens = shlex.split(command, posix=True)
-    except ValueError:
-        tokens = command.split()
-    wanted = {path.name, str(path).replace("\\", "/")}
-    for token in tokens:
-        cleaned = token.replace("\\", "/").lstrip(">").lstrip("&0123456789").strip("'\"")
-        if not cleaned:
-            continue
-        if cleaned in wanted or Path(cleaned).name in wanted:
-            return True
-    return False
 
 
 # ---------------------------------------------------------------------------
