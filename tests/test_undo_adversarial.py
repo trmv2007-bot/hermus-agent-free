@@ -891,3 +891,82 @@ def test_a_retried_force_recovery_journals_the_bytes_it_sees_this_time(tmp_path)
     assert target.read_bytes() == b"B - an edit the person made between attempts", (
         "the undo of the backup returns the bytes that were there on the last attempt"
     )
+
+
+def test_two_paths_with_identical_bytes_are_both_preserved(tmp_path):
+    """A backup keyed on bytes alone would lose one of two identical files."""
+    import socket
+
+    store = UndoJournal(tmp_path / "journal")
+    first, second = tmp_path / "a.txt", tmp_path / "b.txt"
+    first.write_bytes(b"shared prior")
+    second.write_bytes(b"shared prior")
+    entry = store.begin(
+        tool="shell_execute",
+        kind="shell",
+        description="a command that touched two identical files",
+        targets=[str(first), str(second)],
+        steps=[
+            {"op": "restore_file", "path": str(first), "blob": store.put_blob(b"shared prior")},
+            {"op": "restore_file", "path": str(second), "blob": store.put_blob(b"shared prior")},
+        ],
+        meta={"owner": {"pid": 999_999_999, "token": "gone", "host": socket.gethostname()}},
+    )
+    store._write(entry)
+    first.write_bytes(b"identical edit")
+    second.write_bytes(b"identical edit")
+
+    result = store.undo(entry.id, force=True)
+
+    assert result["success"] is True, result
+    shadow_id = result["preserved"][0]["undo_id"]
+    shadow = store.get(shadow_id)
+    paths = {step.get("path") for step in shadow.steps}
+    assert paths == {str(first), str(second)}, "both files' bytes are recoverable"
+
+    assert store.undo(shadow_id)["success"] is True
+    assert first.read_bytes() == b"identical edit"
+    assert second.read_bytes() == b"identical edit"
+
+
+def _locked_undo(store, entry_id, target):
+    """Run a force undo whose write to ``target`` fails, as a locked file would."""
+    real_replace = undo_mod.os.replace
+
+    def refuse(src, dst, *args, _real=real_replace, **kwargs):
+        if str(dst) == str(target):
+            raise PermissionError("locked")
+        return _real(src, dst, *args, **kwargs)
+
+    undo_mod.os.replace = refuse
+    try:
+        return store.undo(entry_id, force=True)
+    finally:
+        undo_mod.os.replace = real_replace
+
+
+def test_a_path_displaced_twice_keeps_its_newest_bytes_recoverable(tmp_path):
+    """A-B-A at one path: the backup returns what was there on the last attempt."""
+    import socket
+
+    store = UndoJournal(tmp_path / "journal")
+    target = tmp_path / "flip.txt"
+    target.write_bytes(b"prior")
+    entry = store.begin(
+        tool="file_write",
+        kind="file_write",
+        description="a write over flip.txt",
+        targets=[str(target)],
+        steps=[{"op": "restore_file", "path": str(target), "blob": store.put_blob(b"prior")}],
+        meta={"owner": {"pid": 999_999_999, "token": "gone", "host": socket.gethostname()}},
+    )
+    store._write(entry)
+
+    for content in (b"A", b"B", b"A"):
+        target.write_bytes(content)
+        _locked_undo(store, entry.id, target)
+
+    shadow = store.get(store.get(entry.id).meta["shadow_id"])
+    assert shadow.steps[0]["blob"] == hashlib.sha256(b"A").hexdigest(), "the newest displacement is restored last"
+    assert store.undo(shadow.id)["success"] is True
+    assert target.read_bytes() == b"A"

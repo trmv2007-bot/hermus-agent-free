@@ -650,14 +650,22 @@ class UndoJournal:
                 entry.meta["shadow_id"] = shadow.id
                 self._write(entry)
             digest = sha256_bytes(data)
-            if all(existing.get("blob") != digest for existing in shadow.steps):
-                # Each distinct set of displaced bytes is kept, newest first, so a
-                # retried recovery restores the bytes that were there on the retry
-                # rather than the ones an earlier, failed attempt saw.
-                shadow.steps.insert(0, {"op": "restore_file", "path": str(path), "blob": digest, "mode": mode})
-                self.put_blob(data)
-                if str(path) not in shadow.targets:
-                    shadow.targets.append(str(path))
+            self.put_blob(data)
+            # Keyed on path *and* bytes: two paths can hold identical content and
+            # both must be recoverable, while the same path displaced again with
+            # newer bytes replaces its entry and moves to the front, so the undo of
+            # this backup (applied in reverse) ends with the newest displacement.
+            for index in reversed(
+                [
+                    position
+                    for position, existing in enumerate(shadow.steps)
+                    if existing.get("path") == str(path) and existing.get("blob") == digest
+                ]
+            ):
+                shadow.steps.pop(index)
+            shadow.steps.insert(0, {"op": "restore_file", "path": str(path), "blob": digest, "mode": mode})
+            if str(path) not in shadow.targets:
+                shadow.targets.append(str(path))
             return self.finalize(shadow, ok=True).id
 
     def _undo_entry(self, entry: UndoEntry, *, force: bool, recovered: bool = False) -> dict[str, Any]:
