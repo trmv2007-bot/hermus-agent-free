@@ -271,6 +271,10 @@ def _missing_ancestors(path: Path) -> list[Path]:
     return list(reversed(missing))
 
 
+def _no_preserve(path: Path) -> Any:
+    raise PreserveUnavailableError(f"{path} has no journal available to save its current bytes")
+
+
 def _step_path(step: dict[str, Any]) -> str | None:
     value = step.get("path") or step.get("src")
     return str(value) if value else None
@@ -609,15 +613,23 @@ class UndoJournal:
 
         Recovery of a crashed action sometimes has to overwrite or delete bytes it
         cannot prove it wrote. Those bytes are not discarded: they are journaled in
-        their own entry, whose id the result reports.
+        their own entry, whose id the result reports. When they cannot be journaled
+        — too large for the blob cap, unreadable — this raises rather than returning,
+        so the caller refuses instead of destroying bytes nothing can restore.
         """
         try:
-            if not path.is_file() or path.stat().st_size > self.max_blob_bytes:
+            stat = path.stat()
+            if not path.is_file():
                 return None
+            if stat.st_size > self.max_blob_bytes:
+                raise PreserveUnavailableError(
+                    f"{path} is {stat.st_size} bytes, above the {self.max_blob_bytes}-byte journaling cap,"
+                    " so its current bytes cannot be saved"
+                )
             data = path.read_bytes()
-            mode = path.stat().st_mode & 0o777
-        except OSError:
-            return None
+            mode = stat.st_mode & 0o777
+        except OSError as exc:
+            raise PreserveUnavailableError(f"{path} could not be read before displacing it: {exc}") from exc
         with self._lock:
             shadow: UndoEntry | None = None
             shadow_id = str(entry.meta.get("shadow_id") or "")
@@ -637,8 +649,13 @@ class UndoJournal:
                 )
                 entry.meta["shadow_id"] = shadow.id
                 self._write(entry)
-            if all(existing.get("path") != str(path) for existing in shadow.steps):
-                shadow.steps.append({"op": "restore_file", "path": str(path), "blob": self.put_blob(data), "mode": mode})
+            digest = sha256_bytes(data)
+            if all(existing.get("blob") != digest for existing in shadow.steps):
+                # Each distinct set of displaced bytes is kept, newest first, so a
+                # retried recovery restores the bytes that were there on the retry
+                # rather than the ones an earlier, failed attempt saw.
+                shadow.steps.insert(0, {"op": "restore_file", "path": str(path), "blob": digest, "mode": mode})
+                self.put_blob(data)
                 if str(path) not in shadow.targets:
                     shadow.targets.append(str(path))
             return self.finalize(shadow, ok=True).id
@@ -829,7 +846,15 @@ class UndoJournal:
                         f" are saved to a new undo entry first."
                     ),
                 }
-            preserved = preserve(step, path) if preserve is not None else None
+            try:
+                preserved = preserve(step, path) if preserve is not None else _no_preserve(path)
+            except PreserveUnavailableError as exc:
+                return {
+                    "op": "restore_file",
+                    "path": str(path),
+                    "ok": False,
+                    "error": f"{exc}, so recovery refuses to overwrite it. Nothing was changed.",
+                }
         if path.exists() and not _matches(path, step.get("expected")) and not force:
             return {
                 "op": "restore_file",
@@ -901,7 +926,15 @@ class UndoJournal:
                             f" and the bytes there now are saved to a new undo entry first."
                         ),
                     }
-                preserved = preserve(step, path) if preserve is not None else None
+                try:
+                    preserved = preserve(step, path) if preserve is not None else _no_preserve(path)
+                except PreserveUnavailableError as exc:
+                    return {
+                        "op": "remove_file",
+                        "path": str(path),
+                        "ok": False,
+                        "error": f"{exc}, so recovery refuses to delete it. Nothing was changed.",
+                    }
         elif not _matches(path, expected) and not force:
             return {
                 "op": "remove_file",
@@ -1591,6 +1624,10 @@ def _result_status(result: Any) -> tuple[bool, str]:
     return False, note
 
 
+class PreserveUnavailableError(RuntimeError):
+    """The bytes an undo would displace cannot be journaled, so the undo must not run."""
+
+
 class UndoJournalUnavailableError(RuntimeError):
     """The inverse could not be journaled, so the mutation must not run."""
 
@@ -1738,6 +1775,7 @@ __all__ = [
     "NOT_REVERSIBLE",
     "PARTIAL",
     "PENDING",
+    "PreserveUnavailableError",
     "UNDOABLE_STATES",
     "UNDONE",
     "UndoEntry",

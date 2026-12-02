@@ -827,3 +827,67 @@ def test_a_crashed_entry_without_a_sealed_key_is_still_treated_as_unsealed(tmp_p
 
     assert result["success"] is False, "a pending entry with no evidence must not be treated as sealed"
     assert target.read_bytes() == b"the person's own file"
+
+
+def test_force_refuses_rather_than_destroy_bytes_it_cannot_journal(tmp_path):
+    """The refusal promises the displaced bytes are saved; if they cannot be, nothing moves."""
+    store = UndoJournal(tmp_path / "journal", max_blob_bytes=64)
+    target = tmp_path / "grown.txt"
+    target.write_bytes(b"small when the action began")
+    entry = undo_mod.begin_tool(store, "file_write", {"path": str(target), "content": "replacement"})
+    entry.meta["owner"] = {"pid": 999_999_999, "token": "gone", "host": __import__("socket").gethostname()}
+    store._write(entry)
+
+    grown = b"the person kept writing into this file after the crash, " * 4
+    target.write_bytes(grown)
+
+    result = store.undo(entry.id, force=True)
+
+    assert result["success"] is False
+    assert "journaling cap" in result["error"] or "journaling cap" in result["unrestored"][0]["reason"]
+    assert target.read_bytes() == grown, "bytes that cannot be journaled are never destroyed"
+    assert store.get(entry.id).steps_remaining() == 1, "the step stays owed, not spent"
+
+
+def test_a_retried_force_recovery_journals_the_bytes_it_sees_this_time(tmp_path):
+    """A second displacement must be saved too, not skipped because the path is known."""
+    store = UndoJournal(tmp_path / "journal")
+    target = tmp_path / "locked.txt"
+    target.write_bytes(b"the prior bytes")
+    entry = undo_mod.begin_tool(store, "file_write", {"path": str(target), "content": "replacement"})
+    entry.meta["owner"] = {"pid": 999_999_999, "token": "gone", "host": __import__("socket").gethostname()}
+    store._write(entry)
+    target.write_bytes(b"A - the bytes the first attempt saw")
+
+    real_replace = undo_mod.os.replace
+
+    def refuse_the_target(src, dst, *args, **kwargs):
+        if str(dst) == str(target):
+            raise PermissionError("the file is locked")
+        return real_replace(src, dst, *args, **kwargs)
+
+    undo_mod.os.replace = refuse_the_target
+    try:
+        first = store.undo(entry.id, force=True)
+    finally:
+        undo_mod.os.replace = real_replace
+
+    assert first["success"] is False
+    assert target.read_bytes().startswith(b"A ")
+
+    target.write_bytes(b"B - an edit the person made between attempts")
+
+    second = store.undo(entry.id, force=True)
+
+    assert second["success"] is True, second
+    assert target.read_bytes() == b"the prior bytes"
+    shadow_id = second["preserved"][0]["undo_id"]
+    shadow = store.get(shadow_id)
+    blobs = [step.get("blob") for step in shadow.steps]
+    assert len(blobs) == 2, "both displacements are journaled"
+    assert hashlib.sha256(b"B - an edit the person made between attempts").hexdigest() in blobs
+
+    assert store.undo(shadow_id)["success"] is True
+    assert target.read_bytes() == b"B - an edit the person made between attempts", (
+        "the undo of the backup returns the bytes that were there on the last attempt"
+    )
