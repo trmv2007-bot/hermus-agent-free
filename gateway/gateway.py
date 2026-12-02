@@ -1249,9 +1249,14 @@ async def command_endpoint(request: Request):
         try:
             result = await asyncio.wait_for(asyncio.to_thread(_run), timeout=turn_timeout)
         except (asyncio.TimeoutError, TimeoutError):
+            # Cancelling the await does not stop the thread. Raise the run's
+            # cooperative cancel flag first, so the agent loop unwinds at its
+            # next step boundary and no tool runs after the person is told the
+            # turn stopped.
+            _run_bus.cancel(run_id)
             error = (
                 f"The turn exceeded its {turn_timeout:.0f}s budget and was stopped without an answer. "
-                "Check the model in Settings, or ask again once it is responding."
+                "Nothing further will run; check the model in Settings, or ask again once it is responding."
             )
             dashboard_event_bus.publish("session_failed", {"run_id": run_id, "error": error})
             try:

@@ -62,6 +62,58 @@ def test_council_budget_ends_a_session_whose_members_stall(monkeypatch):
     assert any("budget" in t["content"].lower() for t in session.transcript)
 
 
+def test_council_member_calls_carry_the_remaining_budget():
+    """A member call started late may not outlive the budget by a socket timeout."""
+    from core.counsel.council import CouncilSession
+
+    session = CouncilSession("Plan a two-step task.", model="mock/mock", difficulty=3, max_members=3, max_rounds=1, execute=False)
+    session.convene()
+    assert session.members
+    member = session.members[0]
+
+    llm = session._member_llm(member)
+    assert 5 <= llm.request_timeout <= 120
+
+    session.deadline = 0.0  # budget already spent
+    assert session._member_llm(member).request_timeout == 5
+
+
+def test_an_unpinned_council_still_discovers_fleet_members(monkeypatch):
+    """Only a model the caller named may override discovery."""
+    from core.counsel import members as members_mod
+    from core.counsel.council import CouncilSession
+
+    discovered = [{"provider": "groq", "model": "llama-3.3-70b", "key": "k", "base_url": "", "name": "groq"}]
+    monkeypatch.setattr(members_mod, "_discover_workers", lambda: discovered)
+
+    unpinned = CouncilSession("Plan a two-step task.", difficulty=3, max_members=3, max_rounds=1, execute=False)
+    unpinned.convene()
+    assert {m.model for m in unpinned.members} == {"groq/llama-3.3-70b"}
+
+    pinned = CouncilSession("Plan a two-step task.", model="mock/mock", difficulty=3, max_members=3, max_rounds=1, execute=False)
+    pinned.convene()
+    assert {m.model for m in pinned.members} == {"mock/mock"}
+
+
+def test_a_plan_cut_short_by_the_budget_is_not_reported_done():
+    from core.counsel.council import CouncilSession
+    from core.reasoning.scaffold import Plan, PlanStep
+
+    session = CouncilSession("Plan a two-step task.", model="mock/mock", difficulty=3, max_members=3, max_rounds=1)
+    session.convene()
+    session.plan = Plan(
+        goal=session.goal,
+        steps=[PlanStep(goal="one", action="investigate"), PlanStep(goal="two", action="investigate")],
+        strategy="council",
+        difficulty=session.difficulty,
+        session_id=session.session_id,
+    )
+    session.deadline = 0.0  # the clock is already spent when execution starts
+    session.execute()
+
+    assert session.plan.status == "partial"
+
+
 def test_council_budget_does_not_shorten_a_healthy_session():
     from core.counsel.council import CouncilSession
 
@@ -103,6 +155,12 @@ def test_inline_command_returns_an_explicit_timeout(monkeypatch):
     assert body["timeout"] is True
     assert "budget" in body["error"]
     assert body["run_id"]
+
+    # The thread cannot be killed, so the run's cooperative cancel flag must be
+    # set: that is what stops the agent loop at its next step boundary.
+    from core.run_events import run_bus
+
+    assert run_bus.is_cancelled(body["run_id"]) is True
 
 
 # ------------------------------------------------------- honest backend check
@@ -149,6 +207,34 @@ def test_backend_unavailable_when_the_model_was_never_pulled(monkeypatch):
     assert "ollama pull llama3.1:8b" in agent._backend_detail
 
     _LLM.model_name = "lfm2.5:8b"
+    assert agent_mod.HermusAgent._backend_available(_Agent()) is True
+
+
+def test_a_hosted_key_keeps_the_backend_usable_without_the_local_model(monkeypatch):
+    """An unpulled local tag is only a dead end when there is nowhere else to go."""
+    import requests
+
+    from core import agent as agent_mod
+    from core import multi_key
+
+    class _Resp:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {"models": [{"name": "moondream:latest"}]}
+
+    class _LLM:
+        provider = "ollama"
+        model_name = "llama3.1:8b"
+
+    class _Agent:
+        llm = _LLM()
+
+    monkeypatch.setattr(requests, "get", lambda *a, **k: _Resp())
+    monkeypatch.setattr(multi_key.multi_key_manager, "get_all_entries", lambda: [{"provider": "groq", "key": "gsk_test"}])
+    monkeypatch.setattr(agent_mod, "discover_runtime_bundles", lambda **kw: [], raising=False)
+
     assert agent_mod.HermusAgent._backend_available(_Agent()) is True
 
 

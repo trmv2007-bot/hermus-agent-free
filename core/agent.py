@@ -39,6 +39,25 @@ def _ollama_serves(tags: set[str], wanted: str) -> bool:
     return name in tags
 
 
+def _hosted_key_available() -> bool:
+    """Whether a hosted key could answer if the local model cannot."""
+    try:
+        from .multi_key import multi_key_manager
+
+        for entry in multi_key_manager.get_all_entries() or []:
+            provider = str(entry.get("provider") or "").lower()
+            if provider and provider not in ("ollama", "nollama", "lmstudio") and (entry.get("key") or entry.get("api_key")):
+                return True
+    except Exception:
+        pass
+    try:
+        from .provider_resolver import discover_runtime_bundles
+
+        return any(b.get("key") for b in discover_runtime_bundles(include_local=False) or [])
+    except Exception:
+        return False
+
+
 class HermusAgent:
     """Free Hermes-like agent - self-improving with memory, skills, multi-step tools."""
 
@@ -239,6 +258,11 @@ class HermusAgent:
                     return True
                 names = {str(m.get("name") or m.get("model") or "").lower() for m in (r.json().get("models") or [])}
                 if _ollama_serves(names, wanted):
+                    return True
+                # A missing local tag is only a dead end when there is nowhere
+                # else to go: the provider ladder can still answer from a
+                # configured hosted key, and that path must not be refused here.
+                if _hosted_key_available():
                     return True
                 self._backend_detail = (
                     f"Ollama is running at {base} but has no model '{wanted}' — "

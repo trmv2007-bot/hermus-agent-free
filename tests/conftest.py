@@ -8,6 +8,7 @@ explicitly retired instead of being allowed to fail every hosted run.
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 os.environ["HERMUS_NO_DOTENV"] = "1"
@@ -166,6 +167,39 @@ def _redirect_capability_ledger(_ledger_tmp_path):
         os.environ.pop("HERMUS_CAPABILITY_LEDGER_PATH", None)
     else:
         os.environ["HERMUS_CAPABILITY_LEDGER_PATH"] = previous
+
+
+#: Exit status of a session that actually finished; None means it never did
+#: (a sessionstart refusal, for instance) and pytest must choose its own.
+_session_exitstatus: int | None = None
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    global _session_exitstatus
+    _session_exitstatus = int(exitstatus)
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    """End the process instead of waiting on interpreter finalisation.
+
+    Measured on this PC twice (2026-11-27): a full run printed its summary and
+    then sat 17 and 23 minutes before being killed, while every surviving thread
+    was a daemon — APScheduler, the awareness poller, tqdm's monitor and an
+    asyncio loop — which Python does not join. So the wait was not a thread join;
+    it was finalisation, and the last thing finalisation does is
+    ``logging.shutdown()``, which takes each handler's lock and can wait behind a
+    daemon that is mid-``emit`` into a stream pytest has already closed (this
+    suite logs exactly those ``I/O operation on closed file`` tracebacks). Flush
+    what is ours and leave with the session's own exit status.
+    """
+    if _session_exitstatus is None:
+        return
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except Exception:
+        pass
+    os._exit(_session_exitstatus)
 
 
 def pytest_collection_modifyitems(config, items):

@@ -62,6 +62,10 @@ class CouncilSession:
             raise ValueError("CouncilSession needs a goal")
         self.session_id = session_id or f"council_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
         self.model = model or config.model
+        # Whether the caller chose this model. `self.model` always has a value,
+        # so the distinction has to be remembered here: only a real pin may
+        # override fleet discovery in `build_roster`.
+        self.model_pinned = bool(model)
         self.difficulty = difficulty or governor.classify_difficulty(self.goal)
         budget = governor.budget(self.difficulty)
         self.max_members = max_members or max(3, budget["max_members"])
@@ -136,7 +140,12 @@ class CouncilSession:
     # ---------------------------------------------------------------- lifecycle
 
     def _remaining(self) -> float:
-        return max(0.0, self.deadline - time.monotonic())
+        deadline = getattr(self, "deadline", None)
+        if deadline is None:
+            # A session built by hand (a unit test of one method) has no clock;
+            # treat it as unbudgeted rather than inventing one.
+            return float("inf")
+        return max(0.0, deadline - time.monotonic())
 
     def _out_of_time(self) -> bool:
         """Whether the council's wall-clock budget is spent (records it once)."""
@@ -187,7 +196,7 @@ class CouncilSession:
             return self.summary()
 
     def convene(self):
-        self.members = build_roster(self.doc, self.max_members, model=self.model)
+        self.members = build_roster(self.doc, self.max_members, model=self.model if self.model_pinned else None)
         self.debaters = [m for m in self.members if m.role in DEBATE_ROLES]
         logger.info(f"[⚖️ Counsel] Roster: {describe_roster(self.members)}")
         self._add_turn("system", f"Council convened. Roster: {describe_roster(self.members)}")
@@ -225,7 +234,12 @@ class CouncilSession:
         return turn
 
     def _member_llm(self, member: CounselMember) -> FreeLLM:
-        return member.llm()
+        llm = member.llm()
+        # The council's deadline is the real bound. A member's own socket
+        # timeout is 120 s by default, so a call started near the end of the
+        # budget could outlive it by that much; clamp it to what is left.
+        llm.request_timeout = int(min(120.0, max(5.0, self._remaining())))
+        return llm
 
     def _govern(self, member: CounselMember, messages: list[dict], user_text: str = "") -> list[dict]:
         """Full turn governance for a member: budget + cascade memory + swarm mail.
@@ -552,7 +566,7 @@ class CouncilSession:
                 try:
                     # Tool observations append to this list every round; the
                     # harness is what keeps the loop inside the token budget.
-                    resp = executor.llm().chat(self._govern(executor, messages, step.goal), tools=tools)
+                    resp = self._member_llm(executor).chat(self._govern(executor, messages, step.goal), tools=tools)
                 except Exception as e:
                     observations.append(f"executor error: {e}")
                     step_failed = True
@@ -619,7 +633,8 @@ class CouncilSession:
                 logger.error(f"[⚖️ Counsel] {failures} failures -> mini-reconvene #{replans} to replan remaining steps")
                 self._mini_reconvene(idx + 1, executor)
 
-        self.plan.status = "done" if failures == 0 else "done_with_failures"
+        unfinished = self.timed_out and len(self.step_results) < len(self.plan.steps)
+        self.plan.status = "partial" if unfinished else ("done" if failures == 0 else "done_with_failures")
         self._track(f"Execution finished: {len(self.step_results)} steps, {failures} failures")
 
     def _mini_reconvene(self, from_step: int, executor: CounselMember):
