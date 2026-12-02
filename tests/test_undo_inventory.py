@@ -1,0 +1,167 @@
+"""The action inventory: every state-changing tool with a recorded decision.
+
+The inventory is only trustworthy if it cannot silently miss a new tool, so
+these tests fail when a registered tool looks like a mutation and nobody has
+said whether undo covers it, whether it is announced before it happens, or
+whether the product refuses it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+from core.undo import MUTATING_TOOLS
+from core.undo_inventory import (
+    ANNOUNCED,
+    INVENTORY,
+    NOT_STATE_CHANGING,
+    REFUSED,
+    REVERSIBLE,
+    looks_mutating,
+    rows,
+    unclassified,
+)
+
+SETTINGS_TOOLS = {"perms_set", "setting_set", "config_set"}
+
+
+def _risk_of(name: str) -> str | None:
+    from core.permissions import permission_manager
+
+    return permission_manager.classify(name, {}).get("risk")
+
+
+def _registered_tools() -> list[str]:
+    from core.tool_registry import tool_registry
+
+    tool_registry.load(force=True)
+    return list(tool_registry.executors)
+
+
+def test_every_state_changing_tool_the_gateway_can_execute_has_a_decision():
+    missing = unclassified(_registered_tools(), _risk_of)
+    assert missing == [], "these tools can change state and have no inventory row in core/undo_inventory.py: " + ", ".join(
+        missing
+    )
+
+
+def test_a_new_mutating_tool_without_an_entry_fails_the_inventory():
+    """The rot-stopper: adding a mutating tool must fail until it is classified."""
+    from core.tool_registry import ToolRegistry
+
+    registry = ToolRegistry()
+    registry.register("notes_save", lambda **kwargs: {"success": True}, source="test")
+    registry.register("archive_purge", lambda **kwargs: {"success": True}, source="test")
+    registry.register("page_title", lambda **kwargs: {"title": "x"}, source="test")
+
+    missing = unclassified(set(registry.executors), lambda name: "read")
+
+    assert "notes_save" in missing
+    assert "archive_purge" in missing
+    assert "page_title" not in missing, "a read-only name must not be demanded of the inventory"
+
+
+def test_a_new_tool_that_declares_a_write_risk_is_caught_even_with_a_quiet_name():
+    from core.tool_registry import ToolRegistry
+
+    registry = ToolRegistry()
+    registry.register("sidecar_alpha", lambda **kwargs: {"success": True}, source="test")
+
+    assert unclassified(set(registry.executors), lambda name: "write") == ["sidecar_alpha"]
+    assert looks_mutating("sidecar_alpha", "write") is True
+
+
+def test_every_reversible_row_is_actually_journaled_by_the_tool_path():
+    """A row may only claim ``reversible`` if the gateway journals that tool."""
+    claimed = {name for name, entry in INVENTORY.items() if entry.guarantee == REVERSIBLE}
+    journaled = set(MUTATING_TOOLS) | SETTINGS_TOOLS
+    assert claimed <= journaled, "these rows claim an inverse the tool path does not journal: " + ", ".join(
+        sorted(claimed - journaled)
+    )
+
+
+def test_every_refused_row_is_denied_by_the_permission_gate():
+    from core.permissions import permission_manager
+
+    refused = [name for name, entry in INVENTORY.items() if entry.guarantee == REFUSED]
+    assert refused, "the inventory should record at least one refused action"
+    for name in refused:
+        assert permission_manager.classify(name, {})["default"] == "deny", (
+            f"{name} is inventoried as refused but the permission gate would allow it"
+        )
+
+
+def test_announced_rows_say_what_the_person_is_told():
+    for name, entry in INVENTORY.items():
+        assert entry.effect, f"{name} has no effect recorded"
+        assert entry.how, f"{name} has no explanation of what the person is told or how it is undone"
+        if entry.guarantee == ANNOUNCED:
+            assert "journal" not in entry.effect.lower() or "not journaled" in entry.how.lower()
+
+
+def test_read_only_rows_are_not_also_inventoried_as_mutations():
+    overlap = set(NOT_STATE_CHANGING) & set(INVENTORY)
+    assert not overlap, f"these tools are listed twice: {sorted(overlap)}"
+
+
+def test_the_inventory_holds_every_journaled_tool():
+    missing = MUTATING_TOOLS - set(INVENTORY)
+    assert not missing, f"journaled tools with no inventory row: {sorted(missing)}"
+
+
+def test_the_api_serves_the_inventory_and_reports_it_complete():
+    from gateway.routes_undo import undo_inventory
+
+    payload = asyncio.run(undo_inventory())
+
+    assert payload["success"] is True
+    assert payload["complete"] is True, payload["unclassified"]
+    assert payload["count"] == len(rows())
+    guarantees = {entry["guarantee"] for entry in payload["entries"]}
+    assert {REVERSIBLE, ANNOUNCED, REFUSED} <= guarantees
+
+
+def test_the_undo_listing_counts_partial_actions_as_undoable(tmp_path, monkeypatch):
+    from core import undo as undo_mod
+    from core.undo import PARTIAL, UndoJournal
+
+    store = UndoJournal(tmp_path / "journal")
+    monkeypatch.setattr(undo_mod, "_journal", store)
+    entry = store.begin(
+        tool="shell_execute",
+        kind="shell",
+        description="a batch that failed halfway",
+        targets=[str(tmp_path)],
+        steps=[{"op": "remove_file", "path": str(tmp_path / "x"), "verify": str(tmp_path / "x")}],
+    )
+    store.finalize(entry, ok=False, note="exit code 1", effect=True)
+    assert store.get(entry.id).state == PARTIAL
+
+    from gateway.routes_undo import undo_list
+
+    listing = asyncio.run(undo_list())
+
+    assert listing["undoable"] == 1
+    assert listing["entries"][0]["state"] == PARTIAL
+
+
+def test_the_listing_reports_an_unfinished_entry_for_recovery(tmp_path, monkeypatch):
+    from core import undo as undo_mod
+    from core.undo import UndoJournal
+
+    store = UndoJournal(tmp_path / "journal")
+    monkeypatch.setattr(undo_mod, "_journal", store)
+    store.begin(
+        tool="file_write",
+        kind="file_write",
+        description="a write that never returned",
+        targets=[str(tmp_path / "crash.txt")],
+        steps=[{"op": "remove_file", "path": str(tmp_path / "crash.txt"), "verify": str(tmp_path / "crash.txt")}],
+    )
+
+    from gateway.routes_undo import undo_list
+
+    listing = asyncio.run(undo_list())
+
+    assert listing["unfinished"] == 1
+    assert listing["undoable"] == 0

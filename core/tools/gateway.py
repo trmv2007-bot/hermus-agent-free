@@ -331,7 +331,38 @@ def _coerce_result(output: Any, *, ok: bool = True, trace_id: str | None = None,
             retryable=_retryable_from_meta(meta),
             trace_id=trace_id,
         )
+    if ok is False:
+        # A tool can also fail with its own shape: ``{"success": False,
+        # "returncode": 1, "stderr": ...}`` (shell_execute) or ``{"ok": False}``.
+        # Reporting that as success would hide a real failure from the person.
+        reason = (
+            str((output or {}).get("error_message") or (output or {}).get("error") or "").strip()
+            if isinstance(output, dict)
+            else ""
+        )
+        if not reason and isinstance(output, dict):
+            parts: list[str] = []
+            code = output.get("returncode")
+            if code not in (None, 0):
+                parts.append(f"exit code {code}")
+            stderr = str(output.get("stderr") or "").strip().splitlines()
+            if stderr:
+                parts.append(stderr[-1][:200])
+            reason = ", ".join(parts)
+        return ToolResult.error(
+            (meta or {}).get("error_code") or "TOOL_ERROR",
+            reason or "the tool reported failure",
+            retryable=bool((meta or {}).get("retryable", False)),
+            trace_id=trace_id,
+            status=str((meta or {}).get("status") or "error"),
+            data=_as_dict((meta or {}).get("data")),
+        )
     return ToolResult.ok_result(output, trace_id=trace_id)
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    """``value`` when it is a mapping, else an empty one — a tool's data is never trusted."""
+    return dict(value) if isinstance(value, dict) else {}
 
 
 def _retryable_from_meta(meta: dict | None) -> bool:

@@ -30,7 +30,10 @@ async def undo_list(limit: int = 20):
         "success": True,
         "count": len(entries),
         "entries": entries,
-        "undoable": sum(1 for entry in entries if entry["reversible"] and entry["state"] == "applied"),
+        "undoable": sum(1 for entry in entries if entry["reversible"] and entry["state"] in ("applied", "partial")),
+        # An entry in ``pending`` was journaled before its action and never sealed
+        # by that process: a crash left it, and the next start recovers it.
+        "unfinished": sum(1 for entry in entries if entry["state"] == "pending"),
     }
 
 
@@ -42,6 +45,46 @@ async def undo_last(payload: dict | None = None):
     force = bool((payload or {}).get("force"))
     result = get_undo_journal().undo_last(force=force)
     return result
+
+
+@router.post("/undo/recover")
+async def undo_recover(payload: dict | None = None):
+    """Undo what a crashed process left journaled, using the journal alone.
+
+    This is the restart path: an action interrupted by a crash is taken back on
+    the next run without any memory of the process that performed it. Entries
+    owned by a process that is still running are left alone.
+    """
+    from core.undo import get_undo_journal
+
+    force = bool((payload or {}).get("force"))
+    return get_undo_journal().recover(force=force)
+
+
+@router.get("/undo/inventory")
+async def undo_inventory():
+    """Every tool that changes state, and whether undo covers it.
+
+    ``unclassified`` is the gap list — a registered tool that looks like a
+    mutation and has no row. It is empty when the inventory is complete, and a
+    test fails when it is not.
+    """
+    from core.permissions import permission_manager
+    from core.tool_registry import tool_registry
+    from core.undo_inventory import rows, unclassified
+
+    listed = rows()
+    missing = unclassified(
+        getattr(tool_registry, "executors", {}) or {},
+        lambda name: permission_manager.classify(name, {}).get("risk"),
+    )
+    return {
+        "success": True,
+        "count": len(listed),
+        "complete": not missing,
+        "unclassified": missing,
+        "entries": listed,
+    }
 
 
 @router.post("/undo/{entry_id}")
