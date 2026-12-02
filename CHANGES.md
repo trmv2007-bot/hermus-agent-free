@@ -1617,3 +1617,40 @@ already installs) so the precondition is explicit.
   where before it printed its last line and sat 17–23 minutes waiting on interpreter
   finalisation (`logging.shutdown()` behind a daemon mid-`emit`), which `tests/conftest.py`
   now ends with the session's own exit status.
+
+## The clipboard reader cannot kill the gateway
+
+The awareness poller read the clipboard on its own thread, and on 2026-12-02 a suite run on
+untouched `main` died with `Windows fatal exception: code 0xc0000374` — heap corruption — raised
+inside that read. No traceback, no Python exception: the gateway process was simply gone, in a
+poller that runs every second.
+
+- **The fault is `GlobalSize` on a handle that is not a memory handle.** `GetClipboardData(CF_BITMAP)`
+  returns a GDI bitmap handle, and the old read passed it to `GlobalSize` as if it were an `HGLOBAL`.
+  Reproduced deterministically on this PC: a process holding a bitmap on the clipboard killed the
+  reader in under 1.4 s, every run (exit `0xC0000374`), while the identical sequence without that
+  one call survived 25,000 iterations. Windows synthesises `CF_BITMAP` for anything published as
+  `CF_DIB`, so copying an image in any app was enough.
+- **Only `HGLOBAL` formats are sized or locked.** `clipboard_reader.HGLOBAL_FORMATS` is the whole
+  set the read may touch; a bitmap is characterised by its presence alone, with no size, no lock
+  and no bytes read. Every open is paired with a close on every path including exceptions, every
+  successful lock with exactly one unlock (a failed lock unlocks nothing), and no handle is used
+  after the clipboard closes.
+- **The read is bounded.** At most `READ_LIMIT_BYTES` (64 KiB) of a payload is ever copied into
+  memory; a huge clipboard is characterised by its total size plus that prefix, so a 300 MB
+  bitmap copied by mistake can no longer be pulled in whole.
+- **The read happens in a child process.** `ClipboardReader` runs it in its own short-lived child
+  and answers over a pipe. A native fault there ends the child, not the gateway: the capability
+  reads as unavailable with the child's exit code, the child is restarted after a cooldown, and
+  after three faults the reader pauses the capability for ten minutes and says so — one more
+  attempt after that, never a spawn loop. A read that wedges (a hung clipboard owner blocks
+  `OpenClipboard` indefinitely) is abandoned after three seconds and treated the same way, and a
+  child that cannot be started at all is a fault with its own timestamp, so a refused process
+  creation cannot become one spawn attempt per poll.
+
+`tests/test_clipboard_reader.py` proves the pairing rules with every OS call faked — success, empty
+clipboard, refused open, exception mid-read, failed lock, a bitmap handle never sized, a DIB sized
+but never locked, a 300 MB payload read only to the bound — and proves the containment with real
+child processes: a reader that dies leaves the service serving with the capability marked
+unavailable, a wedged reader is a fault rather than a hang, a reader past its fault limit says so,
+and a reader that cannot start pauses instead of respawning every poll.
