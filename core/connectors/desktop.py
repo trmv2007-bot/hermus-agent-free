@@ -28,8 +28,8 @@ are redacted before a title reaches a caller.
 from __future__ import annotations
 
 import ctypes
-import hashlib
 import platform
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -37,10 +37,13 @@ from typing import Any
 
 from ..awareness.redact import redact_text
 from .base import Connector, ConnectorStatus
+from .clipboard_reader import ClipboardReader
 
 WINDOW_LIMIT = 40
 TITLE_LIMIT = 120
-CLIPBOARD_HASH_BYTES = 4 * 1024 * 1024
+
+_CLIPBOARD_READER: ClipboardReader | None = None
+_CLIPBOARD_READER_LOCK = threading.Lock()
 
 # Titles and processes that are private by nature. Matched case-insensitively as
 # substrings; a hit blanks the title and keeps only the process family.
@@ -243,15 +246,6 @@ class WindowsDesktopProvider(DesktopProvider):
         u32.MonitorFromWindow.argtypes = [handle, ctypes.c_ulong]
         u32.MonitorFromWindow.restype = handle
         u32.GetMonitorInfoW.argtypes = [handle, ctypes.c_void_p]
-        u32.OpenClipboard.argtypes = [handle]
-        u32.EnumClipboardFormats.argtypes = [ctypes.c_uint]
-        u32.GetClipboardData.argtypes = [ctypes.c_uint]
-        u32.GetClipboardData.restype = handle
-        k32.GlobalLock.argtypes = [handle]
-        k32.GlobalLock.restype = handle
-        k32.GlobalUnlock.argtypes = [handle]
-        k32.GlobalSize.argtypes = [handle]
-        k32.GlobalSize.restype = ctypes.c_size_t
         k32.GetTickCount64.restype = ctypes.c_ulonglong
 
     # -- primitives ---------------------------------------------------------
@@ -507,52 +501,22 @@ class WindowsDesktopProvider(DesktopProvider):
         return monitors, None
 
     def clipboard(self):
-        user32 = self._user32
-        kernel32 = self._kernel32
-        wintypes = self._wintypes
-        cf_text, cf_bitmap, cf_dib, cf_unicode, cf_hdrop = 1, 2, 8, 13, 15
+        """The clipboard kind and digest, read in a child process.
 
-        if not user32.OpenClipboard(None):
-            return None, "clipboard is locked by another process"
-        try:
-            formats: set[int] = set()
-            fmt = 0
-            while True:
-                fmt = user32.EnumClipboardFormats(fmt)
-                if not fmt:
-                    break
-                formats.add(int(fmt))
-            if not formats:
-                return {"kind": "empty", "hash": None, "length": 0}, None
-            if cf_unicode in formats or cf_text in formats:
-                handle = user32.GetClipboardData(cf_unicode if cf_unicode in formats else cf_text)
-                if not handle:
-                    return {"kind": "text", "hash": None, "length": 0}, None
-                size = int(kernel32.GlobalSize(handle) or 0)
-                # Hashing is one-way and the buffer is released immediately; text
-                # above the cap is characterised by size only, never read.
-                digest = hashlib.sha256(f"text:{size}".encode()).hexdigest()[:16]
-                length = 0
-                if 0 < size <= CLIPBOARD_HASH_BYTES:
-                    pointer = kernel32.GlobalLock(handle)
-                    if pointer:
-                        try:
-                            raw = ctypes.wstring_at(pointer, size // 2).split(chr(0), 1)[0]
-                            digest = hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()[:16]
-                            length = len(raw)
-                            del raw
-                        finally:
-                            kernel32.GlobalUnlock(handle)
-                return {"kind": "text", "hash": digest, "length": length}, None
-            if cf_dib in formats or cf_bitmap in formats:
-                handle = user32.GetClipboardData(cf_dib if cf_dib in formats else cf_bitmap)
-                size = int(kernel32.GlobalSize(handle) or 0) if handle else 0
-                return {"kind": "image", "hash": hashlib.sha256(f"image:{size}".encode()).hexdigest()[:16], "length": size}, None
-            if cf_hdrop in formats:
-                return {"kind": "files", "hash": None, "length": len(formats)}, None
-            return {"kind": "other", "hash": None, "length": len(formats)}, None
-        finally:
-            user32.CloseClipboard()
+        The read itself lives in :mod:`.clipboard_reader` and runs away from this
+        process: a wrong handle there is a native heap corruption no Python
+        handler can catch, so it must not be this thread's fault to take.
+        """
+        return clipboard_reader().read()
+
+
+def clipboard_reader() -> ClipboardReader:
+    """The one clipboard reader this process has, so a poll never respawns it."""
+    global _CLIPBOARD_READER
+    with _CLIPBOARD_READER_LOCK:
+        if _CLIPBOARD_READER is None:
+            _CLIPBOARD_READER = ClipboardReader()
+        return _CLIPBOARD_READER
 
 
 def default_desktop_provider() -> DesktopProvider:
