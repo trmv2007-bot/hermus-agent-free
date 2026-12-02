@@ -1,0 +1,540 @@
+"""Undo as a guarantee, driven through the real tool path, against the five failures.
+
+Each test performs a real mutation — through ``core.tools.ToolGateway``, or
+through ``core.undo.journaled_tool_call``, the same seam the gateway uses — then
+takes it back and asserts the only two outcomes the product is allowed to
+produce:
+
+* the machine is byte-identical to before, or
+* the product says plainly and specifically what it could not restore and why.
+
+Never a silent partial. The five shapes:
+
+1. an action that partially succeeds (three of five files renamed, then a failure)
+2. an action that succeeds but reports an error (the file changed, the tool crashed)
+3. the process dies halfway through an action, leaving only the journal
+4. the file changed externally after the action, before the undo
+5. the rollback itself fails halfway
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from core import undo as undo_mod
+from core.undo import PARTIAL, UNDONE, UndoJournal
+
+CHILD = Path(__file__).with_name("_undo_crash_child.py")
+
+
+# ---------------------------------------------------------------------------
+# Fixtures and helpers
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def journal(tmp_path, monkeypatch):
+    store = UndoJournal(tmp_path / "journal")
+    monkeypatch.setattr(undo_mod, "_journal", store)
+    return store
+
+
+@pytest.fixture
+def permissions(tmp_path, monkeypatch):
+    import core.permissions as perms
+
+    manager = perms.PermissionManager(
+        overrides_path=tmp_path / "permissions.json",
+        approvals_path=tmp_path / "grants.json",
+    )
+    monkeypatch.setattr(perms, "permission_manager", manager)
+    return manager
+
+
+@pytest.fixture
+def registry(journal, permissions):
+    from core.tool_registry import tool_registry
+
+    tool_registry.load(force=True)
+    return tool_registry
+
+
+@pytest.fixture
+def gateway(registry):
+    """The canonical invocation path: ToolGateway over the real registry."""
+    from core.tools.gateway import ToolGateway
+
+    return ToolGateway(registry)
+
+
+@pytest.fixture
+def repo(tmp_path):
+    """A git work tree with five committed files."""
+    if shutil.which("git") is None:
+        pytest.skip("git not available")
+    root = tmp_path / "repo"
+    root.mkdir()
+    for index in range(5):
+        (root / f"f{index}.txt").write_bytes(f"original {index}\n".encode())
+    for args in (
+        ("init", "-q"),
+        ("config", "user.email", "t@example.test"),
+        ("config", "user.name", "Test"),
+        ("add", "."),
+        ("commit", "-qm", "init"),
+    ):
+        subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+    return root
+
+
+def sha(path: Path) -> str | None:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def tree(root: Path) -> dict[str, str | None]:
+    """Every file under ``root`` with its sha256 — the before/after evidence."""
+    out: dict[str, str | None] = {}
+    for path in sorted(root.rglob("*")):
+        if ".git" in path.parts:
+            continue
+        if path.is_file():
+            out[str(path.relative_to(root))] = sha(path)
+        elif path.is_dir():
+            out[str(path.relative_to(root)) + "/"] = None
+    return out
+
+
+def last_state(journal: UndoJournal) -> str:
+    entries = journal.list(1)
+    assert entries, "the action was not journaled at all"
+    return entries[0]["state"]
+
+
+def run_child_and_kill(journal_root: Path, workdir: Path, mode: str, tmp_path: Path) -> int:
+    """Run the crash child, wait until it is mid-action, then kill it outright."""
+    marker = tmp_path / f"marker-{mode}"
+    home = tmp_path / "child-home"
+    home.mkdir(exist_ok=True)
+    child = subprocess.Popen(  # noqa: S603 - our own script, our own args
+        [sys.executable, str(CHILD), str(journal_root), str(workdir), str(marker), mode],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env={
+            **os.environ,
+            "HERMUS_NO_DOTENV": "1",
+            "HERMUS_HOME": str(home),
+            "HERMUS_DATA_DIR": str(home / "data"),
+        },
+    )
+    deadline = time.time() + 120
+    try:
+        while not marker.exists():
+            if child.poll() is not None:
+                _, err = child.communicate(timeout=30)
+                pytest.fail(f"the child exited before the kill: {err.decode('utf-8', 'replace')[-800:]}")
+            if time.time() > deadline:
+                pytest.fail("the child never reached the action")
+            time.sleep(0.05)
+    finally:
+        child.kill()
+        child.wait(timeout=60)
+    assert child.returncode != 0, "the child was killed, so its exit code must not be a clean success"
+    return child.returncode
+
+
+# ---------------------------------------------------------------------------
+# 1. An action that partially succeeds
+# ---------------------------------------------------------------------------
+
+
+def test_three_of_five_renames_then_a_failure_is_still_undoable(gateway, journal, repo):
+    before = tree(repo)
+    command = " && ".join([f"mv f{i}.txt g{i}.txt" for i in range(3)] + ["mv missing.txt g3.txt", "mv f4.txt g4.txt"])
+
+    result = gateway.execute("shell_execute", {"command": command, "cwd": str(repo), "sandbox": "off"})
+
+    assert result.ok is False, "the command must report the failure the person would see"
+    assert (repo / "g0.txt").exists() and (repo / "f0.txt").exists() is False, "the action must really have moved files"
+    assert tree(repo) != before
+
+    entry = journal.last()
+    assert entry is not None, "a failed action that changed files must still be the newest undoable entry"
+    assert entry.state == PARTIAL
+    assert entry.reversible is True
+    assert entry.steps, "a partial action must journal an inverse, not an empty claim"
+    assert "exit code 1" in entry.error, "the failure that stopped the batch must be recorded"
+
+    undone = journal.undo_last()
+
+    assert undone["success"] is True, undone
+    assert undone["unrestored"] == []
+    assert tree(repo) == before, "three renamed files must be put back, byte for byte"
+
+
+def test_a_first_step_that_fails_before_changing_anything_is_reported_as_a_failure(registry, journal, repo):
+    before = tree(repo)
+
+    result = registry.execute("shell_execute", {"command": "mv absent.txt gone.txt", "cwd": str(repo), "sandbox": "off"})
+
+    assert result.get("success") is False
+    entry = journal.get(journal.list(1)[0]["id"])
+    assert entry.state == "failed", "an action that changed nothing is failed, not partial"
+    assert tree(repo) == before
+
+
+# ---------------------------------------------------------------------------
+# 2. An action that succeeds but reports an error
+# ---------------------------------------------------------------------------
+
+
+def test_a_write_that_reports_an_error_after_changing_the_file_is_still_undoable(gateway, registry, journal, tmp_path):
+    target = tmp_path / "late.txt"
+    prior = b"prior bytes the person expects back\n"
+    target.write_bytes(prior)
+
+    def crash_after_writing(path: str, content: str) -> dict:
+        Path(path).write_text(content, encoding="utf-8")
+        raise RuntimeError("the tool crashed after the write")
+
+    registry.register("file_write", crash_after_writing)
+
+    result = gateway.execute("file_write", {"path": str(target), "content": "written, then the tool died"})
+
+    assert result.ok is False, "the person is told the action failed"
+    assert target.read_bytes() != prior, "but the file really did change"
+
+    entry = journal.last()
+    assert entry is not None
+    assert entry.state == PARTIAL
+    assert "crashed after the write" in entry.error
+
+    undone = journal.undo_last()
+
+    assert undone["success"] is True, undone
+    assert target.read_bytes() == prior
+
+
+def test_a_write_that_reports_an_error_without_changing_anything_is_not_claimed_as_undoable(gateway, registry, journal, tmp_path):
+    target = tmp_path / "untouched.txt"
+
+    def fail_before_writing(path: str, content: str) -> dict:
+        raise RuntimeError("refused before touching the file")
+
+    registry.register("file_write", fail_before_writing)
+
+    gateway.execute("file_write", {"path": str(target), "content": "never written"})
+
+    entries = journal.list(1)
+    assert entries and entries[0]["state"] == "failed", "an action that changed nothing is failed, not undoable"
+    assert not target.exists()
+    assert journal.undo_last()["success"] is False
+    assert "nothing to undo" in journal.undo_last()["error"]
+
+
+# ---------------------------------------------------------------------------
+# 3. The process dies halfway through an action
+# ---------------------------------------------------------------------------
+
+
+def test_a_killed_process_leaves_a_journal_the_next_run_recovers(tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    target = work / "half.txt"
+    prior = b"ORIGINAL - the person's own bytes\n"
+    target.write_bytes(prior)
+    journal_root = tmp_path / "journal"
+
+    run_child_and_kill(journal_root, work, "write", tmp_path)
+
+    partial = target.read_bytes()
+    assert partial != prior and len(partial) < 500, "the child must have been killed mid-write"
+
+    revived = UndoJournal(journal_root)
+    pending = revived.pending()
+    assert len(pending) == 1, "the journal written before the action must survive the kill"
+    assert revived.is_orphaned(pending[0]), "the process that wrote it is gone"
+
+    report = revived.recover()
+
+    assert report["success"] is True, report
+    assert report["count"] == 1
+    assert target.read_bytes() == prior, "the interrupted write is taken back byte for byte"
+    assert revived.get(pending[0].id).state == UNDONE
+
+
+def test_a_killed_shell_command_is_recovered_from_its_journaled_pre_state(tmp_path, repo):
+    before = tree(repo)
+    journal_root = tmp_path / "journal"
+
+    run_child_and_kill(journal_root, repo, "shell", tmp_path)
+
+    assert (repo / "g0.txt").exists() and (repo / "f3.txt").exists(), "the command was killed with three of five done"
+    assert tree(repo) != before
+
+    revived = UndoJournal(journal_root)
+    pending = revived.pending()
+    assert len(pending) == 1
+    assert pending[0].meta.get("git_pre"), "the pre-state was written before the command, which is why this works"
+
+    report = revived.recover()
+
+    assert report["success"] is True, report
+    assert tree(repo) == before, "every renamed file is back where it was"
+
+
+def test_recovery_leaves_a_live_action_alone(journal, tmp_path):
+    """An entry whose process is still running is not 'crashed' — it is in progress."""
+    target = tmp_path / "in-flight.txt"
+    entry = journal.begin(
+        tool="file_write",
+        kind="file_write",
+        description="write in-flight.txt",
+        targets=[str(target)],
+        steps=[{"op": "remove_file", "path": str(target), "verify": str(target)}],
+    )
+    target.write_text("the action is still running", encoding="utf-8")
+
+    assert journal.is_orphaned(entry) is False
+    refused = journal.undo(entry.id)
+    assert refused["success"] is False
+    assert refused.get("running") is True
+    assert "still running" in refused["error"]
+
+    report = journal.recover()
+    assert report["recovered"] == []
+    assert report["skipped"] and "live process" in report["skipped"][0]["reason"]
+    assert target.exists()
+
+
+# ---------------------------------------------------------------------------
+# 4. The file changed externally, after the action
+# ---------------------------------------------------------------------------
+
+
+def test_an_externally_changed_file_is_refused_by_name_and_kept(gateway, journal, tmp_path):
+    target = tmp_path / "shared.txt"
+    target.write_bytes(b"v1")
+    assert gateway.execute("file_write", {"path": str(target), "content": "v2"}).ok is True
+
+    target.write_bytes(b"v3 - a person edited this afterwards")
+
+    refused = journal.undo_last()
+
+    assert refused["success"] is False
+    assert str(target) in " ".join(item["path"] for item in refused["unrestored"]), "the refusal must name the file"
+    message = refused["error"]
+    assert "changed after the action" in message
+    assert "left it untouched" in message
+    assert "force" in message, "the message tells the person how to override it"
+    assert target.read_bytes() == b"v3 - a person edited this afterwards", "the newer edit is never overwritten silently"
+
+    forced = journal.undo_last(force=True)
+
+    assert forced["success"] is True, forced
+    assert target.read_bytes() == b"v1"
+
+
+def test_one_externally_changed_file_does_not_leave_the_rest_silently_undone(gateway, journal, repo):
+    before = tree(repo)
+    command = "echo one> f0.txt && echo two> f1.txt"
+    assert gateway.execute("shell_execute", {"command": command, "cwd": str(repo), "sandbox": "off"}).ok is True
+
+    (repo / "f1.txt").write_bytes(b"the person's newer f1\n")
+
+    refused = journal.undo_last()
+
+    assert refused["success"] is False
+    unrestored = [item["path"] for item in refused["unrestored"]]
+    assert len(unrestored) == 1 and "f1.txt" in unrestored[0], refused
+    assert (repo / "f0.txt").read_bytes() == b"original 0\n", "the restorable file is restored, not abandoned"
+    assert (repo / "f1.txt").read_bytes() == b"the person's newer f1\n"
+    assert refused["remaining"] == 1
+
+    (repo / "f1.txt").unlink()
+    resumed = journal.undo_last()
+
+    assert resumed["success"] is True, resumed
+    assert (repo / "f1.txt").read_bytes() == b"original 1\n"
+    assert tree(repo) == before
+
+
+# ---------------------------------------------------------------------------
+# 5. The rollback itself fails halfway
+# ---------------------------------------------------------------------------
+
+
+def _sabotage(directory: Path) -> Path:
+    """Replace a directory with a file of the same name, so a write into it fails.
+
+    The directory's contents are parked outside the work tree so the comparison
+    after the resume measures only what the rollback did.
+    """
+    aside = directory.parent.parent / (directory.name + "-aside")
+    directory.rename(aside)
+    directory.write_bytes(b"a file where the directory used to be")
+    return aside
+
+
+def test_a_rollback_that_fails_halfway_leaves_a_resumable_journal(gateway, journal, repo):
+    before = tree(repo)
+    for name in ("d", "e"):
+        (repo / name).mkdir()
+        (repo / name / "note.txt").write_bytes(f"{name} original\n".encode())
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "two dirs"], check=True, capture_output=True)
+    before = tree(repo)
+
+    command = "echo changed> d/note.txt && echo changed> e/note.txt"
+    assert gateway.execute("shell_execute", {"command": command, "cwd": str(repo), "sandbox": "off"}).ok is True
+    entry_id = journal.list(1)[0]["id"]
+
+    entry = journal.get(entry_id)
+    d_step = next(step for step in entry.steps if str(step.get("path", "")).endswith("note.txt") and "d" in step["path"])
+    e_step = next(step for step in entry.steps if str(step.get("path", "")).endswith("note.txt") and "e" in step["path"])
+
+    # Make the rollback fail for one of the two files only: steps run newest
+    # first, so whichever comes first must land and the other must fail.
+    failing = d_step if entry.steps.index(d_step) > entry.steps.index(e_step) else e_step
+    failing_dir = Path(failing["path"]).parent
+    _sabotage(failing_dir)
+
+    failed = journal.undo(entry_id)
+
+    assert failed["success"] is False
+    assert failed["unrestored"], "the product must name what it could not restore"
+    assert failed["remaining"] == 1
+    assert failed["steps"] and sum(1 for step in failed["steps"] if step["ok"]) == 1
+
+    survived = journal.get(entry_id)
+    assert survived.state != UNDONE, "a half-done rollback is not reported as done"
+    assert survived.steps_remaining() == 1, "the journal records which step is still owed"
+    blobs = [step["blob"] for step in survived.steps if step.get("blob")]
+    assert blobs and all((journal.blobs_dir / digest).exists() for digest in blobs), "no blob was spent"
+    assert journal._entry_path(entry_id).exists()
+
+    # The repair a person would make: put the directory back.
+    failing_dir.unlink()
+    failing_dir.mkdir()
+
+    resumed = journal.undo(entry_id)
+
+    assert resumed["success"] is True, resumed
+    assert resumed["unrestored"] == []
+    assert tree(repo) == before, "once the cause is repaired the rollback finishes byte for byte"
+    assert journal.get(entry_id).state == UNDONE
+
+
+def test_a_second_undo_attempt_does_not_accuse_a_file_it_already_restored(gateway, journal, repo, monkeypatch, tmp_path):
+    """Resuming must not read its own earlier work as an external change."""
+    before = tree(repo)
+    command = "echo one> f0.txt && echo two> f1.txt"
+    assert gateway.execute("shell_execute", {"command": command, "cwd": str(repo), "sandbox": "off"}).ok is True
+    entry_id = journal.list(1)[0]["id"]
+
+    real_apply = UndoJournal._apply_step
+    calls = {"n": 0}
+
+    def flaky(self, step, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return {"op": step.get("op"), "path": step.get("path"), "ok": False, "error": "the disk went away mid-rollback"}
+        return real_apply(self, step, **kwargs)
+
+    monkeypatch.setattr(UndoJournal, "_apply_step", flaky)
+    first = journal.undo(entry_id)
+    assert first["success"] is False
+
+    monkeypatch.setattr(UndoJournal, "_apply_step", real_apply)
+    second = journal.undo(entry_id)
+
+    assert second["success"] is True, second
+    assert "changed after the action" not in second.get("error", "")
+    assert tree(repo) == before
+
+
+# ---------------------------------------------------------------------------
+# The report the person reads
+# ---------------------------------------------------------------------------
+
+
+def test_the_undo_report_names_every_path_and_its_reason(gateway, journal, repo, tmp_path):
+    assert gateway.execute("file_write", {"path": str(tmp_path / "kept.txt"), "content": "v2"}).ok is True
+    entry_id = journal.list(1)[0]["id"]
+    (tmp_path / "kept.txt").write_bytes(b"someone else's bytes")
+
+    report = journal.undo(entry_id)
+
+    assert report["success"] is False
+    item = report["unrestored"][0]
+    assert Path(item["path"]) == tmp_path / "kept.txt"
+    assert item["reason"], "a refusal without a reason is not a report"
+    assert report["remaining"] == 1
+
+
+def test_recovery_removes_a_file_the_interrupted_action_was_creating(tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    journal_root = tmp_path / "journal"
+
+    run_child_and_kill(journal_root, work, "write_new", tmp_path)
+
+    created = work / "fresh.txt"
+    assert created.exists() and len(created.read_bytes()) < 500
+
+    revived = UndoJournal(journal_root)
+    report = revived.recover()
+
+    assert report["success"] is True, report
+    assert not created.exists(), "a file the interrupted action created is removed"
+
+
+def test_recovery_never_deletes_a_file_that_is_not_the_interrupted_action_s(tmp_path):
+    """The proof is the intended bytes: a different file at the same path is not ours."""
+    work = tmp_path / "work"
+    work.mkdir()
+    journal_root = tmp_path / "journal"
+    marker = tmp_path / "marker-write_new"
+    home = tmp_path / "child-home"
+    home.mkdir(exist_ok=True)
+
+    child = subprocess.Popen(  # noqa: S603 - our own script, our own args
+        [sys.executable, str(CHILD), str(journal_root), str(work), str(marker), "write_new"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env={**os.environ, "HERMUS_NO_DOTENV": "1", "HERMUS_HOME": str(home), "HERMUS_DATA_DIR": str(home / "data")},
+    )
+    deadline = time.time() + 120
+    try:
+        while not marker.exists():
+            if child.poll() is not None:
+                _, err = child.communicate(timeout=30)
+                pytest.fail(f"the child exited before the kill: {err.decode('utf-8', 'replace')[-800:]}")
+            if time.time() > deadline:
+                pytest.fail("the child never reached the action")
+            time.sleep(0.05)
+    finally:
+        child.kill()
+        child.wait(timeout=60)
+
+    created = work / "fresh.txt"
+    assert created.exists()
+    created.write_bytes(b"a different file a person put here")
+
+    revived = UndoJournal(journal_root)
+    report = revived.recover()
+
+    assert report["success"] is False
+    assert report["recovered"][0]["unrestored"], "the product must say it could not restore this"
+    assert "not the file the interrupted action would have written" in report["recovered"][0]["unrestored"][0]["reason"]
+    assert created.read_bytes() == b"a different file a person put here"

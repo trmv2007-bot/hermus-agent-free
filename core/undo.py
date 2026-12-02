@@ -29,6 +29,33 @@ for each:
   every touched path restored from journaled bytes and HEAD
 * settings and policy changes — the prior value of the changed key
 * computer control — declared not reversible before the pointer moves
+
+The five ways an undo can fail, and what this module does about each
+-------------------------------------------------------------------
+
+An entry is written *before* the action, so the inverse exists even when the
+action does not finish. That single ordering is what the rest follows from:
+
+1. **Partial success.** A multi-step action (a shell command whose third `mv`
+   fails) changes some paths and then errors. The pre-state was captured, so the
+   inverse is built anyway and the entry is sealed ``partial``: undoable, with
+   the failure recorded. It is never ``failed`` with no steps.
+2. **Succeeds, then reports an error.** The tool crashed after the write. The
+   live state is compared against the journaled prior bytes: the effect happened,
+   so the entry is ``partial`` and undo restores the prior bytes.
+3. **The process dies mid-action.** The pre-written entry survives, owned by a
+   pid and process token that are gone. :meth:`UndoJournal.recover` finds such
+   entries on the next run and undoes them; ``undo_last`` also treats one as the
+   newest undoable action.
+4. **The file changed under us.** *Policy: refuse, and say which file and why.*
+   Undo never overwrites a newer edit by the person. The refusal names the path,
+   what it was and what it is now, and that the current content was left alone;
+   ``force=True`` is the explicit override, and nothing else clears it.
+5. **The rollback itself fails halfway.** Each applied step is marked done and
+   the entry is rewritten after every step, so a failed undo leaves a resumable
+   entry rather than a spent one: the next call skips what already landed,
+   retries what did not, and retries are no-ops for steps already restored. The
+   result lists every path that could not be put back.
 """
 
 from __future__ import annotations
@@ -37,6 +64,7 @@ import hashlib
 import json
 import os
 import secrets
+import socket
 import subprocess
 import threading
 import time
@@ -52,10 +80,15 @@ MAX_GIT_PATHS = 2000
 
 PENDING = "pending"
 APPLIED = "applied"
+PARTIAL = "partial"
 NOT_REVERSIBLE = "not_reversible"
 FAILED = "failed"
 UNDONE = "undone"
 ABORTED = "aborted"
+
+# The states a "take it back" can start from: sealed (applied), applied with a
+# recorded failure (partial), or a crashed action's unsealed entry (pending).
+UNDOABLE_STATES = (APPLIED, PARTIAL)
 
 FILE_WRITE_TOOLS = frozenset({"file_write", "write_file", "create_file", "overwrite_file"})
 FILE_APPEND_TOOLS = frozenset({"append_file", "file_append"})
@@ -76,6 +109,67 @@ def _now() -> str:
 
 def _new_id() -> str:
     return f"undo_{int(time.time() * 1000)}_{os.getpid():d}_{secrets.token_hex(2)}"
+
+
+# The process that wrote an entry, so a later process can tell a crashed
+# action's unsealed entry from one another live process is still executing.
+# The token separates this process from an earlier one that reused its pid.
+_PROCESS_TOKEN = secrets.token_hex(8)
+_HOSTNAME = socket.gethostname()
+
+
+def _owner() -> dict[str, Any]:
+    return {"pid": os.getpid(), "token": _PROCESS_TOKEN, "host": _HOSTNAME}
+
+
+def _pid_alive(pid: int) -> bool:
+    """Whether ``pid`` is a running process, without ever signalling or killing it."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        handle = kernel32.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return kernel32.GetLastError() == 5  # access denied means it exists
+        try:
+            # A terminated process keeps its object alive while any handle is
+            # open, so a successful OpenProcess is not proof of life: the exit
+            # code is. STILL_ACTIVE (259) means it is running.
+            code = ctypes.c_ulong(0)
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return True
+            return code.value == 259
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _owner_status(owner: dict[str, Any] | None) -> str:
+    """``live``, ``gone``, or ``unknown`` for the process that wrote an entry."""
+    if not owner:
+        return "unknown"
+    host = str(owner.get("host") or "")
+    if host and host != _HOSTNAME:
+        return "unknown"
+    try:
+        pid = int(owner.get("pid") or 0)
+    except (TypeError, ValueError):
+        return "unknown"
+    if pid == os.getpid():
+        return "live" if owner.get("token") == _PROCESS_TOKEN else "gone"
+    return "live" if _pid_alive(pid) else "gone"
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -149,8 +243,12 @@ class UndoEntry:
             "state": self.state,
             "undone_at": self.undone_at,
             "step_count": len(self.steps),
+            "steps_done": sum(1 for step in self.steps if step.get("done")),
             "error": self.error,
         }
+
+    def steps_remaining(self) -> int:
+        return sum(1 for step in self.steps if not step.get("done"))
 
 
 def _path_arg(args: dict[str, Any], keys: tuple[str, ...] = _PATH_KEYS) -> str | None:
@@ -171,6 +269,50 @@ def _missing_ancestors(path: Path) -> list[Path]:
             break
         current = current.parent
     return list(reversed(missing))
+
+
+def _appeared_since(path: Path, since_iso: str) -> bool:
+    """Whether ``path`` was written at or after the journaled action began.
+
+    Used only for an action that died before it could record what it left: a
+    file git reports as new *and* whose timestamp is inside the action's window
+    is the action's own file. Anything older is left alone.
+    """
+    if not since_iso:
+        return False
+    try:
+        written = Path(path).stat().st_mtime
+        since = datetime.fromisoformat(since_iso).timestamp()
+    except (OSError, TypeError, ValueError):
+        return False
+    return written >= since - 2.0  # filesystems with coarse timestamps round to 2s
+
+
+def _step_path(step: dict[str, Any]) -> str | None:
+    value = step.get("path") or step.get("src")
+    return str(value) if value else None
+
+
+def _changed_since(action: str, path: Path, expected: dict[str, Any] | None, live: dict[str, Any]) -> str:
+    """The refusal a person can act on: which file, what changed, what to do."""
+    prior = (expected or {}).get("sha256")
+    now = live.get("sha256")
+    when = ""
+    size = ""
+    try:
+        stat = path.stat()
+        when = datetime.fromtimestamp(stat.st_mtime, timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ")
+        size = f"{stat.st_size} bytes"
+    except OSError:
+        pass
+    was = f"sha256 {prior[:12]}" if prior else ("absent" if not (expected or {}).get("exists", True) else "unreadable")
+    is_now = f"sha256 {now[:12]}" if now else ("a directory" if live.get("dir") else "absent")
+    current = f"{size}, written {when}" if size and when else size or when or "unknown content"
+    return (
+        f"{path} changed after the {action}, so undo left it untouched"
+        f" ({current}; {is_now}, was {was}). The action's own bytes are still in the journal. "
+        f"Move the newer file aside, or rerun undo with force=true to overwrite it."
+    )
 
 
 class UndoJournal:
@@ -246,6 +388,8 @@ class UndoJournal:
         """
         steps = [dict(step) for step in steps]
         claimable = bool(reversible) and (bool(steps) or deferred_steps)
+        meta = dict(meta or {})
+        meta.setdefault("owner", _owner())
         entry = UndoEntry(
             id=_new_id(),
             created_at=_now(),
@@ -256,18 +400,33 @@ class UndoJournal:
             steps=steps,
             reversible=claimable,
             reason="" if claimable else (reason or "no known inverse"),
-            meta=dict(meta or {}),
+            meta=meta,
         )
         with self._lock:
             self._write(entry)
         return entry
 
-    def finalize(self, entry: UndoEntry, *, ok: bool = True, note: str = "", steps: list[dict] | None = None) -> UndoEntry:
-        """Seal an entry after the action: record the state it left behind."""
+    def finalize(
+        self,
+        entry: UndoEntry,
+        *,
+        ok: bool = True,
+        note: str = "",
+        steps: list[dict] | None = None,
+        effect: bool | None = None,
+    ) -> UndoEntry:
+        """Seal an entry after the action: record the state it left behind.
+
+        ``effect`` is what the journal observed on disk — ``True`` when the
+        action changed something, ``False`` when it changed nothing, ``None``
+        when that cannot be told. A failed action that still changed paths is
+        sealed ``partial`` (undoable, failure recorded), never ``failed``, so a
+        half-applied batch can always be taken back.
+        """
         with self._lock:
             if steps is not None:
                 entry.steps = [dict(step) for step in steps]
-            if not ok:
+            if not ok and effect is False:
                 entry.state = FAILED
                 entry.error = note or entry.error or "action failed"
             elif entry.reversible:
@@ -275,13 +434,15 @@ class UndoJournal:
                     verify = step.get("verify")
                     if verify:
                         step["expected"] = live_state(verify)
-                entry.state = APPLIED
+                entry.state = APPLIED if ok else PARTIAL
+                if note:
+                    entry.error = note
             else:
                 entry.state = NOT_REVERSIBLE
                 if not entry.reason:
                     entry.reason = note or "no known inverse"
-            if note and ok:
-                entry.error = note
+                if note:
+                    entry.error = note
             self._write(entry)
             self.prune()
         return entry
@@ -305,6 +466,42 @@ class UndoJournal:
             raise KeyError(f"no undo entry {entry_id}")
         return UndoEntry.from_dict(json.loads(path.read_text(encoding="utf-8")))
 
+    def observed_effect(self, entry: UndoEntry) -> bool | None:
+        """Whether the journaled action left a trace on disk: True, False, unknown.
+
+        This is what tells a failure apart from a no-op: a tool that reports an
+        error after writing is still undoable, and one that changed nothing has
+        nothing to take back.
+        """
+        known = False
+        for step in entry.steps:
+            op = str(step.get("op") or "")
+            path = _step_path(step)
+            if op == "restore_file" and path:
+                known = True
+                try:
+                    prior = sha256_bytes(self.get_blob(step["blob"]))
+                except (OSError, ValueError, KeyError):
+                    return True
+                if file_sha256(path) != prior:
+                    return True
+            elif op in ("remove_file", "remove_dir") and path:
+                known = True
+                target = Path(path)
+                if target.exists():
+                    if op == "remove_file":
+                        return True
+                    try:
+                        if any(target.iterdir()):
+                            return True
+                    except OSError:
+                        return True
+            elif op == "move" and step.get("src"):
+                known = True
+                if not Path(step["src"]).exists():
+                    return True
+        return False if known else None
+
     def _load_all(self) -> list[UndoEntry]:
         entries: list[UndoEntry] = []
         for path in self.entries_dir.glob("*.json"):
@@ -316,10 +513,66 @@ class UndoJournal:
         return entries
 
     def last(self) -> UndoEntry | None:
+        """The newest entry a "take it back" can act on.
+
+        That includes an entry whose action crashed before it was sealed: the
+        journal was written first, which is the whole point, so a restart can
+        still take that action back.
+        """
+        orphaned: UndoEntry | None = None
+        refusal: UndoEntry | None = None
         for entry in self._load_all():
-            if entry.state in (APPLIED, NOT_REVERSIBLE):
+            if entry.state in UNDOABLE_STATES:
                 return entry
-        return None
+            if entry.state == PENDING and orphaned is None and self.is_orphaned(entry):
+                orphaned = entry
+            elif entry.state == NOT_REVERSIBLE and refusal is None:
+                refusal = entry
+        return orphaned or refusal
+
+    def pending(self) -> list[UndoEntry]:
+        """Entries whose action was journaled but never sealed by its process."""
+        return [entry for entry in self._load_all() if entry.state == PENDING]
+
+    def is_orphaned(self, entry: UndoEntry) -> bool:
+        """True when the process that wrote this entry is no longer running."""
+        if entry.state != PENDING:
+            return False
+        return _owner_status(entry.meta.get("owner")) == "gone"
+
+    def recover(self, *, force: bool = False) -> dict[str, Any]:
+        """Undo every action a dead process left journaled, newest first.
+
+        This is the restart path: an action that was interrupted by a crash is
+        taken back from the journal alone, with no memory of the process that
+        performed it. Entries written by a live process are left alone.
+        """
+        recovered: list[dict[str, Any]] = []
+        skipped: list[dict[str, Any]] = []
+        for entry in self._load_all():
+            if entry.state != PENDING:
+                continue
+            status = _owner_status(entry.meta.get("owner"))
+            if status != "gone":
+                skipped.append({"id": entry.id, "reason": f"still owned by a live process ({status})"})
+                continue
+            result = self._undo_entry(entry, force=force, recovered=True)
+            recovered.append(
+                {
+                    "id": entry.id,
+                    "tool": entry.tool,
+                    "description": entry.description,
+                    "success": bool(result.get("success")),
+                    "error": result.get("error", ""),
+                    "unrestored": result.get("unrestored", []),
+                }
+            )
+        return {
+            "success": all(item["success"] for item in recovered) if recovered else True,
+            "recovered": recovered,
+            "count": len(recovered),
+            "skipped": skipped,
+        }
 
     # -- undo -----------------------------------------------------------
     def undo(self, entry_id: str, *, force: bool = False) -> dict[str, Any]:
@@ -335,7 +588,33 @@ class UndoJournal:
             return {"success": False, "error": "nothing to undo"}
         return self._undo_entry(entry, force=force)
 
-    def _undo_entry(self, entry: UndoEntry, *, force: bool) -> dict[str, Any]:
+    def _rebuild_steps(self, entry: UndoEntry) -> None:
+        """Rebuild the inverse of a command that died before it could record one.
+
+        A shell command's inverse is normally computed when it returns, because
+        only then is it known which paths the command touched. If the process died
+        first, the *pre-state* written before the command is still in the journal,
+        so the inverse is computed from it now — which is exactly why the pre-state
+        was written before the command ran.
+        """
+        pre = entry.meta.get("git_pre")
+        if not pre:
+            return
+        steps, unknown = build_shell_inverse(self, pre, Path(entry.meta.get("cwd") or Path.cwd()))
+        with self._lock:
+            if unknown:
+                entry.reversible = False
+                entry.reason = "the interrupted command's pre-state could not be rebuilt for: " + ", ".join(unknown[:10])
+                entry.error = entry.reason
+            else:
+                entry.steps = steps
+                entry.reversible = bool(steps) or entry.reversible
+                if not steps:
+                    entry.state = FAILED
+                    entry.error = "the interrupted command left no change behind"
+            self._write(entry)
+
+    def _undo_entry(self, entry: UndoEntry, *, force: bool, recovered: bool = False) -> dict[str, Any]:
         if not entry.reversible:
             return {
                 "success": False,
@@ -345,12 +624,44 @@ class UndoJournal:
             }
         if entry.state == UNDONE:
             return {"success": False, "error": f"{entry.id} is already undone", "id": entry.id}
-        results = []
+        if entry.state == PENDING and not entry.steps:
+            self._rebuild_steps(entry)
+        if entry.state == PENDING and not recovered and not self.is_orphaned(entry):
+            return {
+                "success": False,
+                "error": (
+                    f"{entry.id} is still running in process {entry.meta.get('owner', {}).get('pid')}; "
+                    "undo it after that process has finished, or recover it on the next start"
+                ),
+                "id": entry.id,
+                "running": True,
+            }
+        results: list[dict[str, Any]] = []
         for step in reversed(entry.steps):
-            results.append(self._apply_step(step, force=force))
+            if step.get("done"):
+                results.append({"op": str(step.get("op") or ""), "path": _step_path(step), "ok": True, "already_undone": True})
+                continue
+            outcome = self._apply_step(step, force=force, unsealed=entry.state == PENDING, since=entry.created_at)
+            if outcome.get("ok"):
+                step["done"] = True
+            results.append(outcome)
+            with self._lock:
+                # Persist progress per step: a crash during the rollback leaves a
+                # resumable entry, not a spent one.
+                entry.error = (
+                    ""
+                    if all(item["ok"] for item in results)
+                    else "; ".join(item.get("error") or "" for item in results if not item.get("ok"))
+                )
+                self._write(entry)
         ok = all(item["ok"] for item in results)
+        unrestored = [
+            {"path": _step_path(item) or "", "op": item.get("op", ""), "reason": item.get("error", "")}
+            for item in results
+            if not item.get("ok")
+        ]
         with self._lock:
-            entry.state = UNDONE if ok else APPLIED
+            entry.state = UNDONE if ok else (PARTIAL if entry.state == PENDING else entry.state)
             entry.undone_at = _now() if ok else ""
             entry.error = "" if ok else "; ".join(item["error"] for item in results if item.get("error"))
             self._write(entry)
@@ -358,12 +669,15 @@ class UndoJournal:
             "success": ok,
             "id": entry.id,
             "description": entry.description,
+            "state": entry.state,
             "steps": results,
+            "unrestored": unrestored,
+            "remaining": entry.steps_remaining(),
             "nothing_to_do": not entry.steps,
             "error": "" if ok else entry.error,
         }
 
-    def _apply_step(self, step: dict[str, Any], *, force: bool) -> dict[str, Any]:
+    def _apply_step(self, step: dict[str, Any], *, force: bool, unsealed: bool = False, since: str = "") -> dict[str, Any]:
         op = str(step.get("op") or "")
         handler = {
             "restore_file": self._step_restore_file,
@@ -376,21 +690,23 @@ class UndoJournal:
         if handler is None:
             return {"op": op, "ok": False, "error": f"unknown undo step '{op}'"}
         try:
-            return handler(step, force=force)
+            return handler(step, force=force, unsealed=unsealed, since=since)
         except Exception as exc:  # noqa: BLE001 - one step's failure never aborts the rest
             return {"op": op, "path": step.get("path") or step.get("src"), "ok": False, "error": str(exc)}
 
-    def _step_restore_file(self, step: dict[str, Any], *, force: bool) -> dict[str, Any]:
+    def _step_restore_file(self, step: dict[str, Any], *, force: bool, unsealed: bool = False, since: str = "") -> dict[str, Any]:
         path = Path(step["path"])
-        expected = step.get("expected")
-        if path.exists() and not _matches(path, expected) and not force:
+        data = self.get_blob(step["blob"])
+        digest = sha256_bytes(data)
+        if path.exists() and file_sha256(path) == digest:
+            return {"op": "restore_file", "path": str(path), "ok": True, "already_restored": True, "sha256": digest}
+        if path.exists() and not _matches(path, step.get("expected")) and not force:
             return {
                 "op": "restore_file",
                 "path": str(path),
                 "ok": False,
-                "error": f"{path} changed after the action (sha256 mismatch); rerun with force to restore anyway",
+                "error": _changed_since("action", path, step.get("expected"), live_state(path)),
             }
-        data = self.get_blob(step["blob"])
         missing = _missing_ancestors(path)
         for directory in missing:
             directory.mkdir(exist_ok=True)
@@ -403,25 +719,61 @@ class UndoJournal:
                 os.chmod(path, int(mode))
             except OSError:
                 pass
-        return {"op": "restore_file", "path": str(path), "ok": True, "sha256": sha256_bytes(data), "created_dirs": len(missing)}
+        if file_sha256(path) != digest:
+            return {
+                "op": "restore_file",
+                "path": str(path),
+                "ok": False,
+                "error": f"{path} did not match the journaled bytes after the write (sha256 {file_sha256(path) or 'unreadable'} != {digest}); the path may be locked or a filter is rewriting it",
+            }
+        return {"op": "restore_file", "path": str(path), "ok": True, "sha256": digest, "created_dirs": len(missing)}
 
-    def _step_remove_file(self, step: dict[str, Any], *, force: bool) -> dict[str, Any]:
+    def _step_remove_file(self, step: dict[str, Any], *, force: bool, unsealed: bool = False, since: str = "") -> dict[str, Any]:
         path = Path(step["path"])
         if not path.exists():
             return {"op": "remove_file", "path": str(path), "ok": True, "note": "already absent"}
         if path.is_dir():
             return {"op": "remove_file", "path": str(path), "ok": False, "error": "path is a directory"}
-        if not _matches(path, step.get("expected")) and not force:
+        expected = step.get("expected")
+        if unsealed and not expected:
+            # The action died before it could seal what it left here, so verify
+            # the bytes against what the call said it would write. A file this
+            # action did not write is never deleted.
+            candidates = list(step.get("expected_after") or [])
+            live = file_sha256(path)
+            if candidates:
+                if live not in candidates and not _partial_write_proof(step, path):
+                    return {
+                        "op": "remove_file",
+                        "path": str(path),
+                        "ok": False,
+                        "error": (
+                            f"{path} exists, but it is not the file the interrupted action would have written"
+                            f" (sha256 {str(live)[:12]}, expected one of {[c[:12] for c in candidates]}). "
+                            f"Undo left it alone; remove it by hand, or rerun undo with force=true."
+                        ),
+                    }
+            elif not _appeared_since(path, since):
+                return {
+                    "op": "remove_file",
+                    "path": str(path),
+                    "ok": False,
+                    "error": (
+                        f"{path} exists and predates the interrupted command, so undo cannot tell whether the command"
+                        " wrote it. It was left alone; remove it by hand, or rerun undo with force=true."
+                    ),
+                }
+        elif not _matches(path, expected) and not force:
             return {
                 "op": "remove_file",
                 "path": str(path),
                 "ok": False,
-                "error": f"{path} changed after the action (sha256 mismatch); rerun with force to remove it anyway",
+                "error": _changed_since("action", path, expected, live_state(path)),
             }
         path.unlink()
         return {"op": "remove_file", "path": str(path), "ok": True}
 
-    def _step_create_dir(self, step: dict[str, Any], *, force: bool) -> dict[str, Any]:
+    def _step_create_dir(self, step: dict[str, Any], *, force: bool, unsealed: bool = False, since: str = "") -> dict[str, Any]:
         path = Path(step["path"])
         if path.is_dir():
             return {"op": "create_dir", "path": str(path), "ok": True, "note": "already present"}
@@ -430,7 +782,7 @@ class UndoJournal:
         path.mkdir(parents=True)
         return {"op": "create_dir", "path": str(path), "ok": True}
 
-    def _step_remove_dir(self, step: dict[str, Any], *, force: bool) -> dict[str, Any]:
+    def _step_remove_dir(self, step: dict[str, Any], *, force: bool, unsealed: bool = False, since: str = "") -> dict[str, Any]:
         path = Path(step["path"])
         if not path.exists():
             return {"op": "remove_dir", "path": str(path), "ok": True, "note": "already absent"}
@@ -446,7 +798,7 @@ class UndoJournal:
         path.rmdir()
         return {"op": "remove_dir", "path": str(path), "ok": True}
 
-    def _step_move(self, step: dict[str, Any], *, force: bool) -> dict[str, Any]:
+    def _step_move(self, step: dict[str, Any], *, force: bool, unsealed: bool = False, since: str = "") -> dict[str, Any]:
         source = Path(step["src"])
         dest = Path(step["dst"])
         if not source.exists():
@@ -457,7 +809,7 @@ class UndoJournal:
                 "src": str(source),
                 "dst": str(dest),
                 "ok": False,
-                "error": "neither the moved file nor its original path exists",
+                "error": f"neither {source} nor {dest} exists, so the moved file cannot be put back",
             }
         if not _matches(source, step.get("expected")) and not force:
             return {
@@ -465,7 +817,7 @@ class UndoJournal:
                 "src": str(source),
                 "dst": str(dest),
                 "ok": False,
-                "error": f"{source} changed after the move (sha256 mismatch); rerun with force to move it back anyway",
+                "error": _changed_since("move", source, step.get("expected"), live_state(source)),
             }
         if dest.exists() and not force:
             return {
@@ -473,14 +825,17 @@ class UndoJournal:
                 "src": str(source),
                 "dst": str(dest),
                 "ok": False,
-                "error": f"{dest} exists again; refusing to overwrite it",
+                "error": (
+                    f"{dest} exists again, so undo left it untouched rather than overwrite it; "
+                    f"{source} is still in place. Move the newer file aside, or rerun undo with force=true."
+                ),
             }
         for directory in _missing_ancestors(dest):
             directory.mkdir(exist_ok=True)
         os.replace(source, dest)
         return {"op": "move", "src": str(source), "dst": str(dest), "ok": True}
 
-    def _step_set_setting(self, step: dict[str, Any], *, force: bool) -> dict[str, Any]:
+    def _step_set_setting(self, step: dict[str, Any], *, force: bool, unsealed: bool = False, since: str = "") -> dict[str, Any]:
         path = Path(step["path"])
         keys = list(step.get("keys") or [])
         if not keys:
@@ -623,6 +978,66 @@ def capture_path(journal: UndoJournal, path: Path | str) -> dict[str, Any]:
     except OSError as exc:
         return {"existed": True, "dir": False, "unreadable": str(exc)}
     return {"existed": True, "dir": False, "blob": journal.put_blob(data), "size": size, "mode": mode}
+
+
+def expected_after_bytes(tool: str, args: dict[str, Any], before: bytes | None) -> list[bytes]:
+    """What ``tool`` should leave at its path, computed from the call before it runs.
+
+    The journal knows the intended new bytes from the call's own arguments, so an
+    entry written before a crash can still tell, afterwards, whether the file at
+    its path is the one that action wrote. Text writes may translate a newline to
+    the platform's separator, so both variants are candidates.
+    """
+    newline = b"\n"
+    crlf = b"\r\n"
+    content = args.get("content")
+    if tool in FILE_WRITE_TOOLS:
+        raw = str(content if content is not None else "").encode("utf-8", "surrogateescape")
+        return sorted({raw, raw.replace(newline, crlf)})
+    if tool in FILE_APPEND_TOOLS:
+        raw = str(content if content is not None else "").encode("utf-8", "surrogateescape")
+        return [(before or b"") + raw]
+    if tool in FILE_EDIT_TOOLS:
+        old_text = str(args.get("old_text") or args.get("old_string") or args.get("find") or "")
+        new_text = str(args.get("new_text") or args.get("new_string") or args.get("replace") or "")
+        if before is None or not old_text:
+            return []
+        text = before.decode("utf-8", "surrogateescape")
+        index = text.find(old_text)
+        if index < 0:
+            return []
+        replaced = text[:index] + new_text + text[index + len(old_text) :]
+        raw = replaced.encode("utf-8", "surrogateescape")
+        return sorted({raw, raw.replace(newline, crlf)})
+    if tool in FILE_MOVE_TOOLS and before is not None:
+        return [before]
+    return []
+
+
+def expected_after_digests(tool: str, args: dict[str, Any], before: bytes | None) -> list[str]:
+    """sha256 candidates of the bytes ``tool`` should leave behind."""
+    return sorted({_sha256(candidate) for candidate in expected_after_bytes(tool, args, before)})
+
+
+def _partial_write_proof(step: dict[str, Any], path: Path) -> bool:
+    """Whether ``path`` holds an interrupted prefix of the bytes the action intended.
+
+    Only an action that died before it could record what it left needs this: a
+    partial write of a file the action was creating is the action's own file, and
+    it is provably ours when it starts with the intended bytes and is shorter
+    than them.
+    """
+    prefixes = [bytes.fromhex(value) for value in step.get("expected_prefixes") or []]
+    size = int(step.get("expected_size") or 0)
+    if not prefixes or size <= 0:
+        return False
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return False
+    if not data or len(data) >= size:
+        return False
+    return any(data[: len(prefix)] == prefix[: len(data)] for prefix in prefixes)
 
 
 # ---------------------------------------------------------------------------
@@ -801,6 +1216,13 @@ def _file_steps(journal: UndoJournal, tool: str, args: dict[str, Any]) -> tuple[
         reasons.append(f"{path} is {before['too_large']} bytes, above the journaling cap")
     elif before.get("unreadable"):
         reasons.append(f"{path} could not be read: {before['unreadable']}")
+    before_bytes: bytes | None = None
+    if before.get("blob"):
+        try:
+            before_bytes = journal.get_blob(before["blob"])
+        except (OSError, ValueError):
+            before_bytes = None
+    after = expected_after_digests(tool, args, before_bytes)
 
     if tool in FILE_DELETE_TOOLS:
         if before.get("existed") and before.get("blob"):
@@ -820,13 +1242,25 @@ def _file_steps(journal: UndoJournal, tool: str, args: dict[str, Any]) -> tuple[
         if not before.get("existed"):
             reasons.append(f"{path} does not exist, so there is nothing to move")
             return steps, targets, reasons
-        steps.append({"op": "move", "src": str(dest), "dst": str(path), "verify": str(dest)})
+        steps.append({"op": "move", "src": str(dest), "dst": str(path), "verify": str(dest), "expected_after": after})
         return steps, targets, reasons
 
     if not before.get("existed"):
+        candidates = expected_after_bytes(tool, args, before_bytes)
         for directory in _missing_ancestors(path):
             steps.append({"op": "remove_dir", "path": str(directory)})
-        steps.append({"op": "remove_file", "path": str(path), "verify": str(path)})
+        steps.append(
+            {
+                "op": "remove_file",
+                "path": str(path),
+                "verify": str(path),
+                "expected_after": after,
+                # A crash can leave a prefix of the intended bytes on disk; these
+                # prove that the file is this action's own partial write.
+                "expected_prefixes": [candidate[:256].hex() for candidate in candidates],
+                "expected_size": max((len(candidate) for candidate in candidates), default=0),
+            }
+        )
         return steps, targets, reasons
 
     if before.get("dir"):
@@ -834,7 +1268,14 @@ def _file_steps(journal: UndoJournal, tool: str, args: dict[str, Any]) -> tuple[
 
     if before.get("blob"):
         steps.append(
-            {"op": "restore_file", "path": str(path), "blob": before["blob"], "mode": before.get("mode"), "verify": str(path)}
+            {
+                "op": "restore_file",
+                "path": str(path),
+                "blob": before["blob"],
+                "mode": before.get("mode"),
+                "verify": str(path),
+                "expected_after": after,
+            }
         )
     return steps, targets, reasons
 
@@ -943,23 +1384,54 @@ def begin_tool(journal: UndoJournal, tool: str, args: dict[str, Any], *, cwd: Pa
 
 
 def finish_tool(journal: UndoJournal, entry: UndoEntry | None, result: Any) -> UndoEntry | None:
-    """Seal the journaled entry once the tool has returned."""
+    """Seal the journaled entry once the tool has returned.
+
+    A failure does not mean nothing happened: a shell command whose third step
+    failed has already renamed two files, and a tool that crashed after writing
+    left its bytes on disk. The inverse is therefore built from the captured
+    pre-state whether or not the tool reported success, and the entry is sealed
+    ``partial`` when the action changed something but did not finish cleanly.
+    """
     if entry is None:
         return None
-    ok = not (isinstance(result, dict) and result.get("error")) and not (
-        isinstance(result, dict) and str(result.get("success", "")).lower() == "false"
-    )
-    note = str(result.get("error")) if isinstance(result, dict) and result.get("error") else ""
-    if entry.kind == "shell" and ok and entry.meta.get("git_pre"):
-        pre = entry.meta["git_pre"]
-        steps, unknown = build_shell_inverse(journal, pre, Path(entry.meta.get("cwd") or Path.cwd()))
-        if unknown:
-            entry.reversible = False
-            entry.reason = "cannot know the pre-state of: " + ", ".join(unknown[:10])
-            entry.steps = []
-            return journal.finalize(entry, ok=True, note="")
-        return journal.finalize(entry, ok=ok, note=note, steps=steps)
-    return journal.finalize(entry, ok=ok, note=note)
+    ok, note = _result_status(result)
+    effect: bool | None = None
+    if entry.kind == "shell":
+        pre = entry.meta.get("git_pre")
+        if pre:
+            steps, unknown = build_shell_inverse(journal, pre, Path(entry.meta.get("cwd") or Path.cwd()))
+            if unknown:
+                entry.reversible = False
+                entry.reason = ("the command did not finish cleanly, and " if not ok else "") + (
+                    "cannot know the pre-state of: " + ", ".join(unknown[:10])
+                )
+                entry.steps = []
+                return journal.finalize(entry, ok=ok, note=note)
+            return journal.finalize(entry, ok=ok, note=note, steps=steps, effect=bool(steps))
+    if effect is None:
+        effect = journal.observed_effect(entry)
+    return journal.finalize(entry, ok=ok, note=note, effect=effect)
+
+
+def _result_status(result: Any) -> tuple[bool, str]:
+    """Whether a tool's return value reports success, and why when it does not."""
+    if not isinstance(result, dict):
+        return True, ""
+    error = str(result.get("error") or "").strip()
+    failed = bool(error) or str(result.get("success", "")).lower() == "false" or result.get("ok") is False
+    if not failed:
+        return True, ""
+    note = error
+    if not note:
+        parts: list[str] = []
+        returncode = result.get("returncode")
+        if returncode not in (None, 0):
+            parts.append(f"exit code {returncode}")
+        stderr = str(result.get("stderr") or "").strip().splitlines()
+        if stderr:
+            parts.append(stderr[-1][:200])
+        note = ", ".join(parts) or "the action reported failure"
+    return False, note
 
 
 class UndoJournalUnavailableError(RuntimeError):
@@ -988,16 +1460,31 @@ def journaled_tool_call(journal: UndoJournal, tool: str, args: dict[str, Any], f
     try:
         result = fn()
     except Exception as exc:
-        try:
-            finish_tool(journal, entry, {"error": str(exc)})
-        except Exception:  # noqa: BLE001
-            pass
+        _seal(journal, entry, {"error": str(exc)})
         raise
+    _seal(journal, entry, result)
+    return result
+
+
+def _seal(journal: UndoJournal, entry: UndoEntry | None, result: Any) -> None:
+    """Seal an entry without ever letting a sealing failure hide the action.
+
+    The inverse was written *before* the action, so even when the seal cannot be
+    persisted the action is still recoverable: the entry stays on disk and the
+    next start recovers it. In this process it is marked ``partial`` so a "take
+    it back" works now instead of waiting for a restart.
+    """
+    if entry is None:
+        return
     try:
         finish_tool(journal, entry, result)
-    except Exception:  # noqa: BLE001
-        pass
-    return result
+    except Exception:  # noqa: BLE001 - the action already happened; its record must survive
+        entry.state = PARTIAL
+        entry.error = "the action ran but its journal entry could not be sealed; the inverse written before it is intact"
+        try:
+            journal._write(entry)
+        except Exception:  # noqa: BLE001 - worst case the pre-action entry is recovered on restart
+            pass
 
 
 # ---------------------------------------------------------------------------
@@ -1092,7 +1579,9 @@ __all__ = [
     "FAILED",
     "MUTATING_TOOLS",
     "NOT_REVERSIBLE",
+    "PARTIAL",
     "PENDING",
+    "UNDOABLE_STATES",
     "UNDONE",
     "UndoEntry",
     "UndoJournal",
@@ -1102,6 +1591,7 @@ __all__ = [
     "build_shell_inverse",
     "capture_git_pre_state",
     "capture_path",
+    "expected_after_digests",
     "describe_tool",
     "file_sha256",
     "finish_setting",

@@ -1654,3 +1654,35 @@ but never locked, a 300 MB payload read only to the bound — and proves the con
 child processes: a reader that dies leaves the service serving with the capability marked
 unavailable, a wedged reader is a fault rather than a hang, a reader past its fault limit says so,
 and a reader that cannot start pauses instead of respawning every poll.
+
+## 17 · Undo: a guarantee, tested against the five ways it can fail
+
+A journal entry is not proof of recoverability. The audit that graded trust and safety
+6/10 named the five shapes nobody had driven through the real tool path; each one used to
+produce a silent partial, and each one now produces either the machine's prior bytes or a
+report naming exactly what could not be restored and why.
+
+### The five shapes, and what changed
+
+| Shape | Before | Now |
+|---|---|---|
+| Three of five files renamed, then the command fails | entry `failed`, zero steps, `undo` said "nothing to undo" | the pre-state is used to build the inverse anyway; entry `partial`, undoable, failure recorded |
+| The write lands, the tool then errors | entry `failed`, hidden from `undo_last` | the live bytes are compared with the journal; entry `partial`, undo restores them |
+| The process dies mid-action | the unsealed entry was invisible; a shell command's inverse was never computed | `recover()` / `hermus undo --recover` / `POST /api/v1/undo/recover` rebuild the inverse from the journaled pre-state and take the action back |
+| The file changed after the action | refusal text was generic | refusal names the path, its current size and time, its digest, and that the newer content was left alone, with `force=true` as the override |
+| The rollback fails halfway | the entry was re-marked `applied`, and its already-restored files were then refused as "changed after the action" | each step is marked done and persisted as it lands; the entry stays resumable, the retry skips what landed, and the result lists every path left unrestored |
+
+### Also
+
+- **`core/tools/gateway.py`** no longer reports `{"success": False, "returncode": 1, "stderr": …}`
+  as a successful `ToolResult`; a tool's own failure shape reaches the person as a failure.
+- **`core/undo_inventory.py`** lists all 121 state-changing (and read-only-but-suspicious) tools
+  with one of three decisions — reversible and how, announced before acting, or refused — and
+  `test_undo_inventory.py` fails when a registered mutating tool has no row. It found two real
+  gaps on its first run: `backend_execute` was never journaled, and `file_write`'s siblings
+  classified as `read` by the permission table.
+- **`GET /api/v1/undo/inventory`** serves that table with its gap list; the Control Room's undo
+  table now offers Undo for `partial` and interrupted (`pending`) entries and labels both.
+- **`tests/test_undo_adversarial.py`** covers all five shapes through `ToolGateway`; one test
+  spawns a real child process, kills it mid-write, and recovers from the journal on the next
+  open. A second kills it three-renames into a git command.

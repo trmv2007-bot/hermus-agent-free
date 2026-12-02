@@ -122,6 +122,8 @@ to build.
 | The plan is visible, and each step has its receipt | `tests/browser/test_room_thinking.py` |
 | Voice: hold to talk, hear the answer, stop on a word | `tests/test_voice_executive_bridge.py` |
 | Every mutation previewed, journaled and undoable | `tests/test_undo_guarantee.py` |
+| Undo holds against partial actions, crashes, external edits and failed rollbacks | `tests/test_undo_adversarial.py` |
+| Every state-changing tool has an undo decision, enforced | `tests/test_undo_inventory.py` |
 | The undo journal answers over the gateway | `tests/test_undo_routes.py` |
 | `hermus understand` answers from a real capability probe | `tests/test_self_model.py` |
 | Memory and skills that carry across sessions | `tests/test_learning_loop.py` |

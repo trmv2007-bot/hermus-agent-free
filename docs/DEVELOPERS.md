@@ -89,6 +89,7 @@ real user home, because a suite once deleted a person's setup record.
 | Command | What it does |
 |---|---|
 | `hermus undo [id]`, `hermus undo --list` | Undo the last journaled action, or list and undo one by id |
+| `hermus undo --recover` | Undo every action an interrupted process left unfinished, from the journal alone |
 | `hermus perms …` | ALLOW / ASK / DENY per tool |
 | `hermus safety report\|preflight\|scan-folder` | Autonomy safety reports and the preflight scan |
 | `hermus emergency stop\|resume\|status` | The global red-line stop |

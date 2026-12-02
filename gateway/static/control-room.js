@@ -1107,10 +1107,14 @@ async function refreshUndo(){
       : "";
     body.innerHTML = rows.map((e) => {
       const when = String(e.created_at || "").replace("T", " ").slice(0, 19);
-      const canUndo = e.reversible && e.state === "applied";
+      const canUndo = e.reversible && ["applied", "partial", "pending"].includes(e.state);
+      const notNow = e.state === "undone" ? "undone"
+        : e.state === "failed" ? "changed nothing"
+        : e.state === "partial" ? "incomplete action"
+        : (e.reason || "not reversible");
       const act = canUndo
         ? `<button class="ghost" data-undo-id="${esc(e.id)}">undo</button>`
-        : `<span class="hint">${esc(e.state === "undone" ? "undone" : (e.reason || "not reversible"))}</span>`;
+        : `<span class="hint">${esc(notNow)}</span>`;
       return `<tr>
         <td class="hint">${esc(when)}</td>
         <td>${esc(e.description || e.tool || "")}</td>

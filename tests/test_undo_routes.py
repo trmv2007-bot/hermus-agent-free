@@ -109,3 +109,36 @@ def test_confirm_with_an_unknown_token_is_a_409(journal):
     with pytest.raises(HTTPException) as caught:
         run(confirm_action("nope"))
     assert caught.value.status_code == 409
+
+
+def test_the_recover_route_takes_back_what_a_dead_process_left(journal, tmp_path):
+    """The restart path over the API: no memory of the process, only the journal."""
+    import socket
+
+    from gateway.routes_undo import undo_recover
+
+    target = tmp_path / "left.txt"
+    target.write_bytes(b"prior bytes")
+    journal.begin(
+        tool="file_write",
+        kind="file_write",
+        description="write left.txt",
+        targets=[str(target)],
+        steps=[
+            {
+                "op": "restore_file",
+                "path": str(target),
+                "blob": journal.put_blob(b"prior bytes"),
+                "verify": str(target),
+            }
+        ],
+        meta={"owner": {"pid": 999_999_999, "token": "a-process-that-is-gone", "host": socket.gethostname()}},
+    )
+    target.write_bytes(b"half")
+
+    report = run(undo_recover(None))
+
+    assert report["success"] is True
+    assert report["count"] == 1
+    assert report["recovered"][0]["success"] is True
+    assert target.read_bytes() == b"prior bytes"
