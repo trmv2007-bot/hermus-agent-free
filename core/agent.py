@@ -40,20 +40,16 @@ def _ollama_serves(tags: set[str], wanted: str) -> bool:
 
 
 def _hosted_key_available() -> bool:
-    """Whether a hosted key could answer if the local model cannot."""
-    try:
-        from .multi_key import multi_key_manager
+    """Whether the fallback the model layer would actually pick can answer.
 
-        for entry in multi_key_manager.get_all_entries() or []:
-            provider = str(entry.get("provider") or "").lower()
-            if provider and provider not in ("ollama", "nollama", "lmstudio") and (entry.get("key") or entry.get("api_key")):
-                return True
-    except Exception:
-        pass
+    Asked the same way ``FreeLLM._fallback_bundle`` asks it, so a key that exists
+    but cannot carry tools (a HuggingFace token, say) does not make a mission look
+    servable and then dead-end inside the tool loop.
+    """
     try:
-        from .provider_resolver import discover_runtime_bundles
+        from .provider_resolver import select_usable_bundle
 
-        return any(b.get("key") for b in discover_runtime_bundles(include_local=False) or [])
+        return select_usable_bundle(require_tools=True, exclude_local=True) is not None
     except Exception:
         return False
 

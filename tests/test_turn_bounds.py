@@ -114,6 +114,41 @@ def test_a_plan_cut_short_by_the_budget_is_not_reported_done():
     assert session.plan.status == "partial"
 
 
+def test_a_replanned_plan_cut_short_by_the_budget_is_not_done(monkeypatch):
+    """A plan whose step list shrinks mid-run must still read as partial.
+
+    `_mini_reconvene` rebinds `plan.steps`, so comparing the executed count to the
+    list's length afterwards reports a cut-short plan as done.
+    """
+    from core.counsel.council import CouncilSession
+    from core.reasoning.scaffold import Plan, PlanStep
+
+    session = CouncilSession("Plan a task.", model="mock/mock", difficulty=3, max_members=3, max_rounds=1)
+    session.convene()
+    session.plan = Plan(
+        goal=session.goal,
+        steps=[PlanStep(goal=f"step {i}", action="investigate") for i in range(4)],
+        strategy="council",
+        difficulty=session.difficulty,
+        session_id=session.session_id,
+    )
+
+    calls = {"n": 0}
+
+    def out_of_time() -> bool:
+        calls["n"] += 1
+        if calls["n"] >= 3:
+            session.plan.steps = session.plan.steps[:1]  # what a replan does
+            return True
+        return False
+
+    monkeypatch.setattr(session, "_out_of_time", out_of_time)
+    session.execute()
+
+    assert len(session.step_results) >= len(session.plan.steps), "the loop must have run further than the shrunk list"
+    assert session.plan.status == "partial"
+
+
 def test_council_budget_does_not_shorten_a_healthy_session():
     from core.counsel.council import CouncilSession
 

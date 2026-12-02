@@ -538,8 +538,13 @@ class CouncilSession:
         max_replans = int(self.rules.get("max_replans", 2))
         tool_rounds_cap = int(self.budget_doc.get("execution_tool_rounds_per_step", 3))
 
+        cut_short = False
         for idx, step in enumerate(self.plan.steps):
             if self._out_of_time():
+                # Remember it here: `_mini_reconvene` can rebind `plan.steps`, so
+                # comparing the executed count to the plan's length afterwards
+                # would call a cut-short plan done.
+                cut_short = True
                 break
             step.status = "active"
             # Per-step tool selection. The full catalog is ~18.3K tokens and this
@@ -633,8 +638,7 @@ class CouncilSession:
                 logger.error(f"[⚖️ Counsel] {failures} failures -> mini-reconvene #{replans} to replan remaining steps")
                 self._mini_reconvene(idx + 1, executor)
 
-        unfinished = self.timed_out and len(self.step_results) < len(self.plan.steps)
-        self.plan.status = "partial" if unfinished else ("done" if failures == 0 else "done_with_failures")
+        self.plan.status = "partial" if cut_short else ("done" if failures == 0 else "done_with_failures")
         self._track(f"Execution finished: {len(self.step_results)} steps, {failures} failures")
 
     def _mini_reconvene(self, from_step: int, executor: CounselMember):
