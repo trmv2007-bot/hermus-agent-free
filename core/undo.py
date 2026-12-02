@@ -64,6 +64,7 @@ import hashlib
 import json
 import os
 import secrets
+import shlex
 import socket
 import subprocess
 import threading
@@ -390,6 +391,9 @@ class UndoJournal:
         claimable = bool(reversible) and (bool(steps) or deferred_steps)
         meta = dict(meta or {})
         meta.setdefault("owner", _owner())
+        # An action seals its own entry when it records what it left; until then
+        # the inverse can only be rebuilt from the pre-state written here.
+        meta.setdefault("sealed", False)
         entry = UndoEntry(
             id=_new_id(),
             created_at=_now(),
@@ -647,7 +651,12 @@ class UndoJournal:
         # An entry that was never sealed can only be undone against the evidence
         # written before the action; that requirement belongs to the entry, not to
         # its current state, so a refused recovery stays a refusal on retry.
-        unsealed = not entry.meta.get("sealed")
+        # Entries written before this flag existed carry no key and are treated as
+        # sealed: a journal from an older run must keep its old behaviour rather
+        # than be re-diffed against a tree that has moved on since.
+        unsealed = entry.meta.get("sealed") is False
+        if unsealed and entry.state not in (PENDING, PARTIAL, FAILED):
+            unsealed = False
         if unsealed and not entry.steps:
             self._rebuild_steps(entry)
             if not entry.reversible:
@@ -763,18 +772,22 @@ class UndoJournal:
             return {"op": "restore_file", "path": str(path), "ok": True, "already_restored": True, "sha256": digest}
         if unsealed and not step.get("expected") and path.exists() and not force and not self._proves_ours(step, path):
             # The action died before it recorded what it left. Its own bytes are
-            # provable from the content journaled before it ran; anything else at
-            # the path may be a person's later edit, and is not overwritten.
-            return {
-                "op": "restore_file",
-                "path": str(path),
-                "ok": False,
-                "error": (
-                    f"{path} is not what the interrupted action wrote, so recovery left it untouched"
-                    f" (it is now sha256 {str(file_sha256(path))[:12]}). The action's prior bytes are still in the"
-                    f" journal: move the newer file aside, or recover it with force=True to overwrite it."
-                ),
-            }
+            # provable from the content journaled before it ran, or — for a shell
+            # command, whose output cannot be known by content — from the approved
+            # command naming this path and the file changing while it ran. Anything
+            # else at the path may be a person's later edit, and is not overwritten.
+            attributed = _named_by_command(path, str(step.get("evidence_command") or "")) and _appeared_since(path, since)
+            if not attributed:
+                return {
+                    "op": "restore_file",
+                    "path": str(path),
+                    "ok": False,
+                    "error": (
+                        f"{path} changed during an action that never recorded what it wrote, and recovery cannot"
+                        f" prove the change is that action's own (it is now sha256 {str(file_sha256(path))[:12]})."
+                        f" The prior bytes are still in the journal: rerun with force=True to restore them."
+                    ),
+                }
         if path.exists() and not _matches(path, step.get("expected")) and not force:
             return {
                 "op": "restore_file",
@@ -1102,18 +1115,27 @@ def expected_after_digests(tool: str, args: dict[str, Any], before: bytes | None
 
 
 def _named_by_command(path: Path, command: str) -> bool:
-    """Whether the command that ran names this path.
+    """Whether the command that ran names this exact path.
 
     An interrupted shell command's inverse is built from git's view of the tree,
     which cannot tell a file the command wrote from one the person created
-    afterwards. The command text can tell, because the person approved that text:
-    a path or basename it names is a path it was allowed to touch.
+    afterwards. The command text can tell, because the person approved that text —
+    but only as a whole token: ``mary.txt`` is not named by ``> summary.txt``.
     """
     if not command:
         return False
-    text = command.replace("\\", "/")
-    normalized = str(path).replace("\\", "/")
-    return normalized in text or (bool(path.name) and path.name in text)
+    try:
+        tokens = shlex.split(command, posix=True)
+    except ValueError:
+        tokens = command.split()
+    wanted = {path.name, str(path).replace("\\", "/")}
+    for token in tokens:
+        cleaned = token.replace("\\", "/").lstrip(">").lstrip("&0123456789").strip("'\"")
+        if not cleaned:
+            continue
+        if cleaned in wanted or Path(cleaned).name in wanted:
+            return True
+    return False
 
 
 # ---------------------------------------------------------------------------

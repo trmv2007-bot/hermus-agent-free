@@ -568,7 +568,8 @@ def test_recovery_does_not_overwrite_an_edit_made_after_the_crash(tmp_path):
     report = revived.recover()
 
     assert report["success"] is False
-    assert "not what the interrupted action wrote" in report["recovered"][0]["unrestored"][0]["reason"]
+    assert "cannot" in report["recovered"][0]["unrestored"][0]["reason"]
+    assert "prove" in report["recovered"][0]["unrestored"][0]["reason"]
     assert target.read_bytes() == b"an edit the person made after the crash", "the newer bytes are never overwritten"
 
     entry_id = report["recovered"][0]["id"]
@@ -663,3 +664,106 @@ def test_undo_last_returns_the_newest_action_even_when_it_cannot_be_undone(gatew
     assert result["success"] is False
     assert "not reversible" in result["error"], "the newest action's refusal is what the person gets"
     assert kept.read_bytes() == b"v1", "an older, unrelated action is not undone in its place"
+
+
+def test_a_crashed_shell_edit_of_a_tracked_file_is_recovered_from_its_pre_state(tmp_path, repo):
+    """A formatter killed mid-run: its own file is restored, not refused."""
+    import socket
+
+    journal_root = tmp_path / "journal"
+    journal = UndoJournal(journal_root)
+    pre = undo_mod.capture_git_pre_state(journal, repo)
+    assert pre and not pre.get("error")
+    journal.begin(
+        tool="shell_execute",
+        kind="shell",
+        description="run shell command: sed -i s/original/reformatted/ f0.txt",
+        targets=[str(repo)],
+        meta={
+            "git_pre": pre,
+            "cwd": str(repo),
+            "command": "sed -i s/original/reformatted/ f0.txt",
+            "owner": {"pid": 999_999_999, "token": "gone", "host": socket.gethostname()},
+        },
+        reversible=True,
+        deferred_steps=True,
+    )
+    (repo / "f0.txt").write_bytes(b"reformatted 0\n")
+
+    report = journal.recover()
+
+    assert report["success"] is True, report
+    assert (repo / "f0.txt").read_bytes() == b"original 0\n"
+
+
+def test_a_crashed_shell_command_does_not_restore_a_file_it_never_named(tmp_path, repo):
+    import socket
+
+    journal_root = tmp_path / "journal"
+    journal = UndoJournal(journal_root)
+    pre = undo_mod.capture_git_pre_state(journal, repo)
+    journal.begin(
+        tool="shell_execute",
+        kind="shell",
+        description="run shell command: sed -i s/x/y/ f0.txt",
+        targets=[str(repo)],
+        meta={
+            "git_pre": pre,
+            "cwd": str(repo),
+            "command": "sed -i s/x/y/ f0.txt",
+            "owner": {"pid": 999_999_999, "token": "gone", "host": socket.gethostname()},
+        },
+        reversible=True,
+        deferred_steps=True,
+    )
+    (repo / "f9.txt").write_bytes(b"an edit nobody can attribute\n")
+
+    report = journal.recover()
+
+    assert report["success"] is False
+    assert (repo / "f9.txt").read_bytes() == b"an edit nobody can attribute\n"
+
+
+def test_a_command_names_a_path_as_a_whole_token_only():
+    matcher = undo_mod._named_by_command
+
+    assert matcher(Path("/x/summary.txt"), "python report.py > summary.txt") is True
+    assert matcher(Path("/x/mary.txt"), "python report.py > summary.txt") is False
+    assert matcher(Path("/x/note.txt"), "echo hi > d/note.txt") is True
+    assert matcher(Path("/x/other.txt"), "echo hi > d/note.txt") is False
+
+
+def test_a_journal_written_before_the_sealed_flag_keeps_its_old_behaviour(tmp_path, repo):
+    """Old entries are sealed by definition: recovery must not re-diff the tree."""
+    import json
+    import socket
+
+    journal_root = tmp_path / "journal"
+    journal = UndoJournal(journal_root)
+    pre = undo_mod.capture_git_pre_state(journal, repo)
+    legacy = {
+        "id": "undo_legacy_noop",
+        "created_at": "2026-01-01T00:00:00+00:00",
+        "tool": "shell_execute",
+        "kind": "shell",
+        "description": "run shell command: ls",
+        "targets": [str(repo)],
+        "reversible": True,
+        "reason": "",
+        "steps": [],
+        "state": "applied",
+        "undone_at": "",
+        "error": "",
+        "meta": {"git_pre": pre, "cwd": str(repo), "owner": {"pid": 999_999_999, "token": "gone", "host": socket.gethostname()}},
+    }
+    (journal.entries_dir / "undo_legacy_noop.json").write_text(json.dumps(legacy), encoding="utf-8")
+
+    before = tree(repo)
+    (repo / "f3.txt").write_bytes(b"the person's later work\n")
+    after_their_edit = tree(repo)
+
+    result = journal.undo_last()
+
+    assert result.get("nothing_to_do") is True, result
+    assert tree(repo) == after_their_edit, "an old sealed no-op entry must not revert work done since"
+    assert before != after_their_edit

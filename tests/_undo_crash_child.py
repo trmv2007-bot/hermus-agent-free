@@ -22,10 +22,16 @@ from pathlib import Path
 RENAMES = " && ".join([f"mv f{i}.txt g{i}.txt" for i in range(5)])
 
 
+MODES = ("write", "write_new", "shell")
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) < 5:
-        raise SystemExit(f"usage: {Path(argv[0]).name} <journal_root> <workdir> <marker> <mode>")
+    usage = f"usage: {Path(argv[0] if argv else 'child').name} <journal_root> <workdir> <marker> <mode>"
+    if len(argv) < 5 or not all(argv[1:4]):
+        raise SystemExit(usage)
     journal_root, workdir, marker, mode = argv[1:5]
+    if mode not in MODES:
+        raise SystemExit(f"{usage} (mode is one of {', '.join(MODES)})")
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from core.undo import UndoJournal, begin_tool
 
