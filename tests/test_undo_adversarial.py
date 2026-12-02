@@ -538,3 +538,128 @@ def test_recovery_never_deletes_a_file_that_is_not_the_interrupted_action_s(tmp_
     assert report["recovered"][0]["unrestored"], "the product must say it could not restore this"
     assert "not the file the interrupted action would have written" in report["recovered"][0]["unrestored"][0]["reason"]
     assert created.read_bytes() == b"a different file a person put here"
+
+    # A refusal must not become permission on the next attempt: the same entry,
+    # now ``partial``, still owns a file this action never wrote.
+    entry_id = revived.pending()[0].id if revived.pending() else report["recovered"][0]["id"]
+    again = revived.undo(entry_id)
+    assert again["success"] is False, "a plain undo must repeat the refusal, not delete the file"
+    assert created.read_bytes() == b"a different file a person put here"
+    assert revived.undo_last()["success"] is False, "undo_last must not fall back to a destructive retry"
+
+    forced = revived.undo(entry_id, force=True)
+    assert forced["success"] is True, forced
+    assert not created.exists(), "force is the only way through a refusal"
+
+
+def test_recovery_does_not_overwrite_an_edit_made_after_the_crash(tmp_path):
+    """A crash mid-overwrite, then a person's edit: recovery refuses, and says so."""
+    work = tmp_path / "work"
+    work.mkdir()
+    target = work / "half.txt"
+    prior = b"ORIGINAL - the person's own bytes\n"
+    target.write_bytes(prior)
+    journal_root = tmp_path / "journal"
+
+    run_child_and_kill(journal_root, work, "write", tmp_path)
+    target.write_bytes(b"an edit the person made after the crash")
+
+    revived = UndoJournal(journal_root)
+    report = revived.recover()
+
+    assert report["success"] is False
+    assert "not what the interrupted action wrote" in report["recovered"][0]["unrestored"][0]["reason"]
+    assert target.read_bytes() == b"an edit the person made after the crash", "the newer bytes are never overwritten"
+
+    entry_id = report["recovered"][0]["id"]
+    forced = revived.undo(entry_id, force=True)
+
+    assert forced["success"] is True, forced
+    assert target.read_bytes() == prior
+
+
+def test_shell_recovery_keeps_a_file_the_person_created_after_the_crash(tmp_path, repo):
+    before = tree(repo)
+    journal_root = tmp_path / "journal"
+
+    run_child_and_kill(journal_root, repo, "shell", tmp_path)
+    later = repo / "notes-from-the-person.txt"
+    later.write_bytes(b"written after the crash, by hand")
+
+    revived = UndoJournal(journal_root)
+    report = revived.recover()
+
+    assert report["success"] is False, "the product must report the file it could not attribute"
+    unrestored = report["recovered"][0]["unrestored"]
+    assert [Path(item["path"]).name for item in unrestored] == ["notes-from-the-person.txt"]
+    assert "does not name it" in unrestored[0]["reason"]
+    assert later.read_bytes() == b"written after the crash, by hand"
+    assert not (repo / "g0.txt").exists(), "the files the command did name are still put back"
+
+    expected = dict(before)
+    expected["notes-from-the-person.txt"] = sha(later)
+    assert tree(repo) == expected
+
+
+def test_the_partial_write_proof_is_exact_beyond_its_first_bytes(journal, tmp_path):
+    """A file that merely shares a prefix is not this action's file."""
+    target = tmp_path / "grow.txt"
+    intended = b"".join(b"line %03d of the intended file\n" % index for index in range(40))
+    entry = undo_mod.begin_tool(journal, "file_write", {"path": str(target), "content": intended.decode()})
+    entry.meta["owner"] = {"pid": 999_999_999, "token": "gone", "host": __import__("socket").gethostname()}
+    journal._write(entry)
+
+    lookalike = intended[:400] + b"but a different remainder written by someone else\n"
+    target.write_bytes(lookalike)
+
+    refused = journal.undo(entry.id)
+    assert refused["success"] is False
+    assert target.read_bytes() == lookalike
+
+    target.write_bytes(intended[:400])
+    resumed = journal.undo(entry.id)
+    assert resumed["success"] is True, resumed
+    assert not target.exists()
+
+
+def test_an_unrebuildable_inverse_is_reported_not_reported_as_undone(tmp_path, repo, journal):
+    """A crashed command whose pre-state can no longer be read must not look undone."""
+    import socket
+
+    pre = undo_mod.capture_git_pre_state(journal, repo)
+    assert pre and not pre.get("error")
+    entry = journal.begin(
+        tool="shell_execute",
+        kind="shell",
+        description="a command that moved HEAD before it died",
+        targets=[str(repo)],
+        meta={"git_pre": pre, "cwd": str(repo), "owner": {"pid": 999_999_999, "token": "gone", "host": socket.gethostname()}},
+        reversible=True,
+        deferred_steps=True,
+    )
+    (repo / "after.txt").write_bytes(b"committed after the crash\n")
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "after"], check=True, capture_output=True)
+
+    report = journal.recover()
+
+    assert report["success"] is False
+    assert "HEAD moved" in report["recovered"][0]["error"]
+    survived = journal.get(entry.id)
+    assert survived.state == "not_reversible", "an inverse that cannot be built is declared, not claimed"
+    assert report["recovered"][0]["success"] is False
+
+
+def test_undo_last_returns_the_newest_action_even_when_it_cannot_be_undone(gateway, journal, tmp_path):
+    kept = tmp_path / "earlier-write.txt"
+    assert gateway.execute("file_write", {"path": str(kept), "content": "v1"}).ok is True
+
+    outside = tmp_path / "plain"
+    outside.mkdir()
+    assert gateway.execute("shell_execute", {"command": "echo hi > out.txt", "cwd": str(outside), "sandbox": "off"}).ok is True
+
+    result = journal.undo_last()
+
+    assert result["success"] is False
+    assert "not reversible" in result["error"], "the newest action's refusal is what the person gets"
+    assert kept.read_bytes() == b"v1", "an older, unrelated action is not undone in its place"

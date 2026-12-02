@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -130,6 +131,11 @@ def test_the_recover_route_takes_back_what_a_dead_process_left(journal, tmp_path
                 "path": str(target),
                 "blob": journal.put_blob(b"prior bytes"),
                 "verify": str(target),
+                # Exactly what the tool path records before a write: the bytes it
+                # was going to write, so recovery can prove the half-written file
+                # is its own.
+                "expected_after": [hashlib.sha256(b"half written by the action").hexdigest()],
+                "expected_blobs": [journal.put_blob(b"half written by the action")],
             }
         ],
         meta={"owner": {"pid": 999_999_999, "token": "a-process-that-is-gone", "host": socket.gethostname()}},
@@ -142,3 +148,50 @@ def test_the_recover_route_takes_back_what_a_dead_process_left(journal, tmp_path
     assert report["count"] == 1
     assert report["recovered"][0]["success"] is True
     assert target.read_bytes() == b"prior bytes"
+
+
+def test_the_static_undo_routes_are_not_shadowed_by_the_entry_route(journal, permissions, tmp_path):
+    """Routing, not just the view functions: POST /undo/recover must not be an id."""
+    import socket
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from gateway.routes_undo import router
+
+    target = tmp_path / "shadowed.txt"
+    target.write_bytes(b"prior")
+    journal.begin(
+        tool="file_write",
+        kind="file_write",
+        description="write shadowed.txt",
+        targets=[str(target)],
+        steps=[
+            {
+                "op": "restore_file",
+                "path": str(target),
+                "blob": journal.put_blob(b"prior"),
+                "verify": str(target),
+                "expected_after": [hashlib.sha256(b"half").hexdigest()],
+                "expected_blobs": [journal.put_blob(b"half")],
+            }
+        ],
+        meta={"owner": {"pid": 999_999_999, "token": "a-process-that-is-gone", "host": socket.gethostname()}},
+    )
+    target.write_bytes(b"half")
+
+    app = FastAPI()
+    app.include_router(router)
+    client = TestClient(app)
+
+    recovered = client.post("/api/v1/undo/recover", json={})
+    assert recovered.status_code == 200, recovered.text
+    assert recovered.json()["count"] == 1, "POST /undo/recover must reach recovery, not undo_one('recover')"
+    assert target.read_bytes() == b"prior"
+
+    inventory = client.get("/api/v1/undo/inventory")
+    assert inventory.status_code == 200
+    assert inventory.json()["complete"] is True
+
+    missing = client.post("/api/v1/undo/undo_does_not_exist", json={})
+    assert missing.status_code == 404, "an unknown id still gets its 404 from the entry route"

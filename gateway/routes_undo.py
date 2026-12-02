@@ -47,18 +47,6 @@ async def undo_last(payload: dict | None = None):
     return result
 
 
-@router.post("/undo/{entry_id}")
-async def undo_one(entry_id: str, payload: dict | None = None):
-    """Undo one journaled action by id."""
-    from core.undo import get_undo_journal
-
-    force = bool((payload or {}).get("force"))
-    result = get_undo_journal().undo(entry_id, force=force)
-    if not result.get("success") and "no undo entry" in str(result.get("error", "")):
-        raise HTTPException(status_code=404, detail=result["error"])
-    return result
-
-
 @router.post("/undo/recover")
 async def undo_recover(payload: dict | None = None):
     """Undo what a crashed process left journaled, using the journal alone.
@@ -97,6 +85,18 @@ async def undo_inventory():
         "unclassified": missing,
         "entries": listed,
     }
+
+
+@router.post("/undo/{entry_id}")
+async def undo_one(entry_id: str, payload: dict | None = None):
+    """Undo one journaled action by id."""
+    from core.undo import get_undo_journal
+
+    force = bool((payload or {}).get("force"))
+    result = get_undo_journal().undo(entry_id, force=force)
+    if not result.get("success") and "no undo entry" in str(result.get("error", "")):
+        raise HTTPException(status_code=404, detail=result["error"])
+    return result
 
 
 @router.post("/preview")

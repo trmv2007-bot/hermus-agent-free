@@ -355,9 +355,14 @@ def _coerce_result(output: Any, *, ok: bool = True, trace_id: str | None = None,
             retryable=bool((meta or {}).get("retryable", False)),
             trace_id=trace_id,
             status=str((meta or {}).get("status") or "error"),
-            data=dict((meta or {}).get("data") or {}),
+            data=_as_dict((meta or {}).get("data")),
         )
     return ToolResult.ok_result(output, trace_id=trace_id)
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    """``value`` when it is a mapping, else an empty one — a tool's data is never trusted."""
+    return dict(value) if isinstance(value, dict) else {}
 
 
 def _retryable_from_meta(meta: dict | None) -> bool:

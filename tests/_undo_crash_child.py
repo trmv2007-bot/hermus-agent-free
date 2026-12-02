@@ -23,6 +23,8 @@ RENAMES = " && ".join([f"mv f{i}.txt g{i}.txt" for i in range(5)])
 
 
 def main(argv: list[str]) -> int:
+    if len(argv) < 5:
+        raise SystemExit(f"usage: {Path(argv[0]).name} <journal_root> <workdir> <marker> <mode>")
     journal_root, workdir, marker, mode = argv[1:5]
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from core.undo import UndoJournal, begin_tool

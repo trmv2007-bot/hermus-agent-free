@@ -1676,13 +1676,27 @@ report naming exactly what could not be restored and why.
 
 - **`core/tools/gateway.py`** no longer reports `{"success": False, "returncode": 1, "stderr": …}`
   as a successful `ToolResult`; a tool's own failure shape reaches the person as a failure.
-- **`core/undo_inventory.py`** lists all 121 state-changing (and read-only-but-suspicious) tools
+- **`core/undo_inventory.py`** lists all 119 state-changing (and read-only-but-suspicious) tools
   with one of three decisions — reversible and how, announced before acting, or refused — and
   `test_undo_inventory.py` fails when a registered mutating tool has no row. It found two real
   gaps on its first run: `backend_execute` was never journaled, and `file_write`'s siblings
   classified as `read` by the permission table.
+- **Recovery only touches what it can prove it wrote.** Before an action, the journal records the
+  bytes it intends to write (digests plus the whole intended content as a blob); after a crash,
+  a file is restored over or deleted only if it is those bytes or a byte-exact prefix of them. A
+  crashed *shell* command's output cannot be proven by content, so a file the command created is
+  removed only when the approved command text names the path and the file appeared while it ran.
+  Anything else is left alone and reported, and a refusal stays a refusal: the next plain undo of
+  the same entry repeats it instead of deleting the file, with `force=True` as the only way through.
 - **`GET /api/v1/undo/inventory`** serves that table with its gap list; the Control Room's undo
   table now offers Undo for `partial` and interrupted (`pending`) entries and labels both.
 - **`tests/test_undo_adversarial.py`** covers all five shapes through `ToolGateway`; one test
   spawns a real child process, kills it mid-write, and recovers from the journal on the next
-  open. A second kills it three-renames into a git command.
+  open. A second kills it three-renames into a git command. Further tests hold the edges those
+  two exposed: a person's edit after the crash is never overwritten, a file the person created
+  after the crash is never deleted, a lookalike that only shares the intended file's first
+  bytes is refused, an inverse that can no longer be rebuilt is reported instead of being
+  called undone, and `undo_last` returns the newest action even when the newest cannot be undone.
+- **Static routes before dynamic ones.** `POST /api/v1/undo/recover` and `GET /api/v1/undo/inventory`
+  are declared before `POST /api/v1/undo/{entry_id}`, because a path parameter would otherwise
+  swallow them; a test asserts it through an HTTP client rather than by calling the view function.
