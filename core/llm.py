@@ -16,7 +16,7 @@ from collections.abc import Generator
 import httpx
 import requests
 
-from . import free_tier, model_catalog
+from . import free_tier, ladder, model_catalog
 from .aio import get_async_client, run_sync
 from .cache import llm_cache
 from .config import config
@@ -284,35 +284,18 @@ class FreeLLM:
             self.last_notice = str(waited["sentence"])
         return waited
 
-    def _next_rung(self, provider: str, *, require_tools: bool) -> dict | None:
-        """The next rung to try when a keyless endpoint cannot answer this turn.
-
-        The second free endpoint first — that is what it is for — then any stored
-        key, so a rate limit is a delay and not a dead end.
-        """
-        following = free_tier.next_rung(provider)
-        if following:
-            preset = get_provider(following)
-            picked = model_catalog.pick(following, need_tools=require_tools)
-            model = picked.choice.name if picked.choice else preset.get("default_model")
-            if model and preset.get("base_url"):
-                return {
-                    "provider": following,
-                    "model": model,
-                    "key": "",
-                    "base_url": preset.get("base_url") or "",
-                    "source": "keyless",
-                }
-        bundle = self._fallback_bundle(require_tools=require_tools)
-        if bundle and bundle.get("key"):
-            return {
-                "provider": (bundle.get("provider") or "custom").lower(),
-                "model": bundle.get("default_model") or "",
-                "key": bundle.get("key") or "",
-                "base_url": bundle.get("base_url") or "",
-                "source": bundle.get("source") or "stored",
-            }
-        return None
+    def _note_hop(self, from_provider: str, rung, why: str, *, require_tools: bool = False) -> None:
+        """Record that this answer came from a rung other than the requested one."""
+        if rung.provider == from_provider:
+            return
+        self.last_fallback = {
+            "from_provider": from_provider,
+            "to_provider": rung.provider,
+            "model": rung.model,
+            "source": "keyless" if rung.tier == "keyless" else (rung.source or "stored"),
+            "require_tools": bool(require_tools),
+            "why": why,
+        }
 
     def _note_route(self, provider: str, model: str) -> None:
         """Record where this answer went, and whether it stayed on this machine."""
@@ -325,35 +308,22 @@ class FreeLLM:
             "notice": self.last_notice,
         }
 
-    def _keyless_refusal(self, provider: str, error) -> None:
-        """Remember a keyless refusal for exactly as long as the endpoint says.
+    def _hosted_candidates(self, requested, *, require_tools: bool, chain: bool = True) -> list:
+        """The chain this call walks: the requested rung first, then the rest.
 
-        A 429 from an anonymous tier is usually an allowance that is spent for
-        hours or for a year, not a burst; the endpoint states the wait in
-        ``retry-after`` and that is what decides whether the rung is offered
-        again next minute. Anything else that a retry cannot fix — a denied
-        address, a name the endpoint dropped — is remembered for the short
-        window, because that is a fact about this minute, not about the product.
+        A caller that deliberately pointed at one endpoint (``base_url_override``)
+        did not ask for the ladder, so that call gets its one rung and stops. The
+        HuggingFace path passes ``chain=False`` too: it has its own readable
+        degradation when the legacy SDK is absent, and a keyless answer would
+        hide that contract.
         """
-        retry = None
-        try:
-            raw = (error.rate_limit or {}).get("retry_after")
-            retry = float(raw) if raw is not None else None
-        except (TypeError, ValueError):
-            retry = None
-        if retry and retry > 120:
-            free_tier.mark_down(
-                provider,
-                f"HTTP 429 — this endpoint's allowance for your address is spent, and it says to come back in "
-                f"{free_tier.describe_wait(retry)}",
-                seconds=min(retry, free_tier.MAX_DOWN),
-            )
-            return
-        if error.is_auth_error or (error.status_code == 404 and not error.is_rate_limit):
-            free_tier.mark_down(provider, error.message)
+        if not chain or self.base_url_override:
+            return [requested]
+        candidates = ladder.plan(requested, need_tools=require_tools)
+        return candidates or [requested]
 
-    def _call_openai_compat(self, messages: list[dict], tools: list[dict] = None) -> LLMResponse:
-        """Universal path for any OpenAI-compatible provider."""
+    def _call_openai_compat(self, messages: list[dict], tools: list[dict] = None, *, chain: bool = True) -> LLMResponse:
+        """Universal path for any OpenAI-compatible provider, measured per rung."""
         from .multi_key import multi_key_manager
         from .openai_compat import CompatAPIError, chat_completions
 
@@ -368,7 +338,7 @@ class FreeLLM:
         prompt_tokens = token_counter.count_messages(messages) + token_counter.count_tools(tools)
 
         if not api_key and not preset.get("no_auth") and not self.base_url_override:
-            # No key for the requested provider → discover any configured key
+            # No key for the requested provider -> discover any configured key
             # from the multikey store OR .env. This intentionally does NOT
             # depend on whether the requested model equals ``config.model``:
             # a tool-required request must recover to a tool-capable provider
@@ -396,122 +366,111 @@ class FreeLLM:
             if not api_key:
                 return self._no_provider_response(requested_tools=requested_tools, model=model, prompt_tokens=prompt_tokens)
 
-        # A fallback can change provider capabilities/limits (for example from
-        # local Ollama to Groq), so enforce the final provider's tool contract.
-        tools = self._tools_for_provider(requested_tools, used_provider)
-        prompt_tokens = token_counter.count_messages(messages) + token_counter.count_tools(tools)
-
-        # Optional cache (skip when tools present — side effects)
-        if not tools:
-            cache_key = llm_cache.make_key(
-                used_provider,
-                model,
-                (messages[-1].get("content", "")[:200] if messages else ""),
-                len(messages),
-                api_key[-6:] if api_key else "nokey",
-            )
-            cached = llm_cache.get(cache_key)
-            if cached:
-                return cached
-
-        tries = 0
+        requested = ladder.Rung(used_provider, model, api_key, base_url, str(bundle.get("source") or ""))
+        candidates = self._hosted_candidates(requested, require_tools=bool(requested_tools), chain=chain)
+        first_provider = candidates[0].provider if candidates else used_provider
         last_err = None
-        current_key = api_key
-        while tries < 4:
-            tries += 1
-            if model_catalog.is_keyless(used_provider):
-                waited = self._free_slot(used_provider, model)
+        last_provider, last_model, last_base = used_provider, model, base_url
+        last_why = ""
+        steps: list[dict] = []
+
+        for rung in candidates:
+            verdict = ladder.verdict_for(rung)
+            if verdict is not None and verdict.state != ladder.ANSWERED:
+                steps.append(ladder.step(verdict.state, rung, verdict.detail))
+                continue
+            if model_catalog.is_keyless(rung.provider):
+                waited = self._free_slot(rung.provider, rung.model)
                 if waited and waited.get("gave_up"):
-                    hop = self._next_rung(used_provider, require_tools=bool(requested_tools))
-                    if hop:
-                        used_provider, model, current_key, base_url = hop["provider"], hop["model"], hop["key"], hop["base_url"]
-                        tools = self._tools_for_provider(requested_tools, used_provider)
-                        self.last_fallback = {
-                            "from_provider": self.provider,
-                            "to_provider": used_provider,
-                            "model": model,
-                            "source": hop["source"],
-                            "require_tools": bool(requested_tools),
-                            "why": "the first free endpoint is busy, so the next rung answers",
-                        }
-                        continue
-                    break
+                    trial = ladder.remember_busy(rung, str(waited.get("sentence") or "the free endpoint is busy"))
+                    steps.append(ladder.step(trial.state, trial, trial.detail))
+                    continue
+            hop_tools = self._tools_for_provider(requested_tools, rung.provider)
+            cache_key = None
+            # Optional cache (skip when tools present — side effects)
+            if not hop_tools:
+                cache_key = llm_cache.make_key(
+                    rung.provider,
+                    rung.model,
+                    (messages[-1].get("content", "")[:200] if messages else ""),
+                    len(messages),
+                    (rung.key or "nokey")[-6:],
+                )
+                cached = llm_cache.get(cache_key)
+                if cached:
+                    self._note_hop(
+                        self.provider,
+                        rung,
+                        last_why or "a cached answer from this rung",
+                        require_tools=bool(requested_tools),
+                    )
+                    self._note_route(rung.provider, rung.model)
+                    return cached
             try:
                 extra_kwargs = {}
                 if self.temperature is not None:
                     extra_kwargs["temperature"] = self.temperature
                 resp = chat_completions(
-                    provider=used_provider,
-                    model=model,
+                    provider=rung.provider,
+                    model=rung.model,
                     messages=messages,
-                    api_key=current_key,
-                    base_url=base_url,
-                    tools=tools,
+                    api_key=rung.key or None,
+                    base_url=rung.base_url or None,
+                    tools=hop_tools,
                     timeout=self.request_timeout,
                     **extra_kwargs,
                 )
-                if model_catalog.is_keyless(used_provider):
-                    free_tier.mark_up(used_provider)
-                try:
-                    multi_key_manager.mark_key_success(
-                        used_provider,
-                        current_key,
-                        tokens=resp.usage.get("total_tokens", 0),
-                        latency_ms=resp.latency_ms,
-                        rate_limit=resp.headers or resp.usage.get("rate_limit"),
-                    )
-                except Exception:
-                    pass
-                out = LLMResponse(resp.content, resp.tool_calls, usage=resp.usage)
-                out.notice = self.last_notice
-                self._note_route(used_provider, model)
-                if not tools:
-                    try:
-                        llm_cache.set(cache_key, out)
-                    except Exception:
-                        pass
-                return out
             except CompatAPIError as e:
                 last_err = e
+                last_provider, last_model, last_base = rung.provider, rung.model, rung.base_url
+                trial = ladder.remember_error(rung, e)
+                last_why = trial.detail or e.message
+                steps.append(ladder.step(trial.state, trial, trial.detail, trial.latency_ms))
+                if rung.key:
+                    try:
+                        multi_key_manager.mark_key_failed(rung.provider, rung.key, e.message, rate_limit=e.rate_limit)
+                    except Exception:
+                        pass
+                self._note_hop(self.provider, rung, trial.detail or e.message, require_tools=bool(requested_tools))
+                continue
+            except Exception as e:  # noqa: BLE001 - a dead rung is a state, not a crash
+                last_err = e
+                last_provider, last_model, last_base = rung.provider, rung.model, rung.base_url
+                trial = ladder.remember_error(rung, e)
+                last_why = trial.detail or str(e)
+                steps.append(ladder.step(trial.state, trial, trial.detail, trial.latency_ms))
+                self._note_hop(self.provider, rung, trial.detail or str(e), require_tools=bool(requested_tools))
+                continue
+
+            if model_catalog.is_keyless(rung.provider):
+                free_tier.mark_up(rung.provider)
+            measured = ladder.remember_answer(rung, int(getattr(resp, "latency_ms", 0) or 0))
+            steps.append(ladder.step(measured.state, measured, "", measured.latency_ms))
+            ladder.record_last_answer(measured, steps)
+            try:
+                multi_key_manager.mark_key_success(
+                    rung.provider,
+                    rung.key,
+                    tokens=resp.usage.get("total_tokens", 0),
+                    latency_ms=resp.latency_ms,
+                    rate_limit=resp.headers or resp.usage.get("rate_limit"),
+                )
+            except Exception:
+                pass
+            out = LLMResponse(resp.content, resp.tool_calls, usage=resp.usage)
+            out.notice = self.last_notice
+            self._note_hop(self.provider, rung, last_why, require_tools=bool(requested_tools))
+            self._note_route(rung.provider, rung.model)
+            if cache_key is not None:
                 try:
-                    multi_key_manager.mark_key_failed(used_provider, current_key, e.message, rate_limit=e.rate_limit)
+                    llm_cache.set(cache_key, out)
                 except Exception:
                     pass
-                if model_catalog.is_keyless(used_provider):
-                    # A refusal is remembered for as long as the endpoint says it
-                    # will last, so the ladder stops offering this rung instead of
-                    # failing it again on the next question.
-                    self._keyless_refusal(used_provider, e)
-                    hop = self._next_rung(used_provider, require_tools=bool(requested_tools))
-                    if hop:
-                        used_provider, model, current_key, base_url = hop["provider"], hop["model"], hop["key"], hop["base_url"]
-                        tools = self._tools_for_provider(requested_tools, used_provider)
-                        self.last_fallback = {
-                            "from_provider": self.provider,
-                            "to_provider": used_provider,
-                            "model": model,
-                            "source": hop["source"],
-                            "require_tools": bool(requested_tools),
-                            "why": e.message,
-                        }
-                        continue
-                    break
-                # Retry with next key on rate limit / auth / 5xx
-                if e.is_rate_limit or e.status_code >= 500 or e.is_auth_error:
-                    nxt = multi_key_manager.get_key(used_provider)
-                    if nxt and nxt != current_key:
-                        current_key = nxt
-                        b2 = multi_key_manager.get_entry(used_provider, nxt) or {}
-                        base_url = b2.get("base_url") or base_url
-                        continue
-                break
-            except Exception as e:
-                last_err = e
-                break
+            return out
 
-        err = f"{used_provider} error (base_url={base_url or 'preset'}): {last_err}"
-        usage = token_counter.estimate_cost(prompt_tokens, token_counter.count_text(err), model=f"{used_provider}/{model}")
-        return LLMResponse(err, usage=usage, error=failure_note(used_provider, last_err))
+        err = f"{first_provider} error (base_url={last_base or 'preset'}): {last_err}"
+        usage = token_counter.estimate_cost(prompt_tokens, token_counter.count_text(err), model=f"{last_provider}/{last_model}")
+        return LLMResponse(err, usage=usage, error=failure_note(last_provider, last_err))
 
     def _call_ollama(self, messages: list[dict], tools: list[dict] = None) -> LLMResponse:
         """Ollama — prefer OpenAI-compatible /v1, fallback to native /api/chat."""
@@ -655,7 +614,7 @@ class FreeLLM:
     def _call_hf_free(self, messages: list[dict], tools: list[dict] = None) -> LLMResponse:
         """HF — try OpenAI-compatible router first, then legacy text_generation."""
         # Prefer router openai path
-        compat = self._call_openai_compat(messages, tools=None)  # tools often unsupported
+        compat = self._call_openai_compat(messages, tools=None, chain=False)  # tools often unsupported
         compat_content = (compat.content or "").strip()
         lowered = compat_content.lower()
         # Treat the compat answer as usable only when it clearly is NOT an
@@ -813,8 +772,10 @@ class FreeLLM:
             return await self._acall_hf_free(messages, tools, client=client)
         return await self._acall_openai_compat(messages, tools, client=client)
 
-    async def _acall_openai_compat(self, messages: list[dict], tools: list[dict] = None, client=None) -> LLMResponse:
-        """Async mirror of :meth:`_call_openai_compat` (same fallbacks/keys)."""
+    async def _acall_openai_compat(
+        self, messages: list[dict], tools: list[dict] = None, client=None, *, chain: bool = True
+    ) -> LLMResponse:
+        """Async mirror of :meth:`_call_openai_compat` (same chain, same states)."""
         from .multi_key import multi_key_manager
         from .openai_compat import CompatAPIError, achat_completions
 
@@ -847,117 +808,111 @@ class FreeLLM:
             if not api_key:
                 return self._no_provider_response(requested_tools=requested_tools, model=model, prompt_tokens=prompt_tokens)
 
-        tools = self._tools_for_provider(requested_tools, used_provider)
-        prompt_tokens = token_counter.count_messages(messages) + token_counter.count_tools(tools)
-
-        cache_key = None
-        if not tools:
-            cache_key = llm_cache.make_key(
-                used_provider,
-                model,
-                (messages[-1].get("content", "")[:200] if messages else ""),
-                len(messages),
-                api_key[-6:] if api_key else "nokey",
-            )
-            cached = llm_cache.get(cache_key)
-            if cached:
-                return cached
-
-        tries = 0
+        requested = ladder.Rung(used_provider, model, api_key, base_url, str(bundle.get("source") or ""))
+        candidates = self._hosted_candidates(requested, require_tools=bool(requested_tools), chain=chain)
+        first_provider = candidates[0].provider if candidates else used_provider
         last_err = None
-        current_key = api_key
-        while tries < 4:
-            tries += 1
-            if model_catalog.is_keyless(used_provider):
-                waited = self._free_slot(used_provider, model)
+        last_provider, last_model, last_base = used_provider, model, base_url
+        last_why = ""
+        steps: list[dict] = []
+
+        for rung in candidates:
+            verdict = ladder.verdict_for(rung)
+            if verdict is not None and verdict.state != ladder.ANSWERED:
+                steps.append(ladder.step(verdict.state, rung, verdict.detail))
+                continue
+            if model_catalog.is_keyless(rung.provider):
+                waited = self._free_slot(rung.provider, rung.model)
                 if waited and waited.get("gave_up"):
-                    hop = self._next_rung(used_provider, require_tools=bool(requested_tools))
-                    if hop:
-                        used_provider, model, current_key, base_url = hop["provider"], hop["model"], hop["key"], hop["base_url"]
-                        tools = self._tools_for_provider(requested_tools, used_provider)
-                        self.last_fallback = {
-                            "from_provider": self.provider,
-                            "to_provider": used_provider,
-                            "model": model,
-                            "source": hop["source"],
-                            "require_tools": bool(requested_tools),
-                            "why": "the first free endpoint is busy, so the next rung answers",
-                        }
-                        continue
-                    break
+                    trial = ladder.remember_busy(rung, str(waited.get("sentence") or "the free endpoint is busy"))
+                    steps.append(ladder.step(trial.state, trial, trial.detail))
+                    continue
+            hop_tools = self._tools_for_provider(requested_tools, rung.provider)
+            cache_key = None
+            if not hop_tools:
+                cache_key = llm_cache.make_key(
+                    rung.provider,
+                    rung.model,
+                    (messages[-1].get("content", "")[:200] if messages else ""),
+                    len(messages),
+                    (rung.key or "nokey")[-6:],
+                )
+                cached = llm_cache.get(cache_key)
+                if cached:
+                    self._note_hop(
+                        self.provider,
+                        rung,
+                        last_why or "a cached answer from this rung",
+                        require_tools=bool(requested_tools),
+                    )
+                    self._note_route(rung.provider, rung.model)
+                    return cached
             try:
                 extra_kwargs = {}
                 if self.temperature is not None:
                     extra_kwargs["temperature"] = self.temperature
                 resp = await achat_completions(
-                    used_provider,
-                    model,
+                    rung.provider,
+                    rung.model,
                     messages,
-                    api_key=current_key,
-                    base_url=base_url,
-                    tools=tools,
+                    api_key=rung.key or None,
+                    base_url=rung.base_url or None,
+                    tools=hop_tools,
                     timeout=self.request_timeout,
                     client=client,
                     **extra_kwargs,
                 )
-                if model_catalog.is_keyless(used_provider):
-                    free_tier.mark_up(used_provider)
-                try:
-                    multi_key_manager.mark_key_success(
-                        used_provider,
-                        current_key,
-                        tokens=resp.usage.get("total_tokens", 0),
-                        latency_ms=resp.latency_ms,
-                        rate_limit=resp.headers or resp.usage.get("rate_limit"),
-                    )
-                except Exception:
-                    pass
-                out = LLMResponse(resp.content, resp.tool_calls, usage=resp.usage)
-                out.notice = self.last_notice
-                self._note_route(used_provider, model)
-                if not tools:
-                    try:
-                        llm_cache.set(cache_key, out)
-                    except Exception:
-                        pass
-                return out
             except CompatAPIError as e:
                 last_err = e
+                last_provider, last_model, last_base = rung.provider, rung.model, rung.base_url
+                trial = ladder.remember_error(rung, e)
+                last_why = trial.detail or e.message
+                steps.append(ladder.step(trial.state, trial, trial.detail, trial.latency_ms))
+                if rung.key:
+                    try:
+                        multi_key_manager.mark_key_failed(rung.provider, rung.key, e.message, rate_limit=e.rate_limit)
+                    except Exception:
+                        pass
+                self._note_hop(self.provider, rung, trial.detail or e.message, require_tools=bool(requested_tools))
+                continue
+            except Exception as e:  # noqa: BLE001 - a dead rung is a state, not a crash
+                last_err = e
+                last_provider, last_model, last_base = rung.provider, rung.model, rung.base_url
+                trial = ladder.remember_error(rung, e)
+                last_why = trial.detail or str(e)
+                steps.append(ladder.step(trial.state, trial, trial.detail, trial.latency_ms))
+                self._note_hop(self.provider, rung, trial.detail or str(e), require_tools=bool(requested_tools))
+                continue
+
+            if model_catalog.is_keyless(rung.provider):
+                free_tier.mark_up(rung.provider)
+            measured = ladder.remember_answer(rung, int(getattr(resp, "latency_ms", 0) or 0))
+            steps.append(ladder.step(measured.state, measured, "", measured.latency_ms))
+            ladder.record_last_answer(measured, steps)
+            try:
+                multi_key_manager.mark_key_success(
+                    rung.provider,
+                    rung.key,
+                    tokens=resp.usage.get("total_tokens", 0),
+                    latency_ms=resp.latency_ms,
+                    rate_limit=resp.headers or resp.usage.get("rate_limit"),
+                )
+            except Exception:
+                pass
+            out = LLMResponse(resp.content, resp.tool_calls, usage=resp.usage)
+            out.notice = self.last_notice
+            self._note_hop(self.provider, rung, last_why, require_tools=bool(requested_tools))
+            self._note_route(rung.provider, rung.model)
+            if cache_key is not None:
                 try:
-                    multi_key_manager.mark_key_failed(used_provider, current_key, e.message, rate_limit=e.rate_limit)
+                    llm_cache.set(cache_key, out)
                 except Exception:
                     pass
-                if model_catalog.is_keyless(used_provider):
-                    self._keyless_refusal(used_provider, e)
-                    hop = self._next_rung(used_provider, require_tools=bool(requested_tools))
-                    if hop:
-                        used_provider, model, current_key, base_url = hop["provider"], hop["model"], hop["key"], hop["base_url"]
-                        tools = self._tools_for_provider(requested_tools, used_provider)
-                        self.last_fallback = {
-                            "from_provider": self.provider,
-                            "to_provider": used_provider,
-                            "model": model,
-                            "source": hop["source"],
-                            "require_tools": bool(requested_tools),
-                            "why": e.message,
-                        }
-                        continue
-                    break
-                if e.is_rate_limit or e.status_code >= 500 or e.is_auth_error:
-                    nxt = multi_key_manager.get_key(used_provider)
-                    if nxt and nxt != current_key:
-                        current_key = nxt
-                        b2 = multi_key_manager.get_entry(used_provider, nxt) or {}
-                        base_url = b2.get("base_url") or base_url
-                        continue
-                break
-            except Exception as e:
-                last_err = e
-                break
+            return out
 
-        err = f"{used_provider} error (base_url={base_url or 'preset'}): {last_err}"
-        usage = token_counter.estimate_cost(prompt_tokens, token_counter.count_text(err), model=f"{used_provider}/{model}")
-        return LLMResponse(err, usage=usage, error=failure_note(used_provider, last_err))
+        err = f"{first_provider} error (base_url={last_base or 'preset'}): {last_err}"
+        usage = token_counter.estimate_cost(prompt_tokens, token_counter.count_text(err), model=f"{last_provider}/{last_model}")
+        return LLMResponse(err, usage=usage, error=failure_note(last_provider, last_err))
 
     async def _acall_ollama(self, messages: list[dict], tools: list[dict] = None, client=None) -> LLMResponse:
         """Async mirror of :meth:`_call_ollama` (same fallbacks/cache)."""
@@ -1094,7 +1049,7 @@ class FreeLLM:
 
     async def _acall_hf_free(self, messages: list[dict], tools: list[dict] = None, client=None) -> LLMResponse:
         """Async mirror of :meth:`_call_hf_free` (sync HF SDK runs off-loop)."""
-        compat = await self._acall_openai_compat(messages, tools=None, client=client)
+        compat = await self._acall_openai_compat(messages, tools=None, client=client, chain=False)
         compat_content = (compat.content or "").strip()
         lowered = compat_content.lower()
         error_like = (
@@ -1237,12 +1192,37 @@ class FreeLLM:
                 )
                 if model_catalog.is_keyless(target["provider"]):
                     free_tier.mark_up(target["provider"])
+                ladder.record_first_answer(
+                    ladder.Rung(
+                        target["provider"],
+                        target["model"],
+                        str(target.get("api_key") or ""),
+                        str(target.get("base_url") or ""),
+                    ),
+                    int(getattr(resp, "latency_ms", 0) or 0),
+                )
                 out = LLMResponse(resp.content, resp.tool_calls, usage=resp.usage)
                 out.notice = self.last_notice
                 self._note_route(target["provider"], target["model"])
                 return out
-            except Exception:
-                pass  # provider rejected streaming → fall back below
+            except Exception as exc:  # noqa: BLE001 - provider rejected streaming → fall back below
+                # A refusal that a retry cannot fix is the same measurement the
+                # non-streaming chain makes, so the retry below does not spend a
+                # request on a credential or a rung already known to refuse.
+                from .openai_compat import CompatAPIError
+
+                if isinstance(exc, CompatAPIError):
+                    trial = ladder.classify_error(
+                        ladder.Rung(
+                            target["provider"],
+                            target["model"],
+                            str(target.get("api_key") or ""),
+                            str(target.get("base_url") or ""),
+                        ),
+                        exc,
+                    )
+                    if trial.state in (ladder.REJECTED, ladder.BUSY, ladder.GONE):
+                        ladder.remember(trial)
 
         resp = self.chat(messages, tools)
         _emit_chunks(resp.content, on_delta)

@@ -302,11 +302,18 @@ def test_a_burst_limit_is_capacity_and_the_rung_stays(monkeypatch):
     assert free_tier.down_reason(first) == ""
 
 
-def test_a_spent_allowance_is_skipped_for_as_long_as_the_endpoint_says(monkeypatch):
-    """Measured here: OVH answers an exhausted anonymous quota with a year's wait."""
+def test_a_spent_allowance_is_busy_for_as_long_as_the_endpoint_says(monkeypatch):
+    """Measured here: OVH answers an exhausted anonymous quota with a year's wait.
+
+    The allowance being spent is capacity, not a provider that is gone: the rung
+    is recorded as ``busy`` with the wait it stated, and is offered again once
+    that window passes.
+    """
+    from core import ladder
     from core.llm import FreeLLM
 
     first, second = model_catalog.KEYLESS_PROVIDERS
+    first_ref = _first_keyless()[1]
     calls = _fake_chat(
         monkeypatch,
         {
@@ -317,16 +324,17 @@ def test_a_spent_allowance_is_skipped_for_as_long_as_the_endpoint_says(monkeypat
             )
         },
     )
-    llm = FreeLLM(_first_keyless()[1])
+    llm = FreeLLM(first_ref)
     assert llm.chat([{"role": "user", "content": "spent-allowance-probe"}]).content == "answered"
     assert calls == [first, second]
-    reason = free_tier.down_reason(first)
-    assert "spent" in reason and "days" in reason
+    reason = ladder.reason_for(first_ref)
+    assert "busy" in reason and "days" in reason
+    assert free_tier.down_reason(first) == "", "capacity is not a dead provider"
     # And the ladder now goes straight past it, with that sentence as the reason.
     resolved = brain.resolve_brain(status=NO_LOCAL)
     assert resolved["provider"] == second
-    skipped = next(step for step in resolved["ladder"] if step["ref"] == first)
-    assert skipped["state"] == "skipped" and "spent" in skipped["why"]
+    skipped = next(step for step in resolved["ladder"] if step["ref"] == first_ref)
+    assert skipped["state"] == "skipped" and "busy" in skipped["why"]
 
 
 def test_a_keyless_rung_that_is_gone_is_remembered_and_skipped(monkeypatch):
@@ -341,7 +349,12 @@ def test_a_keyless_rung_that_is_gone_is_remembered_and_skipped(monkeypatch):
 
 
 def test_a_busy_rung_is_skipped_without_a_request_at_all(monkeypatch):
-    """OVH is the only rung with a documented ceiling, so it is the one that queues."""
+    """OVH is the only rung with a documented ceiling, so it is the one that queues.
+
+    A queue longer than a turn must not be waited out and must not be sent. The
+    rung is parked as busy — a third state, not a dead provider — and the next
+    free endpoint answers instead.
+    """
     from core.llm import FreeLLM
 
     calls = _fake_chat(monkeypatch, {})
@@ -351,9 +364,10 @@ def test_a_busy_rung_is_skipped_without_a_request_at_all(monkeypatch):
     monkeypatch.setattr(free_tier, "wait_for_turn", lambda slot, **kw: free_tier.Waited(0.0, slot.sentence, True))
     llm = FreeLLM("ovh/Qwen3.5-397B-A17B")
     resp = llm.chat([{"role": "user", "content": "busy-rung-probe"}])
-    assert calls == [], "a queue longer than a turn is skipped, not waited out and not sent"
+    assert calls == [model_catalog.KEYLESS_PROVIDERS[0]], "the busy rung is never sent to; the next one answers"
     assert "requests a minute" in llm.last_notice
-    assert "ovh" in resp.content
+    assert resp.content == "answered"
+    assert llm.last_route["provider"] == model_catalog.KEYLESS_PROVIDERS[0]
 
 
 def test_a_waiting_request_reports_the_sentence_and_completes(monkeypatch):

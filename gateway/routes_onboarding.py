@@ -28,7 +28,7 @@ from fastapi import APIRouter
 from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 
 from core import brain as brain_mod
-from core import free_tier, model_catalog, onboarding
+from core import free_tier, ladder, model_catalog, onboarding
 
 router = APIRouter(tags=["onboarding"])
 
@@ -108,6 +108,9 @@ def state_payload() -> dict[str, Any]:
         "privacy": resolved.get("privacy") or "",
         "speed": brain_mod.speed_hint(resolved),
         "ladder": resolved.get("ladder") or [],
+        # What the first real request measured: which rung answered, how long it
+        # took, and why the rungs above it were passed over.
+        "first_answer": ladder.last_answer(),
         "keyless": list(model_catalog.KEYLESS_PROVIDERS),
         "wait_notice": (free_tier.recent_notices(1) or [""])[0],
         "fix": brain_mod.fix_command(resolved, status=status),
@@ -397,16 +400,26 @@ def _answer_stream(text: str):
         return
 
     ms = int((first_at - started) * 1000) if first_at else None
+    # The chain may have answered from a lower rung than the one resolution
+    # planned (a busy free endpoint, a refused key). The name the person reads
+    # is the one that actually produced the text, taken from the route the
+    # transport recorded.
+    route = getattr(llm, "last_route", None) or {}
+    served = resolved
+    if route.get("provider") and route.get("model"):
+        served = brain_mod.served_brain(str(route["provider"]), str(route["model"]))
+        served["tier"] = route.get("tier") or model_catalog.tier_of(served["model"])
     state = onboarding.load()
-    onboarding.save(onboarding.record_check(state, ok=True, model=resolved["name"], ms=ms))
+    onboarding.save(onboarding.record_check(state, ok=True, model=str(served.get("name") or resolved["name"]), ms=ms))
     yield _sse(
         "done",
         {
             "ok": True,
-            "model": resolved["name"],
-            "pickup": brain_mod.pickup_line(resolved),
-            "privacy": resolved.get("privacy") or "",
-            "speed": brain_mod.speed_hint(resolved),
+            "model": served.get("name") or resolved["name"],
+            "ref": served.get("model") or resolved["model"],
+            "pickup": brain_mod.pickup_line(served),
+            "privacy": served.get("privacy") or "",
+            "speed": brain_mod.speed_hint(served),
             "first_token_ms": ms,
             "complete": onboarding.is_complete(onboarding.load()),
         },

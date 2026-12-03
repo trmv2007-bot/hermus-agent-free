@@ -38,7 +38,7 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-from . import free_tier, key_sources, model_health, model_measurement
+from . import free_tier, key_sources, ladder, model_health, model_measurement
 from . import model_catalog as catalog
 from .providers import get_provider
 
@@ -327,6 +327,45 @@ def stub_brain(reason: str) -> dict[str, Any]:
     }
 
 
+def _credential_for(provider: str) -> tuple[str, str]:
+    """The first credential this machine carries for a hosted provider, and its path.
+
+    A named model can belong to a provider outside the free-tier presets (a key
+    exported for unrelated work). ``_probe_named`` used to answer "needs an API
+    key" for those even when one existed, which made a wrong key look like a
+    missing one.
+    """
+    if provider in catalog.FREE_KEYS:
+        rows = key_sources.sources(provider)
+        return rows[0] if rows else ("", "")
+    try:
+        from .provider_resolver import discover_runtime_bundles
+
+        for bundle in discover_runtime_bundles(include_local=False):
+            if (bundle.get("provider") or "").lower() == provider and bundle.get("key"):
+                return str(bundle["key"]), str(bundle.get("source") or "")
+    except Exception:  # noqa: BLE001 - discovery is best-effort
+        pass
+    return "", ""
+
+
+def served_brain(provider: str, model: str, *, status: dict[str, Any] | None = None, reason: str = "") -> dict[str, Any]:
+    """The brain dict for the rung that actually answered a turn.
+
+    A route names the provider and model that produced the text, which can
+    differ from the model resolution planned: the planned keyless rung was
+    busy, or the pinned key was refused, and a lower rung answered. The first
+    screen is owed the name of the endpoint that really answered, not the one
+    that was intended to.
+    """
+    provider = str(provider or "").lower()
+    if provider in ("ollama", "lmstudio", "nollama"):
+        return local_brain(model, local_origin(provider, status or local_status()), provider=provider, reason=reason)
+    if provider in catalog.KEYLESS_PROVIDERS:
+        return keyless_brain(provider, model, reason=reason)
+    return free_brain(provider, model, catalog.FREE_KEYS.get(provider, ""), reason=reason)
+
+
 def _probe_named(model: str) -> dict[str, Any]:
     """Honour a named model, reporting reachability instead of assuming it."""
     provider = model.split("/", 1)[0].lower() if "/" in model else "ollama"
@@ -352,12 +391,17 @@ def _probe_named(model: str) -> dict[str, Any]:
         reachable, present = True, True
     elif catalog.is_keyless(provider):
         down = free_tier.down_reason(provider)
-        reachable = not down
-        reason = down
+        measured = ladder.reason_for(model)
+        reachable = not (down or measured)
+        reason = measured or down
     else:
-        env_key = next((k for p, k, _, _ in FREE_TIER if p == provider), None)
-        reachable = bool(env_key and os.environ.get(env_key))
-        if not reachable:
+        credential, _where = _credential_for(provider)
+        measured = ladder.reason_for(model)
+        reachable = bool(credential) and not measured
+        if measured:
+            reason = measured
+        elif not reachable:
+            env_key = next((k for p, k, _, _ in FREE_TIER if p == provider), None)
             reason = f"{provider} needs {env_key or 'an API key'} in your environment"
     kind = (
         "local" if provider in ("ollama", "lmstudio", "nollama") else ("keyless" if catalog.is_keyless(provider) else "freekey")
@@ -512,9 +556,10 @@ def _keyless_rung(*, need_tools: bool, steps: list[dict[str, Any]]) -> dict[str,
     """Rung 2: a hosted free tier that answers with no key at all.
 
     Nothing is spent to decide this rung, because a probe would cost one of two
-    requests a minute, so the endpoint's own health cache decides instead: a tier
-    that refused the last request is skipped with that refusal carried into the
-    reason rather than offered again and failed again.
+    requests a minute, so the rung's own measured verdict decides instead: a tier
+    that answered is preferred, one that refused the last request is skipped with
+    that refusal carried into the reason, and a rate limit is reported as busy
+    rather than as a provider that is gone.
     """
     for provider in catalog.KEYLESS_PROVIDERS:
         down = free_tier.down_reason(provider)
@@ -525,6 +570,10 @@ def _keyless_rung(*, need_tools: bool, steps: list[dict[str, Any]]) -> dict[str,
         entry = picked.choice
         if entry is None:
             steps.append(_step("keyless", "skipped", ref=provider, provider=provider, why=picked.note or "no model is listed"))
+            continue
+        measured = ladder.reason_for(entry.ref)
+        if measured:
+            steps.append(_step("keyless", "skipped", ref=entry.ref, provider=provider, why=measured))
             continue
         for skipped_entry, why in picked.skipped:
             steps.append(_step("keyless", "skipped", ref=skipped_entry.ref, provider=provider, why=why))
@@ -583,22 +632,38 @@ def resolve_brain(
     ``{ref, why}`` shape the keyed tiers already reported.
     """
     named = (preferred or os.environ.get("HERMUS_MODEL") or "").strip()
+    pinned_step: dict[str, Any] | None = None
     if named:
-        probed = _probe_named(named)
         tier = catalog.tier_of(named)
-        probed["tier"] = tier
-        probed["ladder"] = [
-            _step(
-                tier,
-                "chose" if probed["kind"] != "stub" else "skipped",
-                ref=named,
-                why=probed.get("reason") or "chosen by you",
-            )
-        ]
-        return probed
+        if tier != "local":
+            # A pin is honoured until this run has measured it failing. A 401,
+            # a 429 or an unreachable endpoint is a fact about the rung, not a
+            # reason to keep sending a question into it; the ladder below then
+            # names what actually answers.
+            measured = ladder.reason_for(named)
+            if measured:
+                pinned_step = _step(tier, "skipped", ref=named, provider=catalog.provider_of(named), why=measured)
+                named = ""
+        if named:
+            probed = _probe_named(named)
+            # A recorded model is not a pin. Calling it one in the install
+            # output names a decision nobody made, and hides that this run will
+            # measure it before trusting it.
+            if (os.environ.get("HERMUS_MODEL") or "").strip() != named:
+                probed["source"] = "the model you chose earlier"
+            probed["tier"] = tier
+            probed["ladder"] = [
+                _step(
+                    tier,
+                    "chose" if probed["kind"] != "stub" else "skipped",
+                    ref=named,
+                    why=probed.get("reason") or "chosen by you",
+                )
+            ]
+            return probed
 
     st = status or local_status()
-    steps: list[dict[str, Any]] = []
+    steps: list[dict[str, Any]] = [pinned_step] if pinned_step else []
     refused: list[dict[str, Any]] = []
 
     brain = _local_rung(st, need_tools=need_tools, steps=steps, recorded=str(incumbent or ""))
@@ -649,16 +714,39 @@ def _recorded_gone(recorded: str, st: dict[str, Any]) -> str:
         if not resolution.refusals:
             return f"{catalog.FREE_KEYS[provider]} is not configured anywhere this app reads keys"
         states = {str(row.get("state") or "") for row in resolution.refusals}
-        if model_health.DENIED in states or model_health.GONE in states:
-            first = next(row for row in resolution.refusals if row.get("state") in (model_health.DENIED, model_health.GONE))
+        if model_health.GONE in states:
+            first = next(row for row in resolution.refusals if row.get("state") == model_health.GONE)
             return str(first.get("why") or "")
         return ""
     state = model_health.probe(provider, resolution.key, name)
     where = f" (key from {resolution.source})" if resolution.source else ""
     if state.state == model_health.GONE:
         return f"{state.detail or 'the provider does not serve it to this key'}{where}"
-    if state.state == model_health.DENIED:
-        return f"{state.detail or 'the key was refused'}{where}"
+    return ""
+
+
+def _recorded_blocked(recorded: str, st: dict[str, Any]) -> str:
+    """Why the recorded model cannot answer this minute, without calling it gone.
+
+    A refused credential and a spent allowance are two different facts, and
+    neither is a retirement: the model is still there, the key or the capacity
+    is not. Migrating on either would turn "fix your key" into "we moved you".
+    """
+    measured = ladder.reason_for(recorded)
+    if measured:
+        return measured
+    provider = catalog.provider_of(recorded)
+    if catalog.tier_of(recorded) == "local" or provider not in catalog.FREE_KEYS:
+        return ""
+    resolution = key_sources.resolve(provider)
+    where = f" (key from {resolution.source})" if resolution.source else ""
+    for row in resolution.refusals:
+        if row.get("ref") == recorded and row.get("state") in (model_health.BUSY, model_health.DENIED):
+            return f"{row.get('why') or row.get('state')}{where}"
+    if resolution.key:
+        state = model_health.probe(provider, resolution.key, catalog.name_of(recorded))
+        if state.state in (model_health.BUSY, model_health.DENIED):
+            return f"{state.detail or state.state}{where}"
     return ""
 
 
@@ -680,6 +768,7 @@ def upgrade_offer(
             "from": recorded,
             "to": None,
             "gone": "",
+            "blocked": "",
             "reason": f"nothing better is reachable: {best['reason']}",
             "best": best,
         }
@@ -689,6 +778,7 @@ def upgrade_offer(
             "from": None,
             "to": best["model"],
             "gone": "",
+            "blocked": "",
             "reason": f"no model is recorded; {best['model']} is the strongest reachable one",
             "best": best,
         }
@@ -696,6 +786,7 @@ def upgrade_offer(
     old = catalog.describe(recorded)
     new = catalog.describe(best["model"])
     gone = _recorded_gone(recorded, st)
+    blocked = "" if gone else _recorded_blocked(recorded, st)
     weaker = catalog.strength(new) > catalog.strength(old)
     # A measured choice is evidence where the ranking is a proxy: if this machine
     # has tool-use numbers and they picked another model, the recorded model
@@ -709,8 +800,15 @@ def upgrade_offer(
     # run out of.
     old_tier, new_tier = catalog.tier_of(recorded), catalog.tier_of(best["model"])
     nearer = catalog.TIERS.index(new_tier) < catalog.TIERS.index(old_tier)
+    # Local-first is a decision about the rung, not about a credential, so a
+    # healthy local model still wins while a hosted key is refused or busy.
+    nearer_local = nearer and new_tier == "local"
     if gone:
         reason = f"{recorded} cannot answer any more ({gone}); {best['model']} is the strongest reachable"
+    elif nearer_local:
+        reason = f"{recorded} answers on {old_tier} and {best['model']} answers on {new_tier}, which the ladder puts first"
+    elif blocked:
+        reason = f"{recorded} is not being asked ({blocked}); the model is not gone, so it stays recorded"
     elif measured:
         reason = f"measured on this machine, {decided.get('reason') or best['model'] + ' is the better tool-caller'}"
     elif nearer:
@@ -719,12 +817,13 @@ def upgrade_offer(
         reason = catalog.upgrade_reason(old, new, gone=gone)
     else:
         reason = f"{recorded} is still at least as strong as {best['model']}, so it stays"
-    move = bool(gone or weaker or nearer or measured)
+    move = bool(gone or measured or nearer_local or ((weaker or nearer) and not blocked))
     return {
         "needed": move,
         "from": recorded,
         "to": best["model"] if move else recorded,
         "gone": gone,
+        "blocked": blocked,
         "reason": reason,
         "from_strength": round(catalog.strength(old), 2),
         "to_strength": round(catalog.strength(new), 2),
@@ -799,17 +898,28 @@ def apply_resolved_default(*, status: dict[str, Any] | None = None) -> dict[str,
     best = offer.get("best") or {}
     if best.get("kind") == "stub":
         return {"applied": False, "model": current, "reason": best.get("reason") or "no free model is reachable"}
-    target = best["model"]
+    # The offer says where the model should live: a recorded brain the ladder
+    # still trusts (or cannot ask right now) stays, and only a real move to a
+    # stronger rung takes over. Adopting the static "best" here would walk a
+    # person off a model that answers onto a weaker one at every startup.
+    target = str(offer.get("to") or best["model"])
     if current == target:
-        return {"applied": False, "model": current, "reason": "already the strongest reachable free model"}
+        # A model that stays because the ladder is not asking it right now says
+        # that; one that is simply the best reachable says it is.
+        reason = offer.get("reason") if offer.get("blocked") else "already the strongest reachable free model"
+        return {"applied": False, "model": current, "reason": reason}
 
     config.model = target
-    config.ollama_default_model = best["name"]
+    if catalog.is_local(target):
+        # Only a local target is an Ollama model name; writing a hosted ref here
+        # would send accelerator and doctor code looking for it in Ollama.
+        config.ollama_default_model = catalog.name_of(target)
+    recorded_brain = onboarding.load().get("brain") or {}
     picked = {
         "applied": True,
         "model": target,
         "from": stored or current or None,
-        "source": best["source"],
+        "source": (recorded_brain.get("source") if target == stored else None) or best["source"],
         "reason": offer.get("reason") or best["reason"],
         "model_reason": best["reason"],
         "upgraded": bool(offer.get("needed")),
@@ -817,7 +927,9 @@ def apply_resolved_default(*, status: dict[str, Any] | None = None) -> dict[str,
     # Record the choice when there is something to record against: a model the
     # person already had, or a workspace that has been used before. A genuine
     # first run keeps its welcome screen, which is where the model gets chosen.
-    if stored or onboarding.install_has_history():
+    # Only a real move is recorded: adopting the model already recorded is not
+    # an upgrade, and writing one would tell the person their model changed.
+    if offer.get("needed") and (stored or onboarding.install_has_history()):
         if onboarding.record_upgrade(onboarding.load(), best, previous=stored, reason=picked["reason"]):
             picked["recorded"] = True
     return picked
