@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from core.approval import args_digest
+from core.approval import ApprovalGrant, ApprovalRequest, args_digest
 from core.computer.controller import ComputerActionController
 from core.computer.permissions import ComputerPolicy, EmergencyStop
 from core.computer.remote import RemoteApprovalGate
@@ -181,6 +181,23 @@ def test_approval_is_bound_to_the_exact_action_and_consumed_once(tmp_path):
     assert manager.approvals.allowed("computer_action", other, safety, consume=True) is None
 
 
+def test_a_request_with_a_redacted_secret_still_authorises_its_own_raw_call():
+    args = {"action": "type", "args": {"text": NOTE, "token": "ghp_live_sample"}}
+    request = ApprovalRequest.create("computer_action", args, {"zone": "yellow"})
+    assert request.args_redacted["args"]["token"] == "<redacted>"
+    grant = ApprovalGrant.create(
+        "gate 5 secret",
+        tool="computer_action",
+        args_digest=request.args_digest,
+        max_uses=1,
+    )
+    safety = {"zone": "yellow", "red_lines": []}
+    ok, reason = grant.matches("computer_action", args, safety)
+    assert ok, reason
+    ok, _reason = grant.matches("computer_action", {"action": "type", "args": {"text": NOTE, "token": "ghp_other"}}, safety)
+    assert not ok
+
+
 def test_deny_grants_nothing_and_the_retry_refuses(tmp_path):
     manager = PermissionManager(tmp_path / "permissions.json", tmp_path / "grants.json")
     check = manager.check("computer_action", args=DESKTOP_TYPE)
@@ -203,6 +220,28 @@ def test_remote_gate_authorises_the_exact_call_once_after_approval():
     assert gate.check("type_text", {"text": NOTE}, risk="medium")["allowed"] is True
     assert gate.check("type_text", {"text": NOTE}, risk="medium")["pending"] is True
     assert gate.check("type_text", {"text": "other"}, risk="medium")["pending"] is True
+
+
+class ExplodingPermissions:
+    def check(self, *args, **kwargs):  # noqa: ANN002, ANN003
+        raise RuntimeError("permission backend down")
+
+
+def test_an_unreadable_permission_gate_refuses_the_action(tmp_path):
+    mouse = FakeMouse()
+    controller = ComputerActionController(
+        mouse=mouse,
+        keyboard=FakeKeyboard(),
+        window_manager=FakeWindow(),
+        policy=ComputerPolicy(),
+        permissions=ExplodingPermissions(),
+        emergency=EmergencyStop(),
+        journal=UndoJournal(tmp_path / "undo"),
+    )
+    record = controller.click(10, 20)
+    assert record["ok"] is False
+    assert "permission check unavailable" in record["error"]
+    assert mouse.calls == []
 
 
 # -- foreground guard ----------------------------------------------------

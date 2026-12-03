@@ -7,7 +7,9 @@ with a dry-run fallback for headless operation.
 
 from __future__ import annotations
 
+import os
 import platform
+import shutil
 import subprocess
 from datetime import datetime
 from typing import Any
@@ -126,27 +128,30 @@ def _platform_open(name: str, path: str | None = None) -> dict[str, Any]:
     system = platform.system()
     try:
         if system == "Darwin":
-            command = ["open", "-a", name] + ([path] if path else [])
-            subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.Popen(
+                ["open", "-a", name] + ([path] if path else []),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
         elif system == "Windows":
-            command = ["cmd", "/c", "start", "", name] + ([path] if path else [])
-            subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # ShellExecute, never `cmd /c start`: the approved name and path are
+            # arguments, not a command line, so a path containing `&` cannot
+            # become a second command.
+            if path:
+                try:
+                    subprocess.Popen([name, path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                except OSError:
+                    os.startfile(path)  # type: ignore[attr-defined]
+            else:
+                os.startfile(name)  # type: ignore[attr-defined]
         elif path:
             subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         else:
-            launcher = "gtk-launch" if _has("gtk-launch") else "xdg-open"
+            launcher = "gtk-launch" if shutil.which("gtk-launch") else "xdg-open"
             subprocess.Popen([launcher, name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return {"ok": True, "name": name, "path": path, "dry_run": False, "method": system.lower()}
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": str(exc), "name": name, "path": path, "dry_run": False}
-
-
-def _has(binary: str) -> bool:
-    try:
-        subprocess.run(["which", binary], capture_output=True, check=True)
-        return True
-    except Exception:
-        return False
 
 
 class DryRunWindowBackend(WindowBackend):

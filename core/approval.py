@@ -22,6 +22,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from .log import get_logger
+
+_LOG = get_logger(__name__)
+
 
 @dataclass
 class ApprovalRequest:
@@ -51,7 +55,7 @@ class ApprovalRequest:
             summary=_summarize(tool, redacted),
             suggested_resources=_suggest_resources(args),
             suggested_purpose=_suggest_purpose(args, safety),
-            args_digest=args_digest(redacted),
+            args_digest=args_digest(args),
         )
 
     @classmethod
@@ -521,8 +525,8 @@ class ApprovalStore:
             record = {"ts": datetime.now(timezone.utc).isoformat(), "action": action, **data}
             with audit_path.open("a", encoding="utf-8") as stream:
                 stream.write(json.dumps(record, sort_keys=True) + "\n")
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001 - an audit failure must never block a decision
+            _LOG.warning("approval audit write failed: %s", exc)
 
     def _publish(self, command: str, data: dict[str, Any], *, status: str) -> None:
         try:

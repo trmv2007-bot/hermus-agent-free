@@ -11,11 +11,14 @@ from __future__ import annotations
 import importlib
 import inspect
 import json
-import traceback
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
+
+from .log import get_logger
+
+_LOG = get_logger(__name__)
 
 # Modules that expose TOOLS (list of OpenAI-style defs) and/or TOOL_MAP (name -> callable)
 # Also supports TOOL_DEFINITION (single) which gets wrapped.
@@ -119,8 +122,9 @@ def _wrap_callable(fn: Callable) -> Callable:
             return {"result": result}
         except TypeError as e:
             return {"error": f"Bad arguments for tool: {e}", "args": kwargs}
-        except Exception as e:
-            return {"error": str(e), "traceback": traceback.format_exc()[-800:]}
+        except Exception as e:  # noqa: BLE001 - the tool contract is a result, never a raise
+            _LOG.exception("tool %s failed", getattr(fn, "__name__", "tool"))
+            return {"error": str(e)[:300]}
 
     runner.__name__ = getattr(fn, "__name__", "tool")
     return runner

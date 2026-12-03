@@ -110,8 +110,13 @@ class ComputerActionController:
                     return {"allowed": False, "decision": "deny", "risk": policy["risk"], "reason": "permission policy denied"}
                 if gate.get("decision") == "ask":
                     decision = "ask"
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001 - a gate we cannot read is a refusal
+                return {
+                    "allowed": False,
+                    "decision": "deny",
+                    "risk": policy["risk"],
+                    "reason": f"permission check unavailable: {exc}",
+                }
         # Remote approval gate (no-op unless the gateway enables it).
         approval = getattr(self, "approval", None)
         if approval is not None:
@@ -125,8 +130,13 @@ class ComputerActionController:
                         "reason": gate.get("reason"),
                         "prompt_id": gate.get("prompt_id"),
                     }
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001 - a gate we cannot read is a refusal
+                return {
+                    "allowed": False,
+                    "decision": "deny",
+                    "risk": policy["risk"],
+                    "reason": f"approval check unavailable: {exc}",
+                }
         return {"allowed": True, "decision": decision, "risk": policy["risk"], "reason": "ok"}
 
     # -- action record helpers ------------------------------------------
