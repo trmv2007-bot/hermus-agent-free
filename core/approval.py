@@ -14,6 +14,7 @@ ALLOW decisions. Red-zone actions are never granted here.
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import json
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -30,22 +31,27 @@ class ApprovalRequest:
     safety: dict[str, Any]
     status: str = "pending"
     title: str = "Approval required"
+    summary: str = ""
     suggested_resources: list[str] = field(default_factory=list)
     suggested_purpose: str = ""
+    args_digest: str = ""
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     resolved_at: str | None = None
     resolution: str = ""
 
     @classmethod
     def create(cls, tool: str, args: dict[str, Any], safety: dict[str, Any]) -> ApprovalRequest:
+        redacted = _redact_args(args)
         return cls(
             id=f"approval_{uuid.uuid4().hex[:12]}",
             tool=tool,
-            args_redacted=_redact_args(args),
+            args_redacted=redacted,
             safety=dict(safety or {}),
             title=f"Approve {tool}",
+            summary=_summarize(tool, redacted),
             suggested_resources=_suggest_resources(args),
             suggested_purpose=_suggest_purpose(args, safety),
+            args_digest=args_digest(redacted),
         )
 
     @classmethod
@@ -57,8 +63,10 @@ class ApprovalRequest:
             safety=dict(data.get("safety") or {}),
             status=str(data.get("status") or "pending"),
             title=str(data.get("title") or "Approval required"),
+            summary=str(data.get("summary") or ""),
             suggested_resources=[str(x) for x in data.get("suggested_resources", [])],
             suggested_purpose=str(data.get("suggested_purpose") or ""),
+            args_digest=str(data.get("args_digest") or ""),
             created_at=str(data.get("created_at") or datetime.now(timezone.utc).isoformat()),
             resolved_at=data.get("resolved_at"),
             resolution=str(data.get("resolution") or ""),
@@ -118,6 +126,7 @@ class ApprovalGrant:
     resources: list[str] = field(default_factory=list)
     purpose: str = ""
     decision: str = "allow"
+    args_digest: str = ""
     expires_at: str | None = None
     max_uses: int | None = None
     uses: int = 0
@@ -135,6 +144,7 @@ class ApprovalGrant:
         red_lines: list[int] | None = None,
         resources: list[str] | None = None,
         purpose: str = "",
+        args_digest: str = "",
         ttl_minutes: int | None = None,
         max_uses: int | None = None,
         created_by: str = "user",
@@ -150,6 +160,7 @@ class ApprovalGrant:
             red_lines=list(red_lines or []),
             resources=list(resources or []),
             purpose=purpose or "",
+            args_digest=args_digest or "",
             expires_at=expires_at,
             max_uses=max_uses,
             created_by=created_by or "user",
@@ -167,6 +178,7 @@ class ApprovalGrant:
             resources=[str(x) for x in data.get("resources", [])],
             purpose=str(data.get("purpose") or ""),
             decision=str(data.get("decision") or "allow"),
+            args_digest=str(data.get("args_digest") or ""),
             expires_at=data.get("expires_at"),
             max_uses=data.get("max_uses"),
             uses=int(data.get("uses", 0)),
@@ -204,9 +216,17 @@ class ApprovalGrant:
             return False, "zone mismatch"
         if self.tool not in ("*", tool_name) and not fnmatch.fnmatch(tool_name, self.tool):
             return False, "tool mismatch"
+        if self.args_digest and args_digest(args) != self.args_digest:
+            return False, "arguments differ from the approved action"
         safety_lines = {int(x) for x in safety.get("red_lines", [])}
         if self.red_lines and not safety_lines.issubset(set(self.red_lines)):
             return False, "red-line mismatch"
+        if self.args_digest:
+            # An approval minted for one request is scoped by the exact arguments
+            # the person was shown. Its purpose and notes are context for the
+            # person and the audit, never a second matcher that can silently
+            # refuse the very action that was approved.
+            return True, "matched the exact approved action"
         if self.resources and not _args_match_resources(args, self.resources):
             return False, "resource scope mismatch"
         if self.purpose:
@@ -434,8 +454,9 @@ class ApprovalStore:
                 red_lines=safety_lines,
                 resources=resources if resources is not None else target.suggested_resources,
                 purpose=purpose or target.suggested_purpose,
+                args_digest=target.args_digest,
                 ttl_minutes=ttl_minutes,
-                max_uses=max_uses,
+                max_uses=1 if max_uses is None else max_uses,
                 notes=notes or f"Created from pending approval {target.id}",
             )
             grants = self._read()
@@ -541,6 +562,53 @@ def _redact_args(args: dict[str, Any]) -> dict[str, Any]:
             else:
                 redacted[key] = value
     return redacted
+
+
+def args_digest(args: dict[str, Any]) -> str:
+    """Stable fingerprint of one tool call's arguments.
+
+    An approval minted for a specific request stores this so the grant can only
+    ever authorise the exact action the person was shown — not any later call of
+    the same tool.
+    """
+    payload = json.dumps(args or {}, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _summarize(tool: str, args: dict[str, Any]) -> str:
+    """One plain sentence describing exactly what an approval would do.
+
+    The person-facing card shows this, so an approval is a decision about a
+    concrete action rather than a tool name.
+    """
+    if tool != "computer_action":
+        return ""
+    action = str(args.get("action") or "")
+    inner = args.get("args") if isinstance(args.get("args"), dict) else {}
+    if action == "type":
+        text = str(inner.get("text") or "")
+        shown = text if len(text) <= 160 else text[:157] + "..."
+        target = str(inner.get("expect") or "").strip()
+        where = f" in {target}" if target else ""
+        return f'Type "{shown}"{where}'
+    if action == "press_key":
+        return f"Press {inner.get('key')} on the live desktop"
+    if action == "hotkey":
+        keys = "+".join(str(k) for k in (inner.get("keys") or []))
+        return f"Press {keys} on the live desktop"
+    if action == "open_application":
+        app = inner.get("name") or "an application"
+        path = inner.get("path")
+        return f"Open {app}" + (f" with {path}" if path else "")
+    if action == "close_application":
+        return f"Close {inner.get('name') or 'an application'}"
+    if action in ("click", "double_click", "right_click"):
+        return f"{action.replace('_', ' ').title()} at ({inner.get('x')}, {inner.get('y')})"
+    if action == "scroll":
+        return f"Scroll {inner.get('amount')} on the live desktop"
+    if action == "focus_window":
+        return f"Bring {inner.get('name') or 'a window'} to the front"
+    return f"Computer action {action}".strip()
 
 
 def _suggest_resources(args: dict[str, Any]) -> list[str]:

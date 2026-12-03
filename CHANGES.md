@@ -1752,3 +1752,40 @@ Verified with `tests/test_ladder.py` (one chain with a 401, a 429 and a 200; the
 refused key asked at most once; the state and install output naming the answering
 provider), the isolated-home suite, and a real run on this PC: OVH 429 (busy,
 29 days), Pollinations answered `51` in 6.6 s.
+
+## A desktop keystroke now needs the person's exact approval, and a window to land in
+
+Before this change the desktop path was gated by a policy that a default install
+read as *allow*: `computer_action` was not in the permission table, so a click or
+a keystroke classified as a green-zone ask and ran without a prompt. The only
+desktop gate that actually blocked was the remote-approval queue, and its ten
+second grace window re-opened the gate for *any* later action of the same name —
+approving a harmless click also authorised the next click anywhere.
+
+Now the same entry point is classified by the action it carries. Typing, clicking
+and launching are GUI asks in the yellow zone, and they wait for the person even
+when `HERMUS_ASK_POLICY=allow`; a dry-run or a read-only probe still runs for
+planning. The approval card shows the exact sentence that will be typed, the app
+that will open or the path that will be saved, and the grant is bound to the
+arguments that were shown (`args_digest`) and used once: approving one action
+cannot authorise another, and the human purpose on the approval is context, not a
+second matcher that can silently refuse the action.
+
+Every keyboard action also names the window it may land in. The controller reads
+the live foreground immediately before the keystroke and refuses when it is not
+the window this task opened — a modal Save dialog owned by the same process still
+passes, a look-alike window or another process does not. The refusal is journaled
+as `aborted`, never applied, and the action record carries the observed title,
+pid, hwnd and how it matched. `open_application` can open a document path, so a
+task gets its own Notepad tab instead of typing into whatever was already there;
+`focus_window` now fails when activation did not actually take effect.
+
+Measured on this PC on 2026-12-04 with an isolated `HERMUS_HOME`, gateway on
+127.0.0.1:8137 and `HERMUS_ASK_POLICY=allow`: the deny path refused to open Paint
+(no process, no journal entry), and six approved steps opened a scratch note,
+typed a fixed 48-character sentence, opened Save As, replaced the file name with
+the temp path and pressed Enter. The saved file is byte-identical (same length,
+same SHA-256). The journal classifies every one of those actions
+`not_reversible`, the product's own undo refuses the last one by name, and the
+file it caused to be written is not represented as a reversible file operation —
+so the cleanup is manual and the limitation is stated rather than papered over.

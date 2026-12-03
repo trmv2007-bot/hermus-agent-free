@@ -204,6 +204,19 @@ class PermissionManager:
                     matched = key
                     risk, decision, caps = r, d, c
 
+        # A desktop action is not one tool with one risk: the same entry point
+        # moves a pointer, types into the live desktop, or opens an app. Classify
+        # by the action it carries so a read-only probe stays cheap while typing,
+        # clicking and launching always stop for the person's approval.
+        if tool_name == "computer_action":
+            inner = str(args.get("action") or "")
+            if inner in {"find_on_screen", "move_mouse", "scroll", "focus_window"}:
+                risk, decision, caps = Risk.GUI, Decision.ALLOW, [Capability.GUI]
+            elif inner:
+                risk, decision, caps = Risk.GUI, Decision.ASK, [Capability.GUI]
+            else:
+                risk, decision, caps = Risk.GUI, Decision.DENY, [Capability.GUI]
+
         # args can escalate risk (e.g. shell with sudo, write to sensitive path)
         if tool_name in ("shell_execute", "shell", "sandbox_run", "backend_execute", "computer_task"):
             cmd = " ".join(str(v) for v in args.values()).lower()

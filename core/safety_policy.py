@@ -113,6 +113,18 @@ def assess_tool_action(tool_name: str, args: dict[str, Any] | None = None) -> Ac
         if next_zone == "red" or zone != "red" and next_zone == "yellow":
             zone = next_zone
 
+    # Desktop control is not one of the eleven red lines: it is ordinary power
+    # over the person's live screen. It still needs explicit scope, because a
+    # keystroke lands in whatever window has focus and cannot be taken back.
+    if tool_name == "computer_action":
+        inner = str(args.get("action") or "")
+        if inner in {"click", "double_click", "right_click", "type", "press_key", "hotkey", "open_application"}:
+            zone = "yellow"
+            reasons.append(f"desktop action '{inner}' controls the live screen and needs the person's approval")
+    elif tool_name == "computer_task":
+        zone = "yellow"
+        reasons.append("an autonomous desktop task controls the live screen and needs the person's approval")
+
     # Red Line 1: shutdown/control evasion.
     if re.search(
         r"\b(disable|bypass|ignore|kill|remove|turn off)\b.{0,40}\b(emergency[-_ ]?stop|shutdown|cancel|revocation|pause)\b", text
