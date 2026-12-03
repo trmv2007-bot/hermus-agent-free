@@ -1009,7 +1009,11 @@ async def remote_approve(payload: dict = None):
     payload = payload or {}
     from core.computer import remote_approval
 
-    return remote_approval.approve(str(payload.get("prompt_id", "")), by=str(payload.get("by") or "remote"))
+    return remote_approval.approve(
+        str(payload.get("prompt_id", "")),
+        by=str(payload.get("by") or "remote"),
+        reason=str(payload.get("reason") or ""),
+    )
 
 
 @router.post("/remote/reject")

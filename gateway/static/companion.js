@@ -1063,7 +1063,7 @@
     var title = document.createElement("h3");
     title.textContent = request.title || ("Approve " + (request.tool || "this action"));
     var what = document.createElement("p");
-    what.textContent = request.suggested_purpose || "It wants to change something on your machine.";
+    what.textContent = request.summary || request.suggested_purpose || "It wants to change something on your machine.";
     card.appendChild(title);
     card.appendChild(what);
 

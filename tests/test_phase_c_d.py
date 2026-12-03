@@ -89,9 +89,11 @@ def test_controller_integration_blocks_until_approved():
     prompt_id = blocked.get("prompt_id")
     assert prompt_id and gate.pending()[0]["prompt_id"] == prompt_id
 
-    # approve the prompt -> same action runs within the approval grace window
+    # One approval authorises exactly the action that was shown, once.
     gate.approve(prompt_id)
-    assert ctrl.click(20, 20)["decision"] == "allow"
+    assert ctrl.click(10, 10)["decision"] == "allow"
+    again = ctrl.click(20, 20)
+    assert again["decision"] == "ask" and again.get("approval_required") is True
 
 
 # --------------------------------------------------------------------------

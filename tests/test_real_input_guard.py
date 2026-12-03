@@ -76,11 +76,23 @@ def test_computer_action_dry_run_never_touches_the_host():
     assert input_guard.real_input_enabled() is False
 
 
-def test_computer_action_without_dry_run_reports_the_guard_reason():
+def test_computer_action_without_dry_run_reports_the_guard_reason(tmp_path, monkeypatch):
+    import core.permissions as permissions_module
+    from core.permissions import PermissionManager
     from core.tool_registry import tool_registry
 
+    manager = PermissionManager(tmp_path / "permissions.json", tmp_path / "grants.json")
+    monkeypatch.setattr(permissions_module, "permission_manager", manager)
     tool_registry.load(force=True)
-    result = tool_registry.execute("computer_action", {"action": "click", "args": {"x": 5, "y": 5}})
+    args = {"action": "click", "args": {"x": 5, "y": 5}}
+
+    # A real desktop action waits for the person first; once approved, the
+    # tool reports the real-input guard instead of silently pretending to act.
+    first = tool_registry.execute("computer_action", args)
+    assert first.get("approval_required") is True
+    request = first["permission"]["approval_request"]
+    manager.approvals.resolve_request(request["id"], "approve", notes="real-input guard test")
+    result = tool_registry.execute("computer_action", args)
 
     assert result.get("ok") is False
     assert result.get("error") == "computer_control_unavailable"

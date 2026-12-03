@@ -53,15 +53,15 @@ def dispatch_action(controller: Any, spec: dict[str, Any]) -> dict[str, Any]:
     if kind == "right_click":
         return controller.right_click(spec["x"], spec["y"])
     if kind == "type_text":
-        return controller.type_text(spec.get("text", ""))
+        return controller.type_text(spec.get("text", ""), expect=spec.get("expect"), expect_pid=spec.get("expect_pid"))
     if kind == "press_key":
-        return controller.press_key(spec.get("key", ""))
+        return controller.press_key(spec.get("key", ""), expect=spec.get("expect"), expect_pid=spec.get("expect_pid"))
     if kind == "hotkey":
-        return controller.hotkey(*spec.get("keys", []))
+        return controller.hotkey(*spec.get("keys", []), expect=spec.get("expect"), expect_pid=spec.get("expect_pid"))
     if kind == "scroll":
         return controller.scroll(spec.get("amount", 0), spec.get("x"), spec.get("y"))
     if kind == "open_application":
-        return controller.open_application(spec.get("name", ""))
+        return controller.open_application(spec.get("name", ""), path=spec.get("path"))
     if kind == "close_application":
         return controller.close_application(spec.get("name", ""))
     if kind == "focus_window":

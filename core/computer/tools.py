@@ -17,7 +17,8 @@ from typing import Any
 
 from .controller import ComputerActionController, detect_computer_capability
 
-# action -> (controller method, arg schema keys)
+# action -> (controller method, required keys); optional keys are passed through
+# when present. ``expect`` names the window a keystroke is allowed to land in.
 _ACTIONS = {
     "move_mouse": ("move_mouse", ["x", "y"]),
     "click": ("click", ["x", "y"]),
@@ -31,6 +32,14 @@ _ACTIONS = {
     "close_application": ("close_application", ["name"]),
     "focus_window": ("focus_window", ["name"]),
     "find_on_screen": ("find_on_screen", ["target"]),
+}
+
+_OPTIONAL_ARGS = {
+    "scroll": ["x", "y"],
+    "type": ["interval", "expect", "expect_pid"],
+    "press_key": ["expect", "expect_pid"],
+    "hotkey": ["expect", "expect_pid"],
+    "open_application": ["path"],
 }
 
 
@@ -50,16 +59,21 @@ def register_computer_tools(registry) -> None:
                 "reason": f"unknown action '{action}' (choose {sorted(_ACTIONS)})",
             }
         method_name, schema = _ACTIONS[action]
-        kwargs = {k: (args or {}).get(k) for k in schema}
-        if any(v is None for v in kwargs.values()):
-            return {"ok": False, "error": "missing_args", "reason": f"action '{action}' requires {schema}"}
+        supplied = args or {}
+        missing = [key for key in schema if supplied.get(key) is None]
+        if missing:
+            return {"ok": False, "error": "missing_args", "reason": f"action '{action}' requires {missing}"}
+        kwargs = {key: supplied.get(key) for key in schema}
+        for key in _OPTIONAL_ARGS.get(action, []):
+            if supplied.get(key) is not None:
+                kwargs[key] = supplied[key]
         ctl = ComputerActionController()
         cap = ctl.backend_capability()
         if not cap["available"] and not bool(allow_dry_run):
             return {"ok": False, "error": "computer_control_unavailable", "reason": cap["reason"], "capability": cap}
         method = getattr(ctl, method_name)
         if method_name == "hotkey":
-            result = method(*tuple(kwargs["keys"]))
+            result = method(*tuple(kwargs.pop("keys")), **kwargs)
         else:
             result = method(**kwargs)
         result = dict(result or {})

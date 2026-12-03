@@ -11,6 +11,8 @@ input library is present.
 
 from __future__ import annotations
 
+import os
+import time
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
@@ -84,6 +86,10 @@ class ComputerActionController:
         # Undo journal: every desktop action is recorded as not reversible
         # *before* the pointer moves (core.undo).
         self.journal = journal
+        # The window whose keystrokes this controller may send. Set by
+        # open_application/focus_window; every keyboard action re-reads the live
+        # foreground and refuses when it does not match.
+        self.expected_window: dict[str, Any] | None = None
         self.history: list[dict[str, Any]] = []
 
     # -- safety ---------------------------------------------------------
@@ -104,8 +110,13 @@ class ComputerActionController:
                     return {"allowed": False, "decision": "deny", "risk": policy["risk"], "reason": "permission policy denied"}
                 if gate.get("decision") == "ask":
                     decision = "ask"
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001 - a gate we cannot read is a refusal
+                return {
+                    "allowed": False,
+                    "decision": "deny",
+                    "risk": policy["risk"],
+                    "reason": f"permission check unavailable: {exc}",
+                }
         # Remote approval gate (no-op unless the gateway enables it).
         approval = getattr(self, "approval", None)
         if approval is not None:
@@ -119,8 +130,13 @@ class ComputerActionController:
                         "reason": gate.get("reason"),
                         "prompt_id": gate.get("prompt_id"),
                     }
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001 - a gate we cannot read is a refusal
+                return {
+                    "allowed": False,
+                    "decision": "deny",
+                    "risk": policy["risk"],
+                    "reason": f"approval check unavailable: {exc}",
+                }
         return {"allowed": True, "decision": decision, "risk": policy["risk"], "reason": "ok"}
 
     # -- action record helpers ------------------------------------------
@@ -132,6 +148,7 @@ class ComputerActionController:
         gate: dict[str, Any],
         backend_result: dict[str, Any] | None = None,
         error: str | None = None,
+        focus: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         backend_result = backend_result or {}
         record: dict[str, Any] = {
@@ -151,6 +168,8 @@ class ComputerActionController:
             record["approval_required"] = True
         if error:
             record["error"] = error
+        if focus is not None:
+            record["focus"] = focus
         self.history.append(record)
         return record
 
@@ -167,11 +186,24 @@ class ComputerActionController:
         description: str,
         args: dict[str, Any],
         fn: Callable[[], dict[str, Any]],
+        *,
+        focus: str | None = None,
+        focus_pid: int | None = None,
+        require_focus: bool = False,
     ) -> dict[str, Any]:
         gate = self._gate(action, args)
         if not gate.get("allowed"):
             entry = self._journal_abort(action, args, str(gate.get("reason") or "denied"))
             record = self._record(action, description, args, gate, error=gate.get("reason"))
+            if entry is not None:
+                record["undo_id"] = entry.id
+                record["journal"] = "aborted"
+            return record
+        evidence = self._focus_evidence(focus, focus_pid) if require_focus else None
+        if evidence is not None and not evidence.get("ok"):
+            reason = str(evidence.get("error") or "the foreground window is not the input target")
+            entry = self._journal_abort(action, args, reason)
+            record = self._record(action, description, args, gate, error=reason, focus=evidence)
             if entry is not None:
                 record["undo_id"] = entry.id
                 record["journal"] = "aborted"
@@ -184,15 +216,93 @@ class ComputerActionController:
                 result.setdefault("ok", True)
             result["backend"] = self._backend_for(action).name
             _presence_result(action, result)
-            record = self._record(action, description, args, gate, backend_result=result)
+            record = self._record(action, description, args, gate, backend_result=result, focus=evidence)
         except Exception as exc:  # noqa: BLE001
             self._journal_finish(entry, ok=False, note=str(exc))
             _presence_result(action, {"ok": False, "error": str(exc)})
-            return self._record(action, description, args, gate, error=str(exc))
+            return self._record(action, description, args, gate, error=str(exc), focus=evidence)
         self._journal_finish(entry, ok=True)
         if entry is not None:
             record["undo_id"] = entry.id
         return record
+
+    def _focus_evidence(self, expected: str | None, expected_pid: int | None = None) -> dict[str, Any]:
+        """Prove which window would receive the next keystroke, before sending it.
+
+        A keystroke goes to whatever window has focus; nothing in the call itself
+        can know which. Dry-run needs no proof (nothing is sent). A real action
+        needs a declared target: the window this controller opened or focused, or
+        an explicit ``expect``. The live foreground must either carry that name
+        or belong to the same process (a modal Save dialog owned by the app).
+        """
+        if getattr(self.keyboard, "name", "") == "dry_run":
+            # No keystroke will be sent, so there is no window to protect.
+            return {"ok": True, "dry_run": True, "expected": expected, "title": "", "pid": None, "matched_by": "dry_run"}
+        if getattr(self.windows, "name", "") == "dry_run":
+            return {
+                "ok": False,
+                "expected": expected,
+                "title": "",
+                "pid": None,
+                "matched_by": "",
+                "error": "cannot verify the foreground window: no window backend is available",
+            }
+        target = self.expected_window or {}
+        name = str(expected or target.get("name") or "").strip()
+        if not name:
+            return {
+                "ok": False,
+                "expected": "",
+                "title": "",
+                "pid": None,
+                "matched_by": "",
+                "error": "no input target declared; call focus_window or pass the expected window",
+            }
+        try:
+            foreground = self.windows.foreground()
+        except Exception as exc:  # noqa: BLE001 - an unreadable foreground is a refusal
+            return {"ok": False, "expected": name, "title": "", "pid": None, "matched_by": "", "error": str(exc)}
+        if not foreground.get("ok"):
+            return {
+                "ok": False,
+                "expected": name,
+                "title": str(foreground.get("title") or ""),
+                "pid": foreground.get("pid"),
+                "matched_by": "",
+                "error": str(foreground.get("error") or "foreground window unavailable"),
+            }
+        title = str(foreground.get("title") or "")
+        pid = foreground.get("pid")
+        target_pid = expected_pid if expected_pid is not None else target.get("pid")
+        if target_pid:
+            # Once the app's process is known, only that process may receive the
+            # keystroke — a look-alike window with the same title is refused.
+            same_process = bool(pid) and int(pid) == int(target_pid)
+            if same_process and name.lower() in title.lower():
+                matched_by = "title"
+            elif same_process and str(target.get("name") or name).lower() == name.lower():
+                # A modal dialog owned by the app we opened (for example its Save
+                # As) is still the app receiving the keystrokes, even though its
+                # title is not the document's.
+                matched_by = "pid"
+            else:
+                matched_by = ""
+        elif name.lower() in title.lower():
+            matched_by = "title"
+        else:
+            matched_by = ""
+        evidence: dict[str, Any] = {
+            "ok": bool(matched_by),
+            "expected": name,
+            "title": title,
+            "pid": pid,
+            "hwnd": foreground.get("hwnd"),
+            "matched_by": matched_by,
+            "ts": _now(),
+        }
+        if not matched_by:
+            evidence["error"] = f"foreground window is '{title}' (pid {pid}), not '{name}'; input refused"
+        return evidence
 
     # -- undo journal ---------------------------------------------------
     def _journal(self) -> Any | None:
@@ -260,25 +370,69 @@ class ComputerActionController:
         )
 
     # -- keyboard -------------------------------------------------------
-    def type_text(self, text: str, interval: float = 0.0) -> dict[str, Any]:
+    def type_text(
+        self, text: str, interval: float = 0.0, expect: str | None = None, expect_pid: int | None = None
+    ) -> dict[str, Any]:
+        args: dict[str, Any] = {"text": text, "interval": interval}
+        if expect:
+            args["expect"] = expect
+        if expect_pid is not None:
+            args["expect_pid"] = int(expect_pid)
         return self._perform(
             "type_text",
             f"Type text ({len(text)} chars)",
-            {"text": text, "interval": interval},
+            args,
             lambda: self.keyboard.type_text(text, interval=interval),
+            focus=(self.expected_window or {}).get("name") if expect is None else expect,
+            focus_pid=expect_pid,
+            require_focus=True,
         )
 
-    def press_key(self, key: str) -> dict[str, Any]:
-        return self._perform("press_key", f"Press key {key}", {"key": key}, lambda: self.keyboard.press(key))
+    def press_key(self, key: str, expect: str | None = None, expect_pid: int | None = None) -> dict[str, Any]:
+        args: dict[str, Any] = {"key": key}
+        if expect:
+            args["expect"] = expect
+        if expect_pid is not None:
+            args["expect_pid"] = int(expect_pid)
+        return self._perform(
+            "press_key",
+            f"Press key {key}",
+            args,
+            lambda: self.keyboard.press(key),
+            focus=(self.expected_window or {}).get("name") if expect is None else expect,
+            focus_pid=expect_pid,
+            require_focus=True,
+        )
 
-    def hotkey(self, *keys: str) -> dict[str, Any]:
-        return self._perform("hotkey", f"Hotkey {'+'.join(keys)}", {"keys": list(keys)}, lambda: self.keyboard.hotkey(*keys))
+    def hotkey(self, *keys: str, expect: str | None = None, expect_pid: int | None = None) -> dict[str, Any]:
+        args: dict[str, Any] = {"keys": list(keys)}
+        if expect:
+            args["expect"] = expect
+        if expect_pid is not None:
+            args["expect_pid"] = int(expect_pid)
+        return self._perform(
+            "hotkey",
+            f"Hotkey {'+'.join(keys)}",
+            args,
+            lambda: self.keyboard.hotkey(*keys),
+            focus=(self.expected_window or {}).get("name") if expect is None else expect,
+            focus_pid=expect_pid,
+            require_focus=True,
+        )
 
     # -- windows / applications -----------------------------------------
-    def open_application(self, name: str) -> dict[str, Any]:
-        return self._perform(
-            "open_application", f"Open application {name}", {"name": name}, lambda: self.windows.open_application(name)
-        )
+    def open_application(self, name: str, path: str | None = None) -> dict[str, Any]:
+        args: dict[str, Any] = {"name": name}
+        if path:
+            args["path"] = path
+
+        def _open() -> dict[str, Any]:
+            result = self.windows.open_application(name, path)
+            if result.get("ok"):
+                self.expected_window = {"name": os.path.basename(path) if path else name, "pid": None}
+            return result
+
+        return self._perform("open_application", f"Open application {name}", args, _open)
 
     def close_application(self, name: str) -> dict[str, Any]:
         return self._perform(
@@ -286,7 +440,41 @@ class ComputerActionController:
         )
 
     def focus_window(self, name: str) -> dict[str, Any]:
-        return self._perform("focus_window", f"Focus window {name}", {"name": name}, lambda: self.windows.focus_window(name))
+        def _focus() -> dict[str, Any]:
+            result = self.windows.focus_window(name)
+            if not result.get("ok"):
+                return result
+            if getattr(self.windows, "name", "") == "dry_run":
+                self.expected_window = {"name": name, "pid": None}
+                return result
+            deadline = time.monotonic() + 2.0
+            foreground: dict[str, Any] = {}
+            while True:
+                try:
+                    foreground = self.windows.foreground()
+                except Exception as exc:  # noqa: BLE001
+                    foreground = {"ok": False, "error": str(exc)}
+                if foreground.get("ok") and name.lower() in str(foreground.get("title") or "").lower():
+                    self.expected_window = {
+                        "name": name,
+                        "title": foreground.get("title"),
+                        "pid": foreground.get("pid"),
+                        "hwnd": foreground.get("hwnd"),
+                    }
+                    return {**result, "foreground": foreground}
+                if time.monotonic() >= deadline:
+                    return {
+                        **result,
+                        "ok": False,
+                        "error": (
+                            f"focus_window did not bring '{name}' to the foreground "
+                            f"(foreground is '{foreground.get('title')}', pid {foreground.get('pid')})"
+                        ),
+                        "foreground": foreground,
+                    }
+                time.sleep(0.2)
+
+        return self._perform("focus_window", f"Focus window {name}", {"name": name}, _focus)
 
     # -- vision-driven --------------------------------------------------
     def find_on_screen(self, target: str) -> dict[str, Any]:

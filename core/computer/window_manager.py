@@ -7,7 +7,9 @@ with a dry-run fallback for headless operation.
 
 from __future__ import annotations
 
+import os
 import platform
+import shutil
 import subprocess
 from datetime import datetime
 from typing import Any
@@ -25,7 +27,7 @@ class WindowBackend:
     def available(self) -> dict[str, Any]:
         raise NotImplementedError
 
-    def open_application(self, name: str) -> dict[str, Any]:
+    def open_application(self, name: str, path: str | None = None) -> dict[str, Any]:
         raise NotImplementedError
 
     def close_application(self, name: str) -> dict[str, Any]:
@@ -35,6 +37,10 @@ class WindowBackend:
         raise NotImplementedError
 
     def list_windows(self) -> dict[str, Any]:
+        raise NotImplementedError
+
+    def foreground(self) -> dict[str, Any]:
+        """The window that will receive the next keystroke, with its owner pid."""
         raise NotImplementedError
 
 
@@ -64,9 +70,9 @@ class PyGetWindowBackend(WindowBackend):
                 return window
         return None
 
-    def open_application(self, name: str) -> dict[str, Any]:
+    def open_application(self, name: str, path: str | None = None) -> dict[str, Any]:
         # pygetwindow can't launch apps; fall back to the platform opener.
-        return _platform_open(name)
+        return _platform_open(name, path)
 
     def close_application(self, name: str) -> dict[str, Any]:
         window = self._find(name)
@@ -92,31 +98,60 @@ class PyGetWindowBackend(WindowBackend):
         titles = [w.title for w in self._gw.getAllWindows() if w.title]
         return {"ok": True, "windows": titles, "dry_run": False}
 
+    def foreground(self) -> dict[str, Any]:
+        if platform.system() == "Windows":
+            try:
+                import ctypes
+                import ctypes.wintypes
 
-def _platform_open(name: str) -> dict[str, Any]:
+                user32 = ctypes.windll.user32
+                hwnd = user32.GetForegroundWindow()
+                if not hwnd:
+                    return {"ok": False, "error": "no foreground window", "dry_run": False}
+                buffer = ctypes.create_unicode_buffer(512)
+                user32.GetWindowTextW(hwnd, buffer, 512)
+                pid = ctypes.wintypes.DWORD()
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                return {"ok": True, "title": buffer.value, "hwnd": int(hwnd), "pid": int(pid.value), "dry_run": False}
+            except Exception as exc:  # noqa: BLE001 - an unreadable foreground is a refusal, not a pass
+                return {"ok": False, "error": f"foreground window unavailable: {exc}", "dry_run": False}
+        try:
+            window = self._gw.getActiveWindow()
+            if window is None:
+                return {"ok": False, "error": "no active window", "dry_run": False}
+            return {"ok": True, "title": window.title or "", "hwnd": None, "pid": None, "dry_run": False}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": f"foreground window unavailable: {exc}", "dry_run": False}
+
+
+def _platform_open(name: str, path: str | None = None) -> dict[str, Any]:
     system = platform.system()
     try:
         if system == "Darwin":
-            subprocess.Popen(["open", "-a", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        elif system == "Windows":
-            subprocess.Popen(["start", "", name], shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        else:
             subprocess.Popen(
-                ["gtk-launch", name] if _has("gtk-launch") else ["xdg-open", name],
+                ["open", "-a", name] + ([path] if path else []),
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
-        return {"ok": True, "name": name, "dry_run": False, "method": system.lower()}
+        elif system == "Windows":
+            # ShellExecute, never `cmd /c start`: the approved name and path are
+            # arguments, not a command line, so a path containing `&` cannot
+            # become a second command.
+            if path:
+                try:
+                    subprocess.Popen([name, path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                except OSError:
+                    os.startfile(path)  # type: ignore[attr-defined]
+            else:
+                os.startfile(name)  # type: ignore[attr-defined]
+        elif path:
+            subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            launcher = "gtk-launch" if shutil.which("gtk-launch") else "xdg-open"
+            subprocess.Popen([launcher, name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return {"ok": True, "name": name, "path": path, "dry_run": False, "method": system.lower()}
     except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "error": str(exc), "name": name, "dry_run": False}
-
-
-def _has(binary: str) -> bool:
-    try:
-        subprocess.run(["which", binary], capture_output=True, check=True)
-        return True
-    except Exception:
-        return False
+        return {"ok": False, "error": str(exc), "name": name, "path": path, "dry_run": False}
 
 
 class DryRunWindowBackend(WindowBackend):
@@ -145,8 +180,8 @@ class DryRunWindowBackend(WindowBackend):
         self.calls.append(record)
         return {**record, "ok": True}
 
-    def open_application(self, name: str) -> dict[str, Any]:
-        return self._record("open_application", name=str(name))
+    def open_application(self, name: str, path: str | None = None) -> dict[str, Any]:
+        return self._record("open_application", name=str(name), path=path)
 
     def close_application(self, name: str) -> dict[str, Any]:
         return self._record("close_application", name=str(name))
@@ -156,6 +191,9 @@ class DryRunWindowBackend(WindowBackend):
 
     def list_windows(self) -> dict[str, Any]:
         return self._record("list_windows", windows=[])
+
+    def foreground(self) -> dict[str, Any]:
+        return {"ok": True, "title": "", "hwnd": None, "pid": None, "dry_run": True}
 
 
 def default_window_manager() -> WindowBackend:

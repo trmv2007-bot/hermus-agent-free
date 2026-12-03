@@ -214,20 +214,20 @@ class GroundedActionController:
     def right_click(self, x: int, y: int) -> dict[str, Any]:
         return self.controller.right_click(x, y)
 
-    def type_text(self, text: str) -> dict[str, Any]:
-        return self.controller.type_text(text)
+    def type_text(self, text: str, expect: str | None = None, expect_pid: int | None = None) -> dict[str, Any]:
+        return self.controller.type_text(text, expect=expect, expect_pid=expect_pid)
 
-    def press_key(self, key: str) -> dict[str, Any]:
-        return self.controller.press_key(key)
+    def press_key(self, key: str, expect: str | None = None, expect_pid: int | None = None) -> dict[str, Any]:
+        return self.controller.press_key(key, expect=expect, expect_pid=expect_pid)
 
-    def hotkey(self, *keys: str) -> dict[str, Any]:
-        return self.controller.hotkey(*keys)
+    def hotkey(self, *keys: str, expect: str | None = None, expect_pid: int | None = None) -> dict[str, Any]:
+        return self.controller.hotkey(*keys, expect=expect, expect_pid=expect_pid)
 
     def scroll(self, amount: int, x: int | None = None, y: int | None = None) -> dict[str, Any]:
         return self.controller.scroll(amount, x, y)
 
-    def open_application(self, name: str) -> dict[str, Any]:
-        return self.controller.open_application(name)
+    def open_application(self, name: str, path: str | None = None) -> dict[str, Any]:
+        return self.controller.open_application(name, path=path)
 
     def close_application(self, name: str) -> dict[str, Any]:
         return self.controller.close_application(name)
