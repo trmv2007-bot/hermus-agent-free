@@ -1732,6 +1732,15 @@ answer and keeps three separate states:
 - `gone`/`down` — a dropped name or an unreachable provider, remembered for a
   short window and never used to migrate a person off a working key.
 
+Two further defects surfaced while running that scenario on this PC. A startup
+reconciliation replaced a recorded `ovh/Qwen3.5-397B-A17B` with the weaker
+`pollinations/openai-fast` before the first turn and recorded it as an upgrade the
+ladder never asked for; `apply_resolved_default` now follows the offer's own target
+and records only a move the offer says is needed. And a provider's 401 body quotes
+the credential back partially masked (`thk_live…V5nq`), which reached the install
+output and the state endpoint; `_safe_text` now strips masked and key-shaped tokens,
+so the reason reads "this credential is wrong" and nothing else.
+
 The transport walks every hosted candidate (both keyless rungs and every
 configured credential), so a 429 or a refused key never ends the turn while a
 healthy rung exists. `upgrade_offer` no longer treats a denied key or a 429 as a

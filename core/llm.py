@@ -308,18 +308,21 @@ class FreeLLM:
             "notice": self.last_notice,
         }
 
-    def _hosted_candidates(self, requested, *, require_tools: bool) -> list:
+    def _hosted_candidates(self, requested, *, require_tools: bool, chain: bool = True) -> list:
         """The chain this call walks: the requested rung first, then the rest.
 
         A caller that deliberately pointed at one endpoint (``base_url_override``)
-        did not ask for the ladder, so that call gets its one rung and stops.
+        did not ask for the ladder, so that call gets its one rung and stops. The
+        HuggingFace path passes ``chain=False`` too: it has its own readable
+        degradation when the legacy SDK is absent, and a keyless answer would
+        hide that contract.
         """
-        if self.base_url_override:
+        if not chain or self.base_url_override:
             return [requested]
         candidates = ladder.plan(requested, need_tools=require_tools)
         return candidates or [requested]
 
-    def _call_openai_compat(self, messages: list[dict], tools: list[dict] = None) -> LLMResponse:
+    def _call_openai_compat(self, messages: list[dict], tools: list[dict] = None, *, chain: bool = True) -> LLMResponse:
         """Universal path for any OpenAI-compatible provider, measured per rung."""
         from .multi_key import multi_key_manager
         from .openai_compat import CompatAPIError, chat_completions
@@ -364,7 +367,7 @@ class FreeLLM:
                 return self._no_provider_response(requested_tools=requested_tools, model=model, prompt_tokens=prompt_tokens)
 
         requested = ladder.Rung(used_provider, model, api_key, base_url, str(bundle.get("source") or ""))
-        candidates = self._hosted_candidates(requested, require_tools=bool(requested_tools))
+        candidates = self._hosted_candidates(requested, require_tools=bool(requested_tools), chain=chain)
         first_provider = candidates[0].provider if candidates else used_provider
         last_err = None
         last_provider, last_model, last_base = used_provider, model, base_url
@@ -611,7 +614,7 @@ class FreeLLM:
     def _call_hf_free(self, messages: list[dict], tools: list[dict] = None) -> LLMResponse:
         """HF — try OpenAI-compatible router first, then legacy text_generation."""
         # Prefer router openai path
-        compat = self._call_openai_compat(messages, tools=None)  # tools often unsupported
+        compat = self._call_openai_compat(messages, tools=None, chain=False)  # tools often unsupported
         compat_content = (compat.content or "").strip()
         lowered = compat_content.lower()
         # Treat the compat answer as usable only when it clearly is NOT an
@@ -769,7 +772,9 @@ class FreeLLM:
             return await self._acall_hf_free(messages, tools, client=client)
         return await self._acall_openai_compat(messages, tools, client=client)
 
-    async def _acall_openai_compat(self, messages: list[dict], tools: list[dict] = None, client=None) -> LLMResponse:
+    async def _acall_openai_compat(
+        self, messages: list[dict], tools: list[dict] = None, client=None, *, chain: bool = True
+    ) -> LLMResponse:
         """Async mirror of :meth:`_call_openai_compat` (same chain, same states)."""
         from .multi_key import multi_key_manager
         from .openai_compat import CompatAPIError, achat_completions
@@ -804,7 +809,7 @@ class FreeLLM:
                 return self._no_provider_response(requested_tools=requested_tools, model=model, prompt_tokens=prompt_tokens)
 
         requested = ladder.Rung(used_provider, model, api_key, base_url, str(bundle.get("source") or ""))
-        candidates = self._hosted_candidates(requested, require_tools=bool(requested_tools))
+        candidates = self._hosted_candidates(requested, require_tools=bool(requested_tools), chain=chain)
         first_provider = candidates[0].provider if candidates else used_provider
         last_err = None
         last_provider, last_model, last_base = used_provider, model, base_url
@@ -1044,7 +1049,7 @@ class FreeLLM:
 
     async def _acall_hf_free(self, messages: list[dict], tools: list[dict] = None, client=None) -> LLMResponse:
         """Async mirror of :meth:`_call_hf_free` (sync HF SDK runs off-loop)."""
-        compat = await self._acall_openai_compat(messages, tools=None, client=client)
+        compat = await self._acall_openai_compat(messages, tools=None, client=client, chain=False)
         compat_content = (compat.content or "").strip()
         lowered = compat_content.lower()
         error_like = (

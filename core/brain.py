@@ -646,6 +646,11 @@ def resolve_brain(
                 named = ""
         if named:
             probed = _probe_named(named)
+            # A recorded model is not a pin. Calling it one in the install
+            # output names a decision nobody made, and hides that this run will
+            # measure it before trusting it.
+            if (os.environ.get("HERMUS_MODEL") or "").strip() != named:
+                probed["source"] = "the model you chose earlier"
             probed["tier"] = tier
             probed["ladder"] = [
                 _step(
@@ -893,17 +898,28 @@ def apply_resolved_default(*, status: dict[str, Any] | None = None) -> dict[str,
     best = offer.get("best") or {}
     if best.get("kind") == "stub":
         return {"applied": False, "model": current, "reason": best.get("reason") or "no free model is reachable"}
-    target = best["model"]
+    # The offer says where the model should live: a recorded brain the ladder
+    # still trusts (or cannot ask right now) stays, and only a real move to a
+    # stronger rung takes over. Adopting the static "best" here would walk a
+    # person off a model that answers onto a weaker one at every startup.
+    target = str(offer.get("to") or best["model"])
     if current == target:
-        return {"applied": False, "model": current, "reason": "already the strongest reachable free model"}
+        # A model that stays because the ladder is not asking it right now says
+        # that; one that is simply the best reachable says it is.
+        reason = offer.get("reason") if offer.get("blocked") else "already the strongest reachable free model"
+        return {"applied": False, "model": current, "reason": reason}
 
     config.model = target
-    config.ollama_default_model = best["name"]
+    if catalog.is_local(target):
+        # Only a local target is an Ollama model name; writing a hosted ref here
+        # would send accelerator and doctor code looking for it in Ollama.
+        config.ollama_default_model = catalog.name_of(target)
+    recorded_brain = onboarding.load().get("brain") or {}
     picked = {
         "applied": True,
         "model": target,
         "from": stored or current or None,
-        "source": best["source"],
+        "source": (recorded_brain.get("source") if target == stored else None) or best["source"],
         "reason": offer.get("reason") or best["reason"],
         "model_reason": best["reason"],
         "upgraded": bool(offer.get("needed")),
@@ -911,7 +927,9 @@ def apply_resolved_default(*, status: dict[str, Any] | None = None) -> dict[str,
     # Record the choice when there is something to record against: a model the
     # person already had, or a workspace that has been used before. A genuine
     # first run keeps its welcome screen, which is where the model gets chosen.
-    if stored or onboarding.install_has_history():
+    # Only a real move is recorded: adopting the model already recorded is not
+    # an upgrade, and writing one would tell the person their model changed.
+    if offer.get("needed") and (stored or onboarding.install_has_history()):
         if onboarding.record_upgrade(onboarding.load(), best, previous=stored, reason=picked["reason"]):
             picked["recorded"] = True
     return picked

@@ -149,6 +149,23 @@ def test_a_refused_credential_is_not_read_as_a_provider_outage(monkeypatch):
     assert ladder.credential_rejected("openai", BAD.key)
 
 
+def test_a_provider_echo_of_the_masked_key_never_reaches_the_reason(monkeypatch):
+    """A 401 body that quotes the key back, stars and all, is still a secret.
+
+    OpenAI answers a bad key with ``Incorrect API key provided: thk_live…V5nq``,
+    masking the middle but handing the screen the last characters. The reason a
+    person reads keeps the fact ("this credential is wrong") and none of it.
+    """
+    masked = "Incorrect API key provided: thk_live" + "*" * 40 + "V5nq. Find your key at platform.openai.com"
+    trial = ladder.remember_error(BAD, CompatAPIError(masked, status_code=401))
+
+    assert trial.state == ladder.REJECTED
+    assert "thk_live" not in trial.detail
+    assert "V5nq" not in trial.detail
+    assert "credential is wrong" in trial.detail
+    assert "\x01" not in trial.detail
+
+
 def test_a_rate_limit_is_busy_and_not_a_dead_provider(monkeypatch):
     trial = ladder.remember_error(
         BUSY,

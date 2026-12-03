@@ -516,6 +516,55 @@ def test_a_content_model_that_answers_404_is_migrated_with_the_measured_reason(m
     assert "404" in offer["reason"]
 
 
+def test_a_recorded_keyless_model_is_not_replaced_at_startup(monkeypatch, tmp_path):
+    """A startup must not walk a person off the model that answers for them.
+
+    The offer says the recorded model stays — here because the ladder is not
+    asking it right now, not because it is gone — and the shipped default left in
+    ``config.model`` must not turn that into a silent move to a weaker rung. This
+    is the migration the e2e saw: a recorded OVH replaced by pollinations before
+    the first answer, with an "upgrade" written for a model that never moved.
+    """
+    state_file = tmp_path / "onboarding.json"
+    monkeypatch.setattr(onboarding, "state_path", lambda: state_file)
+    recorded = "ovh/Qwen3.5-397B-A17B"
+    _write_state(state_file, recorded, kind="keyless", provider="ovh")
+    monkeypatch.setattr(brain, "local_status", lambda force=False: NO_LOCAL)
+    best = {
+        "kind": "keyless",
+        "provider": "pollinations",
+        "name": "openai-fast",
+        "model": "pollinations/openai-fast",
+        "source": "your words leave this machine for Pollinations",
+        "reason": "the anonymous tier answered",
+    }
+    monkeypatch.setattr(
+        brain,
+        "upgrade_offer",
+        lambda **kw: {
+            "needed": False,
+            "from": recorded,
+            "to": recorded,
+            "gone": "",
+            "blocked": "ovh is busy",
+            "reason": f"{recorded} is not being asked (ovh is busy); the model is not gone, so it stays",
+            "best": best,
+        },
+    )
+
+    from core.config import config
+
+    monkeypatch.setattr(config, "model", "ollama/llama3.1:8b", raising=False)
+    picked = brain.apply_resolved_default()
+    assert picked["applied"] is True
+    assert picked["model"] == recorded
+    assert picked["upgraded"] is False
+    assert config.model == recorded
+    state = onboarding.load()
+    assert state["brain"]["model"] == recorded
+    assert not state.get("upgrade")
+
+
 def test_a_recorded_model_that_is_still_the_best_is_left_alone(monkeypatch, tmp_path):
     state_file = tmp_path / "onboarding.json"
     monkeypatch.setattr(onboarding, "state_path", lambda: state_file)
@@ -528,6 +577,19 @@ def test_a_recorded_model_that_is_still_the_best_is_left_alone(monkeypatch, tmp_
     picked = brain.apply_resolved_default()
     assert picked["applied"] is False
     assert onboarding.load()["brain"]["model"] == "ollama/qwen2.5-coder:32b"
+
+
+def test_a_recorded_model_is_not_announced_as_a_pin(monkeypatch):
+    """The install output names a pin only when there is one."""
+    monkeypatch.delenv("HERMUS_MODEL", raising=False)
+    brain.ladder.reset()
+    recorded = brain.resolve_brain(preferred="pollinations/openai-fast", status=NO_LOCAL)
+    assert recorded["model"] == "pollinations/openai-fast"
+    assert recorded["source"] == "the model you chose earlier"
+
+    monkeypatch.setenv("HERMUS_MODEL", "pollinations/openai-fast")
+    pinned = brain.resolve_brain(status=NO_LOCAL)
+    assert pinned["source"] == "set by you (HERMUS_MODEL)"
 
 
 def test_a_pinned_model_is_never_overridden(monkeypatch):

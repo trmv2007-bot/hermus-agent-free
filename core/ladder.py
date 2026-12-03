@@ -254,6 +254,22 @@ def _looks_like_free_limit(status: int, lowered: str) -> bool:
     )
 
 
+def _safe_text(rung: Rung, text: str) -> str:
+    """A provider's error sentence with anything that looks like a key removed."""
+    cleaned = str(text or "")
+    if rung.key:
+        cleaned = cleaned.replace(rung.key, "***")
+    cleaned = re.sub(r"(key=)[^&\s]+", r"key=***", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"(Bearer\s+)[A-Za-z0-9._\-]+", r"Bearer ***", cleaned, flags=re.IGNORECASE)
+    # Providers echo the credential back partially masked in their 401 body
+    # ("sk-live****************V5nq"), which would hand the screen its last
+    # characters. Anything built around a masked run is a credential, and so
+    # is a bare key-shaped token; neither belongs in a reason a person reads.
+    cleaned = re.sub(r"\S*\*{3,}\S*", "***", cleaned)
+    cleaned = re.sub(r"\b(?:sk|pk|thk|gsk|xai|AIza)[-_][A-Za-z0-9_\-]{4,}", "***", cleaned)
+    return cleaned
+
+
 def classify_error(rung: Rung, error: Exception) -> Trial:
     """Turn a provider refusal into the state that tells the chain what to do.
 
@@ -262,7 +278,7 @@ def classify_error(rung: Rung, error: Exception) -> Trial:
     access — a provider fact, not a key the person can fix.
     """
     status = int(getattr(error, "status_code", 0) or 0)
-    text = str(getattr(error, "message", "") or error or "")
+    text = _safe_text(rung, str(getattr(error, "message", "") or error or ""))
     lowered = text.lower()
     retry = _retry_after(getattr(error, "rate_limit", None), text)
     auth = bool(getattr(error, "is_auth_error", False)) or status in (401, 403)
@@ -285,7 +301,7 @@ def classify_exception(rung: Rung, error: Exception) -> Trial:
     if hasattr(error, "status_code") or hasattr(error, "is_rate_limit"):
         return classify_error(rung, error)
     status = int(getattr(error, "status_code", 0) or 0)
-    return Trial(rung, DOWN, f"HTTP {status or 'no response'} — {type(error).__name__}: {_clip(error)}", 0)
+    return Trial(rung, DOWN, f"HTTP {status or 'no response'} — {type(error).__name__}: {_clip(_safe_text(rung, str(error)))}", 0)
 
 
 def attempt(rung: Rung, messages: list[dict], *, tools: list[dict] | None = None, timeout: float = 60.0) -> Trial:
