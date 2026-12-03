@@ -991,6 +991,15 @@ def _store_free_key(provider: str, env_key: str, key: str) -> bool:
     return True
 
 
+def _print_skipped(brain: dict[str, Any]) -> None:
+    """One line per rung the ladder passed over, in the install's own words."""
+    for step in brain.get("ladder") or []:
+        if step.get("state") != "skipped":
+            continue
+        ref = step.get("ref") or step.get("rung") or ""
+        print(f"  skipped: {ref}: {step.get('why') or 'not reachable'}")
+
+
 def first_run(*, interactive: bool | None = None) -> dict[str, Any]:
     """Give the fresh install a brain that exists — one question, then honesty.
 
@@ -1039,6 +1048,7 @@ def first_run(*, interactive: bool | None = None) -> dict[str, Any]:
         if keyless.get("privacy"):
             print("Note:", keyless["privacy"])
         print("Faster:", brain_mod.speed_hint(keyless))
+        _print_skipped(keyless)
         return {
             "ok": True,
             "model": keyless["model"],
@@ -1068,6 +1078,7 @@ def first_run(*, interactive: bool | None = None) -> dict[str, Any]:
         resolved = brain_mod.resolve_brain(status=status)
         print(f"Model: {brain_mod.pickup_line(resolved)}")
         print("Source:", resolved["source"])
+        _print_skipped(resolved)
         print(f"  Fix later with one command: {brain_mod.fix_command(resolved, status=status)}")
         print("  Or answer the same question on the first screen when HERMUS opens.")
         return {"ok": True, "model": resolved["model"], "source": resolved["source"], "unchosen": True}
@@ -1138,10 +1149,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "model":
         from core import brain as brain_mod
-        from core import onboarding
+        from core import ladder, onboarding
 
         state = onboarding.load()
-        stored = (state.get("brain") or {}).get("model")
+        measured = ladder.last_answer()
+        # After the first real request, the provider that answered is the one
+        # worth naming: the recorded pin may be a rung this run measured busy.
+        stored = (measured.get("ref") if measured else "") or (state.get("brain") or {}).get("model")
         resolved = brain_mod.resolve_brain(preferred=stored)
         print(f"Model: {brain_mod.pickup_line(resolved)}")
         print(f"Source: {resolved['source']}")
@@ -1149,6 +1163,14 @@ def main(argv: list[str] | None = None) -> int:
             mark = "chose" if step["state"] == "chose" else "skipped"
             ref = step["ref"] or step["rung"]
             print(f"  ladder: {step['rung']:<9} {mark:<8} {ref}: {step['why']}")
+        if measured:
+            seconds = float(measured.get("latency_ms") or 0) / 1000.0
+            print(f"First answer: {measured.get('ref')} answered in {seconds:.1f}s")
+            for step in measured.get("steps") or []:
+                mark = "chose" if step.get("state") == "chose" else "skipped"
+                ref = step.get("ref") or step.get("rung")
+                why = step.get("why") or ""
+                print(f"  measured: {step.get('rung', ''):<9} {mark:<8} {ref}: {why}")
         if resolved.get("privacy"):
             print(f"Privacy: {resolved['privacy']}")
         print(f"Faster: {brain_mod.speed_hint(resolved)}")

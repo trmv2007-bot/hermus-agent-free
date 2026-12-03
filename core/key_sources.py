@@ -153,10 +153,15 @@ def resolve(provider: str, *, need_tools: bool = True, force: bool = False) -> R
     Without probing enabled (the test suite), the first configured key is used and
     labelled unprobed, so the picker still behaves and nothing is claimed.
     """
+    from . import ladder
+
     cache_key = f"{provider}:{int(bool(need_tools))}"
     cached = _cache.get(cache_key)
     if cached is not None and not force and time.time() - cached[0] < TTL:
-        return cached[1]
+        # A key that a turn already refused is not a usable resolution, even if
+        # it was usable when this cache entry was written.
+        if not (cached[1].key and ladder.credential_rejected(provider, cached[1].key)):
+            return cached[1]
 
     candidates = sources(provider)
     if not candidates:
@@ -182,6 +187,11 @@ def resolve(provider: str, *, need_tools: bool = True, force: bool = False) -> R
     refusals: list[dict[str, Any]] = []
     unproven: tuple[str, str, str] | None = None
     for value, label in candidates:
+        refused = ladder.credential_rejected(provider, value)
+        if refused:
+            if fallback_model:
+                refusals.append({"ref": f"{provider}/{fallback_model}", "why": refused, "state": model_health.DENIED})
+            continue
         answers: list[model_health.ModelState] = []
         for state in model_health.rank(provider, value, force=force):
             entry = catalog.find(state.ref)

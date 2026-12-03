@@ -1705,3 +1705,41 @@ report naming exactly what could not be restored and why.
 - **Static routes before dynamic ones.** `POST /api/v1/undo/recover` and `GET /api/v1/undo/inventory`
   are declared before `POST /api/v1/undo/{entry_id}`, because a path parameter would otherwise
   swallow them; a test asserts it through an HTTP client rather than by calling the view function.
+
+## A refused key is not a dead provider, and the rung that answers wins
+
+A machine whose environment carries a key that is not what it claims to be used to
+end a typed question with a provider's 401 text. The keyless chain only moved
+downward through the authored order, OVHcloud's anonymous 429 was remembered as
+the provider being gone, and the second free endpoint — the one that answers — was
+never asked.
+
+**Before:** a recorded `ovh/Qwen3.5-397B-A17B` answered 429, the fallback went
+straight to an unrelated `OPENAI_API_KEY` in the environment, and the person got
+`openai error … Incorrect API key provided` with no answer. Pollinations, measured
+at 6.1 s on the same machine, was never reached.
+
+**After:** `core/ladder.py` measures the rungs with the request that produces the
+answer and keeps three separate states:
+
+- `answered` — a 2xx with text wins, whatever position the ladder wrote it in, and
+  is named in the install output, the first-run screen and
+  `/api/v1/onboarding/state`;
+- `rejected` — a 401/403 with a credential is *this credential is wrong*: asked
+  once, skipped for the rest of the run, and never counted as a provider outage;
+- `busy` — a 429 (or a free-tier limit) is capacity: the rung is parked for the
+  wait it states and the next rung answers instead;
+- `gone`/`down` — a dropped name or an unreachable provider, remembered for a
+  short window and never used to migrate a person off a working key.
+
+The transport walks every hosted candidate (both keyless rungs and every
+configured credential), so a 429 or a refused key never ends the turn while a
+healthy rung exists. `upgrade_offer` no longer treats a denied key or a 429 as a
+retirement, `resolve_brain` leaves a recorded pin only after this run has measured
+it failing, and `hermus model` / the install report print the measured first answer
+with the reason each rung above it was skipped.
+
+Verified with `tests/test_ladder.py` (one chain with a 401, a 429 and a 200; the
+refused key asked at most once; the state and install output naming the answering
+provider), the isolated-home suite, and a real run on this PC: OVH 429 (busy,
+29 days), Pollinations answered `51` in 6.6 s.

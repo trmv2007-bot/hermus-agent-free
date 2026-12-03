@@ -109,10 +109,11 @@ def _no_key_store(monkeypatch):
     as a fallback. A test that wants a key sets it in its own body or fixture,
     after this runs, and gets it back untouched.
     """
-    from core import key_sources
+    from core import key_sources, ladder
     from core.config import config
     from core.providers import PROVIDER_PRESETS
 
+    ladder.reset(clear_file=True)
     monkeypatch.setattr(key_sources, "store_keys", lambda provider: [])
     for preset in PROVIDER_PRESETS.values():
         env_key = preset.get("env_key")
