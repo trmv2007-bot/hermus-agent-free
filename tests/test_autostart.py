@@ -296,6 +296,43 @@ def test_a_task_it_may_not_replace_is_kept_when_it_already_runs_the_launcher(pro
     assert launcher.is_file(), "the launcher is the part this install can still repair"
 
 
+def test_a_kept_task_that_is_disabled_names_the_command_that_turns_it_on(profile, root):
+    launcher = autostart.launcher_path(autostart.GATEWAY)
+
+    def reply(script: str):
+        if "Register-ScheduledTask -TaskName $name -Action" in script:
+            return 3, "HERMUS_TASK error=Access is denied.\n", ""
+        if "SilentlyContinue" in script:
+            return (
+                0,
+                (
+                    f'HERMUS_TASK action=wscript.exe //B //Nologo "{launcher}"\n'
+                    "HERMUS_TASK trigger=MSFT_TaskLogonTrigger\n"
+                    "HERMUS_TASK state=Disabled\n"
+                ),
+                "",
+            )
+        return 0, "HERMUS_TASK started=yes\n", ""
+
+    powershell = FakePowerShell(reply)
+    result = autostart.install(
+        autostart.GATEWAY,
+        root=root,
+        python=root / "python.exe",
+        platform="nt",
+        run=powershell,
+        probe=lambda port, timeout: {"ok": False, "pid": None, "detail": "/readyz did not answer"},
+        stop=lambda needle, exclude=(): [],
+    )
+    text = "\n".join(result.lines)
+    assert not result.ok
+    assert "Disabled" in text, "a disabled entry is the reason the room stays dark, so it is named"
+    assert 'schtasks /change /tn "Hermes_Gateway" /enable' in text
+    assert autostart.start_script(autostart.GATEWAY) not in powershell.calls, (
+        "a disabled task cannot start; it is named with the command that enables it instead of failing at it"
+    )
+
+
 def test_a_kept_task_is_not_undone_when_the_room_stays_dark(profile, root):
     launcher = autostart.launcher_path(autostart.GATEWAY)
 

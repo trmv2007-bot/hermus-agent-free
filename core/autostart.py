@@ -268,6 +268,7 @@ def inspect_script(entry: Entry) -> str:
             "if ($task) {",
             "  Write-Output ('HERMUS_TASK action=' + $task.Actions[0].Execute + ' ' + $task.Actions[0].Arguments)",
             "  Write-Output ('HERMUS_TASK trigger=' + $task.Triggers[0].CimClass.CimClassName)",
+            "  Write-Output ('HERMUS_TASK state=' + $task.State)",
             "} else {",
             "  Write-Output 'HERMUS_TASK action='",
             "}",
@@ -335,6 +336,11 @@ def rerun_command(entry: Entry, root: Path, python: Path) -> str:
     else:
         target = f'"{Path(root) / "hermus.py"}" sentinel install'
     return f'& "{python}" {target}'
+
+
+def enable_command(entry: Entry) -> str:
+    """The one elevated command that turns an existing, disabled task back on."""
+    return f'schtasks /change /tn "{entry.task_name}" /enable'
 
 
 def elevated_command(entry: Entry, launcher: Path) -> str:
@@ -591,12 +597,21 @@ def install(
             kept = True
             result.trigger = existing.get("trigger", "")
             result.action = existing.get("action", "")
-            _powershell(start_script(entry), run=run)
+            state = (existing.get("state") or "").strip()
+            disabled = state.lower() == "disabled"
+            if not disabled:
+                _powershell(start_script(entry), run=run)
             result.lines = [
                 f"task \\{entry.task_name}: kept - it already runs {path}",
                 f"  replacing that definition needs elevation ({reason}), so it is unchanged and only the launcher was rewritten",
                 f"launcher: {path}",
             ]
+            if disabled:
+                what = "the room" if entry is GATEWAY else "the sentinel"
+                result.lines.append(
+                    f"  it is {state}, so it will not start {what} at logon; "
+                    f"one elevated command fixes that: {enable_command(entry)}"
+                )
         else:
             # The elevated command points at this launcher, so the launcher stays:
             # deleting it would hand the person a command that registers a task
