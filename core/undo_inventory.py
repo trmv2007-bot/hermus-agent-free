@@ -112,33 +112,75 @@ INVENTORY: dict[str, InventoryEntry] = {
     ),
     "shell": _rev("anything under the working directory", "same git pre-state capture as shell_execute"),
     "run_backend": _rev("anything under the working directory", "same git pre-state capture as shell_execute"),
-    "backend_execute": _ann(
+    "backend_execute": _ref(
         "whatever the terminal backend runs against",
-        "runs in a separate terminal backend, where a git pre-state of this machine does not describe the effect; "
-        "the entry names the backend and the command before it runs",
+        "it runs on another machine, where a git pre-state of this one does not describe the effect; refused from the agent path",
     ),
-    "sandbox_run": _ann(
+    "sandbox_run": _ref(
         "a disposable sandbox, and the workspace if the jail cannot isolate it",
-        "the sandbox is ephemeral and is not journaled; a command that escapes to the host is announced as a risk before it runs",
+        "the sandbox is ephemeral and unjournaled, and a command that escapes the jail is exactly the case no entry "
+        "can hold; refused from the agent path",
     ),
     # -- settings and policy -------------------------------------------------
     "perms_set": _rev("one tool's permission decision", "the prior decision is journaled and written back"),
     "setting_set": _rev("one settings key", "the prior value is journaled; the key is removed when it did not exist"),
     "config_set": _rev("one settings key", "the prior value is journaled; the key is removed when it did not exist"),
     # -- local memory and indexes -------------------------------------------
-    "memory_add": _ann("curated memory", "a memory write has no inverse; the entry records what was added"),
-    "memory2_remember": _ann("long-term memory", "a memory write has no inverse; the entry records what was added"),
-    "memory_ingest": _ann("the semantic index", "documents are embedded into local storage; re-ingesting is idempotent"),
-    "memory_sweep": _ann("memory lifecycle", "archives and purges stale memories; it previews with dry_run first"),
-    "embeddings_add": _ann("the embedding index", "index rows are added; no inverse is recorded"),
-    "embeddings_ingest": _ann("the embedding index", "a file or directory is embedded; no inverse is recorded"),
-    "embeddings_clear": _ann("the embedding index", "every row is dropped; there is no inverse, so this is announced"),
-    "skill_harvest": _ann("a new skill directory", "writes a SKILL.md; the new files are named in the entry"),
-    "skill_use": _ann(
-        "whatever the skill does", "a skill runs arbitrary code; it is announced and its own tools journal themselves"
+    "memory_add": _rev(
+        "one curated memory row",
+        "the row for that key is read before the call; the undo puts the prior value back, or removes the row when "
+        "there was none, and only while the value is still the one the call wrote",
     ),
-    "continuous_learning_add_finding": _ann("the learning store", "a finding is recorded; no inverse is recorded"),
-    "continuous_learning_mark_false_positive": _ann("the learning store", "a finding is relabelled; no inverse is recorded"),
+    "memory2_remember": _rev(
+        "one typed memory row",
+        "the store is asked which row the call would merge into; the undo forgets the new row, or puts the merged "
+        "row's prior fields back, and only while the content is still the one the call wrote",
+    ),
+    "memory_ingest": _rev(
+        "index rows for the documents",
+        "every chunk id under that source is listed before the call; the undo removes exactly the chunk ids that "
+        "appeared, each only while its text is unchanged",
+    ),
+    "memory_sweep": _ref(
+        "a whole pass over memory: archive, purge and consolidate",
+        "a lifecycle pass deletes and rewrites rows across the store, and no entry can hold them all; the permission "
+        "gate refuses it from the agent path",
+    ),
+    "embeddings_add": _rev(
+        "one chunk in the semantic index",
+        "the chunk ids under that source are listed before the call; the undo removes the chunk this call added, and "
+        "only while its text is unchanged. A chunk that already existed is replaced, which is not recoverable, so "
+        "that case is sealed as not reversible and says so",
+    ),
+    "embeddings_ingest": _rev(
+        "index rows for a file or directory",
+        "every chunk id under that source is listed before the call; the undo removes exactly the chunk ids that "
+        "appeared, each only while its text is unchanged",
+    ),
+    "embeddings_clear": _ref(
+        "every row of the semantic index",
+        "a wipe has no inverse: the vectors are derived from documents and only a full re-ingest brings them back; "
+        "the permission gate refuses it from the agent path",
+    ),
+    "skill_harvest": _ack(
+        "a new skill directory, and a registry entry that later turns execute",
+        "a harvest writes product code that later turns run, and a re-harvest replaces an existing skill directory; "
+        "the product refuses it until the person accepts, by name, that this harvest cannot be undone",
+    ),
+    "skill_use": _ack(
+        "whatever the skill's own code does",
+        "a skill runs its own code in this process, so no entry can bound what it changes; the product refuses it "
+        "until the person accepts, by name, that running this skill cannot be undone",
+    ),
+    "continuous_learning_add_finding": _ref(
+        "a finding in the learning store",
+        "the store records findings and has no unlearn path, so nothing can take this one back; refused from the agent path",
+    ),
+    "continuous_learning_mark_false_positive": _ref(
+        "a finding's label in the learning store",
+        "the store keeps no prior label and no unlearn path, so the relabelling cannot be taken back; refused from "
+        "the agent path",
+    ),
     # -- missions, delegation, fleets ---------------------------------------
     # A mission is a record file the product owns, and the engine runs it to
     # completion before returning, so the record the call created can be removed
@@ -205,16 +247,43 @@ INVENTORY: dict[str, InventoryEntry] = {
     "dashboard_update_panel": _rev("the control room layout", _LAYOUT),
     "dashboard_update_tab": _rev("the control room layout", _LAYOUT),
     # -- integrations and credentials ---------------------------------------
-    "add_api_key": _ann("the local key store", "stores a key; the entry names the provider so it can be removed by hand"),
-    "mcp_add_server": _ann("MCP server configuration", "registers a server; the entry names it so it can be removed"),
-    "mcp_remove_server": _ann("MCP server configuration", "unregisters a server; the entry names it"),
-    "mcp_connect_all": _ann("MCP server sessions", "opens sessions with configured servers; sessions end with the process"),
-    "mcp_call": _ann(
-        "whatever the MCP tool does", "a remote tool call; the row exists so a new MCP server cannot act unreviewed"
+    "add_api_key": _ref(
+        "the local credential store",
+        "a key copied into a journal blob would put the secret on disk a second time, and the agent has no need to "
+        "hold one; the agent path refuses it and the person adds keys themselves",
     ),
-    "jira_create_issue": _ann("an issue in Jira", "creates a remote issue; it can be deleted in Jira, not by undo"),
-    "linear_create_issue": _ann("an issue in Linear", "creates a remote issue; it can be deleted in Linear, not by undo"),
-    "slack_notify": _ann("a Slack message", "posts to a channel; the entry names the channel and time so it can be withdrawn"),
+    "mcp_add_server": _ref(
+        "MCP server configuration",
+        "a server entry can carry a token, and journaling it would copy the secret; refused from the agent path",
+    ),
+    "mcp_remove_server": _ref(
+        "MCP server configuration",
+        "putting the entry back would mean copying whatever token it held into the journal; refused from the agent path",
+    ),
+    "mcp_connect_all": _ref(
+        "sessions with every configured MCP server",
+        "a connected server can act while the session is open, and closing it is not the same as taking back what it "
+        "did; refused from the agent path",
+    ),
+    "mcp_call": _ref(
+        "whatever the MCP server's tool does",
+        "the effect happens on another machine and this path cannot see or undo it; refused from the agent path",
+    ),
+    "jira_create_issue": _ref(
+        "an issue in Jira",
+        "deleting it again needs the person's Jira credentials, which this path must not use, so no inverse can be "
+        "tested; refused from the agent path",
+    ),
+    "linear_create_issue": _ref(
+        "an issue in Linear",
+        "deleting it again needs the person's Linear credentials, which this path must not use, so no inverse can be "
+        "tested; refused from the agent path",
+    ),
+    "slack_notify": _ref(
+        "a Slack message",
+        "a posted message reaches people the moment it sends, and withdrawing it needs credentials this path must not "
+        "hold; refused from the agent path",
+    ),
     # -- device and application control -------------------------------------
     # A desktop action is not one decision: the same entry point moves the
     # pointer, brings a window forward, launches an app, or types into whatever
@@ -226,8 +295,15 @@ INVENTORY: dict[str, InventoryEntry] = {
     ),
     "screen_action_after": _ref("a click or keystroke on the host", "the permission gate denies GUI control from the agent path"),
     "screen_watch": _ref("a screen watcher", "the permission gate denies GUI control from the agent path"),
-    "browser_click": _ann("the page in a controlled browser", "a click in a page cannot be replayed backwards; announced first"),
-    "browser_type": _ann("the page in a controlled browser", "typed text cannot be replayed backwards; announced first"),
+    "browser_click": _ref(
+        "the page in a controlled browser",
+        "a click inside a page cannot be replayed backwards, and the permission gate already denies it from the agent "
+        "path; the person drives the browser themselves",
+    ),
+    "browser_type": _ref(
+        "the page in a controlled browser",
+        "text submitted by a page cannot be taken back, and it can submit anything a page offers; refused from the agent path",
+    ),
     "screen_record_start": _ref(
         "a capture of the host screen",
         "the permission gate denies GUI capture from the agent path, and the frames it would buffer exist only in "
@@ -255,18 +331,39 @@ INVENTORY: dict[str, InventoryEntry] = {
     ),
     "transcribe_audio": _ack("a memory written by a transcription", _TRANSCRIBE),
     # -- phone control (consent-gated on the device) -------------------------
-    "android_connect": _ann("a paired phone connection", "pairs a phone; unpairing is a manual step, so this is announced"),
-    "android_tap": _ann("the phone's screen", "a tap on the phone cannot be replayed backwards; announced and consent-gated"),
-    "android_type": _ann("the phone's text field", "typed text cannot be replayed backwards; announced and consent-gated"),
-    "android_launch_app": _ann("the phone's foreground app", "launches an app; the prior foreground app is named in the entry"),
-    "android_permission_grant": _ann(
-        "a phone app permission", "grants an Android permission; it is revoked with android_permission_revoke"
+    "android_connect": _ref(
+        "a paired phone connection",
+        "pairing leaves state on the phone this build cannot test against, so no inverse can be proven; refused from "
+        "the agent path",
     ),
-    "android_permission_revoke": _ann(
-        "a phone app permission", "revokes an Android permission; it is granted again with android_permission_grant"
+    "android_tap": _ack(
+        "the phone's screen",
+        "a tap on a real device cannot be replayed backwards, so the product refuses it until the person accepts, by "
+        "name, that this tap cannot be undone",
     ),
-    "android_permission_set_ops": _ann(
-        "a phone app's special access", "changes special app access; the prior state is named in the entry"
+    "android_type": _ack(
+        "the phone's text field",
+        "typed text on a real device cannot be taken back, so the product refuses it until the person accepts, by "
+        "name, that this text cannot be undone",
+    ),
+    "android_launch_app": _ref(
+        "the phone's foreground app",
+        "closing the app again is not the same as not having launched it, and this build has no device to prove an "
+        "inverse on; refused from the agent path",
+    ),
+    "android_permission_grant": _ref(
+        "a phone app permission",
+        "a revoke is not a restore: the person's prior grant state on the device is not what this path can prove; "
+        "refused from the agent path",
+    ),
+    "android_permission_revoke": _ref(
+        "a phone app permission",
+        "granting it again is not a restore of the person's prior state, and this build has no device to prove an "
+        "inverse on; refused from the agent path",
+    ),
+    "android_permission_set_ops": _ref(
+        "a phone app's special access",
+        "special access is device state with no inverse this build can prove; refused from the agent path",
     ),
     "avatar_synthesize_audio": _rev(
         "one audio file for the avatar",
@@ -274,18 +371,51 @@ INVENTORY: dict[str, InventoryEntry] = {
         "it still holds the bytes the call left",
     ),
     # -- security scanners that keep state -----------------------------------
-    "pentest_add_finding": _ann("a pentest run's findings", "appends a finding; findings are additive"),
-    "pentest_create_run": _ann("a pentest run", "creates a run record; the entry names it"),
-    "pentest_generate_patch": _ann("a patch file", "writes a patch into the run directory; the new file is named in the entry"),
+    "pentest_add_finding": _rev(
+        "one line in a run's findings file",
+        "the findings file is read before the call and its prior bytes are restored on undo, so a finding added by "
+        "mistake is removed and a later one is kept",
+    ),
+    "pentest_create_run": _rev(
+        "one pentest run directory and its metadata",
+        "the runs directory is listed before the call; the undo removes the files this call created and then the "
+        "directories they left, deepest first",
+    ),
     # -- updates -------------------------------------------------------------
-    "install_package": _ann("the Python environment", "installs a package; uninstalling is a manual step, so it is announced"),
-    "do_update": _ann("the installation", "replaces product files; the entry names the version it replaces"),
-    "rollback_checkpoint": _ann("a checkpoint", "writes a checkpoint; checkpoints are additive"),
-    "rollback_restore": _ann("the working tree", "restores a checkpoint over the current tree; it is not itself journaled"),
+    "install_package": _ref(
+        "the Python environment the product runs in",
+        "a package install cannot be taken back without uninstalling, which can break what depends on it; refused "
+        "from the agent path and left to the person",
+    ),
+    "do_update": _ref(
+        "the installation",
+        "it pulls the remote and reinstalls over the running product, so the version it replaces is only recoverable "
+        "if the person kept it; the agent path refuses it and the person updates from the CLI",
+    ),
+    "rollback_checkpoint": _rev(
+        "one checkpoint directory and its registry entry",
+        "the checkpoint ids are listed before the call; the undo deletes exactly the checkpoint this call created, by "
+        "the id it reported",
+    ),
+    "rollback_restore": _rev(
+        "the working tree",
+        "a checkpoint of the tree is taken before the restore; the undo restores that checkpoint, so the tree comes "
+        "back to what it was, and the checkpoint it used is removed afterwards",
+    ),
     # -- security tooling ----------------------------------------------------
-    "shell_exploit": _ann("a sandboxed exploit run", "runs in the sandbox and is not journaled"),
-    "custom_exploit_runtime": _ann("an exploit runtime", "runs generated code in the sandbox and is not journaled"),
-    "public_api_refresh": _ann("the public-API catalog", "refreshes a cached catalog; the prior catalog is not kept"),
+    "shell_exploit": _ref(
+        "a sandboxed exploit run",
+        "generated exploit code runs in a sandbox nothing journals; refused from the agent path",
+    ),
+    "custom_exploit_runtime": _ref(
+        "an exploit runtime",
+        "generated code runs in a sandbox nothing journals; refused from the agent path",
+    ),
+    "public_api_refresh": _rev(
+        "one catalog cache file",
+        "the cache file is read before the refresh and its prior bytes are restored on undo, so a bad refresh is one "
+        "undone action away from the catalog that worked",
+    ),
 }
 
 # One desktop tool, many decisions: the entry point carries the action, so the
@@ -358,6 +488,7 @@ COMPUTER_ACTIONS: dict[str, InventoryEntry] = {
 
 # Tools whose name matched the mutation detector but which change nothing.
 NOT_STATE_CHANGING: dict[str, str] = {
+    "pentest_generate_patch": "builds a remediation patch and returns it as text; it writes no file",
     "transcribe_voice_memo": "transcribes a voice memo to text; it calls the same engine with remember off, so it writes nothing",
     "check_update": "reports the available version and installs nothing",
     "rollback_diff": "compares two checkpoints and writes nothing",
@@ -481,7 +612,9 @@ def rows() -> list[dict[str, str]]:
 
 def counts() -> dict[str, int]:
     """How many of each decision the inventory holds, over every row it shows."""
-    tally: dict[str, int] = {}
+    # Every class is named even when it holds nothing: a consumer that reads a
+    # missing key as "not measured" is how an empty class quietly comes back.
+    tally: dict[str, int] = {REVERSIBLE: 0, ACKNOWLEDGED: 0, ANNOUNCED: 0, REFUSED: 0, READ_ONLY: 0}
     for row in rows():
         tally[row["guarantee"]] = tally.get(row["guarantee"], 0) + 1
     return tally
@@ -494,6 +627,17 @@ def remainder() -> list[dict[str, str]]:
     of describing an announcement as if it were recovery.
     """
     return [row for row in rows() if row["guarantee"] == ANNOUNCED]
+
+
+def _sweep_decision(args: dict[str, Any] | None) -> InventoryEntry:
+    """A lifecycle pass previews by default, and a preview changes nothing."""
+    if str((args or {}).get("dry_run", True)).lower() in ("false", "0", "no"):
+        return INVENTORY["memory_sweep"]
+    return InventoryEntry(
+        effect="none",
+        guarantee=READ_ONLY,
+        how="reports what a lifecycle pass would archive or purge, and changes nothing",
+    )
 
 
 def _transcribe_decision(args: dict[str, Any] | None) -> InventoryEntry:
@@ -509,7 +653,10 @@ def _transcribe_decision(args: dict[str, Any] | None) -> InventoryEntry:
 
 # A tool whose decision depends on its arguments, decided by the same table so
 # the gate and the listing cannot disagree about it.
-ARGS_DECISIONS: dict[str, Any] = {"transcribe_audio": _transcribe_decision}
+ARGS_DECISIONS: dict[str, Any] = {
+    "transcribe_audio": _transcribe_decision,
+    "memory_sweep": _sweep_decision,
+}
 
 
 def acknowledged_names() -> list[str]:

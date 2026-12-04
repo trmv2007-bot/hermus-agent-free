@@ -332,6 +332,32 @@ class Memory:
                 (datetime.now().isoformat(), key, value, source_session, importance),
             )
 
+    def curated_row(self, key: str) -> dict | None:
+        """One curated row by key, so a write to it can be journaled before it lands."""
+        cur = self._conn.cursor()
+        cur.execute("SELECT * FROM curated_memory WHERE key = ?", (str(key),))
+        row = cur.fetchone()
+        return dict(row) if row else None
+
+    def restore_curated_row(self, row: dict) -> bool:
+        with self._write_txn() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO curated_memory (timestamp, key, value, source_session, importance) VALUES (?,?,?,?,?)",
+                (
+                    row.get("timestamp"),
+                    row.get("key"),
+                    row.get("value"),
+                    row.get("source_session") or "",
+                    row.get("importance") or 5,
+                ),
+            )
+        return True
+
+    def delete_curated_row(self, key: str) -> bool:
+        with self._write_txn() as conn:
+            conn.execute("DELETE FROM curated_memory WHERE key = ?", (str(key),))
+        return True
+
     def get_curated_memory(self, limit: int = 20) -> list[dict]:
         cur = self._conn.cursor()
         cur.execute("SELECT * FROM curated_memory ORDER BY importance DESC, timestamp DESC LIMIT ?", (limit,))

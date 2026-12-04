@@ -2121,3 +2121,123 @@ in the background, so a directory snapshot of its records was not recovery — i
 Not closed, and counted rather than claimed: **40** announced decisions. The ranking for the next
 pass is unchanged from the gate report — memory (11), then updates, scanners, browser, phone,
 integrations and sandbox.
+## Gate 4, pass three: memory, and one authority for refusals
+
+Pass two closed missions and media files. This pass takes the memory group — the eleven rows its own
+report ranked first — and, while doing it, moves refusals onto the inventory so there is one place
+that says an action cannot be undone.
+
+### The classification, before and after
+
+| Decision | Pass 2 left | Now | Rows that moved |
+|---|---|---|---|
+| reversible | 37 | **42** | memory_add, memory2_remember, embeddings_add, embeddings_ingest, memory_ingest |
+| acknowledged | 17 | **19** | skill_harvest, skill_use |
+| refused | 5 | **9** | memory_sweep, embeddings_clear, continuous_learning_add_finding, continuous_learning_mark_false_positive |
+| announced | 40 | **29** | (11 moved out) |
+| read-only | 32 | **32** | unchanged |
+| **rows** | **131** | **131** | no row added |
+
+All eleven memory rows left the announced class, which is what the gate asked for.
+
+### Two stores, two inverses
+
+- **A memory row.** The journal asks the store which row a write would touch *before* it runs, because
+  only the prior state says whether the call creates a row or bumps one. The undo then forgets the
+  row it created (no tombstone left behind) or puts the bumped row's prior fields back, and refuses
+  when the row has changed since the call. Curated memory is addressed by its unique key; typed
+  memory by the id it mints, found through the same dedupe key the write uses.
+- **The semantic index.** A chunk id is minted per text, so the journal holds the set of ids under
+  that source before the call and removes exactly the ids that appeared, each only while its text is
+  unchanged. An ingest of a whole file therefore removes the chunks it added and keeps the ones that
+  were already indexed. A chunk that already existed is *replaced* by the tool, which no entry can put
+  back — that case is sealed as not reversible and names the chunk.
+
+An interrupted memory or index write is rebuilt from the pre-state at recovery: the row or chunk it
+cannot prove is **named** and left in place, and only a forced undo removes it.
+
+### Refusals, with one authority
+
+`memory_sweep` runs a lifecycle pass that deletes and rewrites rows across the store; `embeddings_clear`
+is a wipe whose vectors only a full re-ingest brings back; the two `continuous_learning_*` writes have
+no unlearn path. All four are **refused**.
+
+Enforcing that from the permission table alone broke a real capability: `memory_sweep` with
+`dry_run=True` changes nothing, and a test asserts the preview still works. So refusals now come from
+the inventory: `ToolRegistry` reads the same `decision_for(tool, args)` the listing reads, and returns
+`refused_by_inventory` before anything is journaled or run. A destructive sweep is refused; a preview
+is read-only and allowed. `computer_action` keeps its permission-style denial, and the new test is
+satisfied by either as long as nothing ran.
+
+### What is acknowledged, and why not refused
+
+`skill_harvest` writes product code that later turns execute, and a re-harvest replaces an existing
+skill directory — too much to hand back. `skill_use` runs a skill's own code in this process. Both
+refuse until the person accepts that exact call by name, which keeps the capability while making the
+risk an explicit decision rather than a side effect of a permission.
+
+### Tests
+
+- `tests/test_undo_memory.py` — 15 tests: curated create/replace/edited-since, typed create/merge,
+  index add/ingest/edited-since, a replaced chunk not claimed as reversible, the four refusals through
+  the registry, the preview still allowed, and one accepted `skill_harvest`.
+- `tests/test_undo_crash_classes.py` — 2 new classes (16 in the file): a typed memory row written but
+  never sealed, and one index chunk written but never sealed; each asserts `pending`, names what it
+  cannot prove, and removes it only when forced.
+- `tests/test_undo_inventory.py` — the refused set is now asserted *where the agent meets it*: every
+  refused row calls through the registry, is refused, and its executor is never invoked. Plus the
+  preview check, which keeps the dry-run path honest.
+
+Not closed, and counted rather than claimed: **29** announced decisions. Next in the ranking:
+updates and checkpoints (4), then security scans (3), browser input (2), phone (7), integrations (8)
+and sandbox (5).
+### The updates group (4 more rows, same pass)
+
+Four rows, and two of them are the product's own snapshot system:
+
+- **`rollback_checkpoint` is reversible.** The checkpoint ids are listed before the call; the undo
+  deletes exactly the checkpoint this call created, by the id it reported, and leaves every older one
+  alone. A crash between the checkpoint and the seal is recovered from that same listing: the
+  checkpoints that appeared are named and removed.
+- **`rollback_restore` is reversible.** A restore overwrites the working tree, so its inverse is a
+  checkpoint of the tree taken *before* it runs; the undo restores that checkpoint and then removes it,
+  because it existed only to make the undo possible.
+- **`do_update` and `install_package` are refused.** One pulls the remote and reinstalls over the
+  running product, the other changes the environment the product runs in; neither has an inverse an
+  entry can hold, so the agent path refuses them and leaves the update to the person.
+
+```
+{'announced': 25, 'reversible': 44, 'refused': 11, 'acknowledged': 19, 'read-only': 32}  # 131 rows
+```
+
+`tests/test_undo_checkpoints.py` — 5 tests: a new checkpoint deleted while its older siblings stay, a
+restore undone by the pre-restore checkpoint (asserting the newer work really comes back), both
+install paths refused through the registry with their executor never invoked, and a checkpoint left
+by a crashed process removed by recovery.
+
+### The last rows: nothing is only announced any more
+
+```
+{'reversible': 47, 'acknowledged': 21, 'refused': 30, 'announced': 0, 'read-only': 33}   # 131 rows
+```
+
+The announced class is **empty**, which is what gate 4 asked for: every state-changing action the
+inventory knows about is now either reversible with a test, refused by name, or accepted by the person
+for that exact call.
+
+- **The public-API catalog refresh is reversible.** It writes one cache file, atomically, so the prior
+  bytes are journaled and restored — a bad refresh is one undone action away from the catalog that
+  worked.
+- **Phone input needs the person's name.** `android_tap` and `android_type` happen on a surface this
+  process cannot replay backwards, so each one refuses until accepted, exactly like the desktop.
+- **Everything remote or disposable is refused, with its reason.** Jira, Linear and Slack writes need
+  the person's credentials to delete again, which this path must not use. `add_api_key`,
+  `mcp_add_server` and `mcp_remove_server` would copy a token into a journal blob. `mcp_call` and
+  `mcp_connect_all` act on someone else's server. `sandbox_run`, `shell_exploit`,
+  `custom_exploit_runtime` and `backend_execute` run where no entry can describe the effect. Page
+  clicks and typing are refused like the desktop's click. Android pairing, launching, permissions and
+  special access change device state this build has no device to prove an inverse on.
+- `counts()` now names every class even at zero, so a consumer cannot read a missing key as "not
+  measured" — which is how an empty class quietly comes back.
+- `tests/test_undo_inventory.py::test_nothing_is_left_merely_announced` is the gate as a test: a new
+  tool that is only announced fails the suite.

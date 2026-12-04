@@ -234,6 +234,40 @@ class MemoryFacade:
     def get_token_usage(self, *args, **kw):
         return self._v1.get_token_usage(*args, **kw) if self._v1 else {}
 
+    # -- undo support -----------------------------------------------------------
+    # Two stores, one shape: curated memory is addressed by its unique key, typed
+    # memory by the id it mints. A write either creates a row (the inverse is a
+    # forget) or bumps one (the inverse is putting its fields back), and only the
+    # prior state can tell the two apart.
+    def row_state(
+        self, store: str, *, key: str = "", kind: str = "", content: str = "", project: str | None = None
+    ) -> dict | None:
+        if store == "curated":
+            return self._v1.curated_row(key) if self._v1 else None
+        return self._store.row_for(kind, content, project)
+
+    def row_by_id(self, store: str, row_id: int) -> dict | None:
+        if store != "typed":
+            return None
+        return self._store.row_by_id(int(row_id))
+
+    def forget_row(self, store: str, *, row_id: int = 0, key: str = "") -> dict[str, Any]:
+        if store == "curated":
+            if self._v1 is None:
+                return {"success": False, "error": "curated memory backend is unavailable"}
+            return {"success": bool(self._v1.delete_curated_row(key))}
+        # The row store's forget, not the high-level tombstoning one: an undo of a
+        # memory this call just wrote should not leave a tombstone behind.
+        result = self._store.store.forget(int(row_id), reason="undo of the memory this call wrote", tombstone=False)
+        return {"success": bool(result)}
+
+    def restore_row(self, store: str, row: dict[str, Any]) -> dict[str, Any]:
+        if store == "curated":
+            if self._v1 is None:
+                return {"success": False, "error": "curated memory backend is unavailable"}
+            return {"success": bool(self._v1.restore_curated_row(row))}
+        return {"success": bool(self._store.restore_row(row))}
+
     # -- lifecycle ---------------------------------------------------------------
     def close(self) -> None:
         for backend in (self._store, self._v1):

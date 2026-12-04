@@ -9,9 +9,10 @@ then recovers from the journal alone.
 ``mode`` is ``settings`` (a settings key changed and never sealed), ``layout``
 (a dashboard panel added and never sealed), ``missions`` (a mission record written
 under ``path`` and never sealed), ``speech`` (an audio file written under
-``path``), ``resume`` (an existing mission record rewritten), ``watcher`` (a
-background checker started) or ``acknowledged`` (a tool the inventory calls
-acknowledged, called without the person's acceptance).
+``path``), ``resume`` (an existing mission record rewritten), ``watcher`` (a background
+checker started), ``memory`` (a typed memory row), ``embedding`` (one index
+chunk) or ``acknowledged`` (a tool the inventory calls acknowledged, called
+without the person's acceptance).
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ def main(argv: list[str]) -> int:
     from core.undo import UndoJournal, journal_setting
 
     journal = UndoJournal(Path(journal_root))
+    extra: dict[str, str] = {}
 
     if mode == "settings":
         path = Path(argv[4])
@@ -91,6 +93,26 @@ def main(argv: list[str]) -> int:
         from core.undo import begin_tool
 
         begin_tool(journal, "start_self_improvement_background_checker", {})
+    elif mode == "memory":
+        from core.integrations import resolve_active_project
+        from core.memory import memory
+        from core.undo import begin_tool
+
+        begin_tool(journal, "memory2_remember", {"kind": "semantic", "content": "the crashed memory"})
+        # The same project the tool resolves, so the journaled pre-state and the
+        # row the call writes share one dedupe key.
+        memory.remember("semantic", "the crashed memory", project=resolve_active_project())
+        # The typed row store's own database: the facade's db_path property is the
+        # legacy session/curated one, and the row this test cares about is typed.
+        extra["db"] = str(memory.store.store.db_path)
+    elif mode == "embedding":
+        from core.embeddings import embedding_store
+        from core.undo import begin_tool
+
+        embedding_store._backend = "hash"
+        begin_tool(journal, "embeddings_add", {"text": "the crashed index line", "source": "manual"})
+        embedding_store.add_text("the crashed index line", source="manual")
+        extra["db"] = str(embedding_store.db_path)
     elif mode == "acknowledged":
         from core.tool_registry import tool_registry
 
@@ -108,7 +130,7 @@ def main(argv: list[str]) -> int:
     else:
         raise SystemExit(f"unknown mode {mode!r}")
 
-    Path(marker).write_text(str(os.getpid()), encoding="utf-8")
+    Path(marker).write_text(json.dumps({"pid": os.getpid(), "db": extra.get("db", "")}), encoding="utf-8")
     time.sleep(120)
     return 0
 

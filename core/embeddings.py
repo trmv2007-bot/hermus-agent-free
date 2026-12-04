@@ -385,6 +385,37 @@ class EmbeddingStore:
         except Exception:
             return ""
 
+    # -- undo support -------------------------------------------------------
+    # The semantic index is the one memory surface whose rows have a stable id
+    # the product mints, so "which rows did this call add" is a fact it can hold
+    # before the call and diff afterwards.
+    def chunk_ids(self, prefix: str | None = None) -> list[str]:
+        """Every chunk id under ``prefix`` (all ids when it is empty)."""
+        with using(self.db_path, owner="embeddings") as conn:
+            cur = conn.cursor()
+            if prefix:
+                cur.execute("SELECT chunk_id FROM embeddings WHERE source LIKE ?", (f"{prefix}%",))
+            else:
+                cur.execute("SELECT chunk_id FROM embeddings")
+            return [str(row[0]) for row in cur.fetchall() if row[0]]
+
+    def chunk_digest(self, chunk_id: str) -> str | None:
+        """A digest of one chunk's content, or ``None`` when it is gone."""
+        with using(self.db_path, owner="embeddings") as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT content FROM embeddings WHERE chunk_id = ?", (chunk_id,))
+            row = cur.fetchone()
+        if not row:
+            return None
+        return hashlib.sha256(str(row[0] or "").encode("utf-8")).hexdigest()
+
+    def forget_chunk(self, chunk_id: str) -> int:
+        with using(self.db_path, owner="embeddings") as conn:
+            cur = conn.cursor()
+            cur.execute("DELETE FROM embeddings WHERE chunk_id = ?", (chunk_id,))
+            conn.commit()
+            return int(cur.rowcount or 0)
+
     def clear(self, source: str = None) -> dict:
         with using(self.db_path, owner="embeddings") as conn:
             cur = conn.cursor()
