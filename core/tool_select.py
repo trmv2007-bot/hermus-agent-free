@@ -64,6 +64,11 @@ CORE_TOOLS: frozenset[str] = frozenset(
         "file_write",
         "file_edit",
         "file_search",
+        # Desktop control is a core capability of a desktop companion, not an
+        # optional extra: a request like "make me a note" must be able to reach
+        # the tool that puts it on screen, whatever words the person used.
+        "computer_action",
+        "computer_capability",
         "shell_execute",
         "web_search",
         "web_read",

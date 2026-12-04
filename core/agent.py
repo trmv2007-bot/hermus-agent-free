@@ -587,6 +587,87 @@ Rules:
             text = text[:limit] + "...(truncated)"
         return f"Tool {name} returned:\n{text}"
 
+    def _await_approval(self, request_id: str | None, wait_seconds: int, should_cancel: Any = None) -> dict[str, Any]:
+        """Wait for one approval card, bounded by the turn's budget.
+
+        A model-chosen workflow that pauses on its first mutating step is not a
+        multi-step workflow: the person's answer has to feed the same loop, not
+        end it. The wait is bounded so a turn cannot hold a worker forever when
+        nobody answers.
+        """
+        if not request_id or wait_seconds <= 0:
+            return {"state": "unavailable"}
+        try:
+            from .approval import await_resolution
+            from .permissions import permission_manager
+
+            return await_resolution(
+                getattr(permission_manager, "approvals", None),
+                str(request_id),
+                float(wait_seconds),
+                should_cancel=should_cancel,
+            )
+        except Exception as exc:  # noqa: BLE001 - the turn still ends honestly at the card
+            record_issue("approval", "await_resolution", exc, retryable=False, fallback="turn stops at the approval card")
+            return {"state": "unavailable", "error": str(exc)}
+
+    def _approved_tool_result(self, outcome: dict[str, Any], tool_name: str, tool_args: dict[str, Any]) -> dict[str, Any]:
+        """The result a waiting turn should observe after an approval.
+
+        The resolve endpoint normally retries the exact call and records its
+        result on the request. An approval without a retry (the CLI path) leaves
+        that empty; then the loop runs the same call itself, once, because the
+        newly minted grant authorises exactly it.
+        """
+        retry = outcome.get("retry")
+        if isinstance(retry, dict):
+            payload = retry.get("result") if isinstance(retry.get("result"), dict) else retry
+            if isinstance(payload, dict):
+                if payload.get("ok") is False:
+                    return {
+                        "error": payload.get("error_message") or payload.get("error_code") or "approved action failed",
+                        "error_code": payload.get("error_code"),
+                        "approved": True,
+                    }
+                output = payload.get("output")
+                if isinstance(output, dict):
+                    return output
+                if output is not None:
+                    return {"result": output}
+                return payload
+        return self._execute_tool(tool_name, tool_args)
+
+    def _record_approved_observation(
+        self,
+        *,
+        tool_name: str,
+        tool_args: dict[str, Any],
+        result: dict[str, Any],
+        step: int,
+        tc: dict[str, Any],
+        observations: list[str],
+        all_tool_results: list[dict[str, Any]],
+    ) -> None:
+        all_tool_results.append({"tool": tool_name, "args": tool_args, "result": result, "step": step, "approved": True})
+        observations.append(self._format_tool_result(tool_name, result))
+        try:
+            memory.add_session_message(
+                self.session_id,
+                "tool",
+                f"Tool {tool_name} result: {json.dumps(result, default=str)[:1000]}",
+                tool_calls=[tc],
+                metadata={"tool": tool_name, "step": step, "approved": True},
+            )
+        except Exception:
+            pass
+        self.trajectory.append(
+            {
+                "role": "tool",
+                "content": f"{tool_name} result: {json.dumps(result, default=str)[:800]}",
+                "tool_calls": [tc],
+            }
+        )
+
     def _chat_impl(
         self,
         user_message: str,
@@ -736,7 +817,7 @@ Rules:
         except Exception:
             pass
 
-        system_prompt = self._build_system_prompt(user_message)
+        system_prompt = self._build_system_prompt(user_message, emit)
 
         # DeepThink plan-first (Phase 0): write an explicit plan for multi-step tasks
         # Phase 4: plan_override resumes an existing plan (hermus plan resume)
@@ -1002,12 +1083,64 @@ Rules:
 
             if pending_approval is not None:
                 req_id = pending_approval.get("id") if isinstance(pending_approval, dict) else None
-                final_content = (
-                    "Waiting for approval before continuing. "
-                    + (f"Approval request: {req_id}. " if req_id else "")
-                    + "Open the Safety tab or use `hermus perms pending` to approve, deny, or scope this action."
-                )
-                break
+                wait_seconds = max(0, int(getattr(config, "approval_wait_seconds", 0) or 0))
+                outcome = self._await_approval(req_id, wait_seconds, should_cancel=lambda: cancel.cancelled)
+                if outcome.get("state") == "approved":
+                    approved_result = self._approved_tool_result(outcome, tool_name, tool_args)
+                    emit(
+                        "tool_result",
+                        {
+                            "step": steps,
+                            "tool": tool_name,
+                            "ms": 0,
+                            "error": _result_failed(approved_result),
+                            "preview": _preview(approved_result),
+                            "approved": True,
+                        },
+                    )
+                    emit(
+                        "approval_resolved",
+                        {"step": steps, "tool": tool_name, "approval_id": req_id, "decision": "approve"},
+                    )
+                    self._record_approved_observation(
+                        tool_name=tool_name,
+                        tool_args=tool_args,
+                        result=approved_result,
+                        step=steps,
+                        tc=tc,
+                        observations=observations,
+                        all_tool_results=all_tool_results,
+                    )
+                    pending_approval = None
+                elif outcome.get("state") == "denied":
+                    denied = {
+                        "error": "approval_denied",
+                        "reason": str(outcome.get("reason") or "the person denied this action"),
+                        "approval_id": req_id,
+                    }
+                    emit(
+                        "approval_resolved",
+                        {"step": steps, "tool": tool_name, "approval_id": req_id, "decision": "deny"},
+                    )
+                    self._record_approved_observation(
+                        tool_name=tool_name,
+                        tool_args=tool_args,
+                        result=denied,
+                        step=steps,
+                        tc=tc,
+                        observations=observations,
+                        all_tool_results=all_tool_results,
+                    )
+                    pending_approval = None
+                elif outcome.get("state") == "cancelled":
+                    raise CancelledRun("run cancelled while waiting for approval")
+                else:
+                    final_content = (
+                        "Waiting for approval before continuing. "
+                        + (f"Approval request: {req_id}. " if req_id else "")
+                        + "Open the Safety tab or use `hermus perms pending` to approve, deny, or scope this action."
+                    )
+                    break
 
             # Feed observations back for next reasoning step
             messages.append(

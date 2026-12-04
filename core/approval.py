@@ -16,6 +16,7 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import json
+import time
 import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -42,6 +43,12 @@ class ApprovalRequest:
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     resolved_at: str | None = None
     resolution: str = ""
+    # A resolved request records that its one approved retry is running or
+    # finished. The result itself stays in memory (``ApprovalStore``): a tool's
+    # output must not become a second on-disk copy of user data just so a
+    # waiting turn can continue.
+    retry_state: str = "none"  # none | running | done | error
+    retry_error: str = ""
 
     @classmethod
     def create(cls, tool: str, args: dict[str, Any], safety: dict[str, Any]) -> ApprovalRequest:
@@ -74,6 +81,8 @@ class ApprovalRequest:
             created_at=str(data.get("created_at") or datetime.now(timezone.utc).isoformat()),
             resolved_at=data.get("resolved_at"),
             resolution=str(data.get("resolution") or ""),
+            retry_state=str(data.get("retry_state") or "none"),
+            retry_error=str(data.get("retry_error") or ""),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -145,6 +154,7 @@ class ApprovalGrant:
         title: str,
         *,
         tool: str = "*",
+        zone: str = "yellow",
         red_lines: list[int] | None = None,
         resources: list[str] | None = None,
         purpose: str = "",
@@ -161,6 +171,7 @@ class ApprovalGrant:
             id=f"grant_{uuid.uuid4().hex[:12]}",
             title=title,
             tool=tool or "*",
+            zone=zone or "yellow",
             red_lines=list(red_lines or []),
             resources=list(resources or []),
             purpose=purpose or "",
@@ -251,6 +262,9 @@ class ApprovalStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.requests_path.parent.mkdir(parents=True, exist_ok=True)
         self.bundles_path.parent.mkdir(parents=True, exist_ok=True)
+        # Retry results for turns waiting in this process. Never written to the
+        # request file: a tool output can carry personal data.
+        self._retry_results: dict[str, dict[str, Any]] = {}
 
     def _read(self) -> list[ApprovalGrant]:
         if not self.path.exists():
@@ -337,8 +351,12 @@ class ApprovalStore:
         return None
 
     def create_request(self, tool_name: str, args: dict[str, Any], safety: dict[str, Any]) -> dict[str, Any]:
-        if (safety or {}).get("zone") != "yellow":
-            return {"success": False, "error": "approval requests are only created for yellow-zone actions"}
+        # A green-zone ASK is still a person's decision: under
+        # HERMUS_ASK_POLICY=ask a plain file write must arrive as a card, not as
+        # a dead end that tells the person to change a policy. Red-zone actions
+        # never reach here; they are denied before approval.
+        if (safety or {}).get("zone") not in {"green", "yellow"}:
+            return {"success": False, "error": "approval requests are only created for green- or yellow-zone actions"}
         # Avoid flooding the inbox with exact duplicates while one is pending.
         candidate = ApprovalRequest.create(tool_name, args, safety)
         requests = self._read_requests()
@@ -455,6 +473,7 @@ class ApprovalStore:
             grant = ApprovalGrant.create(
                 title=f"Grant for {target.tool} via {target.id}",
                 tool=target.tool,
+                zone=str(target.safety.get("zone") or "yellow"),
                 red_lines=safety_lines,
                 resources=resources if resources is not None else target.suggested_resources,
                 purpose=purpose or target.suggested_purpose,
@@ -472,6 +491,42 @@ class ApprovalStore:
         self._audit("approval_resolved", payload)
         self._publish("permission.approval.resolved", payload, status=target.status)
         return {"success": True, "request": target.to_dict(), "grant": grant_result}
+
+    def mark_retry(
+        self,
+        request_id: str,
+        *,
+        state: str,
+        result: dict[str, Any] | None = None,
+        error: str = "",
+    ) -> dict[str, Any]:
+        """Record the one approved retry on its request.
+
+        The agent loop waiting on this card reads the result from here, so the
+        action runs exactly once: the endpoint that retries owns execution, and
+        the waiting turn only observes.
+        """
+        requests = self._read_requests()
+        target = None
+        for req in requests:
+            if req.id == request_id:
+                target = req
+                break
+        if target is None:
+            return {"success": False, "error": "approval request not found", "id": request_id}
+        target.retry_state = str(state or "none")
+        if result is not None:
+            self._retry_results[request_id] = _bounded_result(result)
+        target.retry_error = str(error or "")
+        self._write_requests(requests)
+        payload = {"id": request_id, "state": target.retry_state, "error": target.retry_error}
+        self._audit("approval_retry", payload)
+        self._publish("permission.approval.retry", payload, status=target.retry_state)
+        return {"success": True, "request": target.to_dict()}
+
+    def get_retry_result(self, request_id: str) -> dict[str, Any] | None:
+        """The in-memory result of this request's one approved retry, if any."""
+        return self._retry_results.get(str(request_id or ""))
 
     def add(self, grant: ApprovalGrant) -> dict[str, Any]:
         grants = self._read()
@@ -585,6 +640,17 @@ def _summarize(tool: str, args: dict[str, Any]) -> str:
     The person-facing card shows this, so an approval is a decision about a
     concrete action rather than a tool name.
     """
+    if tool == "file_write":
+        content = str((args or {}).get("content") or "")
+        shown = content if len(content) <= 120 else content[:117] + "..."
+        return f'Write "{shown}" to {args.get("path") or "a file"}'
+    if tool == "append_file":
+        content = str((args or {}).get("content") or "")
+        shown = content if len(content) <= 120 else content[:117] + "..."
+        return f'Append "{shown}" to {args.get("path") or "a file"}'
+    if tool in ("shell_execute", "shell"):
+        command = str((args or {}).get("command") or "")
+        return f"Run: {command}" if command else "Run a command"
     if tool != "computer_action":
         return ""
     action = str(args.get("action") or "")
@@ -682,4 +748,69 @@ def _path_values(args: dict[str, Any]) -> list[str]:
     return out
 
 
-__all__ = ["ApprovalBundle", "ApprovalGrant", "ApprovalRequest", "ApprovalStore"]
+def _bounded_result(result: Any, limit: int = 20000) -> dict[str, Any]:
+    """A retry result small enough to persist beside the approval request."""
+    try:
+        payload = dict(result) if isinstance(result, dict) else {"result": result}
+    except Exception:  # noqa: BLE001 - a result that cannot be copied is still evidence
+        return {"preview": str(result)[:limit]}
+    try:
+        text = json.dumps(payload, default=str)
+    except Exception:  # noqa: BLE001
+        text = str(payload)
+    if len(text) <= limit:
+        return payload
+    return {"truncated": True, "preview": text[:limit]}
+
+
+def await_resolution(
+    store: ApprovalStore | None,
+    request_id: str,
+    timeout: float,
+    *,
+    poll: float = 0.2,
+    sleep: Any = time.sleep,
+    should_cancel: Any = None,
+) -> dict[str, Any]:
+    """Block one agent turn until its approval card is answered, or time out.
+
+    Returns ``state`` one of ``approved`` / ``denied`` / ``timeout`` /
+    ``missing`` / ``unavailable``. An approved request normally carries the
+    result of the endpoint's retry; when it does not (a CLI approval without
+    ``--retry``), the caller executes the exact approved call itself.
+    """
+    if store is None or not request_id:
+        return {"state": "unavailable"}
+    deadline = time.monotonic() + max(0.0, float(timeout))
+    approved_at: float | None = None
+    while True:
+        if should_cancel is not None and should_cancel():
+            return {"state": "cancelled"}
+        req = store.get_request(request_id)
+        if req is None:
+            return {"state": "missing", "request_id": request_id}
+        if req.status == "denied":
+            return {"state": "denied", "request": req.to_dict(), "reason": req.resolution or "denied"}
+        if req.status == "approved":
+            if req.retry_state in {"done", "error"}:
+                retry = store.get_retry_result(request_id) if hasattr(store, "get_retry_result") else None
+                return {
+                    "state": "approved",
+                    "request": req.to_dict(),
+                    "retry": retry,
+                    "retry_error": req.retry_error,
+                }
+            if req.retry_state == "none":
+                # The card resolves and retries in two steps. Give the retry a
+                # moment before assuming this approval came from a CLI that
+                # approved without one.
+                if approved_at is None:
+                    approved_at = time.monotonic()
+                elif time.monotonic() - approved_at >= 2.0:
+                    return {"state": "approved", "request": req.to_dict(), "retry": None}
+        if time.monotonic() >= deadline:
+            return {"state": "timeout", "request": req.to_dict()}
+        sleep(poll)
+
+
+__all__ = ["ApprovalBundle", "ApprovalGrant", "ApprovalRequest", "ApprovalStore", "await_resolution"]
