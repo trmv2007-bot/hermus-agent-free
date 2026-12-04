@@ -368,9 +368,13 @@ class TestThePlan:
 
             _room_model.GATE.set()
             answer = room.wait_for_answer("Notes written", timeout_ms=60000)
-            assert TOOL_ANSWER in answer, f"the answer never landed: {answer[:200]!r}"
-            # The answer's last token can land a beat before the turn closes.
+            # The answer's last token can land a beat before the turn closes, so
+            # the whole sentence is only read once the turn is over. Reading it
+            # the moment its first words appear made this test fail on a machine
+            # at load, mid-stream, with the assertion's own race (HOME-278).
             room.page.wait_for_function("() => document.body.dataset.busy === 'false'", timeout=60000)
+            answer = room.wait_for_answer(TOOL_ANSWER, timeout_ms=15000)
+            assert TOOL_ANSWER in answer, f"the answer never landed: {answer[:200]!r}"
             settled = room.plan_states()
             assert settled[:2] == ["verified", "verified"], f"the work steps did not verify: {settled}"
             # A step no tool result backed is reported as not reached, never as done.

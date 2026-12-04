@@ -98,6 +98,13 @@ class Config(BaseSettings):
     # (GPU reasoning / CPU-only boxes).
     ollama_default_model: str = Field(default="llama3.1:8b", validation_alias="HERMUS_OLLAMA_MODEL")
     ollama_vision_model: str = Field(default="llava:7b", validation_alias="HERMUS_OLLAMA_VISION_MODEL")
+    # Context window Ollama is asked for. A model's own default is often much
+    # smaller than the prompt this app builds (a 6,000-token history budget plus
+    # ~1,700 tokens of tool schemas), and Ollama truncates rather than refusing —
+    # measured on this PC: 6,018 tokens sent, 2,050 reached the model, and a turn
+    # that had its history cut answered with a refusal instead of the earlier
+    # question. 0 leaves Ollama's own default in place.
+    ollama_num_ctx: int = Field(default=16384, validation_alias="HERMUS_OLLAMA_NUM_CTX")
 
     # ---- Local engine routing (NPU via NoLlama / GPU via Ollama) -----------
     # auto | pipelined | npu | gpu | cpu | off

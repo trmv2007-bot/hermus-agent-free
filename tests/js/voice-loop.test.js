@@ -13,6 +13,7 @@ const assert = require('node:assert/strict');
 const client = require('../../gateway/static/control-client.js');
 const {
   rmsLevel, vadStep, matchesWakeWord, stripWakeWord, createVoiceLoop, VAD_DEFAULTS,
+  PcmRing, wavFromBlocks, createRingCapture, PREROLL_MS,
 } = client;
 
 const flush = async (n = 6) => {
@@ -407,6 +408,144 @@ test('attachMic drives frames through window-bound animation callbacks', async (
     assert.ok(frames[0] > 0, 'a loud buffer should not meter as silence');
   } finally {
     global.window = savedWindow;
+    if (navDesc) Object.defineProperty(globalThis, 'navigator', navDesc);
+    else delete globalThis.navigator;
+  }
+});
+
+// --- pre-roll: the first word survives the detector's delay ----------------
+
+test('PcmRing keeps the newest frames, oldest first, across a wrap', () => {
+  const ring = new PcmRing(5);
+  ring.push(new Float32Array([1, 2, 3]));
+  ring.push(new Float32Array([4, 5, 6]));
+  const held = ring.snapshot();
+  assert.deepEqual(Array.from(held), [2, 3, 4, 5, 6], 'the ring must drop the oldest, not the newest');
+});
+
+test('PcmRing drops a block larger than the ring, keeping its tail', () => {
+  const ring = new PcmRing(3);
+  ring.push(new Float32Array([1, 2, 3, 4, 5]));
+  assert.deepEqual(Array.from(ring.snapshot()), [3, 4, 5]);
+  assert.deepEqual(Array.from(new PcmRing(4).snapshot()), [], 'an untouched ring holds nothing');
+});
+
+test('wavFromBlocks writes a playable mono 16-bit header and the samples', () => {
+  const rate = 48000;
+  const bytes = wavFromBlocks([new Float32Array([0, 0.5, -0.5])], rate);
+  const view = new DataView(bytes.buffer);
+  const text = (offset, len) => String.fromCharCode(...bytes.subarray(offset, offset + len));
+  assert.equal(text(0, 4), 'RIFF');
+  assert.equal(text(8, 4), 'WAVE');
+  assert.equal(text(36, 4), 'data');
+  assert.equal(view.getUint16(20, true), 1, 'PCM format');
+  assert.equal(view.getUint16(22, true), 1, 'mono');
+  assert.equal(view.getUint32(24, true), rate);
+  assert.equal(view.getUint32(40, true), 3 * 2, 'data chunk holds every sample');
+  assert.equal(bytes.length, 44 + 3 * 2);
+  assert.equal(view.getInt16(44, true), 0);
+  assert.ok(view.getInt16(46, true) > 16000 && view.getInt16(46, true) < 16400, '0.5 is half scale');
+  assert.ok(view.getInt16(48, true) < -16000);
+});
+
+test('wavFromBlocks clamps overshoot instead of wrapping it', () => {
+  const view = new DataView(wavFromBlocks([new Float32Array([2, -2])], 8000).buffer);
+  assert.equal(view.getInt16(44, true), 32767);
+  assert.equal(view.getInt16(46, true), -32768);
+});
+
+test('a capture starts from the seconds before the trigger', async () => {
+  // The detector fires 140 ms after the word begins; everything the microphone
+  // heard before that instant has to be in the blob or the word is clipped.
+  const ring = new PcmRing(8);
+  ring.push(new Float32Array([0, 0, 0.2, 0.4]));
+  const cap = createRingCapture(ring, 48000);
+  cap.sink.push(new Float32Array([0.6, 0.8]));   // arrives after speech_start
+  cap.stop();
+  const blob = await cap.promise;
+  assert.equal(blob.type, 'audio/wav');
+  const view = new DataView(await blob.arrayBuffer());
+  const sample = (i) => view.getInt16(44 + i * 2, true);
+  assert.equal(sample(0), 0);
+  assert.ok(sample(2) > 6000, `the word's onset should be in the blob, got ${sample(2)}`);
+  assert.ok(sample(3) > 12000, `audio after the onset should be kept, got ${sample(3)}`);
+  assert.ok(sample(4) > 18000, `audio from after the trigger should follow it, got ${sample(4)}`);
+  assert.equal(view.getUint32(40, true), 6 * 2, 'four held frames plus two captured frames');
+});
+
+test('a capture keeps the audio after the trigger and stops growing when stopped', async () => {
+  const ring = new PcmRing(8);
+  ring.push(new Float32Array([1, 1]));
+  const cap = createRingCapture(ring, 48000);
+  cap.sink.push(new Float32Array([2, 2]));
+  cap.stop();
+  cap.sink.push(new Float32Array([3, 3]));  // after stop: must not change the blob
+  const blob = await cap.promise;
+  assert.equal(blob.size, 44 + 4 * 2);
+});
+
+test('the pre-roll window is long enough to cover the detector delay', () => {
+  assert.ok(PREROLL_MS >= 2 * VAD_DEFAULTS.speechMs,
+    'the ring has to reach back past the 140 ms the detector waits, with margin');
+});
+
+test('attachMic wires the audio-thread tap into the capture it hands the loop', async () => {
+  // The ring is fed by a worklet the page never touches, so this is the seam a
+  // refactor can break silently: no tap means no pre-roll, and every utterance
+  // loses its first word again.
+  const savedWindow = global.window;
+  const savedNode = global.AudioWorkletNode;
+  const nodes = [];
+  class FakeWorkletNode {
+    constructor() { this.port = { onmessage: null }; nodes.push(this); }
+    connect() {}
+    disconnect() {}
+  }
+  global.AudioWorkletNode = FakeWorkletNode;
+  const fakeWindow = {
+    AudioContext: class {
+      constructor() {
+        this.sampleRate = 48000;
+        this.destination = {};
+        this.audioWorklet = { addModule: async () => {} };
+      }
+      createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+      createAnalyser() { return { fftSize: 1024, getByteTimeDomainData(buf) { buf.fill(128); } }; }
+      createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }
+      resume() { return Promise.resolve(); }
+      close() {}
+    },
+  };
+  fakeWindow.requestAnimationFrame = function (cb) {
+    if (this !== fakeWindow) throw new TypeError('Illegal invocation');
+    return setTimeout(cb, 10);
+  };
+  fakeWindow.cancelAnimationFrame = function () {};
+  global.window = fakeWindow;
+  const navDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) } },
+    configurable: true, writable: true,
+  });
+
+  try {
+    const mic = await client.attachMic({ feed() {} }, {});
+    assert.ok(mic.prerollMs >= 400, 'the mic should report the pre-roll window it can offer');
+    assert.equal(nodes.length, 1, 'attachMic should have built exactly one tap');
+    // 140 ms of the sentence has already happened by the time the detector fires.
+    nodes[0].port.onmessage({ data: new Float32Array([0, 0, 0.3, 0.6]) });
+    const cap = mic.capture();
+    nodes[0].port.onmessage({ data: new Float32Array([0.9]) });
+    cap.stop();
+    const blob = await cap.promise;
+    const view = new DataView(await blob.arrayBuffer());
+    assert.equal(view.getUint32(40, true), 5 * 2, 'held audio plus the block after the trigger');
+    assert.ok(view.getInt16(44 + 2 * 2, true) > 9000, 'the onset before speech_start must be in the blob');
+    mic.stop();
+  } finally {
+    global.window = savedWindow;
+    if (savedNode === undefined) delete global.AudioWorkletNode;
+    else global.AudioWorkletNode = savedNode;
     if (navDesc) Object.defineProperty(globalThis, 'navigator', navDesc);
     else delete globalThis.navigator;
   }

@@ -442,6 +442,13 @@ const VAD_DEFAULTS = {
   maxUtteranceMs: 20000,
 };
 
+//: Audio kept from *before* the detector fires. The detector needs 140 ms of
+//: voice to be sure it is speech, so by the time capture starts the first word
+//: has already begun — without this window its opening consonant is gone and the
+//: transcript loses the first word of every utterance (measured: 3 of 23 words,
+//: 13.0% WER, all first words).
+const PREROLL_MS = 400;
+
 /** RMS energy of a time-domain frame, normalized to roughly 0..1. */
 function rmsLevel(samples) {
   if (!samples || !samples.length) return 0;
@@ -488,6 +495,153 @@ function vadStep(state, level, now, opts) {
   }
   // A single frame cannot both start and end an utterance.
   return { state: next, event };
+}
+
+/* --------------------------------------------------------------------------
+ * Pre-roll capture
+ *
+ * The detector cannot know a word has started until it has heard `speechMs` of
+ * it, so a recorder started at that moment always loses the opening of the
+ * sentence. Instead the microphone is tapped continuously into a short ring
+ * buffer, and an utterance is assembled from the ring's tail plus everything
+ * after the trigger. The tap runs on the audio thread (AudioWorklet) so a busy
+ * main thread delays the blocks but never drops them.
+ *
+ * `PcmRing` and `wavFromBlocks` are pure and take injected data, so the assembly
+ * is testable under Node where there is no Web Audio at all.
+ * ----------------------------------------------------------------------- */
+
+//: Frames per message from the audio thread. 1024 at 48 kHz is ~21 ms: small
+//: enough that the preroll's tail loss is negligible, large enough that the
+//: main thread is not woken 375 times a second.
+const TAP_BLOCK_FRAMES = 1024;
+
+/** The audio-thread half of the tap. Registered as `hermus-preroll-tap`. */
+const PREROLL_TAP_SOURCE = `
+class HermusPrerollTap extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.block = new Float32Array(${TAP_BLOCK_FRAMES});
+    this.fill = 0;
+  }
+  emit() {
+    if (!this.fill) return;
+    const copy = this.block.slice(0, this.fill);
+    this.fill = 0;
+    this.port.postMessage(copy, [copy.buffer]);
+  }
+  process(inputs) {
+    const input = inputs[0];
+    if (!input || !input.length || !input[0]) return true;
+    const channels = input.length;
+    for (let i = 0; i < input[0].length; i += 1) {
+      let value = 0;
+      for (let c = 0; c < channels; c += 1) value += input[c][i] || 0;
+      this.block[this.fill] = value / channels;
+      this.fill += 1;
+      if (this.fill === this.block.length) this.emit();
+    }
+    return true;
+  }
+}
+registerProcessor('hermus-preroll-tap', HermusPrerollTap);
+`;
+
+/**
+ * Fixed-size ring of mono samples: the last `capacity` frames the microphone
+ * produced, oldest first. `push` and `snapshot` never allocate on the audio
+ * path beyond the snapshot itself.
+ */
+class PcmRing {
+  constructor(capacity) {
+    this.capacity = Math.max(1, Math.floor(capacity) || 1);
+    this.buf = new Float32Array(this.capacity);
+    this.pos = 0;
+    this.filled = 0;
+  }
+
+  push(samples) {
+    if (!samples || !samples.length) return;
+    if (samples.length >= this.capacity) {
+      this.buf.set(samples.subarray(samples.length - this.capacity));
+      this.pos = 0;
+      this.filled = this.capacity;
+      return;
+    }
+    const head = Math.min(samples.length, this.capacity - this.pos);
+    this.buf.set(samples.subarray(0, head), this.pos);
+    const tail = samples.length - head;
+    if (tail > 0) this.buf.set(samples.subarray(head), 0);
+    this.pos = (this.pos + samples.length) % this.capacity;
+    this.filled = Math.min(this.capacity, this.filled + samples.length);
+  }
+
+  /** Oldest-to-newest copy of what is held. */
+  snapshot() {
+    const out = new Float32Array(this.filled);
+    if (!this.filled) return out;
+    const start = (this.pos - this.filled + this.capacity) % this.capacity;
+    const head = Math.min(this.filled, this.capacity - start);
+    out.set(this.buf.subarray(start, start + head), 0);
+    if (head < this.filled) out.set(this.buf.subarray(0, this.filled - head), head);
+    return out;
+  }
+}
+
+/** 16-bit mono little-endian WAV of the given sample blocks, in order. */
+function wavFromBlocks(blocks, sampleRate) {
+  const rate = Math.max(1, Math.round(sampleRate || 48000));
+  let frames = 0;
+  for (const block of blocks) frames += block ? block.length : 0;
+  const bytes = new Uint8Array(44 + frames * 2);
+  const view = new DataView(bytes.buffer);
+  const tag = (offset, text) => {
+    for (let i = 0; i < text.length; i += 1) bytes[offset + i] = text.charCodeAt(i);
+  };
+  tag(0, 'RIFF');
+  view.setUint32(4, 36 + frames * 2, true);
+  tag(8, 'WAVE');
+  tag(12, 'fmt ');
+  view.setUint32(16, 16, true);        // PCM chunk size
+  view.setUint16(20, 1, true);         // format: PCM
+  view.setUint16(22, 1, true);         // channels: mono
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);  // byte rate
+  view.setUint16(32, 2, true);         // block align
+  view.setUint16(34, 16, true);        // bits per sample
+  tag(36, 'data');
+  view.setUint32(40, frames * 2, true);
+  let offset = 44;
+  for (const block of blocks) {
+    if (!block) continue;
+    for (let i = 0; i < block.length; i += 1) {
+      const sample = block[i] < -1 ? -1 : (block[i] > 1 ? 1 : block[i]);
+      view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+      offset += 2;
+    }
+  }
+  return bytes;
+}
+
+/**
+ * A capture handle over a live ring: the snapshot is taken the moment it is
+ * asked for, so the utterance starts before the detector's trigger.
+ * @returns {{stop: () => void, promise: Promise<Blob>}}
+ */
+function createRingCapture(ring, sampleRate) {
+  const held = ring.snapshot();
+  const tail = [];
+  let open = true;
+  let resolveBlob;
+  const promise = new Promise((resolve) => { resolveBlob = resolve; });
+  const sink = { push: (samples) => { if (open) tail.push(samples); } };
+  const stop = () => {
+    if (!open) return;
+    open = false;
+    const blocks = held.length ? [held].concat(tail) : tail.slice();
+    resolveBlob(new Blob([wavFromBlocks(blocks, sampleRate)], { type: 'audio/wav' }));
+  };
+  return { stop, promise, sink };
 }
 
 function _normWord(w) {
@@ -752,6 +906,20 @@ async function attachMic(loop, opts) {
   const ctxCtor = window.AudioContext || window.webkitAudioContext;
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   const ctx = new ctxCtor();
+  // Fire and forget: a context created before any user gesture stays suspended
+  // until one arrives, and `resume()` then waits for it rather than rejecting.
+  // Awaiting here would hang the arm call instead of arming late.
+  const wake = () => {
+    if (!ctx.resume || ctx.state === 'running' || ctx.state === 'closed') return;
+    try { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); } catch (_e) { /* ignore */ }
+  };
+  wake();
+  // A suspended context hears nothing, so the detector would sit silent while a
+  // person talks at it. The first gesture after arming is enough to start it.
+  if (ctx.state === 'suspended' && window.addEventListener) {
+    window.addEventListener('pointerdown', wake, { once: true });
+    window.addEventListener('keydown', wake, { once: true });
+  }
   const source = ctx.createMediaStreamSource(stream);
   const analyser = ctx.createAnalyser();
   analyser.fftSize = o.fftSize || 1024;
@@ -770,6 +938,57 @@ async function attachMic(loop, opts) {
     ? (id) => window.cancelAnimationFrame(id)
     : (id) => clearTimeout(id);
 
+  // Continuous tap → ring. Optional: a browser without AudioWorklet keeps the
+  // old record-from-the-trigger behaviour rather than losing hands-free entirely.
+  const prerollMs = o.prerollMs == null ? PREROLL_MS : o.prerollMs;
+  const rate = ctx.sampleRate || 48000;
+  let ring = null;
+  let tap = null;
+  let tapSink = null;
+  let current = null;
+  if (prerollMs > 0 && ctx.audioWorklet && typeof ctx.audioWorklet.addModule === 'function' && ctx.createGain) {
+    try {
+      const url = URL.createObjectURL(new Blob([PREROLL_TAP_SOURCE], { type: 'application/javascript' }));
+      await ctx.audioWorklet.addModule(url);
+      URL.revokeObjectURL(url);
+      ring = new PcmRing(Math.ceil((rate * prerollMs) / 1000));
+      tap = new AudioWorkletNode(ctx, 'hermus-preroll-tap', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1 });
+      tap.port.onmessage = (event) => {
+        const block = event.data;
+        if (!block || !block.length) return;
+        ring.push(block);
+        if (current) current.sink.push(block);
+      };
+      // The tap is only pulled when its output reaches the destination; the
+      // gain is zero, so nothing is played back into the room.
+      const silent = ctx.createGain();
+      silent.gain.value = 0;
+      source.connect(tap);
+      tap.connect(silent);
+      silent.connect(ctx.destination);
+      tapSink = { silent };
+    } catch (_e) {
+      ring = null;
+      tap = null;
+      tapSink = null;
+    }
+  }
+
+  /** Capture the utterance that starts now, including the seconds before it. */
+  const capture = () => {
+    if (!tap) return null;
+    if (current) current.stop();
+    const handle = createRingCapture(ring, rate);
+    current = handle;
+    return {
+      stop() {
+        handle.stop();
+        if (current === handle) current = null;
+      },
+      promise: handle.promise,
+    };
+  };
+
   const tick = () => {
     // Belt and braces: do not rely on cancelAnimationFrame having taken effect.
     // A tick that fires after stop() must not schedule another one.
@@ -782,10 +1001,15 @@ async function attachMic(loop, opts) {
 
   return {
     stream,
+    capture,
+    get prerollMs() { return tap ? prerollMs : 0; },
     stop() {
       stopped = true;
       if (raf) unschedule(raf);
       raf = 0;
+      if (current) { try { current.stop(); } catch (_e) { /* ignore */ } current = null; }
+      try { if (tap) tap.disconnect(); } catch (_e) { /* ignore */ }
+      if (tapSink) { try { tapSink.silent.disconnect(); } catch (_e) { /* ignore */ } }
       try { source.disconnect(); } catch (_e) { /* ignore */ }
       stream.getTracks().forEach((t) => t.stop());
       if (ctx.close) ctx.close();
@@ -813,6 +1037,10 @@ const client = {
   api,
   // hands-free voice loop
   VAD_DEFAULTS,
+  PREROLL_MS,
+  PcmRing,
+  wavFromBlocks,
+  createRingCapture,
   rmsLevel,
   vadStep,
   matchesWakeWord,

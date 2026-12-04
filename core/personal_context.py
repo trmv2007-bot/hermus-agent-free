@@ -13,6 +13,8 @@ import re
 from dataclasses import asdict, dataclass
 from typing import Any
 
+from .recall_filter import is_echo, normalised
+
 
 @dataclass(frozen=True)
 class PersonalContextSnapshot:
@@ -57,6 +59,13 @@ class PersonalContext:
                 recent = list(mem.search_sessions(query, limit=max(1, int(limit)), project=project))[:limit]
             except Exception:
                 recent = []
+            # Both searches read the store after this turn's message was written
+            # to it, so their first hit is usually the question itself. Handing
+            # the model its own words back under "recent sessions" is how a
+            # question becomes an answer about a question (HOME-276).
+            echo = normalised(query)
+            relevant = [r for r in relevant if not is_echo(normalised(str(r.get("content") or r.get("value") or "")), echo)]
+            recent = [r for r in recent if not is_echo(normalised(str(r.get("content") or "")), echo)]
 
         goals = model.get("goals", [])
         projects = model.get("projects", [])
