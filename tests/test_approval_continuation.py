@@ -46,9 +46,7 @@ def _request(status="pending", retry_state="none"):
 
 def test_await_resolution_returns_approved_retry_and_denied(tmp_path):
     approved = _request(status="approved", retry_state="done")
-    out = await_resolution(
-        _Store(approved, retry={"ok": True, "output": {"success": True}}), "approval_test", 1.0, poll=0.01
-    )
+    out = await_resolution(_Store(approved, retry={"ok": True, "output": {"success": True}}), "approval_test", 1.0, poll=0.01)
     assert out["state"] == "approved"
     assert out["retry"]["ok"] is True
 
