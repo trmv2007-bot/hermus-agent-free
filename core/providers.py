@@ -343,11 +343,24 @@ PROVIDER_PRESETS: dict[str, dict[str, Any]] = {
         "models_path": "/models",
         "chat_path": "/chat/completions",
         "default_model": "openai-fast",
+        # The Classic endpoint accepts a ``tools`` field and ignores it: the model
+        # answers in prose with no ``tool_calls``. It does follow a strict JSON
+        # call written into the prompt, so the agent drives it that way.
         "supports_tools": False,
+        "text_tool_protocol": True,
+        # Measured on this PC (HOME-283): 31,872 characters of messages plus
+        # tools returned HTTP 413; the Classic docs cap a prompt at 16,000
+        # characters counting messages and tools.
+        "max_request_chars": 16_000,
+        "budget_label": "the anonymous Pollinations Classic tier",
         "env_key": None,
         "no_auth": True,
         "keyless": True,
-        "notes": "Anonymous OpenAI-compatible text endpoint, no signup; the second keyless rung so a rate limit is not a dead end",
+        "notes": (
+            "Anonymous OpenAI-compatible text endpoint, no signup; the second keyless rung so a rate limit is not a dead "
+            f"end. It does not return native tool calls; a strict JSON call in the prompt is obeyed. {16_000:,}-character "
+            "request cap."
+        ),
     },
     "ollama": {
         "name": "Ollama (local OpenAI-compatible)",
@@ -496,6 +509,22 @@ def get_provider(provider_id: str) -> dict[str, Any]:
     base = dict(PROVIDER_PRESETS[pid])
     base["id"] = pid
     return base
+
+
+def supports_native_tools(provider_id: str) -> bool:
+    """Whether a provider accepts OpenAI-style ``tools`` and returns ``tool_calls``."""
+    return get_provider(provider_id).get("supports_tools", True) is not False
+
+
+def uses_text_tool_protocol(provider_id: str) -> bool:
+    """Whether a chat-only provider drives tools through the JSON prompt protocol.
+
+    Pollinations Classic is the case this exists for: it accepts a ``tools``
+    field and silently ignores it, but it will answer a strict
+    ``{"tool": ..., "arguments": ...}`` prompt. Sending native schemas to it
+    wastes request budget and leaves the model unable to act at all.
+    """
+    return bool(get_provider(provider_id).get("text_tool_protocol"))
 
 
 def resolve_endpoint(

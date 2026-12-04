@@ -5,6 +5,7 @@ Multi-step ReAct tool loop + auto tool registry + semantic memory hooks.
 from __future__ import annotations
 
 import json
+import re
 import time
 import uuid
 from datetime import datetime
@@ -15,12 +16,23 @@ from core.log import get_logger
 from .config import config
 from .memory import memory
 from .modes import AgentMode, get_mode_config
+from .providers import uses_text_tool_protocol
+from .request_budget import RequestTooLargeError, budget_for, fit_request
 from .run_events import record_issue
 from .run_hooks import CancelledRun, CancelToken, make_emitter
 from .skill_manager import skill_manager
 from .task_tracker import task_tracker
 from .tool_registry import tool_registry
-from .tool_select import EXPAND_TOOL_NAME, select_tools, selection_report
+from .tool_select import (
+    EXPAND_TOOL_NAME,
+    discover_tools,
+    protocol_block,
+    select_tools,
+    selection_report,
+)
+from .tool_select import (
+    tool_name as schema_name,
+)
 
 logger = get_logger(__name__)
 
@@ -179,33 +191,101 @@ class HermusAgent:
             return f"{error}. That request was not completed — try again in a moment."
         return str(getattr(response, "content", "") or "")
 
-    def _tools_for_turn(self, user_message: str, emit=None) -> list[dict] | None:
-        """Tool schemas for this turn: a relevant subset, or the full catalog.
+    def _tier_budget(self):
+        """The published request ceiling for the model this turn runs on."""
+        try:
+            return budget_for(str(getattr(self.llm, "provider", "") or ""))
+        except Exception:
+            return None
 
-        Shipping all ~179 schemas costs ~18.3K prompt tokens on *every* step of
-        the loop. We send only the plausibly-relevant ones, and always include
-        ``expand_tools`` so a wrong guess costs one round trip instead of a
-        silently missing capability. Once expanded, the turn keeps the full
-        catalog — widening is sticky within a turn but never leaks to the next.
+    def _tool_disclosure_mode(self) -> str:
+        """How wide the first offer is: ``core`` on a constrained tier, else scored."""
+        mode = str(getattr(config, "tool_subset_mode", "auto") or "auto").strip().lower()
+        if mode in ("core", "scored"):
+            return mode
+        return "core" if self._tier_budget() is not None else "scored"
+
+    def _tools_for_turn(self, user_message: str, emit=None) -> list[dict] | None:
+        """Tool schemas for this turn: the core surface plus what the task earns.
+
+        A constrained tier starts from the six core tools and the discovery
+        tool; a tier with room also gets the tools whose names or descriptions
+        match the request. Nothing is removed from the product: a hidden tool is
+        one ``expand_tools`` call away and is added to this turn's offer, so the
+        model can call it on its next step. Widening is sticky within a turn and
+        never leaks to the next.
         """
         if not self.tools:
             return None
-        if self._turn_tool_expanded:
-            return self.tools
-        if self._turn_selected_tools is None:
+        if self._turn_selected_tools is not None:
+            return self._turn_selected_tools
+        try:
+            selected = select_tools(self.tools, user_message, mode=self._tool_disclosure_mode())
+        except Exception as exc:
+            # Selection is an optimization, never a reason to fail a turn.
+            record_issue("tools", "select_tools", exc, retryable=False, fallback="full tool catalog sent this turn")
+            selected = list(self.tools)
+        self._turn_selected_tools = selected
+        if emit is not None:
             try:
-                selected = select_tools(self.tools, user_message)
-            except Exception as exc:
-                # Selection is an optimization, never a reason to fail a turn.
-                record_issue("tools", "select_tools", exc, retryable=False, fallback="full tool catalog sent this turn")
-                selected = list(self.tools)
-            self._turn_selected_tools = selected
+                emit("tools_selected", selection_report(self.tools, selected))
+            except Exception:
+                pass
+        return self._turn_selected_tools
+
+    def _fit_turn_request(self, messages: list[dict], tools: list[dict] | None, user_message: str, step: int, emit=None):
+        """Measure the request before it is sent, and fit it to the tier.
+
+        The order inside :func:`fit_request` is compact, disclose, trim. If even
+        that cannot fit, ``RequestTooLargeError`` carries the one sentence the person
+        sees; the loop never hands the endpoint a request it is known to reject.
+        """
+        provider = str(getattr(self.llm, "provider", "") or "")
+        budget = self._tier_budget()
+
+        def compact_system() -> str:
+            return self._build_compact_system_prompt(user_message)
+
+        try:
+            fitted = fit_request(
+                messages,
+                tools,
+                provider,
+                compact_system=compact_system if budget is not None else None,
+            )
+        except RequestTooLargeError as exc:
             if emit is not None:
                 try:
-                    emit("tools_selected", selection_report(self.tools, selected))
+                    emit(
+                        "request_refused",
+                        {
+                            "step": step,
+                            "provider": provider,
+                            "budget_chars": exc.budget.max_chars,
+                            "needed_chars": exc.size.total_chars,
+                            "sentence": exc.sentence,
+                        },
+                    )
                 except Exception:
                     pass
-        return self._turn_selected_tools
+            raise
+        if emit is not None:
+            try:
+                emit(
+                    "request_measured",
+                    {
+                        "step": step,
+                        "provider": provider,
+                        "budget_chars": budget.max_chars if budget is not None else None,
+                        **fitted.size.as_dict(),
+                        "compacted": fitted.compacted,
+                        "tools_dropped": fitted.tools_dropped,
+                        "history_trimmed": fitted.history_trimmed,
+                    },
+                )
+            except Exception:
+                pass
+        return fitted.messages, fitted.tools
 
     def _custom_api_signature(self) -> str:
         """Compact signature of the current custom APIs (name/url/token) so we
@@ -369,7 +449,91 @@ class HermusAgent:
             logger.warning(f"[Router] skipped ({e})")
             return None
 
+    def _compact_prompt_active(self) -> bool:
+        """Whether this turn uses the compact prompt instead of the full one.
+
+        ``auto`` follows the tier: a provider with a published request ceiling
+        gets the compact prompt, everything else (the local model included)
+        keeps the full one. ``HERMUS_PROMPT_COMPACT=1`` forces it for
+        measurement, ``=0`` keeps the full prompt everywhere.
+        """
+        mode = str(getattr(config, "prompt_compact_mode", "auto") or "auto").strip().lower()
+        if mode in ("on", "1", "true", "always", "yes"):
+            return True
+        if mode in ("off", "0", "false", "never", "no"):
+            return False
+        return self._tier_budget() is not None
+
+    def _build_compact_system_prompt(self, user_message: str = "") -> str:
+        """The small prompt a constrained tier can afford.
+
+        What survives is what makes Hermus Hermus: the measured self-model (what
+        it can do, what it cannot, and the command that fixes the gap), the rule
+        that only a tool result proves an action, and the loop rules. What goes
+        is everything that is state rather than identity — dashboard, presence,
+        personal context, curated memory, skills, nudges, lessons, desktop
+        awareness — because on a 16,000-character tier the choice is a compact
+        Hermus or no Hermus at all.
+        """
+        offered = self._tools_for_turn(user_message)
+        tool_count = len(offered or [])
+        provider = str(getattr(self.llm, "provider", "") or "")
+        self_model = ""
+        try:
+            from .self_model import SelfModel, red_line_titles
+
+            held = [schema_name(tool) for tool in (offered or []) if schema_name(tool)]
+            model = SelfModel(tools=held or None)
+            identity = re.sub(
+                r" Permissions they chose: [^.]*\.",
+                " Permissions: calling the tool is how you ask; the card comes after the call.",
+                model.identity(),
+            )
+            parts = [identity]
+            gaps = (model.capabilities() or {}).get("unavailable") or []
+            if gaps:
+                parts.append(
+                    "Cannot do right now — offer the fix instead of refusing: "
+                    + "; ".join(f"{gap.get('label')} ({gap.get('enable')})" for gap in gaps)
+                    + "."
+                )
+            restraints = red_line_titles()[:3]
+            if restraints:
+                parts.append("Never break: " + "; ".join(restraints) + ".")
+            # The offered tools are the protocol block, not a second list of
+            # capability names: the full section's "Can do now" list named
+            # tools this turn does not carry, which is exactly what made a
+            # chat-only model answer "no file tools are available".
+            self_model = (chr(10) + chr(10)).join(parts)
+        except Exception as exc:
+            record_issue(
+                "self_model", "compact_prompt", exc, retryable=False, fallback="turn continues without the self-model section"
+            )
+        protocol = protocol_block(offered) if uses_text_tool_protocol(provider) and offered else ""
+        import tempfile
+
+        today = datetime.now().strftime("%Y-%m-%d")
+        return f"""{self_model}
+
+You work by calling tools, one call at a time, then you see the result and continue. Today is {today}.
+
+{protocol or "The tools offered with this request are the ones you can call. If one is missing, call `expand_tools`."}
+
+Only a tool result in this conversation proves an action happened; never claim one without it. If a tool fails or a capability is missing, say so plainly.
+Do not say a listed tool is unavailable; it is available. Do not ask for permission in prose; the JSON call is the request. If the tool you need is not listed, call `expand_tools` with its name, then call the tool it adds.
+After a tool result, continue with the next JSON call or a plain final answer.
+`file_write` needs a file path, not a folder: if the person names a folder, append a filename such as note.txt.
+If the person does not name a path, use a new folder under the system temp directory ({tempfile.gettempdir()}), never the repository or a system folder.
+{getattr(self, "_turn_plan_block", "")}
+Session: {self.session_id}
+Model: {self.model_name}
+Mode: {self.mode.value}
+Project: {self.project}
+"""
+
     def _build_system_prompt(self, user_message: str = "", emit=None) -> str:
+        if self._compact_prompt_active():
+            return self._build_compact_system_prompt(user_message)
         curated = memory.get_curated_memory(limit=10)
         curated_text = "\n".join([f"- {m['key']}: {m['value'][:200]}" for m in curated]) if curated else "No curated memory yet."
 
@@ -565,6 +729,7 @@ Rules:
 - Use tools when needed; do not hallucinate facts you can look up
 - After tools return, continue reasoning; call more tools if needed
 - When finished, respond with a clear final answer and NO further tool calls
+- file_write needs a file path, not a folder; when the person names a folder, append a filename such as note.txt
 - Prefer skill_use for known workflows; memory_search/hybrid for past context
 - Prefer research_deep for multi-source questions needing citations
 - Prefer embeddings_ingest + embeddings_search for document Q&A
@@ -818,6 +983,7 @@ Rules:
             pass
 
         system_prompt = self._build_system_prompt(user_message, emit)
+        self._turn_plan_block = ""
 
         # DeepThink plan-first (Phase 0): write an explicit plan for multi-step tasks
         # Phase 4: plan_override resumes an existing plan (hermus plan resume)
@@ -831,11 +997,12 @@ Rules:
             if self.plan_override is not None:
                 plan = self.plan_override
                 if plan and plan.steps:
-                    system_prompt += (
+                    self._turn_plan_block = (
                         "\n\nResuming explicit plan (DeepThink):\n"
                         + plan.to_prompt()
                         + "\nWork through the plan from the first not-done step; you may deviate if evidence demands it."
                     )
+                    system_prompt += self._turn_plan_block
                     logger.info(f"[DeepThink] Resuming plan ({len(plan.steps)} steps)")
             elif governor.should_plan_first(user_message, mode=self.mode.value):
                 plan = plan_builder.build_plan(
@@ -845,11 +1012,12 @@ Rules:
                 )
                 if plan and plan.steps:
                     plan.save()
-                    system_prompt += (
+                    self._turn_plan_block = (
                         "\n\nExplicit plan (DeepThink):\n"
                         + plan.to_prompt()
                         + "\nWork through the plan; you may deviate if evidence demands it."
                     )
+                    system_prompt += self._turn_plan_block
                     logger.info(f"[DeepThink] Plan drafted ({len(plan.steps)} steps)")
         except Exception as e:
             logger.warning(f"[DeepThink] plan-first skipped ({e})")
@@ -895,6 +1063,30 @@ Rules:
         except Exception as exc:
             record_issue("harness", "prepare_turn", exc, retryable=False, fallback="turn continues without harness context")
 
+        # A chat-only provider reads its tool list from the prompt, not from a
+        # ``tools`` field. Put the protocol in the user turn as well as the
+        # system prompt: the model then sees the call shape immediately before
+        # the request, which is what makes the first call happen instead of a
+        # prose "I need approval" that does nothing.
+        provider = str(getattr(self.llm, "provider", "") or "")
+        if uses_text_tool_protocol(provider):
+            offered = self._tools_for_turn(user_message)
+            block = protocol_block(offered or [])
+            if block:
+                # One user turn, not two: the free proxy merges consecutive
+                # user messages and the protocol has to sit with the request it
+                # applies to. The task stays the last thing the model reads.
+                for index in range(len(messages) - 1, 0, -1):
+                    if str(messages[index].get("role")) == "user":
+                        messages[index] = {
+                            **messages[index],
+                            "content": block
+                            + "\n\nTask: "
+                            + str(messages[index].get("content") or "")
+                            + "\n\nReply with the JSON call now; do not describe it.",
+                        }
+                        break
+
         all_tool_results: list[dict] = []
         steps = 0
         final_content = ""
@@ -931,6 +1123,13 @@ Rules:
             emit("step_started", {"step": steps, "of": budget_steps})
             # Only pass tools while we still have budget for another tool round
             use_tools = self._tools_for_turn(user_message, emit)
+            try:
+                messages, use_tools = self._fit_turn_request(messages, use_tools, user_message, steps, emit)
+            except RequestTooLargeError as exc:
+                # A request this tier is known to reject is never sent. The
+                # person gets the number and the tier, not a 413 from a server.
+                final_content = exc.sentence
+                break
             if stream:
                 response = self.llm.stream_chat(messages, tools=use_tools, on_delta=_delta_sink(emit, steps))
             else:
@@ -1003,21 +1202,46 @@ Rules:
                 _t0 = time.time()
                 emit("tool_call", {"step": steps, "tool": tool_name, "args": _safe_trunc_args(tool_args)})
                 if tool_name == EXPAND_TOOL_NAME:
-                    # The model needs something the subset did not include. Give
-                    # it the whole catalog for the rest of the turn rather than
-                    # letting it silently work around a missing capability.
+                    # The model asked for a capability the small offer did not
+                    # include. Add the matching schemas to this turn's offer —
+                    # not the whole catalog, which a 16,000-character tier
+                    # cannot carry — so it can call the tool on its next step.
+                    requested = tool_args.get("tools") or []
+                    if isinstance(requested, str):
+                        requested = [requested]
+                    reason = str(tool_args.get("reason") or "")
+                    added = discover_tools(self.tools or [], reason, names=list(requested))
+                    current = list(self._turn_selected_tools or [])
+                    existing = {schema_name(tool) for tool in current}
+                    fresh = [tool for tool in added if schema_name(tool) not in existing]
+                    self._turn_selected_tools = current + fresh
                     self._turn_tool_expanded = True
-                    self._turn_selected_tools = None
                     result = {
-                        "success": True,
-                        "expanded": True,
+                        "success": bool(fresh),
+                        "expanded": bool(fresh),
+                        "reason": reason,
+                        "added": [schema_name(tool) for tool in fresh],
                         "tools_available": len(self.tools or []),
-                        "reason": str(tool_args.get("reason") or ""),
-                        "output": ("Full tool catalog is now available. Call the tool you needed."),
+                        "output": (
+                            "Added for the rest of this turn: "
+                            + ", ".join(schema_name(tool) for tool in fresh)
+                            + ". Call it now."
+                            if fresh
+                            else "No tool matched that request. Pass an exact tool name in `tools` and try again."
+                        ),
                     }
+                    if uses_text_tool_protocol(str(getattr(self.llm, "provider", "") or "")) and fresh:
+                        result["protocol"] = protocol_block(fresh)
+                    if not fresh:
+                        result["available"] = sorted({schema_name(tool) for tool in (self.tools or []) if schema_name(tool)})[:48]
                     emit(
                         "tools_expanded",
-                        {"step": steps, "reason": result["reason"], "tools_available": result["tools_available"]},
+                        {
+                            "step": steps,
+                            "reason": reason,
+                            "added": result["added"],
+                            "tools_available": result["tools_available"],
+                        },
                     )
                 else:
                     result = self._execute_tool(tool_name, tool_args)
@@ -1178,7 +1402,8 @@ Rules:
         # false), say so instead of letting the model claim it "cannot do
         # agentic tasks" with no visible reason.
         tools_disabled = getattr(self.llm, "last_tools_disabled_reason", None)
-        if tools_disabled and self.tools:
+        actual_provider = str((getattr(self.llm, "last_route", None) or {}).get("provider") or getattr(self.llm, "provider", ""))
+        if tools_disabled and self.tools and not uses_text_tool_protocol(actual_provider):
             emit("tools_disabled", {"reason": tools_disabled, "provider": getattr(self.llm, "provider", "")})
             final_content += (
                 "\n\n---\n⚠️ *This reply ran without tool access: "

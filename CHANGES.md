@@ -7,6 +7,17 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-04 · One turn that fits a free tier
+
+**Measured:** the default `pollinations/openai-fast` turn was 13,702 characters of system prompt plus 12,948 of 30 tool schemas (≈28,200 characters); the anonymous Classic tier allows **16,000**, so the endpoint answered 413 before the model could call a tool. The same turn now measures **4,053 characters** (compact prompt + seven-tool core offer, no schemas on a text-protocol tier; 4,752 with the plan block in the measured run), and a request that still cannot fit is refused with the tier and the number instead of being sent.
+
+- **Progressive disclosure.** `CORE_TOOLS` is six tools (`file_write`, `file_read`, `file_edit`, `shell_execute`, `computer_action`, `computer_capability`); a constrained tier starts there plus `expand_tools`. `expand_tools` now takes a capability or exact names and adds the **matching schemas** to the same turn, so a hidden tool is discoverable and callable without shipping the catalog. A roomy tier (the local model) keeps its established 15-tool core and `HERMUS_TOOL_SUBSET_LIMIT=40`: measured, narrowing the local 8B to the six-tool set cost it 2 of 22 graded tool tasks and one refusal timeout, so the small surface is a constrained-tier decision. Nothing was removed: every registered tool is one call away.
+- **A compact prompt for constrained tiers.** `core/agent.py` builds a 2,472-character prompt that keeps the measured self-model (now scoped to the tools actually offered), the "only a tool result proves an action" rule, the act-don't-ask rule, the date, and the discovery route; it drops dashboard, presence, personal context, curated memory, skills, nudges, lessons and desktop awareness, which are per-machine state rather than identity. `HERMUS_PROMPT_COMPACT=auto|on|off` selects it; `auto` follows the tier.
+- **A budget guard before the wire.** `core/request_budget.py` measures the exact body (`wire_messages`/`wire_tools`), then fits in order — compact the prompt, hide non-core tools, trim older steps — and raises `RequestTooLargeError` with one plain sentence naming the tier and both numbers. `FreeLLM` enforces it per rung before any HTTP call, so a known 413 is never sent; the person gets the sentence instead.
+- **A text-call adapter for a chat-only tier.** Pollinations Classic accepts `tools` and ignores it, but it obeys one JSON object per reply. The preset declares `text_tool_protocol`; `core/openai_compat.py` flattens the message history, parses leading `{"tool": ..., "arguments": ...}` objects out of the reply, and feeds the results back. The protocol is repeated in the user turn because that is what makes the first call happen.
+- **Honest pacing.** The free endpoint allows one reply every 45 seconds; `core/free_tier.py` now queues that interval instead of spending a 402 and falling to another rung.
+- Tests: `tests/test_request_budget.py` pins the 16,000-character default, the compact prompt's honesty rules, the fitting/refusal paths, the no-HTTP-on-413 guard, and a full file objective through a scripted chat-only reply; `tests/test_tool_select.py` pins targeted discovery.
+
 ## 1 · Crash-level engine bugs (the "works like shit" part)
 
 | Fix | File | What was wrong |
