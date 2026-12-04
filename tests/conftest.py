@@ -210,3 +210,61 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if item.name == "test_ci_is_local_not_hosted":
             item.add_marker(marker)
+
+
+#: How long one test may run before every thread's stack is written out. A run of
+#: this suite has twice gone quiet inside a browser test and been killed by hand,
+#: which leaves nothing to read: no traceback, no test name, no stack. This does
+#: not fail or stop the test — a stack says whether the product deadlocked or a
+#: helper forgot a timeout, and that is the whole question. ``0`` disables it.
+#:
+#: The dump goes to ``HERMUS_TEST_STALL_DUMP`` when it is set, because pytest's
+#: capture takes fd 2 for the whole session and a test that never returns never
+#: releases it: a dump written to stderr from a stalled test is thrown away with
+#: the test. With the variable unset it still goes to stderr, which is enough
+#: when pytest is run with ``-s``.
+STALL_SECONDS = float(os.environ.get("HERMUS_TEST_STALL_SECONDS", "300"))
+
+_stall_timer = None
+
+
+def pytest_runtest_setup(item):
+    """Arm the stall dump for one test; `pytest_runtest_teardown` disarms it."""
+    import faulthandler
+    import threading
+
+    global _stall_timer
+    if _stall_timer is not None:
+        _stall_timer.cancel()
+        _stall_timer = None
+    if STALL_SECONDS <= 0:
+        return
+
+    def dump() -> None:
+        where = os.environ.get("HERMUS_TEST_STALL_DUMP") or ""
+        stream = sys.__stderr__
+        opened = None
+        if where:
+            try:
+                opened = open(where, "a", encoding="utf-8", buffering=1)
+                stream = opened
+            except OSError:
+                stream = sys.__stderr__
+        try:
+            stream.write(f"\n== {item.nodeid} has run {STALL_SECONDS:.0f}s; stacks follow ==\n")
+            stream.flush()
+            faulthandler.dump_traceback(file=stream, all_threads=True)
+        finally:
+            if opened is not None:
+                opened.close()
+
+    _stall_timer = threading.Timer(STALL_SECONDS, dump)
+    _stall_timer.daemon = True
+    _stall_timer.start()
+
+
+def pytest_runtest_teardown(item, nextitem):
+    global _stall_timer
+    if _stall_timer is not None:
+        _stall_timer.cancel()
+        _stall_timer = None
