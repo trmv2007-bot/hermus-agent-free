@@ -21,6 +21,7 @@ from .aio import get_async_client, run_sync
 from .cache import llm_cache
 from .config import config
 from .providers import get_provider, parse_model_ref
+from .request_budget import RequestTooLargeError, fit_request
 from .token_counter import token_counter
 
 # Default per-request HTTP budget for a provider call (seconds).
@@ -105,6 +106,9 @@ class FreeLLM:
         # this to the user instead of silently going tool-less — the model then
         # answers "I can't do agentic tasks" with no visible reason otherwise.
         self.last_tools_disabled_reason: str | None = None
+        #: Set when this call's provider drives tools through the prompt
+        #: protocol instead of native ``tool_calls`` (Pollinations Classic).
+        self.last_tool_protocol: bool = False
         # Record when the call actually used a different provider than the one
         # requested (e.g. Ollama offline -> Groq/OpenRouter from .env). This
         # makes runtime behavior observable instead of implicit.
@@ -315,6 +319,12 @@ class FreeLLM:
         if not tools:
             return None
         preset = get_provider(provider)
+        if preset.get("text_tool_protocol"):
+            # The prompt carries the tool list and the call shape; the endpoint
+            # neither reads ``tools`` nor returns ``tool_calls``. This is a
+            # working route, not a disabled one, so no warning is raised.
+            self.last_tool_protocol = True
+            return None
         if preset.get("supports_tools") is False:
             self.last_tools_disabled_reason = (
                 f"provider '{provider}' does not support tool calls "
@@ -444,6 +454,20 @@ class FreeLLM:
                     steps.append(ladder.step(trial.state, trial, trial.detail))
                     continue
             hop_tools = self._tools_for_provider(requested_tools, rung.provider)
+            try:
+                fitted = fit_request(messages, hop_tools, rung.provider)
+            except RequestTooLargeError as exc:
+                # A request this tier is known to reject is never sent. The
+                # rung is skipped without poisoning its health: it is our
+                # request that was too big, not the endpoint that is down.
+                last_err = exc
+                last_provider, last_model, last_base = rung.provider, rung.model, rung.base_url
+                last_why = exc.sentence
+                steps.append(ladder.step(ladder.DOWN, rung, exc.sentence, 0))
+                self._note_hop(self.provider, rung, exc.sentence, require_tools=bool(requested_tools))
+                continue
+            hop_messages = fitted.messages
+            hop_tools = fitted.tools
             cache_key = None
             # Optional cache (skip when tools present — side effects)
             if not hop_tools:
@@ -471,7 +495,7 @@ class FreeLLM:
                 resp = chat_completions(
                     provider=rung.provider,
                     model=rung.model,
-                    messages=messages,
+                    messages=hop_messages,
                     api_key=rung.key or None,
                     base_url=rung.base_url or None,
                     tools=hop_tools,
@@ -526,6 +550,13 @@ class FreeLLM:
                     pass
             return out
 
+        if isinstance(last_err, RequestTooLargeError):
+            # The honest answer to "this tier cannot carry the turn": one plain
+            # sentence with the number, and no request made.
+            usage = token_counter.estimate_cost(
+                prompt_tokens, token_counter.count_text(last_err.sentence), model=f"{last_provider}/{last_model}"
+            )
+            return LLMResponse(last_err.sentence, usage=usage)
         err = f"{first_provider} error (base_url={last_base or 'preset'}): {last_err}"
         usage = token_counter.estimate_cost(prompt_tokens, token_counter.count_text(err), model=f"{last_provider}/{last_model}")
         return LLMResponse(err, usage=usage, error=failure_note(last_provider, last_err))
@@ -800,6 +831,7 @@ class FreeLLM:
     def chat(self, messages: list[dict], tools: list[dict] = None) -> LLMResponse:
         """Route to provider. Any unknown provider → OpenAI-compatible HTTP."""
         self.last_tools_disabled_reason = None
+        self.last_tool_protocol = False
         self.last_fallback = None
         p = self.provider
         if p == "mock":
@@ -821,6 +853,7 @@ class FreeLLM:
         :meth:`chat` path is untouched — same routing, fallbacks and cache.
         """
         self.last_tools_disabled_reason = None
+        self.last_tool_protocol = False
         self.last_fallback = None
         p = self.provider
         if p == "mock":
@@ -887,6 +920,20 @@ class FreeLLM:
                     steps.append(ladder.step(trial.state, trial, trial.detail))
                     continue
             hop_tools = self._tools_for_provider(requested_tools, rung.provider)
+            try:
+                fitted = fit_request(messages, hop_tools, rung.provider)
+            except RequestTooLargeError as exc:
+                # A request this tier is known to reject is never sent. The
+                # rung is skipped without poisoning its health: it is our
+                # request that was too big, not the endpoint that is down.
+                last_err = exc
+                last_provider, last_model, last_base = rung.provider, rung.model, rung.base_url
+                last_why = exc.sentence
+                steps.append(ladder.step(ladder.DOWN, rung, exc.sentence, 0))
+                self._note_hop(self.provider, rung, exc.sentence, require_tools=bool(requested_tools))
+                continue
+            hop_messages = fitted.messages
+            hop_tools = fitted.tools
             cache_key = None
             if not hop_tools:
                 cache_key = llm_cache.make_key(
@@ -913,7 +960,7 @@ class FreeLLM:
                 resp = await achat_completions(
                     rung.provider,
                     rung.model,
-                    messages,
+                    hop_messages,
                     api_key=rung.key or None,
                     base_url=rung.base_url or None,
                     tools=hop_tools,
@@ -969,6 +1016,13 @@ class FreeLLM:
                     pass
             return out
 
+        if isinstance(last_err, RequestTooLargeError):
+            # The honest answer to "this tier cannot carry the turn": one plain
+            # sentence with the number, and no request made.
+            usage = token_counter.estimate_cost(
+                prompt_tokens, token_counter.count_text(last_err.sentence), model=f"{last_provider}/{last_model}"
+            )
+            return LLMResponse(last_err.sentence, usage=usage)
         err = f"{first_provider} error (base_url={last_base or 'preset'}): {last_err}"
         usage = token_counter.estimate_cost(prompt_tokens, token_counter.count_text(err), model=f"{last_provider}/{last_model}")
         return LLMResponse(err, usage=usage, error=failure_note(last_provider, last_err))
@@ -1221,6 +1275,7 @@ class FreeLLM:
         (SSE, WebSocket, TUI) keep a uniform incremental contract.
         """
         self.last_tools_disabled_reason = None
+        self.last_tool_protocol = False
         self.last_fallback = None
         if self.provider == "mock":
             resp = self._call_mock(messages, tools)
@@ -1243,18 +1298,28 @@ class FreeLLM:
                 # The queue is longer than a turn should wait, so this rung is
                 # skipped and the one below it answers instead.
                 target = None
+        stream_fit = None
         if target:
+            try:
+                stream_tools = self._tools_for_provider(tools, target["provider"])
+                stream_fit = fit_request(messages, stream_tools, target["provider"])
+            except RequestTooLargeError:
+                # Falling through to self.chat() turns this into the same
+                # one-sentence refusal the non-streaming path returns.
+                target = None
+            except Exception:
+                stream_fit = None
+        if target and stream_fit is not None:
             try:
                 from .openai_compat import stream_chat_completions
 
-                stream_tools = self._tools_for_provider(tools, target["provider"])
                 resp = stream_chat_completions(
                     provider=target["provider"],
                     model=target["model"],
-                    messages=messages,
+                    messages=stream_fit.messages,
                     api_key=target.get("api_key"),
                     base_url=target.get("base_url"),
-                    tools=stream_tools,
+                    tools=stream_fit.tools,
                     temperature=self.temperature if self.temperature is not None else 0.7,
                     timeout=self.request_timeout,
                     on_delta=on_delta,

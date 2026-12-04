@@ -192,20 +192,87 @@ def _build_chat_request(
     preset = get_provider(provider)
     url = resolve_endpoint(provider, base_url=base_url, path_key="chat_path")
     headers = build_auth_headers(provider, api_key, extra=extra_headers)
+    text_protocol = bool(preset.get("text_tool_protocol"))
+    if text_protocol:
+        from .request_budget import wire_messages
+
+        out_messages = wire_messages(messages, provider)
+    else:
+        out_messages = _normalize_messages(messages)
     body: dict[str, Any] = {
         "model": model,
-        "messages": _normalize_messages(messages),
+        "messages": out_messages,
         "temperature": temperature,
     }
     if max_tokens:
         body["max_tokens"] = max_tokens
     norm_tools = _normalize_tools(tools)
-    if norm_tools and preset.get("supports_tools", True):
+    # A text-protocol provider describes its tools inside the prompt; sending
+    # schemas it ignores spends the request budget for nothing.
+    if norm_tools and preset.get("supports_tools", True) and not text_protocol:
         body["tools"] = norm_tools
         body["tool_choice"] = "auto"
     if extra_body:
         body.update(extra_body)
     return preset, url, headers, body
+
+
+def _text_tool_call(name: str, arguments: Any) -> dict[str, Any]:
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments) if arguments.strip() else {}
+        except Exception:
+            arguments = {"raw": arguments}
+    if not isinstance(arguments, dict):
+        arguments = {"value": arguments}
+    return {"name": name, "arguments": arguments, "id": f"call_{uuid.uuid4().hex[:8]}"}
+
+
+def _parse_text_tool_calls(content: str) -> tuple[str, list[dict]]:
+    """Pull JSON tool calls out of a chat-only provider's prose.
+
+    A provider that ignores ``tools`` can still act if the prompt asks for one
+    object per reply. This accepts the first run of consecutive objects that
+    look like calls (``tool``/``name`` plus ``arguments``/``args``), leaves any
+    prose around them as content, and ignores a JSON object that is an answer
+    rather than a call.
+    """
+    text = str(content or "")
+    if not text.strip():
+        return text, []
+    decoder = json.JSONDecoder()
+    calls: list[dict] = []
+    spans: list[tuple[int, int]] = []
+    pos = 0
+    while True:
+        start = text.find("{", pos)
+        if start < 0:
+            break
+        try:
+            obj, end = decoder.raw_decode(text, start)
+        except Exception:
+            pos = start + 1
+            continue
+        if not isinstance(obj, dict):
+            pos = start + 1
+            continue
+        name = obj.get("tool") or obj.get("name")
+        arguments = obj.get("arguments", obj.get("args"))
+        if not isinstance(name, str) or not name.strip() or arguments is None:
+            pos = start + 1
+            continue
+        calls.append(_text_tool_call(name.strip(), arguments))
+        spans.append((start, end))
+        pos = end
+    if not calls:
+        return text, []
+    remaining = []
+    cursor = 0
+    for start, end in spans:
+        remaining.append(text[cursor:start])
+        cursor = end
+    remaining.append(text[cursor:])
+    return "".join(remaining).strip(), calls
 
 
 def _parse_chat_response(
@@ -218,6 +285,7 @@ def _parse_chat_response(
     text: str,
     data: dict,
     latency_ms: int,
+    text_protocol: bool = False,
 ) -> CompatResponse:
     """Pure response parser shared by the sync and async chat paths."""
     rate = _extract_rate_headers(headers)
@@ -251,6 +319,8 @@ def _parse_chat_response(
     if not content and msg.get("reasoning_content"):
         content = msg.get("reasoning_content")
     tool_calls = _parse_tool_calls(msg)
+    if text_protocol and not tool_calls:
+        content, tool_calls = _parse_text_tool_calls(content)
 
     usage_raw = data.get("usage") or {}
     pt = usage_raw.get("prompt_tokens") or usage_raw.get("input_tokens") or token_counter.count_messages(messages)
@@ -333,6 +403,7 @@ def chat_completions(
             text=text,
             data=data,
             latency_ms=latency_ms,
+            text_protocol=bool(preset.get("text_tool_protocol")),
         )
     except CompatAPIError:
         raise
@@ -414,6 +485,7 @@ async def achat_completions(
             text=text,
             data=data,
             latency_ms=latency_ms,
+            text_protocol=bool(preset.get("text_tool_protocol")),
         )
     except CompatAPIError:
         raise
@@ -456,9 +528,16 @@ def stream_chat_completions(
     url = resolve_endpoint(provider, base_url=base_url, path_key="chat_path")
     headers = build_auth_headers(provider, api_key, extra=extra_headers)
     headers["Accept"] = "text/event-stream"
+    text_protocol = bool(preset.get("text_tool_protocol"))
+    if text_protocol:
+        from .request_budget import wire_messages
+
+        out_messages = wire_messages(messages, provider)
+    else:
+        out_messages = _normalize_messages(messages)
     body: dict[str, Any] = {
         "model": model,
-        "messages": _normalize_messages(messages),
+        "messages": out_messages,
         "temperature": temperature,
         "stream": True,
         # Ask for a final usage chunk (OpenAI >= 1.1, Groq, OpenRouter, Ollama /v1).
@@ -467,7 +546,7 @@ def stream_chat_completions(
     if max_tokens:
         body["max_tokens"] = max_tokens
     norm_tools = _normalize_tools(tools)
-    if norm_tools and preset.get("supports_tools", True):
+    if norm_tools and preset.get("supports_tools", True) and not text_protocol:
         body["tools"] = norm_tools
         body["tool_choice"] = "auto"
 
@@ -512,7 +591,10 @@ def stream_chat_completions(
                 piece = delta.get("content")
                 if isinstance(piece, str) and piece:
                     content_parts.append(piece)
-                    if on_delta:
+                    # A text-protocol reply is mostly tool-call JSON; streaming
+                    # it would put machine syntax in front of the person. The
+                    # complete reply is returned below instead.
+                    if on_delta and not text_protocol:
                         try:
                             on_delta(piece)
                         except Exception:
@@ -521,7 +603,7 @@ def stream_chat_completions(
                     for part in piece:
                         if isinstance(part, dict) and part.get("text"):
                             content_parts.append(part["text"])
-                            if on_delta:
+                            if on_delta and not text_protocol:
                                 try:
                                     on_delta(part["text"])
                                 except Exception:
@@ -558,6 +640,8 @@ def stream_chat_completions(
                 }
             )
         content = "".join(content_parts)
+        if text_protocol and not tool_calls:
+            content, tool_calls = _parse_text_tool_calls(content)
         latency_ms = int((time.time() - started) * 1000)
         pt = usage_raw.get("prompt_tokens") or usage_raw.get("input_tokens") or token_counter.count_messages(messages)
         ct = usage_raw.get("completion_tokens") or usage_raw.get("output_tokens") or token_counter.count_text(content)

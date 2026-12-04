@@ -175,7 +175,9 @@ def test_expander_schema_is_a_valid_tool_definition():
     fn = EXPAND_TOOL_SCHEMA["function"]
     assert fn["name"] == EXPAND_TOOL_NAME
     assert fn["parameters"]["type"] == "object"
-    assert fn["parameters"]["required"] == ["reason"]
+    # Both inputs are optional: the model may know an exact name or only the
+    # capability it needs.
+    assert set(fn["parameters"]["properties"]) == {"reason", "tools"}
     assert fn["description"]
 
 
@@ -237,9 +239,12 @@ def test_agent_expansion_is_sticky_within_a_turn(agent):
     subset = agent._tools_for_turn("read a file")
     assert len(subset) < len(agent.tools)
 
+    # Discovery appends to the turn's offer; the next call reuses that list
+    # instead of re-selecting and losing what was just added.
+    extra = next(tool for tool in agent.tools if tool["function"]["name"] == "file_search")
+    agent._turn_selected_tools = [*subset, extra]
     agent._turn_tool_expanded = True
-    agent._turn_selected_tools = None
-    assert agent._tools_for_turn("read a file") is agent.tools
+    assert agent._tools_for_turn("something else") is agent._turn_selected_tools
 
 
 def test_agent_sends_nothing_when_it_has_no_tools(agent, monkeypatch):
@@ -311,6 +316,7 @@ def test_expand_tools_widens_the_next_model_call_without_executing_a_real_tool(a
     from core import agent as agent_mod
 
     calls: list[int] = []
+    offered: list[list[str]] = []
     executed: list[str] = []
     events: list[str] = []
     state = {"n": 0}
@@ -323,9 +329,10 @@ def test_expand_tools_widens_the_next_model_call_without_executing_a_real_tool(a
 
     def fake_chat(_messages, tools=None, **_kw):
         calls.append(len(tools or []))
+        offered.append([tool["function"]["name"] for tool in (tools or [])])
         state["n"] += 1
         if state["n"] == 1:
-            return _Resp("", [{"name": "expand_tools", "arguments": {"reason": "need database_query"}}])
+            return _Resp("", [{"name": "expand_tools", "arguments": {"reason": "need file_search"}}])
         return _Resp("done", [])
 
     monkeypatch.setattr(agent.llm, "chat", fake_chat)
@@ -333,11 +340,12 @@ def test_expand_tools_widens_the_next_model_call_without_executing_a_real_tool(a
     monkeypatch.setattr(agent, "_execute_tool", lambda name, args: executed.append(name) or {"success": True})
     monkeypatch.setattr(agent_mod, "select_tools", lambda tools, _t, **_k: list(tools[:3]))
 
-    agent.chat("query the database", on_event=lambda kind, data: events.append(kind))
+    agent.chat("search the files", on_event=lambda kind, data: events.append(kind))
 
     assert len(calls) >= 2, f"expected a second model call, got {calls}"
     assert calls[0] == 3, "first call should carry the narrowed subset"
-    assert calls[1] == len(agent.tools), f"second call must carry the full catalog, got {calls[1]} of {len(agent.tools)}"
+    assert "file_search" in offered[1], f"the discovered schema must be offered next, got {offered[1]}"
+    assert "tools_expanded" in events
     assert "expand_tools" not in executed, "the expander is intercepted, never executed"
     assert "tools_expanded" in events
 

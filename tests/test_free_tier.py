@@ -166,8 +166,19 @@ def test_a_wait_longer_than_a_turn_gives_up_instead_of_freezing():
 
 def test_an_unmetered_provider_reserves_nothing():
     board = free_tier.Board(clock=lambda: 0.0)
-    assert board.reserve("pollinations", "openai-fast") is None
-    assert free_tier.budget_for("pollinations") is None
+    assert board.reserve("groq", "llama-3.1-8b-instant") is None
+    assert free_tier.budget_for("groq") is None
+
+
+def test_pollinations_reserves_one_reply_every_45_seconds():
+    """Measured on this PC: the second request inside 45s answers 402."""
+    board = free_tier.Board(clock=lambda: 0.0)
+    first = board.reserve("pollinations", "openai-fast")
+    assert first is not None and first.waiting is False
+    second = board.reserve("pollinations", "openai-fast")
+    assert second is not None and second.waiting is True
+    assert second.seconds >= 44.0
+    assert second.max_wait >= 90.0
 
 
 # --------------------------------------------------------------- the ladder
@@ -361,7 +372,11 @@ def test_a_busy_rung_is_skipped_without_a_request_at_all(monkeypatch):
     monkeypatch.setattr(free_tier, "board", free_tier.Board(clock=lambda: 0.0))
     for _ in range(6):
         free_tier.board.reserve("ovh", "Qwen3.5-397B-A17B")
-    monkeypatch.setattr(free_tier, "wait_for_turn", lambda slot, **kw: free_tier.Waited(0.0, slot.sentence, True))
+    monkeypatch.setattr(
+        free_tier,
+        "wait_for_turn",
+        lambda slot, **kw: free_tier.Waited(0.0, slot.sentence, slot.provider == "ovh"),
+    )
     llm = FreeLLM("ovh/Qwen3.5-397B-A17B")
     resp = llm.chat([{"role": "user", "content": "busy-rung-probe"}])
     assert calls == [model_catalog.KEYLESS_PROVIDERS[0]], "the busy rung is never sent to; the next one answers"

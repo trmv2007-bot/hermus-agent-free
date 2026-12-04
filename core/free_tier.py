@@ -38,11 +38,18 @@ MAX_WAIT_ONE_WAIT = 30.0
 
 @dataclass(frozen=True)
 class Budget:
-    """A documented anonymous allowance: requests a minute, per provider+model."""
+    """A documented anonymous allowance: requests a minute, per provider+model.
+
+    ``min_interval_seconds`` is for the tiers that publish a spacing rather than
+    a per-minute count ("one reply every 45 seconds"). It is a hard floor between
+    two requests, which a burst of two would otherwise violate.
+    """
 
     provider: str
     per_minute: int
     sentence: str
+    min_interval_seconds: float = 0.0
+    max_wait: float = MAX_WAIT_ONE_WAIT
 
 
 #: published ceilings only — the number and the wording both come from the tier
@@ -51,6 +58,19 @@ BUDGETS: dict[str, Budget] = {
         provider="ovh",
         per_minute=2,
         sentence="the free endpoint allows 2 requests a minute",
+    ),
+    # Measured on this PC: the second request inside 45 seconds answers 402
+    # "Free limit reached: 1 reply every 45 seconds per IP". A turn needs two or
+    # three requests, so the wait is part of using the tier rather than a
+    # failure to move to another rung.
+    "pollinations": Budget(
+        provider="pollinations",
+        per_minute=1,
+        sentence="the free endpoint allows 1 reply every 45 seconds",
+        # Measured: the next request at 45s still answered 402, because the
+        # window starts when the previous reply finishes. 60s clears it.
+        min_interval_seconds=60.0,
+        max_wait=120.0,
     ),
 }
 
@@ -68,12 +88,17 @@ class TokenBucket:
     than the one before it, instead of all of them waking at the same instant.
     """
 
-    def __init__(self, per_minute: int, *, clock=time.monotonic):
-        if per_minute <= 0:
+    def __init__(self, per_minute: int, *, min_interval_seconds: float = 0.0, clock=time.monotonic):
+        if per_minute <= 0 and min_interval_seconds <= 0:
             raise ValueError("a bucket needs at least one request a minute")
         self.per_minute = int(per_minute)
-        self.capacity = float(per_minute)
-        self.rate = self.capacity / 60.0
+        if min_interval_seconds > 0:
+            # A spacing tier: one token, refilled at the published interval.
+            self.capacity = 1.0
+            self.rate = 1.0 / float(min_interval_seconds)
+        else:
+            self.capacity = float(per_minute)
+            self.rate = self.capacity / 60.0
         self._tokens = self.capacity
         self._stamp: float | None = None
         self._clock = clock
@@ -111,6 +136,7 @@ class Slot:
     model: str
     seconds: float = 0.0
     sentence: str = ""
+    max_wait: float = MAX_WAIT_ONE_WAIT
 
     @property
     def waiting(self) -> bool:
@@ -147,7 +173,11 @@ class Board:
             key = (budget.provider, str(model or "").lower())
             bucket = self._buckets.get(key)
             if bucket is None:
-                bucket = TokenBucket(budget.per_minute, clock=self._clock)
+                bucket = TokenBucket(
+                    budget.per_minute,
+                    min_interval_seconds=budget.min_interval_seconds,
+                    clock=self._clock,
+                )
                 self._buckets[key] = bucket
             return bucket
 
@@ -161,7 +191,13 @@ class Board:
         sentence = ""
         if seconds > 0 and budget is not None:
             sentence = f"{budget.sentence} — this will go in {seconds:.0f}s"
-        return Slot(provider=str(provider).lower(), model=str(model), seconds=seconds, sentence=sentence)
+        return Slot(
+            provider=str(provider).lower(),
+            model=str(model),
+            seconds=seconds,
+            sentence=sentence,
+            max_wait=budget.max_wait if budget is not None else MAX_WAIT_ONE_WAIT,
+        )
 
     def reset(self) -> None:
         with self._lock:
@@ -213,7 +249,7 @@ class Waited:
         }
 
 
-def wait_for_turn(slot: Slot | None, *, sleeper=time.sleep, max_wait: float = MAX_WAIT_ONE_WAIT) -> Waited:
+def wait_for_turn(slot: Slot | None, *, sleeper=time.sleep, max_wait: float | None = None) -> Waited:
     """Sit out the reservation, or refuse to when the wait is longer than a turn.
 
     ``gave_up`` is not an error: it means this rung is too busy right now, which
@@ -223,7 +259,8 @@ def wait_for_turn(slot: Slot | None, *, sleeper=time.sleep, max_wait: float = MA
     if slot is None or not slot.waiting:
         return Waited()
     note(slot.sentence)
-    if slot.seconds > max_wait:
+    ceiling = slot.max_wait if max_wait is None else float(max_wait)
+    if slot.seconds > ceiling:
         return Waited(seconds=0.0, sentence=slot.sentence, gave_up=True)
     sleeper(slot.seconds)
     return Waited(seconds=slot.seconds, sentence=slot.sentence)

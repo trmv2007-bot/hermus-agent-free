@@ -389,14 +389,23 @@ class Config(BaseSettings):
     gateway_stream_tokens: EnvFlag = Field(default=True, validation_alias="HERMUS_STREAM_TOKENS")
 
     # ---- Per-turn tool selection -------------------------------------------
-    # Every agent call otherwise ships all ~179 tool schemas: measured at ~18.3K
-    # of a ~19.9K prompt (93%), re-sent on every step of the ReAct loop. Sending
-    # only the plausibly-relevant tools cuts that dramatically, which lowers both
-    # cost and time-to-first-token. The model can always call `expand_tools` to
-    # get the full catalog back if the subset is missing something.
+    # Every agent call otherwise ships all ~197 tool schemas: measured at ~16K
+    # characters of schema on this machine, re-sent on every step of the ReAct
+    # loop. A turn starts from the six-tool core set and discovers the rest
+    # through `expand_tools`, which adds the matching schema for the same turn.
     tool_subset_enabled: EnvFlag = Field(default=True, validation_alias="HERMUS_TOOL_SUBSET")
     # 0 disables subsetting. Values at or above the catalog size are a no-op.
+    # 40 keeps the local turn's established surface; a constrained tier starts
+    # from the six-tool core instead and ignores this limit.
     tool_subset_limit: int = Field(default=40, validation_alias="HERMUS_TOOL_SUBSET_LIMIT")
+    # core: only the six named tools plus the expander, whatever the tier.
+    # scored: the roomy core plus request-relevant tools, up to the limit above.
+    # auto: core on a tier with a published character budget, scored elsewhere.
+    tool_subset_mode: str = Field(default="auto", validation_alias="HERMUS_TOOL_SUBSET_MODE")
+    # ---- Prompt size -------------------------------------------------------
+    # auto: the compact prompt on a tier with a published character budget, the
+    # full prompt elsewhere. on/off force it for measurement.
+    prompt_compact_mode: str = Field(default="auto", validation_alias="HERMUS_PROMPT_COMPACT")
 
     # ---- Hands-free voice loop ---------------------------------------------
     # OFF by default and deliberately so: an always-hot microphone is a standing
