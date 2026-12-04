@@ -632,6 +632,11 @@ def test_the_incumbent_passed_into_resolution_is_the_one_the_margin_protects(tmp
         "lmstudio": {"installed": False, "serving": False, "models": []},
         "nollama": {"serving": False, "models": []},
     }
+    from core.config import config
+
+    # A local incumbent only competes when the local rung is allowed; it is set
+    # aside by default since the pooled gateway became the default model.
+    monkeypatch.setattr(config, "allow_local_models", True)
     resolved = brain.resolve_brain(status=status, incumbent="ollama/lfm2.5:8b")
     assert resolved["model"] == "ollama/lfm2.5:8b", "a one-task lead does not beat the recorded default"
 

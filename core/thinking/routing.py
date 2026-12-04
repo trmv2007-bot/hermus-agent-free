@@ -37,6 +37,7 @@ from .. import model_catalog as catalog
 # ---------------------------------------------------------------- tiers
 
 TIER_LOCAL = "local"
+TIER_POOLED = "pooled"
 TIER_FREE_HOSTED = "free_hosted"
 TIER_UNAVAILABLE = "unavailable"
 
@@ -89,6 +90,8 @@ def provider_of(ref: str) -> str:
 def tier_of(ref: str) -> str:
     """Which free tier a model reference belongs to, or ``unavailable``."""
     provider = provider_of(ref)
+    if provider == "pooled":
+        return TIER_POOLED
     if provider in LOCAL_PROVIDERS:
         return TIER_LOCAL
     if provider in FREE_HOSTED_PROVIDERS:
@@ -188,6 +191,11 @@ def decide_route(
     """
     hosted = [ref for ref in (hosted_models or []) if tier_of(ref) == TIER_FREE_HOSTED]
     local_ok = tier_of(local_model) == TIER_LOCAL
+    # The pooled gateway is a real answer and a different tier: it is first in
+    # the ladder, it costs nothing on this machine's side, and it answers with a
+    # model larger than any local runtime here — so there is nothing to escalate
+    # to and nothing to be "unavailable" about.
+    pooled_ok = tier_of(local_model) == TIER_POOLED
     diff, signals = _difficulty_signals(text)
     if difficulty is not None:
         diff = max(1, min(5, int(difficulty)))
@@ -225,6 +233,14 @@ def decide_route(
             TIER_UNAVAILABLE,
             "",
             "tier forced to a free hosted tier but no free-tier key is configured",
+        )
+
+    if pooled_ok:
+        return _decide(
+            TIER_POOLED,
+            local_model,
+            f"difficulty {diff}: the turn runs on your pooled gateway ({local_model}), which answers with a hosted "
+            "model larger than this machine can run; nothing to escalate to",
         )
 
     if not local_ok and not hosted:

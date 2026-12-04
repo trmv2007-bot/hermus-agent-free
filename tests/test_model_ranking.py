@@ -72,10 +72,25 @@ def _keyless_rungs_down():
 
 
 @pytest.fixture(autouse=True)
+def _local_rung_available(monkeypatch):
+    """This module is about the local rung, so it is turned on for every test here.
+
+    Since the pooled gateway became the default, local models are set aside
+    unless ``HERMUS_ALLOW_LOCAL_MODELS`` is on — every assertion below is about
+    what the local rung does when it *is* allowed, and is unchanged. The
+    set-aside default itself is pinned in ``tests/test_pooled_first.py``.
+    """
+    from core.config import config
+
+    monkeypatch.setattr(config, "allow_local_models", True)
+
+
+@pytest.fixture(autouse=True)
 def _clean_environment(monkeypatch):
     """No key or named model leaks in, and no measurement survives a test."""
     for env_key in model_catalog.FREE_KEYS.values():
         monkeypatch.delenv(env_key, raising=False)
+    monkeypatch.delenv("HERMUS_POOLED_API_KEY", raising=False)
     monkeypatch.delenv("HERMUS_MODEL", raising=False)
     monkeypatch.setattr(key_sources, "store_keys", lambda provider: [])
     monkeypatch.setattr(key_sources, "home_env_path", lambda: Path("no-such-home-env-file"))
@@ -316,7 +331,11 @@ def test_a_local_model_answers_before_a_free_tier_is_spent(monkeypatch):
     assert resolved["kind"] == "local"
     assert resolved["leaves_machine"] is False
     assert calls == [], "no hosted tier is asked anything while a local model answers"
-    assert resolved["ladder"][0]["rung"] == "local" and resolved["ladder"][0]["state"] == "chose"
+    # The pooled rung is recorded above it since the pooled gateway became the
+    # default; with no key for it the step is a skip, and local is the rung that
+    # chose. What this test is about is the order requests are *spent* in, which
+    # ``calls`` above already proves.
+    assert any(step["rung"] == "local" and step["state"] == "chose" for step in resolved["ladder"])
 
 
 def test_a_stronger_local_model_keeps_the_free_tier_unspent(monkeypatch):
@@ -607,7 +626,7 @@ def test_nothing_reachable_resolves_to_the_stub_and_says_why():
     resolved = brain.resolve_brain(status=NO_LOCAL)
     assert resolved["kind"] == "stub"
     assert resolved["model"] == brain.STUB_MODEL
-    assert "no local model and no free-tier key" in resolved["reason"]
+    assert "no model on this machine" in resolved["reason"] and "no free-tier key" in resolved["reason"]
     assert "stub" in brain.pickup_line(resolved)
 
 

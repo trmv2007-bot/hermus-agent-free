@@ -1989,6 +1989,39 @@ Two things made a green run a matter of luck, and both of them were in the tests
   stderr by a test that never returns is thrown away with the test — this is the one channel that
   survives a run being killed, and it is what turns a silent stall into a stack.
 
+## The pooled gateway answers first, and local models are kept on the shelf
+
+The person who runs this machine has his own OpenAI-compatible gateway on
+`127.0.0.1:8787` (model `pooled-model`, native tool calls, 1,000,000-token declared
+context, a pool of his own free-tier keys behind it). He asked the product to use it
+until his own model is trained, and asked for local models not to be used in the
+meantime. Both halves are now the shipped default, and neither one is a deletion.
+
+- **`pooled` is a real rung, above `local`.** `core/providers.py` gains the preset
+  (base URL overridable with `HERMUS_POOLED_BASE_URL`, key read from
+  `HERMUS_POOLED_API_KEY` in the environment or the checkout's gitignored `.env`),
+  `core/model_catalog.py` gains the tier, and `core/brain.py` resolves it first.
+  The ladder still records every rung it passed over, so `local`, `keyless` and
+  `keyed` are visible decisions rather than invisible absence.
+- **Local models are kept and set aside.** The local rung is intact and one
+  environment variable away (`HERMUS_ALLOW_LOCAL_MODELS=1`); while it is off, the
+  reason is written into the ladder (`local models are set aside on this machine`)
+  and auto-selection refuses to point at a provider this machine has no credential
+  for, which matters now that the shipped default is a keyed one.
+- **The key never reaches a surface.** `hermus model` is a new command, and the
+  onboarding payload gains `answer.{model,endpoint,key}` where the key is `kp_…bQ`.
+  `core/ladder.py`'s scrubber learns the `kp_` family (it knew `sk|pk|thk|gsk|xai|AIza`),
+  so a gateway echo of a pooled key is `***` in any reason a person reads.
+- **The per-turn router learns the tier.** It only knew local and free-hosted, so
+  it recorded `tier: unavailable` and "the turn has nothing free to run on" while the
+  pooled model was answering. A `pooled` tier now says what is true.
+- **Not a local model, and the product says so.** The pool listens on loopback and
+  forwards to hosted providers, so `catalog.is_local` is false and the privacy line
+  says the words leave through the gateway rather than staying at home.
+
+A refused key is `rejected`, an endpoint that is not running is `down`, and neither
+one falls back to a local model.
+
 ## Gate 4, pass two: work handed to a mission, and the files the product creates
 
 Pass one closed the desktop surface. This pass takes the two groups the gate report ranked next —

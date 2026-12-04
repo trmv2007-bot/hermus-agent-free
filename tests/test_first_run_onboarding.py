@@ -229,7 +229,12 @@ def test_companion_screen_keeps_the_panels_behind_one_control():
 # ------------------------------------------------------------- state endpoints
 
 
-def test_state_endpoint_reports_the_resolved_model_and_its_source():
+def test_state_endpoint_reports_the_resolved_model_and_its_source(monkeypatch):
+    from core.config import config
+
+    # This test is about the local rung answering; local models are set aside by
+    # default since the pooled gateway became the default (HOME-288).
+    monkeypatch.setattr(config, "allow_local_models", True)
     _reset_state()
     original = _brain(SERVING_OLLAMA)
     try:

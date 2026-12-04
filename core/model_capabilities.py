@@ -487,6 +487,24 @@ AUTO_SELECT_CANDIDATES: tuple[str, ...] = (
 )
 
 
+def _has_credential(provider: str) -> bool:
+    """Whether this machine can authenticate to a provider that needs a key.
+
+    Auto-selection used to consider the shipped default model whatever the
+    machine carried, which was harmless while that default was a local one and is
+    not now: the default is the pooled gateway, and a machine with no key for it
+    would have been pointed at an endpoint that answers 401. A provider that
+    needs no credential (local runtime, keyless tier, the mock) always passes.
+    """
+    from . import key_sources
+    from . import model_catalog as catalog
+
+    name = str(provider or "").lower()
+    if not name or name in catalog.LOCAL_PROVIDERS or catalog.is_keyless(name) or name == "mock":
+        return True
+    return key_sources.available(name)
+
+
 def select_compatible_model(
     required: list[str] | None = None,
     *,
@@ -498,12 +516,15 @@ def select_compatible_model(
 
     Returns ``(model_or_None, {"reports": [...], "required": [...]})``. The
     current ``config.model`` is tried first (``prefer_current``) so the user's
-    explicit choice always wins when it is good enough.
+    explicit choice always wins when it is good enough — unless this machine
+    cannot authenticate to it, in which case it is not a candidate at all.
     """
     required = list(required or ["tools"])
     pool: list[str] = []
     if prefer_current:
-        pool.append(str(getattr(config, "model", "") or ""))
+        current = str(getattr(config, "model", "") or "")
+        if current and _has_credential(_split_model(current)[0]):
+            pool.append(current)
     # Providers configured only through .env (OpenRouter, Gemini, NVIDIA, ...)
     # must be candidates even when they are not in the static list below and
     # nothing was added through `hermus multikey add`.
@@ -527,7 +548,7 @@ def select_compatible_model(
                 pool.append(cand)
     except Exception:
         pass
-    pool.extend([c for c in (candidates or AUTO_SELECT_CANDIDATES) if c not in pool])
+    pool.extend([c for c in (candidates or AUTO_SELECT_CANDIDATES) if c not in pool and _has_credential(_split_model(c)[0])])
 
     reports: list[dict[str, Any]] = []
     fallback: str | None = None

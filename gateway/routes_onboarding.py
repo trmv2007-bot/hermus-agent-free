@@ -103,6 +103,15 @@ def state_payload() -> dict[str, Any]:
         "brain": state.get("brain"),
         "resolved": resolved,
         "pickup": brain_mod.pickup_line(resolved),
+        # What is answering and where: the endpoint, the model, and the key
+        # redacted to its family and last two characters. A surface that names
+        # the model but not the endpoint leaves the person guessing which of
+        # several gateways their words went through.
+        "answer": {
+            k: v
+            for k, v in brain_mod.model_summary(status=status, resolved=resolved).items()
+            if k not in ("resolved", "ladder", "skipped")
+        },
         # What the person is owed beside the answer: that a keyless answer leaves
         # the machine, what would make it faster, and the walk that decided it.
         "privacy": resolved.get("privacy") or "",
