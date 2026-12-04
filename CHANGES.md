@@ -1800,7 +1800,10 @@ Two causes, both measured:
   `num_ctx` is now requested on the native `/api/chat` call, and a prompt that
   must not be truncated takes that path (`HERMUS_OLLAMA_NUM_CTX`, default 16384;
   `0` leaves the model's own window). With it, `prompt_eval_count` for the same
-  conversation is 6,336 instead of 2,050.
+  conversation is 6,336 instead of 2,050. The native call is used only when the
+  endpoint really is Ollama — probed once with `GET /api/version` — so a gateway
+  or model server that only speaks `/v1` still answers instead of getting a 404
+  from an API it never had.
 - **The echo itself.** The turn is now written to memory when it ends, not when
   it starts, and `core/recall_filter.py` drops a hit that is the turn's own words
   in both recall owners (the harness cascade and the personal-context snapshot).
@@ -1810,4 +1813,5 @@ Two causes, both measured:
 Tests: `tests/test_recall_filter.py` (the rule, the cascade, the snapshot),
 `tests/js/voice-loop.test.js` (ring, WAV header, capture-before-trigger, and the
 `attachMic`→tap wiring), `tests/test_async_core.py` (the window on the native
-call, and the compatible endpoint kept for when no window is requested).
+call, the compatible endpoint kept for when no window is requested, and a
+`/v1`-only endpoint still answering a windowed prompt).

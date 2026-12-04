@@ -400,6 +400,7 @@ def test_upload_extract_runs_off_loop():
 # a prompt that would not fit has to go through the native call.
 # --------------------------------------------------------------------------
 
+
 def test_ollama_native_call_carries_the_context_window(monkeypatch):
     import core.llm as llm_mod
 
@@ -412,12 +413,13 @@ def test_ollama_native_call_carries_the_context_window(monkeypatch):
         return httpx.Response(200, json={"message": {"content": "native-ok", "tool_calls": []}, "done": True})
 
     monkeypatch.setattr(llm_mod.config, "ollama_num_ctx", 4096)
+    monkeypatch.setattr(llm_mod.FreeLLM, "_ollama_native_available", lambda self: True)
 
     async def main():
         client = _mock_client(handler)
         try:
             llm = FreeLLM("ollama/llama3.1:8b")
-            big = [{"role": "user", "content": "word " * 9000}]   # ~9k tokens: over the 4k window
+            big = [{"role": "user", "content": "word " * 9000}]  # ~9k tokens: over the 4k window
             return await llm.achat(big, client=client)
         finally:
             await client.aclose()
@@ -488,3 +490,61 @@ def test_ollama_window_can_be_left_to_the_model(monkeypatch):
     assert resp.content == "native-ok"
     assert seen and seen[0]["path"] == "/api/chat"
     assert "num_ctx" not in (seen[0]["body"].get("options") or {}), "0 means leave the model's own window alone"
+
+
+def test_ollama_endpoint_without_a_native_api_still_answers(monkeypatch):
+    """A window must not strand an endpoint that only speaks `/v1`.
+
+    The room's browser tests and anyone running Hermus against an
+    OpenAI-compatible proxy reach exactly this case: the native call would 404
+    and the turn would produce nothing at all.
+    """
+    import core.llm as llm_mod
+
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        return httpx.Response(
+            200,
+            json={
+                "id": "x",
+                "model": "llama3.1:8b",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": "v1-only-ok"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4},
+            },
+        )
+
+    monkeypatch.setattr(llm_mod.config, "ollama_num_ctx", 16384)
+    monkeypatch.setattr(llm_mod.FreeLLM, "_ollama_native_available", lambda self: False)
+
+    async def main():
+        client = _mock_client(handler)
+        try:
+            llm = FreeLLM("ollama/llama3.1:8b")
+            return await llm.achat([{"role": "user", "content": "hi"}], client=client)
+        finally:
+            await client.aclose()
+
+    resp = _drive(main())
+    assert resp.content == "v1-only-ok"
+    assert seen == ["/v1/chat/completions"]
+
+
+def test_ollama_native_probe_reads_the_version_endpoint(monkeypatch):
+    """Only a real Ollama answers `/api/version`; the room stub answers `{"ok": true}`."""
+    import core.llm as llm_mod
+
+    class _Resp:
+        def __init__(self, payload, status=200):
+            self._payload = payload
+            self.status_code = status
+
+        def json(self):
+            return self._payload
+
+    monkeypatch.setattr(llm_mod.requests, "get", lambda *a, **k: _Resp({"version": "0.5.7"}))
+    assert FreeLLM("ollama/llama3.1:8b")._ollama_native_available() is True
+
+    monkeypatch.setattr(llm_mod.requests, "get", lambda *a, **k: _Resp({"ok": True}))
+    assert FreeLLM("ollama/llama3.1:8b")._ollama_native_available() is False
