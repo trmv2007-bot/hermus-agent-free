@@ -112,14 +112,14 @@ INVENTORY: dict[str, InventoryEntry] = {
     ),
     "shell": _rev("anything under the working directory", "same git pre-state capture as shell_execute"),
     "run_backend": _rev("anything under the working directory", "same git pre-state capture as shell_execute"),
-    "backend_execute": _ann(
+    "backend_execute": _ref(
         "whatever the terminal backend runs against",
-        "runs in a separate terminal backend, where a git pre-state of this machine does not describe the effect; "
-        "the entry names the backend and the command before it runs",
+        "it runs on another machine, where a git pre-state of this one does not describe the effect; refused from the agent path",
     ),
-    "sandbox_run": _ann(
+    "sandbox_run": _ref(
         "a disposable sandbox, and the workspace if the jail cannot isolate it",
-        "the sandbox is ephemeral and is not journaled; a command that escapes to the host is announced as a risk before it runs",
+        "the sandbox is ephemeral and unjournaled, and a command that escapes the jail is exactly the case no entry "
+        "can hold; refused from the agent path",
     ),
     # -- settings and policy -------------------------------------------------
     "perms_set": _rev("one tool's permission decision", "the prior decision is journaled and written back"),
@@ -247,16 +247,43 @@ INVENTORY: dict[str, InventoryEntry] = {
     "dashboard_update_panel": _rev("the control room layout", _LAYOUT),
     "dashboard_update_tab": _rev("the control room layout", _LAYOUT),
     # -- integrations and credentials ---------------------------------------
-    "add_api_key": _ann("the local key store", "stores a key; the entry names the provider so it can be removed by hand"),
-    "mcp_add_server": _ann("MCP server configuration", "registers a server; the entry names it so it can be removed"),
-    "mcp_remove_server": _ann("MCP server configuration", "unregisters a server; the entry names it"),
-    "mcp_connect_all": _ann("MCP server sessions", "opens sessions with configured servers; sessions end with the process"),
-    "mcp_call": _ann(
-        "whatever the MCP tool does", "a remote tool call; the row exists so a new MCP server cannot act unreviewed"
+    "add_api_key": _ref(
+        "the local credential store",
+        "a key copied into a journal blob would put the secret on disk a second time, and the agent has no need to "
+        "hold one; the agent path refuses it and the person adds keys themselves",
     ),
-    "jira_create_issue": _ann("an issue in Jira", "creates a remote issue; it can be deleted in Jira, not by undo"),
-    "linear_create_issue": _ann("an issue in Linear", "creates a remote issue; it can be deleted in Linear, not by undo"),
-    "slack_notify": _ann("a Slack message", "posts to a channel; the entry names the channel and time so it can be withdrawn"),
+    "mcp_add_server": _ref(
+        "MCP server configuration",
+        "a server entry can carry a token, and journaling it would copy the secret; refused from the agent path",
+    ),
+    "mcp_remove_server": _ref(
+        "MCP server configuration",
+        "putting the entry back would mean copying whatever token it held into the journal; refused from the agent path",
+    ),
+    "mcp_connect_all": _ref(
+        "sessions with every configured MCP server",
+        "a connected server can act while the session is open, and closing it is not the same as taking back what it "
+        "did; refused from the agent path",
+    ),
+    "mcp_call": _ref(
+        "whatever the MCP server's tool does",
+        "the effect happens on another machine and this path cannot see or undo it; refused from the agent path",
+    ),
+    "jira_create_issue": _ref(
+        "an issue in Jira",
+        "deleting it again needs the person's Jira credentials, which this path must not use, so no inverse can be "
+        "tested; refused from the agent path",
+    ),
+    "linear_create_issue": _ref(
+        "an issue in Linear",
+        "deleting it again needs the person's Linear credentials, which this path must not use, so no inverse can be "
+        "tested; refused from the agent path",
+    ),
+    "slack_notify": _ref(
+        "a Slack message",
+        "a posted message reaches people the moment it sends, and withdrawing it needs credentials this path must not "
+        "hold; refused from the agent path",
+    ),
     # -- device and application control -------------------------------------
     # A desktop action is not one decision: the same entry point moves the
     # pointer, brings a window forward, launches an app, or types into whatever
@@ -268,8 +295,15 @@ INVENTORY: dict[str, InventoryEntry] = {
     ),
     "screen_action_after": _ref("a click or keystroke on the host", "the permission gate denies GUI control from the agent path"),
     "screen_watch": _ref("a screen watcher", "the permission gate denies GUI control from the agent path"),
-    "browser_click": _ann("the page in a controlled browser", "a click in a page cannot be replayed backwards; announced first"),
-    "browser_type": _ann("the page in a controlled browser", "typed text cannot be replayed backwards; announced first"),
+    "browser_click": _ref(
+        "the page in a controlled browser",
+        "a click inside a page cannot be replayed backwards, and the permission gate already denies it from the agent "
+        "path; the person drives the browser themselves",
+    ),
+    "browser_type": _ref(
+        "the page in a controlled browser",
+        "text submitted by a page cannot be taken back, and it can submit anything a page offers; refused from the agent path",
+    ),
     "screen_record_start": _ref(
         "a capture of the host screen",
         "the permission gate denies GUI capture from the agent path, and the frames it would buffer exist only in "
@@ -297,18 +331,39 @@ INVENTORY: dict[str, InventoryEntry] = {
     ),
     "transcribe_audio": _ack("a memory written by a transcription", _TRANSCRIBE),
     # -- phone control (consent-gated on the device) -------------------------
-    "android_connect": _ann("a paired phone connection", "pairs a phone; unpairing is a manual step, so this is announced"),
-    "android_tap": _ann("the phone's screen", "a tap on the phone cannot be replayed backwards; announced and consent-gated"),
-    "android_type": _ann("the phone's text field", "typed text cannot be replayed backwards; announced and consent-gated"),
-    "android_launch_app": _ann("the phone's foreground app", "launches an app; the prior foreground app is named in the entry"),
-    "android_permission_grant": _ann(
-        "a phone app permission", "grants an Android permission; it is revoked with android_permission_revoke"
+    "android_connect": _ref(
+        "a paired phone connection",
+        "pairing leaves state on the phone this build cannot test against, so no inverse can be proven; refused from "
+        "the agent path",
     ),
-    "android_permission_revoke": _ann(
-        "a phone app permission", "revokes an Android permission; it is granted again with android_permission_grant"
+    "android_tap": _ack(
+        "the phone's screen",
+        "a tap on a real device cannot be replayed backwards, so the product refuses it until the person accepts, by "
+        "name, that this tap cannot be undone",
     ),
-    "android_permission_set_ops": _ann(
-        "a phone app's special access", "changes special app access; the prior state is named in the entry"
+    "android_type": _ack(
+        "the phone's text field",
+        "typed text on a real device cannot be taken back, so the product refuses it until the person accepts, by "
+        "name, that this text cannot be undone",
+    ),
+    "android_launch_app": _ref(
+        "the phone's foreground app",
+        "closing the app again is not the same as not having launched it, and this build has no device to prove an "
+        "inverse on; refused from the agent path",
+    ),
+    "android_permission_grant": _ref(
+        "a phone app permission",
+        "a revoke is not a restore: the person's prior grant state on the device is not what this path can prove; "
+        "refused from the agent path",
+    ),
+    "android_permission_revoke": _ref(
+        "a phone app permission",
+        "granting it again is not a restore of the person's prior state, and this build has no device to prove an "
+        "inverse on; refused from the agent path",
+    ),
+    "android_permission_set_ops": _ref(
+        "a phone app's special access",
+        "special access is device state with no inverse this build can prove; refused from the agent path",
     ),
     "avatar_synthesize_audio": _rev(
         "one audio file for the avatar",
@@ -348,9 +403,19 @@ INVENTORY: dict[str, InventoryEntry] = {
         "back to what it was, and the checkpoint it used is removed afterwards",
     ),
     # -- security tooling ----------------------------------------------------
-    "shell_exploit": _ann("a sandboxed exploit run", "runs in the sandbox and is not journaled"),
-    "custom_exploit_runtime": _ann("an exploit runtime", "runs generated code in the sandbox and is not journaled"),
-    "public_api_refresh": _ann("the public-API catalog", "refreshes a cached catalog; the prior catalog is not kept"),
+    "shell_exploit": _ref(
+        "a sandboxed exploit run",
+        "generated exploit code runs in a sandbox nothing journals; refused from the agent path",
+    ),
+    "custom_exploit_runtime": _ref(
+        "an exploit runtime",
+        "generated code runs in a sandbox nothing journals; refused from the agent path",
+    ),
+    "public_api_refresh": _rev(
+        "one catalog cache file",
+        "the cache file is read before the refresh and its prior bytes are restored on undo, so a bad refresh is one "
+        "undone action away from the catalog that worked",
+    ),
 }
 
 # One desktop tool, many decisions: the entry point carries the action, so the
@@ -547,7 +612,9 @@ def rows() -> list[dict[str, str]]:
 
 def counts() -> dict[str, int]:
     """How many of each decision the inventory holds, over every row it shows."""
-    tally: dict[str, int] = {}
+    # Every class is named even when it holds nothing: a consumer that reads a
+    # missing key as "not measured" is how an empty class quietly comes back.
+    tally: dict[str, int] = {REVERSIBLE: 0, ACKNOWLEDGED: 0, ANNOUNCED: 0, REFUSED: 0, READ_ONLY: 0}
     for row in rows():
         tally[row["guarantee"]] = tally.get(row["guarantee"], 0) + 1
     return tally

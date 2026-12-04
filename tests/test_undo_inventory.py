@@ -12,9 +12,11 @@ import asyncio
 
 from core.undo import MUTATING_TOOLS
 from core.undo_inventory import (
+    ACKNOWLEDGED,
     ANNOUNCED,
     INVENTORY,
     NOT_STATE_CHANGING,
+    READ_ONLY,
     REFUSED,
     REVERSIBLE,
     looks_mutating,
@@ -152,7 +154,7 @@ def test_the_api_serves_the_inventory_and_reports_it_complete():
     assert payload["complete"] is True, payload["unclassified"]
     assert payload["count"] == len(rows())
     guarantees = {entry["guarantee"] for entry in payload["entries"]}
-    assert {REVERSIBLE, ANNOUNCED, REFUSED} <= guarantees
+    assert {REVERSIBLE, ACKNOWLEDGED, REFUSED, READ_ONLY} <= guarantees
 
 
 def test_the_undo_listing_counts_partial_actions_as_undoable(tmp_path, monkeypatch):
@@ -230,6 +232,10 @@ EXPECTED_ACKNOWLEDGED = {
     # inverse an entry can hold.
     "skill_harvest",
     "skill_use",
+    # Input on a phone, which is the desktop's class: it happens on a surface this
+    # path cannot replay backwards, so it needs a name for each tap.
+    "android_tap",
+    "android_type",
 }
 
 
@@ -267,12 +273,28 @@ def test_an_acknowledged_row_never_claims_an_inverse():
             assert entry.how
 
 
+def test_nothing_is_left_merely_announced():
+    """Gate 4's target, as a test: every state-changing action is mechanised.
+
+    An "announced" row was a sentence where the product needed a mechanism. The
+    class is now empty — every row is reversible with a test, refused by name, or
+    accepted by the person for that exact call — and this test is what keeps a new
+    tool from quietly re-opening it.
+    """
+    from core.undo_inventory import ANNOUNCED, INVENTORY, counts, remainder
+
+    announced = [name for name, entry in INVENTORY.items() if entry.guarantee == ANNOUNCED]
+    assert announced == [], f"these rows are still only announced: {announced}"
+    assert remainder() == [], "the remainder must be empty once nothing is announced"
+    assert counts().get("announced", 0) == 0
+
+
 def test_the_remainder_is_counted_and_every_row_in_it_has_a_reason():
     from core.undo_inventory import counts, remainder
 
     tally = counts()
     gap = remainder()
-    assert tally["announced"] == len(gap)
+    assert tally["announced"] == len(gap) == 0, "nothing is only announced any more"
     for row in gap:
         assert row["how"], f"{row['name']} is announced with no explanation"
         assert row["effect"], f"{row['name']} is announced with no effect"
@@ -287,5 +309,7 @@ def test_the_api_reports_the_classification_and_the_gap():
         counts["reversible"] + counts["acknowledged"] + counts["refused"] + counts["announced"] + counts["read-only"]
         == (payload["count"])
     )
-    assert payload["remainder"], "the gap list must not be presented as empty when it is not"
+    # The gap is a number the product reports about itself. It is zero now, and
+    # the API must say so rather than showing a list that does not match it.
     assert len(payload["remainder"]) == counts["announced"]
+    assert counts["announced"] == 0, "an announced row would be a sentence where a mechanism belongs"

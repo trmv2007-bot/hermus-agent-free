@@ -119,7 +119,9 @@ PENTEST_TOOLS = frozenset({"pentest_add_finding"})
 # A recording is one file the product owns, at a path the recording policy
 # resolves (and confines) before the write — the same shape as the layout file.
 RECORDING_TOOLS = frozenset({"screen_record_save"})
-FILE_STATE_TOOLS = DASHBOARD_TOOLS | MISSION_TOOLS | RECORDING_TOOLS | PENTEST_TOOLS
+# The public-API catalog refresh writes one cache file, atomically.
+PUBLIC_API_TOOLS = frozenset({"public_api_refresh"})
+FILE_STATE_TOOLS = DASHBOARD_TOOLS | MISSION_TOOLS | RECORDING_TOOLS | PENTEST_TOOLS | PUBLIC_API_TOOLS
 
 # Tools whose whole effect is new files under one directory the product owns,
 # named by the call itself (a minted id, a uuid). The journal snapshots the
@@ -1722,6 +1724,10 @@ def file_state_target(tool: str, args: dict[str, Any] | None = None) -> Path | N
             return Path(recording_policy.output_path(raw))
         except Exception:  # noqa: BLE001 - an invalid or out-of-root path cannot be watched
             return None
+    if tool == "public_api_refresh":
+        from tools.public_apis import public_api_catalog
+
+        return Path(public_api_catalog.cache_path)
     if tool == "pentest_add_finding":
         run_name = str((args or {}).get("run_name") or "").strip()
         if not run_name or "/" in run_name or "\\" in run_name:

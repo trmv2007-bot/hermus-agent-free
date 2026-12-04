@@ -2181,3 +2181,30 @@ Four rows, and two of them are the product's own snapshot system:
 restore undone by the pre-restore checkpoint (asserting the newer work really comes back), both
 install paths refused through the registry with their executor never invoked, and a checkpoint left
 by a crashed process removed by recovery.
+
+### The last rows: nothing is only announced any more
+
+```
+{'reversible': 47, 'acknowledged': 21, 'refused': 30, 'announced': 0, 'read-only': 33}   # 131 rows
+```
+
+The announced class is **empty**, which is what gate 4 asked for: every state-changing action the
+inventory knows about is now either reversible with a test, refused by name, or accepted by the person
+for that exact call.
+
+- **The public-API catalog refresh is reversible.** It writes one cache file, atomically, so the prior
+  bytes are journaled and restored — a bad refresh is one undone action away from the catalog that
+  worked.
+- **Phone input needs the person's name.** `android_tap` and `android_type` happen on a surface this
+  process cannot replay backwards, so each one refuses until accepted, exactly like the desktop.
+- **Everything remote or disposable is refused, with its reason.** Jira, Linear and Slack writes need
+  the person's credentials to delete again, which this path must not use. `add_api_key`,
+  `mcp_add_server` and `mcp_remove_server` would copy a token into a journal blob. `mcp_call` and
+  `mcp_connect_all` act on someone else's server. `sandbox_run`, `shell_exploit`,
+  `custom_exploit_runtime` and `backend_execute` run where no entry can describe the effect. Page
+  clicks and typing are refused like the desktop's click. Android pairing, launching, permissions and
+  special access change device state this build has no device to prove an inverse on.
+- `counts()` now names every class even at zero, so a consumer cannot read a missing key as "not
+  measured" — which is how an empty class quietly comes back.
+- `tests/test_undo_inventory.py::test_nothing_is_left_merely_announced` is the gate as a test: a new
+  tool that is only announced fails the suite.
