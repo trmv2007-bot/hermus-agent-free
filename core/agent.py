@@ -725,15 +725,6 @@ Rules:
         if not self._model_pinned and getattr(config, "router2_enabled", True):
             routed = self._apply_router(user_message)
 
-        memory.add_session_message(self.session_id, "user", user_message)
-        try:
-            from .personal_context import personal_context
-
-            personal_context.observe_turn(user_message, session_id=self.session_id, project=self.project)
-        except Exception as exc:
-            record_issue(
-                "memory", "personal_context_observe", exc, retryable=False, fallback="explicit context capture skipped this turn"
-            )
         self.trajectory.append({"role": "user", "content": user_message, "tool_calls": []})
 
         # Lessons loop (Phase 3): user pushing back on a previous answer -> lesson
@@ -744,20 +735,6 @@ Rules:
                 lessons_store.distill_user_correction(user_message)
         except Exception:
             pass
-
-        # Index user turn into semantic memory (best-effort)
-        try:
-            from .embeddings import embedding_store
-
-            embedding_store.add_text(
-                user_message,
-                metadata={"session_id": self.session_id, "role": "user"},
-                source=f"session:{self.session_id}",
-            )
-        except Exception as exc:
-            record_issue(
-                "memory", "embeddings_index_user", exc, retryable=False, fallback="user turn not indexed in semantic memory"
-            )
 
         system_prompt = self._build_system_prompt(user_message)
 
@@ -1124,6 +1101,41 @@ Rules:
             )
         except Exception:
             pass
+
+        # The turn is written to memory when it ends, not when it starts.
+        #
+        # Writing it first put the question into every recall path while the
+        # model was still being asked it: the cascade summary, the personal
+        # context snapshot and the `memory_search` tool all returned the sentence
+        # under a "memory" heading, and the model read that copy as something it
+        # had been told before. Measured on this PC (HOME-276): asked "what was
+        # the first question I asked you?", it quoted the current question —
+        # including after the prompt-side filter landed, because a tool call can
+        # fetch the same row.
+        try:
+            memory.add_session_message(self.session_id, "user", user_message)
+        except Exception as exc:
+            record_issue("memory", "session_record_user", exc, retryable=False, fallback="user turn not recorded")
+        try:
+            from .personal_context import personal_context
+
+            personal_context.observe_turn(user_message, session_id=self.session_id, project=self.project)
+        except Exception as exc:
+            record_issue(
+                "memory", "personal_context_observe", exc, retryable=False, fallback="explicit context capture skipped this turn"
+            )
+        try:
+            from .embeddings import embedding_store
+
+            embedding_store.add_text(
+                user_message,
+                metadata={"session_id": self.session_id, "role": "user"},
+                source=f"session:{self.session_id}",
+            )
+        except Exception as exc:
+            record_issue(
+                "memory", "embeddings_index_user", exc, retryable=False, fallback="user turn not indexed in semantic memory"
+            )
 
         # Token usage
         try:

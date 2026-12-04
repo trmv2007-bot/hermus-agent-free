@@ -1752,3 +1752,62 @@ Verified with `tests/test_ladder.py` (one chain with a 401, a 429 and a 200; the
 refused key asked at most once; the state and install output naming the answering
 provider), the isolated-home suite, and a real run on this PC: OVH 429 (busy,
 29 days), Pollinations answered `51` in 6.6 s.
+
+## The first word is heard, and the turn remembers the one before it
+
+A spoken turn lost its opening word every time, and could not answer a question
+about the previous turn.
+
+**Before:** a 23-word script transcribed as 20 words — three errors, every one of
+them the first word of an utterance ("My", "Stop", "What"), 13.0 % WER. "What was
+the first question I asked you?" was answered with the *current* question, in a
+fresh home and on a typed probe alike.
+
+**After, same harness, same PC, fresh `HERMUS_HOME`:** 23/23 words, WER 0.0 %,
+first words intact; the third turn answered *"your first question … was 'My name
+is Rishi, and what is 17 x 23?'"*; end of speech to first spoken word 9.91 s
+(previous run 12.72 s) and 9.23 s on the repeat; barge-in unchanged at 0.39 s
+against 0.39 s measured on the pre-fix file in the same minute.
+
+### Why the first word was clipped
+
+`vadStep` fires `speech_start` only after 140 ms of continuous voice, and the
+hands-free path started `MediaRecorder` at that moment — everything the
+microphone heard before the trigger was never recorded. The mic stream is now
+tapped continuously into a 400 ms ring buffer on the audio thread
+(`AudioWorklet`), and an utterance is assembled from the ring's tail plus
+everything after the trigger, encoded as mono 16-bit WAV. A browser without
+`AudioWorklet` keeps the old path and says so in the voice log; a suspended
+`AudioContext` (a page armed without a gesture) is resumed by the first pointer
+or key event instead of listening to silence.
+
+### Why the turn forgot
+
+The prompt carried the current question **four times**: `recent_sessions`, the
+presence "current state"/"recent continuity" lines, and `Cascade memory`. The
+turn was written to session history and to the embedding index *before* the
+prompt was assembled, so recall returned the question as a memory of itself and
+the model read that copy as something said earlier.
+
+Two causes, both measured:
+
+- **Not the context window — but the window was broken anyway.** Recording the
+  exact request showed 6,018 prompt tokens against a model loaded at ~2,048, so
+  only **2,050 tokens reached the model**; the same request replayed at
+  `num_ctx=16384` still quoted the current question, so truncation was not what
+  broke the answer. Removing the echo fixed it. Ollama's `/v1/chat/completions`
+  ignores `num_ctx` (reproduced with the field top-level and under `options`), so
+  `num_ctx` is now requested on the native `/api/chat` call, and a prompt that
+  must not be truncated takes that path (`HERMUS_OLLAMA_NUM_CTX`, default 16384;
+  `0` leaves the model's own window). With it, `prompt_eval_count` for the same
+  conversation is 6,336 instead of 2,050.
+- **The echo itself.** The turn is now written to memory when it ends, not when
+  it starts, and `core/recall_filter.py` drops a hit that is the turn's own words
+  in both recall owners (the harness cascade and the personal-context snapshot).
+  The write ordering matters on its own: the `memory_search` tool can fetch the
+  row mid-turn, which is how a fixed prompt still produced the wrong answer.
+
+Tests: `tests/test_recall_filter.py` (the rule, the cascade, the snapshot),
+`tests/js/voice-loop.test.js` (ring, WAV header, capture-before-trigger, and the
+`attachMic`→tap wiring), `tests/test_async_core.py` (the window on the native
+call, and the compatible endpoint kept for when no window is requested).

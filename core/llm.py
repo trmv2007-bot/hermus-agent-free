@@ -187,6 +187,40 @@ class FreeLLM:
     def _parse_model(self, model_str: str) -> tuple:
         return parse_model_ref(model_str)
 
+    def _ollama_num_ctx(self) -> int:
+        """The window to ask Ollama for; 0 means "leave the model's default".
+
+        Ollama's OpenAI-compatible endpoint ignores `num_ctx` (measured: the same
+        6,018-token request reported `prompt_tokens: 2050` with the field set at
+        top level and under `options`), so a prompt that would be truncated can
+        only be sent through the native `/api/chat` call.
+        """
+        try:
+            return max(0, int(getattr(config, "ollama_num_ctx", 0) or 0))
+        except Exception:
+            return 0
+
+    def _ollama_room_for_compat(self, prompt_tokens: int) -> bool:
+        """Can the OpenAI-compatible call be trusted with this prompt?
+
+        It cannot be told a context window, so it always runs at whatever the
+        model was loaded with — 2,048 tokens for the model measured here, while
+        the prompt this app builds is ~6,000. The estimate below cannot decide
+        that: it measures the prompt, not Ollama's window. So the rule is the
+        configuration itself — a requested window means the native call, and the
+        compatible endpoint is used only when the window is left to the model.
+        """
+        return not self._ollama_num_ctx()
+
+    def _ollama_options(self) -> dict:
+        options: dict = {}
+        if self.temperature is not None:
+            options["temperature"] = self.temperature
+        num_ctx = self._ollama_num_ctx()
+        if num_ctx:
+            options["num_ctx"] = num_ctx
+        return options
+
     def _resolve_bundle(self) -> dict:
         """Resolve api_key + base_url from override or multi_key_manager."""
         if self.api_key_override is not None or self.base_url_override:
@@ -474,33 +508,33 @@ class FreeLLM:
 
     def _call_ollama(self, messages: list[dict], tools: list[dict] = None) -> LLMResponse:
         """Ollama — prefer OpenAI-compatible /v1, fallback to native /api/chat."""
-        # Try openai compat first (tool calling better on newer ollama)
-        try:
-            from .openai_compat import CompatAPIError, chat_completions
-
-            base = config.ollama_base_url.rstrip("/")
-            if not base.endswith("/v1"):
-                base_v1 = base + "/v1"
-            else:
-                base_v1 = base
+        prompt_tokens = token_counter.count_messages(messages) + token_counter.count_tools(tools)
+        # Try openai compat first (tool calling better on newer ollama) — but only
+        # while it can carry the prompt: compat cannot be told the window, and a
+        # truncated history is what makes a turn forget the one before it.
+        if self._ollama_room_for_compat(prompt_tokens):
             try:
-                resp = chat_completions(
-                    provider="ollama",
-                    model=self.model_name,
-                    messages=messages,
-                    api_key="ollama",
-                    base_url=base_v1,
-                    tools=tools,
-                    timeout=self.request_timeout,
-                )
-                return LLMResponse(resp.content, resp.tool_calls, usage=resp.usage)
-            except CompatAPIError:
+                from .openai_compat import CompatAPIError, chat_completions
+
+                base = config.ollama_base_url.rstrip("/")
+                base_v1 = base if base.endswith("/v1") else base + "/v1"
+                try:
+                    resp = chat_completions(
+                        provider="ollama",
+                        model=self.model_name,
+                        messages=messages,
+                        api_key="ollama",
+                        base_url=base_v1,
+                        tools=tools,
+                        timeout=self.request_timeout,
+                    )
+                    return LLMResponse(resp.content, resp.tool_calls, usage=resp.usage)
+                except CompatAPIError:
+                    pass
+            except Exception:
                 pass
-        except Exception:
-            pass
 
         # Native Ollama chat
-        prompt_tokens = token_counter.count_messages(messages) + token_counter.count_tools(tools)
         cache_key = llm_cache.make_key(
             "ollama", self.model_name, messages[-1].get("content", "")[:200] if messages else "", len(messages)
         )
@@ -513,8 +547,9 @@ class FreeLLM:
 
         url = f"{config.ollama_base_url.rstrip('/')}/api/chat"
         payload = {"model": self.model_name, "messages": messages, "stream": False}
-        if self.temperature is not None:
-            payload["options"] = {"temperature": self.temperature}
+        options = self._ollama_options()
+        if options:
+            payload["options"] = options
         if tools:
             payload["tools"] = tools
         try:
@@ -916,29 +951,29 @@ class FreeLLM:
 
     async def _acall_ollama(self, messages: list[dict], tools: list[dict] = None, client=None) -> LLMResponse:
         """Async mirror of :meth:`_call_ollama` (same fallbacks/cache)."""
-        try:
-            from .openai_compat import CompatAPIError, achat_completions
-
-            base = config.ollama_base_url.rstrip("/")
-            base_v1 = base if base.endswith("/v1") else base + "/v1"
-            try:
-                resp = await achat_completions(
-                    "ollama",
-                    self.model_name,
-                    messages,
-                    api_key="ollama",
-                    base_url=base_v1,
-                    tools=tools,
-                    timeout=self.request_timeout,
-                    client=client,
-                )
-                return LLMResponse(resp.content, resp.tool_calls, usage=resp.usage)
-            except CompatAPIError:
-                pass
-        except Exception:
-            pass
-
         prompt_tokens = token_counter.count_messages(messages) + token_counter.count_tools(tools)
+        if self._ollama_room_for_compat(prompt_tokens):
+            try:
+                from .openai_compat import CompatAPIError, achat_completions
+
+                base = config.ollama_base_url.rstrip("/")
+                base_v1 = base if base.endswith("/v1") else base + "/v1"
+                try:
+                    resp = await achat_completions(
+                        "ollama",
+                        self.model_name,
+                        messages,
+                        api_key="ollama",
+                        base_url=base_v1,
+                        tools=tools,
+                        timeout=self.request_timeout,
+                        client=client,
+                    )
+                    return LLMResponse(resp.content, resp.tool_calls, usage=resp.usage)
+                except CompatAPIError:
+                    pass
+            except Exception:
+                pass
         cache_key = llm_cache.make_key(
             "ollama", self.model_name, messages[-1].get("content", "")[:200] if messages else "", len(messages)
         )
@@ -951,8 +986,9 @@ class FreeLLM:
 
         url = f"{config.ollama_base_url.rstrip('/')}/api/chat"
         payload = {"model": self.model_name, "messages": messages, "stream": False}
-        if self.temperature is not None:
-            payload["options"] = {"temperature": self.temperature}
+        options = self._ollama_options()
+        if options:
+            payload["options"] = options
         if tools:
             payload["tools"] = tools
         http = client or get_async_client()
@@ -1164,6 +1200,15 @@ class FreeLLM:
         self.last_fallback = None
         if self.provider == "mock":
             resp = self._call_mock(messages, tools)
+            _emit_chunks(resp.content, on_delta)
+            return resp
+
+        if self.provider == "ollama" and self._ollama_num_ctx():
+            # The compatible streaming endpoint cannot be told the context
+            # window, and it is the window that keeps a long turn's history in
+            # front of the model. The native call carries it, so the answer is
+            # chunked for the subscriber instead of streamed token by token.
+            resp = self._call_ollama(messages, tools)
             _emit_chunks(resp.content, on_delta)
             return resp
 

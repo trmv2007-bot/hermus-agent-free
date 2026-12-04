@@ -16,6 +16,7 @@ import time
 from typing import Any
 
 from ..config import config
+from ..recall_filter import is_echo, normalised
 
 
 def _deadline_reached(deadline: float) -> bool:
@@ -136,9 +137,12 @@ def cascade_recall(
 
     seen: set[str] = set()
     unique: list[dict[str, Any]] = []
+    echo = normalised(query)
     for hit in hits:
         key = hit["content"][:80]
         if not key or key in seen:
+            continue
+        if is_echo(normalised(hit["content"]), echo):
             continue
         seen.add(key)
         unique.append(hit)

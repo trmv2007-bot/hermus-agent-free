@@ -1442,7 +1442,7 @@ async function armHandsFree(){
       else if (type === "superseded") vlog("barge-in", "dropped a stale answer");
       else if (type === "error") vlog("error", (d.stage || "") + ": " + d.message);
     },
-    capture: () => HC.startRecording({ stream: _hfStream }),
+    capture: () => (mic && mic.capture ? mic.capture() : HC.startRecording({ stream: _hfStream })),
     transcribe: (blob) => HC.transcribeBlob(blob, { model: cfg.stt_model }),
     run: async (text) => {
       const res = await HC.sendCommand({ text });
@@ -1471,6 +1471,9 @@ async function armHandsFree(){
   const btn = $("#hfArm");
   if (btn) btn.textContent = "Hands-free: ON — click to stop";
   hfMic("listening", "ok");
+  if (!mic.prerollMs) {
+    vlog("mic", "no pre-roll — this browser cannot keep audio from before the detector fires; the first word may be clipped");
+  }
   vlog("hands-free", cfg.wake_required
     ? "armed — start with “" + cfg.wake_word + "”"
     : "armed — no wake word, everything you say is acted on");
