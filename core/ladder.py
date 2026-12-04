@@ -267,6 +267,10 @@ def _safe_text(rung: Rung, text: str) -> str:
     # is a bare key-shaped token; neither belongs in a reason a person reads.
     cleaned = re.sub(r"\S*\*{3,}\S*", "***", cleaned)
     cleaned = re.sub(r"\b(?:sk|pk|thk|gsk|xai|AIza)[-_][A-Za-z0-9_\-]{4,}", "***", cleaned)
+    # The pooled gateway's keys are ``kp_`` + 54 characters, a family the list
+    # above does not name: a gateway echoing one back in a body would otherwise
+    # put a working credential in a reason a person reads.
+    cleaned = re.sub(r"\bkp_[A-Za-z0-9_\-]{8,}", "***", cleaned)
     return cleaned
 
 
@@ -494,8 +498,27 @@ def _display_source(source: str) -> str:
     return {"env": "your environment", "stored": "the key store in the app"}.get(str(source or ""), str(source or ""))
 
 
+def _pooled_rungs(*, need_tools: bool) -> list[Rung]:
+    """This machine's pooled gateway, first in the chain, when it has a key.
+
+    It goes above the free tiers because it is the person's own endpoint: the
+    keys behind it are theirs, the model is larger than this machine can run, and
+    the person who runs this PC asked for it to be the default. A rung with no
+    key is not a rung — without one the gateway answers 401, and spending a
+    request to learn that on every turn is exactly the mistake this module
+    exists to avoid.
+    """
+    from . import key_sources
+    from .providers import POOLED_MODEL, POOLED_PROVIDER, pooled_base_url
+
+    rows = key_sources.sources(POOLED_PROVIDER)
+    if not rows:
+        return []
+    base = pooled_base_url()
+    return [Rung(POOLED_PROVIDER, POOLED_MODEL, key, base, _display_source(label)) for key, label in rows]
+
+
 def _free_key_rungs(provider: str, *, need_tools: bool) -> list[Rung]:
-    """One provider's configured keys, each with the model its catalog would pick."""
     from . import key_sources
 
     picked = catalog.pick(provider, need_tools=need_tools)
@@ -577,6 +600,9 @@ def plan(first: Rung | None = None, *, need_tools: bool = True) -> list[Rung]:
                 return
             seen.add(identity)
             rungs.append(rung)
+
+        for rung in _pooled_rungs(need_tools=need_tools):
+            add(rung)
 
         for provider in catalog.KEYLESS_PROVIDERS:
             picked = catalog.pick(provider, need_tools=need_tools)

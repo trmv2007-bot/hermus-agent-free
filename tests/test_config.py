@@ -23,9 +23,8 @@ def test_singleton_exposes_all_settings():
     # sent, 2,050 reached the model).
     # 208 → 209: approval_wait_seconds — a model-chosen turn waits for its
     # approval card instead of ending at the first mutating step (gate 3).
-    # 209 → 211: the free-tier prompt budget added tool_subset_mode (auto/core/
-    # scored) and prompt_compact_mode (auto/on/off).
-    assert len(Config.model_fields) == 211
+    # 211 → 212: allow_local_models — local runtimes are kept and set aside unless a person turns them on.
+    assert len(Config.model_fields) == 212
     assert {
         "personal_space_enabled",
         "personal_space_state_path",

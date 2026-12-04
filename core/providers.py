@@ -31,6 +31,7 @@ Anything here is only a default. Precedence is:
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 # Canonical provider presets. base_url is OpenAI-compatible chat completions root
@@ -459,7 +460,42 @@ PROVIDER_PRESETS: dict[str, dict[str, Any]] = {
         "default_rpm": 50,
         "default_tpm": 30000,
     },
+    "pooled": {
+        "name": "Pooled gateway (this machine)",
+        # A loopback router in front of hosted free-tier providers, holding the
+        # person's own keys. It is not a local model: the words still leave the
+        # machine, which is why ``catalog.is_local`` says no and the privacy line
+        # is still printed. It is first in the ladder because it answers with a
+        # model larger than anything this machine can run, and because the person
+        # who runs it said so.
+        "base_url": "http://127.0.0.1:8787/v1",
+        "auth_header": "Authorization",
+        "auth_prefix": "Bearer ",
+        "models_path": "/models",
+        "chat_path": "/chat/completions",
+        "default_model": "pooled-model",
+        "supports_tools": True,
+        "env_key": "HERMUS_POOLED_API_KEY",
+        "notes": (
+            "A local gateway on 127.0.0.1:8787 that pools the person's own free-tier keys behind one OpenAI-compatible "
+            "endpoint. Native tool calls, 1,000,000-token declared context. The words leave this machine."
+        ),
+        # The pool paces its own keys; a per-minute ceiling here would throttle a
+        # loopback hop that costs nothing.
+    },
 }
+
+#: the pooled rung's own names, kept in one place so nothing spells them twice
+POOLED_PROVIDER = "pooled"
+POOLED_MODEL = "pooled-model"
+POOLED_ENV_KEY = "HERMUS_POOLED_API_KEY"
+POOLED_BASE_ENV = "HERMUS_POOLED_BASE_URL"
+POOLED_DEFAULT_BASE = "http://127.0.0.1:8787/v1"
+
+
+def pooled_base_url() -> str:
+    """Where this machine's pooled gateway listens, honouring the environment."""
+    return (os.environ.get(POOLED_BASE_ENV) or POOLED_DEFAULT_BASE).rstrip("/")
 
 
 def list_providers() -> list[dict[str, Any]]:
@@ -508,6 +544,10 @@ def get_provider(provider_id: str) -> dict[str, Any]:
         return base
     base = dict(PROVIDER_PRESETS[pid])
     base["id"] = pid
+    if pid == POOLED_PROVIDER:
+        # read at call time, so a changed HERMUS_POOLED_BASE_URL is honoured
+        # without re-importing this module
+        base["base_url"] = pooled_base_url()
     return base
 
 

@@ -50,10 +50,25 @@ OK_BODY = json.dumps({"choices": [{"message": {"content": "hi"}}]})
 
 
 @pytest.fixture(autouse=True)
+def _local_rung_available(monkeypatch):
+    """This module pins the ladder's local -> keyless order, so local is on here.
+
+    Local models are set aside unless ``HERMUS_ALLOW_LOCAL_MODELS`` is on since
+    the pooled gateway became the default; the assertions below are about what
+    the local rung does when it is allowed, and are unchanged. The set-aside
+    default is pinned in ``tests/test_pooled_first.py``.
+    """
+    from core.config import config
+
+    monkeypatch.setattr(config, "allow_local_models", True)
+
+
+@pytest.fixture(autouse=True)
 def _clean_environment(monkeypatch):
     """No key, no stored model, no remembered health, and no live probe."""
     for env_key in model_catalog.FREE_KEYS.values():
         monkeypatch.delenv(env_key, raising=False)
+    monkeypatch.delenv("HERMUS_POOLED_API_KEY", raising=False)
     monkeypatch.delenv("HERMUS_MODEL", raising=False)
     monkeypatch.setattr(key_sources, "store_keys", lambda provider: [])
     monkeypatch.setattr(key_sources, "home_env_path", lambda: __import__("pathlib").Path("no-such-home-env-file"))
@@ -193,6 +208,8 @@ def test_a_clean_machine_answers_from_the_keyless_rung_and_says_which():
     assert resolved["leaves_machine"] is True
     assert "leave this machine" in resolved["privacy"]
     assert "no key" in brain.pickup_line(resolved)
+    rungs = [step["rung"] for step in resolved["ladder"]]
+    assert rungs.index("local") < rungs.index("keyless"), "the local rung is still tried first when it is allowed"
     local_step = next(step for step in resolved["ladder"] if step["rung"] == "local")
     assert local_step["state"] == "skipped"
     assert "no local runtime is installed" in local_step["why"]
@@ -204,14 +221,14 @@ def test_a_local_model_answers_before_any_hosted_rung_is_touched():
     assert resolved["kind"] == "local"
     assert resolved["leaves_machine"] is False
     assert resolved["privacy"] == ""
-    assert [step["rung"] for step in resolved["ladder"]][0] == "local"
-    assert resolved["ladder"][0]["state"] == "chose"
+    chose = next(step for step in resolved["ladder"] if step["state"] == "chose")
+    assert chose["rung"] == "local", "the local rung is the one that answers"
 
 
 def test_a_local_model_that_cannot_call_tools_falls_through_with_a_reason():
     resolved = brain.resolve_brain(status=SERVING_NO_TOOLS)
     assert resolved["kind"] == "keyless"
-    skipped = next(step for step in resolved["ladder"] if step["state"] == "skipped")
+    skipped = next(step for step in resolved["ladder"] if step["rung"] == "local" and step["state"] == "skipped")
     assert "function calling" in skipped["why"]
     assert any(row["ref"] == "ollama/gemma2:27b" for row in resolved["skipped"])
 
@@ -416,7 +433,8 @@ def test_onboarding_never_asks_for_a_key_while_a_keyless_rung_answers(monkeypatc
     assert payload["free_keys"].get("mistral") is False
     assert payload["privacy"] and "leave this machine" in payload["privacy"]
     assert payload["speed"]
-    assert [step["rung"] for step in payload["ladder"]][0] == "local"
+    rungs = [step["rung"] for step in payload["ladder"]]
+    assert rungs.index("local") < rungs.index("keyless")
     assert routes_onboarding.redirect_target() == "/companion", "a keyless answer opens the room"
 
 

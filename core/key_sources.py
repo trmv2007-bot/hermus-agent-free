@@ -79,8 +79,9 @@ def checkout_env_path() -> Path:
     return Path(__file__).resolve().parent.parent / ".env"
 
 
-def _read_env_file(path: Path) -> dict[str, str]:
+def _read_env_file(path: Path, names: set[str] | None = None) -> dict[str, str]:
     out: dict[str, str] = {}
+    wanted = names or set(catalog.FREE_KEYS.values())
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -91,7 +92,7 @@ def _read_env_file(path: Path) -> dict[str, str]:
             continue
         name, _, value = line.partition("=")
         name = name.strip()
-        if name in catalog.FREE_KEYS.values():
+        if name in wanted:
             out[name] = value.strip().strip('"').strip("'")
     return out
 
@@ -111,20 +112,37 @@ def store_keys(provider: str) -> list[str]:
     return out
 
 
+def env_key_for(provider: str) -> str:
+    """The variable this product reads a provider's credential from.
+
+    The free-tier table names most of them; a provider outside it (the pooled
+    gateway is the one this exists for) names its own variable in its preset, so
+    ``HERMUS_POOLED_API_KEY`` is read from the environment and from ``.env``
+    exactly like ``GROQ_API_KEY`` is.
+    """
+    named = catalog.FREE_KEYS.get(provider, "")
+    if named:
+        return named
+    from .providers import get_provider
+
+    return str(get_provider(provider).get("env_key") or "")
+
+
 def sources(provider: str) -> list[tuple[str, str]]:
     """Every configured key for a provider, as ``(value, where it came from)``."""
-    env_key = catalog.FREE_KEYS.get(provider, "")
+    env_key = env_key_for(provider)
     found: list[tuple[str, str]] = []
 
     value = os.environ.get(env_key, "") if env_key else ""
     if value:
         found.append((value, "your environment"))
 
-    if dotenv_allowed():
-        checkout = _read_env_file(checkout_env_path()).get(env_key, "")
+    if dotenv_allowed() and env_key:
+        wanted = {env_key}
+        checkout = _read_env_file(checkout_env_path(), wanted).get(env_key, "")
         if checkout:
             found.append((checkout, str(checkout_env_path())))
-        home = _read_env_file(home_env_path()).get(env_key, "")
+        home = _read_env_file(home_env_path(), wanted).get(env_key, "")
         if home:
             found.append((home, str(home_env_path())))
 
@@ -141,6 +159,22 @@ def sources(provider: str) -> list[tuple[str, str]]:
 
 def available(provider: str) -> bool:
     return bool(sources(provider))
+
+
+def mask(key: str) -> str:
+    """A credential as it may be shown: its family, then the last two characters.
+
+    Nothing in this product prints a key. A surface that has to prove a key
+    exists says ``kp_…bQ``: enough to match against the console it came from, and
+    useless to anyone reading over a shoulder or scraping a log.
+    """
+    value = str(key or "")
+    if not value:
+        return ""
+    if len(value) <= 8:
+        return "…"
+    family = value.split("_", 1)[0] + "_" if "_" in value[:8] else ""
+    return f"{family}…{value[-2:]}"
 
 
 def reset_cache() -> None:

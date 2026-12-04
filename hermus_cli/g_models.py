@@ -9,6 +9,8 @@ gone.
 
 from __future__ import annotations
 
+import json
+
 from ._common import CLIContext
 from ._spec import Command, no_action
 
@@ -193,6 +195,54 @@ def _run_multikey(args, ctx: CLIContext) -> None:
         )
     else:
         no_action(ctx, "multikey")
+
+
+def _configure_model(subparsers) -> None:
+    parser = subparsers.add_parser(
+        "model",
+        help="Which model answers, which endpoint it is, and why - the key stays redacted",
+    )
+    parser.add_argument("--json", action="store_true", help="Machine-readable form")
+    parser.set_defaults(func=_run_model)
+
+
+def model_report() -> dict:
+    """The resolved brain as a surface shows it: endpoint, model, key redacted.
+
+    One function, so the CLI, the room and the tests cannot disagree about what
+    is answering. The key is never in the result — only its family and last two
+    characters, which is what proves a key exists without handing one out.
+    """
+    from core import brain as brain_mod
+
+    report = brain_mod.model_summary()
+    report.pop("resolved", None)
+    return report
+
+
+def _run_model(args, ctx: CLIContext) -> None:
+    report = model_report()
+    if getattr(args, "json", False):
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return
+    print(f" Model       : {report['model'] or '(none)'}")
+    if report["endpoint"]:
+        print(f" Endpoint    : {report['endpoint']}")
+    if report["key"]:
+        print(f" Key         : {report['key']} ({report['key_source'] or 'configured'})")
+    elif report["key_env"]:
+        print(f" Key         : not configured ({report['key_env']})")
+    print(f" Tier        : {report['tier']} ({report['kind']})")
+    print(f" Local models: {report['local_models']}")
+    if report["reason"]:
+        print(f" Why         : {report['reason']}")
+    if report["privacy"]:
+        print(f" Privacy     : {report['privacy']}")
+    if report["ladder"]:
+        print(" Ladder      :")
+        for step in report["ladder"]:
+            ref = f" {step['ref']}" if step.get("ref") else ""
+            print(f"   - {step['rung']}: {step['state']}{ref} — {step.get('why') or ''}")
 
 
 def _configure_fleet(subparsers) -> None:
@@ -632,6 +682,12 @@ def _run_tools(args, ctx: CLIContext) -> None:
 
 
 COMMANDS: tuple[Command, ...] = (
+    Command(
+        name="model",
+        help="Which model answers, which endpoint it is, and why - the key stays redacted",
+        configure=_configure_model,
+        run=_run_model,
+    ),
     Command(
         name="multikey",
         help="Multi-API Keys - ANY OpenAI-compatible key (groq/openai/openrouter/gemini/custom/...). Health, models, rate limits, parallel.",

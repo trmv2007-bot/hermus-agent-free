@@ -37,6 +37,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from .providers import POOLED_MODEL, POOLED_PROVIDER
+
 #: runtimes that answer without a network and without a key
 LOCAL_PROVIDERS = ("ollama", "lmstudio", "nollama")
 
@@ -66,7 +68,13 @@ FREE_KEYS = {
 #: the ladder a turn is resolved down, in order. Each rung is attempted only
 #: when the one before it has nothing that can answer, and the reason it fell
 #: through is kept, so "no model" is never the whole story.
-TIERS = ("local", "keyless", "keyed", "stub")
+#:
+#: ``pooled`` sits above ``local`` because the person who runs this machine
+#: asked for their own gateway to be the default: it answers with a model larger
+#: than this PC can run, and it holds their own keys. ``local`` is still a rung —
+#: naming the rung first would mean deleting the local path — but it is off
+#: unless a person turns it on (``HERMUS_ALLOW_LOCAL_MODELS=1``).
+TIERS = ("pooled", "local", "keyless", "keyed", "stub")
 
 
 @dataclass(frozen=True)
@@ -468,6 +476,8 @@ def needs_key(provider: str) -> bool:
 def tier_of(ref: str) -> str:
     """Which rung of the ladder a reference belongs to."""
     provider = provider_of(ref) if "/" in str(ref) else str(ref or "").lower()
+    if provider == POOLED_PROVIDER:
+        return "pooled"
     if provider in LOCAL_PROVIDERS:
         return "local"
     if provider in KEYLESS_PROVIDERS:
@@ -560,6 +570,10 @@ def ranked(provider: str) -> list[Model]:
 
 def default_model(provider: str) -> str | None:
     """The model this catalog would pick for a provider, with tool calling on."""
+    if str(provider or "").lower() == POOLED_PROVIDER:
+        # The pool's own alias, not a catalog row: what answers behind it is the
+        # gateway's business and changes with its routing.
+        return POOLED_MODEL
     pick_result = pick(provider)
     return pick_result.choice.name if pick_result.choice else None
 

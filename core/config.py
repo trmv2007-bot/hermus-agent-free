@@ -90,9 +90,19 @@ class Config(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="HERMUS_", case_sensitive=True, populate_by_name=True, extra="ignore")
     # LLM Provider - free options
-    # ollama/..., groq/..., hf/..., mock/...  (HERMUS_MODEL also scopes a whole
-    # process tree — sub-agent workers inherit it.)
-    model: str = Field(default="ollama/llama3.1:8b", validation_alias="HERMUS_MODEL")
+    # pooled/..., ollama/..., groq/..., hf/..., mock/...  (HERMUS_MODEL also
+    # scopes a whole process tree — sub-agent workers inherit it.)
+    #
+    # The default is this machine's pooled gateway, because that is what the
+    # person who runs this PC asked the product to use. A machine without one
+    # still answers: the ladder falls through to the keyless and keyed rungs,
+    # and the reason it fell through is kept.
+    model: str = Field(default="pooled/pooled-model", validation_alias="HERMUS_MODEL")
+    # Local runtimes are kept, not selected. With this off, Ollama and friends
+    # are never chosen by the ladder or recorded by an upgrade; a person who
+    # names a local model (``--model ollama/...``) still gets it, and setting
+    # this to 1 puts the local rung back where it was.
+    allow_local_models: EnvFlag = Field(default=False, validation_alias="HERMUS_ALLOW_LOCAL_MODELS")
     ollama_base_url: str = "http://localhost:11434"
     # Default model Ollama is asked for when the accelerator router picks it
     # (GPU reasoning / CPU-only boxes).

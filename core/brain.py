@@ -40,7 +40,7 @@ from typing import Any
 
 from . import free_tier, key_sources, ladder, model_health, model_measurement
 from . import model_catalog as catalog
-from .providers import get_provider
+from .providers import POOLED_ENV_KEY, POOLED_MODEL, POOLED_PROVIDER, get_provider, pooled_base_url
 
 # Ollama's own address, or wherever a person runs it: the same idea as
 # ``config.ollama_base_url``, readable before the config singleton exists so a
@@ -93,7 +93,10 @@ MEASURED_HOSTED = (
 # What the repository ships with before anyone has chosen. These are the values
 # ``apply_resolved_default`` is allowed to replace; anything else is a decision
 # somebody made, and is left alone.
-SHIPPED_DEFAULTS = ("", "ollama/llama3.1:8b", "ollama/llama3.2:1b")
+SHIPPED_DEFAULTS = ("", "ollama/llama3.1:8b", "ollama/llama3.2:1b", "pooled/pooled-model")
+
+#: what the ladder says when the local rung exists but is not being used
+LOCAL_SET_ASIDE = "local models are set aside on this machine (set HERMUS_ALLOW_LOCAL_MODELS=1 to use one)"
 
 
 def _http_json(url: str, timeout: float = 1.0) -> Any:
@@ -254,6 +257,42 @@ def free_brain(provider: str, model: str, env_key: str, *, reason: str = "") -> 
     }
 
 
+def pooled_credential() -> tuple[str, str]:
+    """The key this machine uses for its pooled gateway, and where it came from.
+
+    ``("", "")`` means no pool is configured here, which is a different fact from
+    a pool that refused the key: the first skips the rung, the second is a
+    ``rejected`` measurement the ladder remembers.
+    """
+    rows = key_sources.sources(POOLED_PROVIDER)
+    return rows[0] if rows else ("", "")
+
+
+def pooled_brain(model: str, *, source: str = "", reason: str = "") -> dict[str, Any]:
+    """The person's own pooled gateway as the brain.
+
+    It is named as a gateway, not as a model: the endpoint on this machine is
+    what the person configured, and the model behind it is the gateway's own
+    routing decision (``pooled-model`` is an alias, not a checkpoint). It leaves
+    the machine all the same — the pool's upstream is hosted — so the privacy
+    line travels with it instead of being dropped for looking local.
+    """
+    return {
+        "kind": "pooled",
+        "provider": POOLED_PROVIDER,
+        "name": model,
+        "model": f"{POOLED_PROVIDER}/{model}",
+        "base_url": pooled_base_url(),
+        "source": source or f"your pooled gateway at {pooled_base_url()}",
+        "reason": reason or f"{model} answers from your pooled gateway at {pooled_base_url()}",
+        "reachable": True,
+        "present": None,
+        "leaves_machine": True,
+        "privacy": privacy_line(POOLED_PROVIDER),
+        "tools": True,
+    }
+
+
 def keyless_brain(provider: str, model: str, *, reason: str = "", note: str = "") -> dict[str, Any]:
     """A hosted free tier that answers with no key at all.
 
@@ -282,6 +321,8 @@ def keyless_brain(provider: str, model: str, *, reason: str = "", note: str = ""
 
 def tier_label(provider: str) -> str:
     """How a keyless endpoint is named to a person, never which company owns it."""
+    if str(provider or "").lower() == POOLED_PROVIDER:
+        return "your pooled gateway"
     preset = get_provider(provider)
     name = str(preset.get("name") or provider)
     return name.split(" (")[0]
@@ -294,6 +335,10 @@ def privacy_line(provider: str) -> str:
     leave implicit: the words of the turn, and anything the tools hand the model,
     travel to that endpoint.
     """
+    if str(provider or "").lower() == POOLED_PROVIDER:
+        # The pool listens on loopback, which looks local and is not: it forwards
+        # to hosted providers with the person's own keys.
+        return "your words leave this machine through your pooled gateway — it forwards to a hosted model, not one on this PC"
     return f"your words leave this machine for {tier_label(provider)} — install Ollama to keep them local"
 
 
@@ -335,7 +380,7 @@ def _credential_for(provider: str) -> tuple[str, str]:
     key" for those even when one existed, which made a wrong key look like a
     missing one.
     """
-    if provider in catalog.FREE_KEYS:
+    if provider in catalog.FREE_KEYS or get_provider(provider).get("env_key"):
         rows = key_sources.sources(provider)
         return rows[0] if rows else ("", "")
     try:
@@ -406,6 +451,8 @@ def _probe_named(model: str) -> dict[str, Any]:
     kind = (
         "local" if provider in ("ollama", "lmstudio", "nollama") else ("keyless" if catalog.is_keyless(provider) else "freekey")
     )
+    if provider == POOLED_PROVIDER:
+        kind = "pooled"
     if provider == "mock":
         kind = "stub"
     return {
@@ -413,6 +460,7 @@ def _probe_named(model: str) -> dict[str, Any]:
         "provider": provider,
         "name": name,
         "model": model,
+        "base_url": pooled_base_url() if provider == POOLED_PROVIDER else "",
         "source": "set by you (HERMUS_MODEL)",
         "reachable": bool(reachable),
         "present": present,
@@ -501,10 +549,57 @@ def _measured_pick(refs: list[str], *, need_tools: bool, recorded: str = "") -> 
     return picked, decision.to_dict()
 
 
+def _pooled_rung(*, steps: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Rung 0: the person's own pooled gateway on this machine.
+
+    It is first because the person who runs this PC said so, and because it
+    answers with a model larger than this machine can run. Nothing is probed
+    here: the free-tier rule is the same one that applies to every rung — the
+    turn that produces the answer is the measurement, so a resolve does not
+    spend a request deciding what to send. A rung the ladder already measured as
+    refused or unreachable this run is skipped with that measurement, which is
+    what stops a dead endpoint from being asked on every turn.
+    """
+    model = POOLED_MODEL
+    key, where = pooled_credential()
+    if not key:
+        steps.append(
+            _step(
+                "pooled",
+                "skipped",
+                why=f"no pooled gateway key is configured ({POOLED_ENV_KEY}); your own gateway is the default model when it has one",
+            )
+        )
+        return None
+    ref = f"{POOLED_PROVIDER}/{model}"
+    measured = ladder.reason_for(ref)
+    if measured:
+        steps.append(_step("pooled", "skipped", ref=ref, provider=POOLED_PROVIDER, why=measured))
+        return None
+    source = f"your pooled gateway at {pooled_base_url()}" + (f" (key from {where})" if where else "")
+    brain = pooled_brain(model, source=source)
+    steps.append(
+        _step(
+            "pooled",
+            "chose",
+            ref=ref,
+            provider=POOLED_PROVIDER,
+            why=f"{model} answers from your pooled gateway at {pooled_base_url()}; {brain['privacy']}",
+        )
+    )
+    return brain
+
+
 def _local_rung(
     st: dict[str, Any], *, need_tools: bool, steps: list[dict[str, Any]], recorded: str = ""
 ) -> dict[str, Any] | None:
-    """Rung 1: a model on this machine, the one that measured best first."""
+    """Rung 1: a model on this machine, the one that measured best first.
+
+    Reached only when :func:`resolve_brain` has decided local models are wanted:
+    ``HERMUS_ALLOW_LOCAL_MODELS`` is the switch, and the reason it was passed over
+    is recorded there so a person reading the ladder sees the local path exists
+    rather than inferring it was deleted.
+    """
     refs = _local_refs(st)
     if not refs:
         steps.append(_step("local", "skipped", why=_local_absence(st)))
@@ -621,15 +716,16 @@ def resolve_brain(
     need_tools: bool = True,
     incumbent: str | None = None,
 ) -> dict[str, Any]:
-    """Resolve once down the ladder: local, keyless, keyed, then the honest stub.
+    """Resolve once down the ladder: pooled, local, keyless, keyed, then the honest stub.
 
     A named model (``HERMUS_MODEL``, or the one onboarding recorded) is honoured
     as named and probed for reachability instead, because a person who pinned a
     model is not asking to have it reconsidered.
 
-    The result always carries ``ladder`` — every rung in order, which one chose
-    and why the others were passed over — and ``skipped`` in the same
-    ``{ref, why}`` shape the keyed tiers already reported.
+    The local rung exists and is skipped unless ``HERMUS_ALLOW_LOCAL_MODELS`` is
+    on; the reason it was skipped is in the ladder like any other. Nothing here
+    is a silent fallback: every rung that was passed over says why, and the rung
+    that answered says what it is.
     """
     named = (preferred or os.environ.get("HERMUS_MODEL") or "").strip()
     pinned_step: dict[str, Any] | None = None
@@ -666,14 +762,26 @@ def resolve_brain(
     steps: list[dict[str, Any]] = [pinned_step] if pinned_step else []
     refused: list[dict[str, Any]] = []
 
-    brain = _local_rung(st, need_tools=need_tools, steps=steps, recorded=str(incumbent or ""))
+    brain = _pooled_rung(steps=steps)
+    # Local models are kept and set aside: the path is intact and one environment
+    # variable away, but the person who runs this machine asked for it not to be
+    # used, and a ladder that quietly used it anyway would answer a different
+    # question than the one they asked. The step is recorded even when the pooled
+    # rung answers, so the rung is visibly skipped rather than invisible.
+    from .config import config
+
+    allow_local = bool(config.allow_local_models)
+    if not allow_local:
+        steps.append(_step("local", "skipped", why=LOCAL_SET_ASIDE))
+    if brain is None and allow_local:
+        brain = _local_rung(st, need_tools=need_tools, steps=steps, recorded=str(incumbent or ""))
     if brain is None:
         brain = _keyless_rung(need_tools=need_tools, steps=steps)
     if brain is None:
         brain, refused = _keyed_rung(need_tools=need_tools, steps=steps, recorded=str(incumbent or ""))
     if brain is None:
         fell_through = "; ".join(f"{step['rung']}: {step['why']}" for step in steps if step["why"]) or "nothing was reachable"
-        brain = stub_brain(f"no local model and no free-tier key ({fell_through})")
+        brain = stub_brain(f"no model on this machine, no pooled gateway and no free-tier key answered ({fell_through})")
 
     brain["ladder"] = steps
     brain["tier"] = catalog.tier_of(brain["model"]) if brain["kind"] != "stub" else "stub"
@@ -838,6 +946,11 @@ def pickup_line(brain: dict[str, Any]) -> str:
     and "it worked by sending your words to a stranger's machine" are different
     facts and the person is owed both at once.
     """
+    if brain["kind"] == "pooled":
+        return (
+            f"answering with {brain['name']} from your pooled gateway at "
+            f"{brain.get('base_url') or pooled_base_url()} — it forwards to a hosted model"
+        )
     if brain["kind"] == "local":
         return f"answering with {brain['name']} on your machine"
     if brain["kind"] == "keyless":
@@ -847,11 +960,47 @@ def pickup_line(brain: dict[str, Any]) -> str:
     return "answering with the offline stub — no model installed"
 
 
+def model_summary(*, status: dict[str, Any] | None = None, resolved: dict[str, Any] | None = None) -> dict[str, Any]:
+    """What answers, where it lives, and the key redacted — one shape for every surface.
+
+    The CLI, the onboarding payload and the tests all read this, so they cannot
+    disagree about the endpoint or about which model is answering. The key is
+    never in the result: ``kp_…bQ`` proves one exists and is useless to a reader.
+    """
+    from .config import config
+
+    brain = resolved if isinstance(resolved, dict) and resolved else resolve_brain(status=status)
+    provider = str(brain.get("provider") or "")
+    pooled_key, where = pooled_credential()
+    endpoint = str(brain.get("base_url") or "")
+    if not endpoint and provider == POOLED_PROVIDER:
+        endpoint = pooled_base_url()
+    key = pooled_key if provider == POOLED_PROVIDER or POOLED_PROVIDER in str(brain.get("model") or "") else ""
+    return {
+        "model": brain.get("model") or "",
+        "kind": brain.get("kind") or "",
+        "tier": brain.get("tier") or "",
+        "provider": provider,
+        "endpoint": endpoint,
+        "key": key_sources.mask(key),
+        "key_source": where if key else "",
+        "key_env": POOLED_ENV_KEY if pooled_key else "",
+        "reason": brain.get("reason") or "",
+        "privacy": brain.get("privacy") or "",
+        "ladder": brain.get("ladder") or [],
+        "skipped": brain.get("skipped") or [],
+        "local_models": "on" if config.allow_local_models else "set aside",
+        "resolved": brain,
+    }
+
+
 def fix_command(brain: dict[str, Any] | None = None, *, status: dict[str, Any] | None = None) -> str:
     """The one command that turns this brain into a real one."""
     st = status or local_status()
     if brain and brain.get("kind") == "freekey":
         return f"add {brain['provider'].upper()}_API_KEY to .env and restart the gateway"
+    if brain and brain.get("kind") == "pooled":
+        return f"start your pooled gateway at {brain.get('base_url') or pooled_base_url()} and restart the gateway"
     if not st["ollama"]["serving"]:
         if st["ollama"]["installed"]:
             return "ollama serve"
