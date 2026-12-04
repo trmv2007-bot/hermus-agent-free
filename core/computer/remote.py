@@ -15,6 +15,8 @@ gateway; this file only defines the policy/queue semantics.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import threading
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -76,7 +78,10 @@ class RemoteApprovalGate:
         self._prompts: dict[str, ApprovalPrompt] = {}
         self._history: list[ApprovalPrompt] = []  # bounded audit trail
         self._history_limit = 200
-        self._recent_approvals: dict[str, float] = {}  # action -> epoch seconds
+        # One approval authorises exactly one call: the same action with the same
+        # arguments, consumed the first time it is retried. A different call needs
+        # its own prompt.
+        self._recent_approvals: dict[tuple[str, str], float] = {}
 
     # -- policy ---------------------------------------------------------
     def set_enabled(self, enabled: bool, required_risk: RiskLevel | None = None) -> dict[str, Any]:
@@ -100,8 +105,8 @@ class RemoteApprovalGate:
         """Decide whether ``action`` may proceed or must await approval."""
         if not self.enabled or not self._risk_at_or_above(risk):
             return {"allowed": True, "pending": False, "reason": "ok"}
-        if self._within_grace(action):
-            return {"allowed": True, "pending": False, "reason": "approved (grace window)"}
+        if self._consume_approval(action, args):
+            return {"allowed": True, "pending": False, "reason": "approved for this exact action"}
         prompt = ApprovalPrompt(
             prompt_id=uuid.uuid4().hex[:12],
             action=action,
@@ -121,7 +126,7 @@ class RemoteApprovalGate:
         }
 
     # -- resolution -----------------------------------------------------
-    def approve(self, prompt_id: str, by: str = "remote") -> dict[str, Any]:
+    def approve(self, prompt_id: str, by: str = "remote", reason: str = "") -> dict[str, Any]:
         with self._lock:
             prompt = self._prompts.get(prompt_id)
             if prompt is None:
@@ -131,11 +136,12 @@ class RemoteApprovalGate:
             prompt.state = PromptState.APPROVED.value
             prompt.resolved = _now()
             prompt.decided_by = by
+            prompt.reason = reason or None
             self._prompts.pop(prompt_id, None)
             if self.approve_grace > 0:
                 import time as _time
 
-                self._recent_approvals[prompt.action] = _time.time()
+                self._recent_approvals[(prompt.action, _action_digest(prompt.args))] = _time.time()
         return {
             "success": True,
             "prompt_id": prompt_id,
@@ -179,19 +185,17 @@ class RemoteApprovalGate:
             self._history.append(prompt)
         if self.approve_grace > 0:
             cutoff = now - self.approve_grace
-            self._recent_approvals = {action: ts for action, ts in self._recent_approvals.items() if ts >= cutoff}
+            self._recent_approvals = {key: ts for key, ts in self._recent_approvals.items() if ts >= cutoff}
 
-    def _within_grace(self, action: str) -> bool:
+    def _consume_approval(self, action: str, args: dict[str, Any] | None) -> bool:
+        key = (action, _action_digest(args))
         with self._lock:
             import time as _time
 
-            ts = self._recent_approvals.get(action)
+            ts = self._recent_approvals.pop(key, None)
             if ts is None:
                 return False
-            if self.approve_grace > 0 and (_time.time() - ts) <= self.approve_grace:
-                return True
-            self._recent_approvals.pop(action, None)
-            return False
+            return self.approve_grace > 0 and (_time.time() - ts) <= self.approve_grace
 
     # -- inspection -----------------------------------------------------
     def pending(self) -> list[dict[str, Any]]:
@@ -212,6 +216,11 @@ class RemoteApprovalGate:
                 "pending_count": len(self._prompts),
                 "pending": [p.to_dict() for p in self._prompts.values()],
             }
+
+
+def _action_digest(args: dict[str, Any] | None) -> str:
+    payload = json.dumps(args or {}, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:24]
 
 
 def _describe(action: str, args: dict[str, Any] | None = None) -> str:

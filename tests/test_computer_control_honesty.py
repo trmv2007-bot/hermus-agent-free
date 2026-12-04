@@ -91,7 +91,7 @@ def test_computer_action_missing_args_is_an_error():
     from core.tool_registry import tool_registry
 
     tool_registry.load(force=True)
-    r = tool_registry.execute("computer_action", {"action": "click"})
+    r = tool_registry.execute("computer_action", {"action": "click", "allow_dry_run": True})
     assert r.get("ok") is False
     assert r.get("error") == "missing_args"
 

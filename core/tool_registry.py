@@ -11,11 +11,14 @@ from __future__ import annotations
 import importlib
 import inspect
 import json
-import traceback
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
+
+from .log import get_logger
+
+_LOG = get_logger(__name__)
 
 # Modules that expose TOOLS (list of OpenAI-style defs) and/or TOOL_MAP (name -> callable)
 # Also supports TOOL_DEFINITION (single) which gets wrapped.
@@ -119,8 +122,9 @@ def _wrap_callable(fn: Callable) -> Callable:
             return {"result": result}
         except TypeError as e:
             return {"error": f"Bad arguments for tool: {e}", "args": kwargs}
-        except Exception as e:
-            return {"error": str(e), "traceback": traceback.format_exc()[-800:]}
+        except Exception as e:  # noqa: BLE001 - the tool contract is a result, never a raise
+            _LOG.exception("tool %s failed", getattr(fn, "__name__", "tool"))
+            return {"error": str(e)[:300]}
 
     runner.__name__ = getattr(fn, "__name__", "tool")
     return runner
@@ -850,6 +854,22 @@ class ToolRegistry:
                     "hint": f"Enable with: hermus perms set {name} allow",
                 }
             if d == Decision.ASK:
+                if decision.get("risk") == "gui" and args.get("allow_dry_run"):
+                    # Nothing reaches the desktop in explicit dry-run mode; it is
+                    # the offline audit path, and it is still audited here.
+                    return None
+                if decision.get("risk") == "gui":
+                    # A desktop action is different from a shell or a write: it
+                    # lands in whatever window is focused, on the person's live
+                    # screen, and nothing downstream can prove where it went.
+                    # It waits for the person even when HERMUS_ASK_POLICY=allow.
+                    return {
+                        "ok": False,
+                        "error": f"Permission requires confirmation (ASK) for GUI tool '{name}'",
+                        "permission": decision,
+                        "approval_required": True,
+                        "hint": "Approve the pending request; it will run the exact action that was shown.",
+                    }
                 if getattr(config, "ask_policy", "allow") == "allow":
                     # audited but allowed (backward-compatible default)
                     return None
