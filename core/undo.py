@@ -113,10 +113,13 @@ DASHBOARD_TOOLS = frozenset(
 FILE_STATE_TOOLS = DASHBOARD_TOOLS
 
 MISSION_TOOLS = frozenset({"mission_resume"})
+# One finding is one line appended to a run's findings file, so the inverse is the
+# file's prior bytes — the same shape as the control-room layout file.
+PENTEST_TOOLS = frozenset({"pentest_add_finding"})
 # A recording is one file the product owns, at a path the recording policy
 # resolves (and confines) before the write — the same shape as the layout file.
 RECORDING_TOOLS = frozenset({"screen_record_save"})
-FILE_STATE_TOOLS = DASHBOARD_TOOLS | MISSION_TOOLS | RECORDING_TOOLS
+FILE_STATE_TOOLS = DASHBOARD_TOOLS | MISSION_TOOLS | RECORDING_TOOLS | PENTEST_TOOLS
 
 # Tools whose whole effect is new files under one directory the product owns,
 # named by the call itself (a minted id, a uuid). The journal snapshots the
@@ -125,6 +128,7 @@ FILE_STATE_TOOLS = DASHBOARD_TOOLS | MISSION_TOOLS | RECORDING_TOOLS
 # digest-checked, because a file edited since is not ours to delete.
 DIR_SNAPSHOT_TOOLS: dict[str, str] = {
     "mission_start": "missions",
+    "pentest_create_run": "pentest_runs",
     "speech_synthesize": "speech",
     "speech_clone_prompt_create": "speech_prompts",
     "avatar_synthesize_audio": "avatar_audio",
@@ -1718,6 +1722,13 @@ def file_state_target(tool: str, args: dict[str, Any] | None = None) -> Path | N
             return Path(recording_policy.output_path(raw))
         except Exception:  # noqa: BLE001 - an invalid or out-of-root path cannot be watched
             return None
+    if tool == "pentest_add_finding":
+        run_name = str((args or {}).get("run_name") or "").strip()
+        if not run_name or "/" in run_name or "\\" in run_name:
+            return None
+        from pentest.reporting import report_manager
+
+        return Path(report_manager.runs_dir) / run_name / "findings.jsonl"
     if tool == "mission_resume":
         mission_id = str((args or {}).get("mission_id") or "").strip()
         if not mission_id:
@@ -1772,6 +1783,11 @@ def dir_snapshot_root(kind: str) -> Path | None:
             from .speech import speech_engine
 
             return Path(speech_engine.prompt_root())
+        if kind == "pentest_runs":
+            from pentest.reporting import report_manager
+
+            return Path(report_manager.runs_dir)
+
         if kind == "avatar_audio":
             from .avatar import get_avatar_service
 
@@ -1790,17 +1806,36 @@ def snapshot_dir(root: Path) -> dict[str, Any] | None:
     """
     root = Path(root)
     if not root.exists() or not root.is_dir():
-        return {"root": str(root), "files": {}, "missing": True}
+        return {"root": str(root), "files": [], "dirs": [], "missing": True}
     files: list[str] = []
+    dirs: list[str] = []
     try:
         for path in root.rglob("*"):
             if path.is_file():
                 files.append(str(path))
-                if len(files) > DIR_SNAPSHOT_LIMIT:
-                    return None
+            elif path.is_dir():
+                dirs.append(str(path))
+            if len(files) > DIR_SNAPSHOT_LIMIT:
+                return None
     except OSError:
         return None
-    return {"root": str(root), "files": sorted(files), "missing": False}
+    return {"root": str(root), "files": sorted(files), "dirs": sorted(dirs), "missing": False}
+
+
+def new_dirs_since(snapshot: dict[str, Any]) -> list[Path]:
+    """Directories under the snapshot root that were not there when it was taken."""
+    root = Path(str(snapshot.get("root") or ""))
+    known = set(snapshot.get("dirs") or [])
+    if not root.is_dir():
+        return []
+    out: list[Path] = []
+    try:
+        for path in sorted(root.rglob("*")):
+            if path.is_dir() and str(path) not in known:
+                out.append(path)
+    except OSError:
+        return []
+    return out
 
 
 def _rollback_manager() -> Any:
@@ -2537,6 +2572,14 @@ def finish_tool(journal: UndoJournal, entry: UndoEntry | None, result: Any) -> U
                     "expected_after": [digest],
                 }
             )
+        # Directories come first in the list because the undo runs the steps in
+        # reverse: the files have to leave before their directory can.
+        created_dirs = new_dirs_since(snapshot)
+        dir_steps = [
+            {"op": "remove_dir", "path": str(path), "verify": str(path)}
+            for path in sorted(created_dirs, key=lambda p: len(p.parts))
+        ]
+        steps = [*dir_steps, *steps]
         entry.targets = list(dict.fromkeys([*entry.targets, *[step["path"] for step in steps]]))
         return journal.finalize(entry, ok=ok, note=note, steps=steps, effect=bool(steps))
     if entry.kind == "shell":

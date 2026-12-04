@@ -316,9 +316,16 @@ INVENTORY: dict[str, InventoryEntry] = {
         "it still holds the bytes the call left",
     ),
     # -- security scanners that keep state -----------------------------------
-    "pentest_add_finding": _ann("a pentest run's findings", "appends a finding; findings are additive"),
-    "pentest_create_run": _ann("a pentest run", "creates a run record; the entry names it"),
-    "pentest_generate_patch": _ann("a patch file", "writes a patch into the run directory; the new file is named in the entry"),
+    "pentest_add_finding": _rev(
+        "one line in a run's findings file",
+        "the findings file is read before the call and its prior bytes are restored on undo, so a finding added by "
+        "mistake is removed and a later one is kept",
+    ),
+    "pentest_create_run": _rev(
+        "one pentest run directory and its metadata",
+        "the runs directory is listed before the call; the undo removes the files this call created and then the "
+        "directories they left, deepest first",
+    ),
     # -- updates -------------------------------------------------------------
     "install_package": _ref(
         "the Python environment the product runs in",
@@ -416,6 +423,7 @@ COMPUTER_ACTIONS: dict[str, InventoryEntry] = {
 
 # Tools whose name matched the mutation detector but which change nothing.
 NOT_STATE_CHANGING: dict[str, str] = {
+    "pentest_generate_patch": "builds a remediation patch and returns it as text; it writes no file",
     "transcribe_voice_memo": "transcribes a voice memo to text; it calls the same engine with remember off, so it writes nothing",
     "check_update": "reports the available version and installs nothing",
     "rollback_diff": "compares two checkpoints and writes nothing",
