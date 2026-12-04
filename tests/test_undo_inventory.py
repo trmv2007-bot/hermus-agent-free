@@ -165,3 +165,72 @@ def test_the_listing_reports_an_unfinished_entry_for_recovery(tmp_path, monkeypa
 
     assert listing["unfinished"] == 1
     assert listing["undoable"] == 0
+
+
+# ---------------------------------------------------------------------------
+# The fourth decision: refused until the person accepts it by name
+# ---------------------------------------------------------------------------
+
+EXPECTED_ACKNOWLEDGED = {
+    "computer_action:click",
+    "computer_action:close_application",
+    "computer_action:double_click",
+    "computer_action:hotkey",
+    "computer_action:press_key",
+    "computer_action:right_click",
+    "computer_action:scroll",
+    "computer_action:type",
+}
+
+
+def test_the_acknowledged_rows_are_exactly_the_irreducible_input_class():
+    """Adding or removing one of these must be a deliberate edit to this test."""
+    from core.undo_inventory import acknowledged_names
+
+    assert set(acknowledged_names()) == EXPECTED_ACKNOWLEDGED
+
+
+def test_every_desktop_action_the_controller_can_perform_has_a_decision():
+    """A new desktop action with no row is refused, and this fails first."""
+    from core.computer.controller import KNOWN_ACTIONS
+    from core.undo_inventory import COMPUTER_ACTIONS
+
+    mapped = {"type_text": "type"}
+    for action in sorted(KNOWN_ACTIONS):
+        name = mapped.get(action, action)
+        assert name in COMPUTER_ACTIONS, f"desktop action {action} has no inventory row"
+
+
+def test_an_acknowledged_row_never_claims_an_inverse():
+    from core.undo_inventory import ACKNOWLEDGED, COMPUTER_ACTIONS, INVENTORY, REVERSIBLE
+
+    rows = {name: entry for name, entry in INVENTORY.items()}
+    rows.update({f"computer_action:{action}": entry for action, entry in COMPUTER_ACTIONS.items()})
+    for name, entry in rows.items():
+        if entry.guarantee == ACKNOWLEDGED:
+            assert entry.guarantee != REVERSIBLE
+            assert entry.how
+
+
+def test_the_remainder_is_counted_and_every_row_in_it_has_a_reason():
+    from core.undo_inventory import counts, remainder
+
+    tally = counts()
+    gap = remainder()
+    assert tally["announced"] == len(gap)
+    for row in gap:
+        assert row["how"], f"{row['name']} is announced with no explanation"
+        assert row["effect"], f"{row['name']} is announced with no effect"
+
+
+def test_the_api_reports_the_classification_and_the_gap():
+    from gateway.routes_undo import undo_inventory
+
+    payload = asyncio.run(undo_inventory())
+    counts = payload["counts"]
+    assert (
+        counts["reversible"] + counts["acknowledged"] + counts["refused"] + counts["announced"] + counts["read-only"]
+        == (payload["count"])
+    )
+    assert payload["remainder"], "the gap list must not be presented as empty when it is not"
+    assert len(payload["remainder"]) == counts["announced"]

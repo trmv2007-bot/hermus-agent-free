@@ -7,15 +7,24 @@ mutating tool therefore fails the suite until whoever wrote it says, in this
 table, whether the change is reversible (and how), announced before it happens,
 or refused.
 
-Three decisions, the same three the tool path can honour:
+Four decisions, the same four the tool path can honour:
 
 ``reversible``
     The inverse is journaled before the action runs (``core.undo``), so undoing
-    it restores the prior bytes or the prior value exactly.
+    it restores the prior bytes or the prior value exactly, and a test proves
+    the inverse works.
+``acknowledged``
+    There is no inverse — a keystroke in a foreign application cannot be
+    replayed backwards. The product refuses it by default; it runs only when the
+    person gives a distinct, named acknowledgement for that exact call
+    (:mod:`core.acknowledgement`), and the acknowledgement is recorded in the
+    journal so an audit shows who accepted what.
 ``announced``
-    There is no inverse — a pointer moved, a remote object was created, a
-    memory was written — and the row says so *before* the action, which is what
-    :mod:`core.dry_run` shows the person.
+    The remainder: the action has no inverse and no acknowledgement gate yet.
+    The row says so *before* the action, which is what :mod:`core.dry_run` shows
+    the person. Every row in this state is listed, with its reason, in the
+    reversibility report — announcing is not recovery, and the inventory does
+    not pretend otherwise.
 ``refused``
     The permission gate never lets it run from the agent path.
 
@@ -31,8 +40,10 @@ from dataclasses import dataclass
 from typing import Any
 
 REVERSIBLE = "reversible"
+ACKNOWLEDGED = "acknowledged"
 ANNOUNCED = "announced"
 REFUSED = "refused"
+READ_ONLY = "read-only"
 
 
 @dataclass(frozen=True)
@@ -49,6 +60,10 @@ def _rev(effect: str, how: str) -> InventoryEntry:
     return InventoryEntry(effect=effect, guarantee=REVERSIBLE, how=how)
 
 
+def _ack(effect: str, how: str) -> InventoryEntry:
+    return InventoryEntry(effect=effect, guarantee=ACKNOWLEDGED, how=how)
+
+
 def _ann(effect: str, how: str) -> InventoryEntry:
     return InventoryEntry(effect=effect, guarantee=ANNOUNCED, how=how)
 
@@ -58,6 +73,11 @@ def _ref(effect: str, how: str) -> InventoryEntry:
 
 
 _BYTES = "the prior bytes are in the journal's blob store and restored byte-for-byte"
+_LAYOUT = (
+    f"{_BYTES}: the layout file is journaled before the change and restored on undo, which refuses if the file has "
+    "been edited since so a newer change is never clobbered"
+)
+
 
 INVENTORY: dict[str, InventoryEntry] = {
     # -- files: exact prior bytes ------------------------------------------
@@ -128,11 +148,14 @@ INVENTORY: dict[str, InventoryEntry] = {
     "stop_self_improvement_background_checker": _ann("a background thread", "stops a watcher it started"),
     "run_self_improvement_reflection": _ann("the improvement proposal store", "writes a proposal; proposals are additive"),
     # -- control room layout -------------------------------------------------
-    "dashboard_add_panel": _ann("the control room layout", "adds a panel; the layout is not journaled"),
-    "dashboard_move_panel": _ann("the control room layout", "moves a panel; the layout is not journaled"),
-    "dashboard_remove_panel": _ann("the control room layout", "removes a panel; the layout is not journaled"),
-    "dashboard_update_panel": _ann("the control room layout", "edits a panel; the layout is not journaled"),
-    "dashboard_update_tab": _ann("the control room layout", "edits a tab; the layout is not journaled"),
+    # The layout is one JSON file the product owns, so the prior bytes are
+    # journaled before the change and restored on undo — the same mechanism as a
+    # file write, with the same proof that nothing else has edited the file since.
+    "dashboard_add_panel": _rev("the control room layout", _LAYOUT),
+    "dashboard_move_panel": _rev("the control room layout", _LAYOUT),
+    "dashboard_remove_panel": _rev("the control room layout", _LAYOUT),
+    "dashboard_update_panel": _rev("the control room layout", _LAYOUT),
+    "dashboard_update_tab": _rev("the control room layout", _LAYOUT),
     # -- integrations and credentials ---------------------------------------
     "add_api_key": _ann("the local key store", "stores a key; the entry names the provider so it can be removed by hand"),
     "mcp_add_server": _ann("MCP server configuration", "registers a server; the entry names it so it can be removed"),
@@ -145,10 +168,11 @@ INVENTORY: dict[str, InventoryEntry] = {
     "linear_create_issue": _ann("an issue in Linear", "creates a remote issue; it can be deleted in Linear, not by undo"),
     "slack_notify": _ann("a Slack message", "posts to a channel; the entry names the channel and time so it can be withdrawn"),
     # -- device and application control -------------------------------------
-    "computer_action": _ann(
-        "the pointer, the keyboard and whatever they act on",
-        "journaled as not reversible before the pointer moves, because an action cannot be replayed backwards",
-    ),
+    # A desktop action is not one decision: the same entry point moves the
+    # pointer, brings a window forward, launches an app, or types into whatever
+    # is focused. The per-action rows live in COMPUTER_ACTIONS below; this row is
+    # the decision for a call that names no action at all, and it refuses.
+    "computer_action": _ref("an unnamed desktop action", "a desktop action without a named action is refused before it runs"),
     "screen_action_before": _ref(
         "a click or keystroke on the host", "the permission gate denies GUI control from the agent path"
     ),
@@ -191,6 +215,74 @@ INVENTORY: dict[str, InventoryEntry] = {
     "shell_exploit": _ann("a sandboxed exploit run", "runs in the sandbox and is not journaled"),
     "custom_exploit_runtime": _ann("an exploit runtime", "runs generated code in the sandbox and is not journaled"),
     "public_api_refresh": _ann("the public-API catalog", "refreshes a cached catalog; the prior catalog is not kept"),
+}
+
+# One desktop tool, many decisions: the entry point carries the action, so the
+# decision belongs to the action. A pointer move, a window focus and a launch
+# each have a real inverse and are journaled; anything that lands input in
+# another application's window has none, so it refuses until the person accepts
+# that this one cannot be undone.
+COMPUTER_ACTIONS: dict[str, InventoryEntry] = {
+    "move_mouse": _rev(
+        "the pointer position",
+        "the pointer position before the move is journaled and restored on undo, unless the pointer has been moved "
+        "since (then it is left alone and reported, rather than yanking the pointer away from the person)",
+    ),
+    "focus_window": _rev(
+        "which window is in front",
+        "the foreground window before the focus is journaled and brought back on undo; the undo refuses when the "
+        "prior window has closed",
+    ),
+    "open_application": _rev(
+        "a running application",
+        "the launch is journaled and undone by closing the application, which refuses when a window of that name was "
+        "already open before the launch (closing it would close work the action did not start)",
+    ),
+    "close_application": _ack(
+        "an application and any unsaved work in it",
+        "closing an application can discard work that was never written to disk; the product refuses it until the "
+        "person accepts, by name, that this close cannot be undone",
+    ),
+    "click": _ack(
+        "whatever the click lands on in a foreign application",
+        "a click cannot be replayed backwards; the product refuses it until the person accepts, by name, that this "
+        "one cannot be undone",
+    ),
+    "double_click": _ack(
+        "whatever the click lands on in a foreign application",
+        "a click cannot be replayed backwards; the product refuses it until the person accepts, by name, that this "
+        "one cannot be undone",
+    ),
+    "right_click": _ack(
+        "whatever the click lands on in a foreign application",
+        "a click cannot be replayed backwards; the product refuses it until the person accepts, by name, that this "
+        "one cannot be undone",
+    ),
+    "scroll": _ack(
+        "what the application shows and any control the wheel passes over",
+        "a wheel event inside a foreign application cannot be replayed backwards; the product refuses it until the "
+        "person accepts, by name, that this one cannot be undone",
+    ),
+    "type": _ack(
+        "the text field of whatever window has focus",
+        "keystrokes in a foreign application cannot be replayed backwards; the product refuses them until the person "
+        "accepts, by name, that this one cannot be undone",
+    ),
+    "press_key": _ack(
+        "whatever the key does in the focused application",
+        "a keystroke in a foreign application cannot be replayed backwards; the product refuses it until the person "
+        "accepts, by name, that this one cannot be undone",
+    ),
+    "hotkey": _ack(
+        "whatever the key combination does in the focused application",
+        "a key combination in a foreign application cannot be replayed backwards; the product refuses it until the "
+        "person accepts, by name, that this one cannot be undone",
+    ),
+    "find_on_screen": InventoryEntry(
+        effect="none",
+        guarantee=READ_ONLY,
+        how="reads a screen frame and reports a location; it sends no input and writes nothing",
+    ),
 }
 
 # Tools whose name matched the mutation detector but which change nothing.
@@ -247,6 +339,21 @@ def lookup(tool: str) -> InventoryEntry | None:
     return INVENTORY.get(tool)
 
 
+def decision_for(tool: str, args: dict[str, Any] | None = None) -> InventoryEntry | None:
+    """The decision for one call: a desktop action is decided by its action.
+
+    ``computer_action`` is a single tool whose behaviour is named in its
+    arguments, so a name-only lookup cannot answer for it. Everything else is one
+    tool, one decision.
+    """
+    if tool == "computer_action":
+        action = str((args or {}).get("action") or "").strip()
+        if action and action in COMPUTER_ACTIONS:
+            return COMPUTER_ACTIONS[action]
+        return INVENTORY.get("computer_action")
+    return INVENTORY.get(tool)
+
+
 def looks_mutating(name: str, risk: str | None = None) -> bool:
     """Whether a tool name (or its declared risk) says it may change state."""
     if risk and risk in STATE_CHANGING_RISKS:
@@ -260,10 +367,10 @@ def classify_candidate(name: str, risk: str | None = None) -> dict[str, Any] | N
     if entry is not None:
         return {"name": name, **entry.to_dict()}
     if name in NOT_STATE_CHANGING:
-        return {"name": name, "effect": "none", "guarantee": "read-only", "how": NOT_STATE_CHANGING[name]}
+        return {"name": name, "effect": "none", "guarantee": READ_ONLY, "how": NOT_STATE_CHANGING[name]}
     if looks_mutating(name, risk):
         return None
-    return {"name": name, "effect": "none", "guarantee": "read-only", "how": "not a state-changing tool"}
+    return {"name": name, "effect": "none", "guarantee": READ_ONLY, "how": "not a state-changing tool"}
 
 
 def unclassified(tools: Iterable[str], risk_of=None) -> list[str]:
@@ -284,26 +391,62 @@ def unclassified(tools: Iterable[str], risk_of=None) -> list[str]:
 
 
 def rows() -> list[dict[str, str]]:
-    """The inventory as the product shows it: one row per tool."""
+    """The inventory as the product shows it: one row per decision.
+
+    A desktop action is listed per action, because that is where the decision
+    lives; the bare ``computer_action`` row stays for a call that names none.
+    """
     out = [{"name": name, **entry.to_dict()} for name, entry in sorted(INVENTORY.items())]
+    out.extend({"name": f"computer_action:{action}", **entry.to_dict()} for action, entry in sorted(COMPUTER_ACTIONS.items()))
     out.extend(
-        {"name": name, "effect": "none", "guarantee": "read-only", "how": how} for name, how in sorted(NOT_STATE_CHANGING.items())
+        {"name": name, "effect": "none", "guarantee": READ_ONLY, "how": how} for name, how in sorted(NOT_STATE_CHANGING.items())
     )
     return out
 
 
+def counts() -> dict[str, int]:
+    """How many of each decision the inventory holds, over every row it shows."""
+    tally: dict[str, int] = {}
+    for row in rows():
+        tally[row["guarantee"]] = tally.get(row["guarantee"], 0) + 1
+    return tally
+
+
+def remainder() -> list[dict[str, str]]:
+    """The rows that are still only announced: no inverse, no acceptance gate.
+
+    This is the honest gap list. It is not empty, and the product says so instead
+    of describing an announcement as if it were recovery.
+    """
+    return [row for row in rows() if row["guarantee"] == ANNOUNCED]
+
+
+def acknowledged_names() -> list[str]:
+    """Every decision the product refuses until the person accepts it by name."""
+    names = [f"computer_action:{action}" for action, entry in COMPUTER_ACTIONS.items() if entry.guarantee == ACKNOWLEDGED]
+    names.extend(name for name, entry in INVENTORY.items() if entry.guarantee == ACKNOWLEDGED)
+    return sorted(names)
+
+
 __all__ = [
+    "ACKNOWLEDGED",
     "ANNOUNCED",
+    "COMPUTER_ACTIONS",
     "INVENTORY",
     "InventoryEntry",
     "MUTATION_TOKENS",
     "NOT_STATE_CHANGING",
+    "READ_ONLY",
     "REFUSED",
     "REVERSIBLE",
     "STATE_CHANGING_RISKS",
+    "acknowledged_names",
     "classify_candidate",
+    "counts",
+    "decision_for",
     "looks_mutating",
     "lookup",
+    "remainder",
     "rows",
     "unclassified",
 ]

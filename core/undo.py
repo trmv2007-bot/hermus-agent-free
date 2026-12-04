@@ -97,7 +97,24 @@ FILE_DELETE_TOOLS = frozenset({"delete_file", "file_delete", "remove_file"})
 FILE_MOVE_TOOLS = frozenset({"move_file", "file_move", "rename_file"})
 SHELL_TOOLS = frozenset({"shell_execute", "shell", "run_backend"})
 
-MUTATING_TOOLS = FILE_WRITE_TOOLS | FILE_APPEND_TOOLS | FILE_EDIT_TOOLS | FILE_DELETE_TOOLS | FILE_MOVE_TOOLS | SHELL_TOOLS
+# Tools whose whole effect is one record file the product owns. The file's prior
+# bytes are journaled before the change and written back on undo, with the same
+# proof as a file write: an undo refuses when something else has edited the file
+# since, so a newer change is never clobbered.
+DASHBOARD_TOOLS = frozenset(
+    {
+        "dashboard_add_panel",
+        "dashboard_update_panel",
+        "dashboard_move_panel",
+        "dashboard_remove_panel",
+        "dashboard_update_tab",
+    }
+)
+FILE_STATE_TOOLS = DASHBOARD_TOOLS
+
+MUTATING_TOOLS = (
+    FILE_WRITE_TOOLS | FILE_APPEND_TOOLS | FILE_EDIT_TOOLS | FILE_DELETE_TOOLS | FILE_MOVE_TOOLS | SHELL_TOOLS | FILE_STATE_TOOLS
+)
 
 _PATH_KEYS = ("path", "file", "filename", "target")
 _DEST_KEYS = ("destination", "dst", "dest", "to", "new_path")
@@ -558,6 +575,7 @@ class UndoJournal:
                     "success": bool(result.get("success")),
                     "error": result.get("error", ""),
                     "unrestored": result.get("unrestored", []),
+                    "preserved": result.get("preserved", []),
                 }
             )
         return {
@@ -726,9 +744,15 @@ class UndoJournal:
             if step.get("done"):
                 results.append({"op": str(step.get("op") or ""), "path": _step_path(step), "ok": True, "already_undone": True})
                 continue
+            # A whole-record file the product owns has no "expected" bytes when
+            # its process died before sealing, so its live bytes cannot be proven
+            # to be the action's. Restoring the pre-state is still the right
+            # recovery *because nothing is lost*: whatever is there is saved to a
+            # new entry first, so a later write by the application is kept and
+            # reported rather than overwritten.
             outcome = self._apply_step(
                 step,
-                force=force,
+                force=force or (unsealed and entry.kind == "file_state"),
                 unsealed=unsealed,
                 since=entry.created_at,
                 preserve=lambda s, p: self._preserve_current(entry, s, p),
@@ -789,6 +813,9 @@ class UndoJournal:
             "remove_dir": self._step_remove_dir,
             "move": self._step_move,
             "set_setting": self._step_set_setting,
+            "restore_pointer": self._step_restore_pointer,
+            "restore_focus": self._step_restore_focus,
+            "close_app": self._step_close_app,
         }.get(op)
         if handler is None:
             return {"op": op, "ok": False, "error": f"unknown undo step '{op}'"}
@@ -1042,6 +1069,117 @@ class UndoJournal:
         os.replace(source, dest)
         return {"op": "move", "src": str(source), "dst": str(dest), "ok": True}
 
+    # -- desktop inverses ---------------------------------------------------
+    def _step_restore_pointer(self, step: dict[str, Any], **_: Any) -> dict[str, Any]:
+        """Put the pointer back where it was, unless the person has moved it since.
+
+        A pointer that has been moved by someone else stays where it is: taking it
+        back would yank the cursor out from under their hand, which is worse than
+        leaving a cosmetic difference. The report says which happened.
+        """
+        mouse, _windows = desktop_backends()
+        try:
+            live = mouse.position()
+        except Exception as exc:  # noqa: BLE001 - an unreadable pointer is a refusal
+            return {"op": "restore_pointer", "ok": False, "error": f"could not read the pointer position: {exc}"}
+        if not live.get("ok"):
+            return {"op": "restore_pointer", "ok": False, "error": str(live.get("error") or "pointer position unavailable")}
+        target_x = float(step.get("x") or 0.0)
+        target_y = float(step.get("y") or 0.0)
+        after_x = step.get("after_x")
+        after_y = step.get("after_y")
+        live_x = float(live.get("x") or 0.0)
+        live_y = float(live.get("y") or 0.0)
+        if after_x is not None and after_y is not None:
+            moved_since = abs(live_x - float(after_x)) > 4.0 or abs(live_y - float(after_y)) > 4.0
+            if moved_since:
+                return {
+                    "op": "restore_pointer",
+                    "ok": True,
+                    "skipped": True,
+                    "note": "the pointer has been moved since the action, so it was left where it is",
+                    "x": live_x,
+                    "y": live_y,
+                }
+        try:
+            moved = mouse.move(target_x, target_y)
+        except Exception as exc:  # noqa: BLE001
+            return {"op": "restore_pointer", "ok": False, "error": f"could not move the pointer back: {exc}"}
+        if isinstance(moved, dict) and moved.get("ok") is False:
+            return {"op": "restore_pointer", "ok": False, "error": str(moved.get("error") or "pointer move refused")}
+        return {"op": "restore_pointer", "ok": True, "x": target_x, "y": target_y}
+
+    def _step_restore_focus(self, step: dict[str, Any], **_: Any) -> dict[str, Any]:
+        """Bring back the window that was in front before the action focused another."""
+        _mouse, windows = desktop_backends()
+
+        title = str(step.get("title") or "").strip()
+        if not title:
+            return {
+                "op": "restore_focus",
+                "ok": False,
+                "error": "the foreground window could not be read before the action, so it cannot be restored",
+            }
+        try:
+            result = windows.focus_window(title)
+        except Exception as exc:  # noqa: BLE001
+            return {"op": "restore_focus", "ok": False, "error": f"could not refocus '{title}': {exc}"}
+        if not result.get("ok"):
+            return {
+                "op": "restore_focus",
+                "ok": False,
+                "error": str(result.get("error") or f"'{title}' could not be focused again (it may have closed)"),
+            }
+        try:
+            live = windows.foreground()
+        except Exception:  # noqa: BLE001
+            live = {}
+        if live.get("ok") and title.lower() not in str(live.get("title") or "").lower():
+            return {
+                "op": "restore_focus",
+                "ok": False,
+                "error": f"refocused '{title}' but the foreground is '{live.get('title')}'",
+            }
+        return {"op": "restore_focus", "ok": True, "title": title}
+
+    def _step_close_app(self, step: dict[str, Any], **_: Any) -> dict[str, Any]:
+        """Close the application this action launched, and only that one."""
+        _mouse, windows = desktop_backends()
+
+        name = str(step.get("name") or "").strip()
+        preexisting = step.get("preexisting")
+        if not name:
+            return {"op": "close_app", "ok": False, "error": "the launched application was not named"}
+        if preexisting is None:
+            return {
+                "op": "close_app",
+                "ok": False,
+                "error": (
+                    "whether an application of that name was already open could not be read before the launch, so "
+                    "closing it now might close work this action did not start"
+                ),
+            }
+        if preexisting:
+            return {
+                "op": "close_app",
+                "ok": False,
+                "error": (
+                    f"'{name}' was already running before this launch; closing it would close work this action did "
+                    "not start, so it was left open"
+                ),
+            }
+        try:
+            result = windows.close_application(name)
+        except Exception as exc:  # noqa: BLE001
+            return {"op": "close_app", "ok": False, "error": f"could not close '{name}': {exc}"}
+        if not result.get("ok"):
+            return {
+                "op": "close_app",
+                "ok": False,
+                "error": str(result.get("error") or f"'{name}' could not be closed (it may already have exited)"),
+            }
+        return {"op": "close_app", "ok": True, "name": name}
+
     def _step_set_setting(
         self,
         step: dict[str, Any],
@@ -1062,7 +1200,12 @@ class UndoJournal:
         expected = step.get("expected")
         live = _nested_value(data, keys)
         expected_value = (expected or {}).get("value") if isinstance(expected, dict) else None
-        if expected and live != expected_value and not force:
+        # An entry that never got sealed carries the *prior* value in
+        # ``expected``: the action died before it could record what it left. So
+        # the comparison says nothing about who changed the key since, and the
+        # inverse — put the prior value back — is the recovery either way.
+        never_sealed = unsealed and expected_value == step.get("value")
+        if expected and live != expected_value and not force and not never_sealed:
             return {
                 "op": "set_setting",
                 "path": str(path),
@@ -1193,6 +1336,45 @@ def capture_path(journal: UndoJournal, path: Path | str) -> dict[str, Any]:
     except OSError as exc:
         return {"existed": True, "dir": False, "unreadable": str(exc)}
     return {"existed": True, "dir": False, "blob": journal.put_blob(data), "size": size, "mode": mode}
+
+
+def file_state_target(tool: str) -> Path | None:
+    """The one record file ``tool`` rewrites, or ``None`` when it is not known.
+
+    Resolved at call time, never at import: a run pointed at a scratch home must
+    journal that home's file, and a test must never reach the real one.
+    """
+    if tool in DASHBOARD_TOOLS:
+        from .dashboard_state import dashboard_state
+
+        return Path(dashboard_state.path)
+    return None
+
+
+def file_state_step(journal: UndoJournal, path: Path | str) -> dict[str, Any] | None:
+    """The inverse step for one record file: restore it, or remove it if new."""
+    p = Path(path)
+    before = capture_path(journal, p)
+    if before.get("too_large") or before.get("unreadable"):
+        return None
+    if before.get("dir"):
+        return None
+    if not before.get("existed"):
+        return {
+            "op": "remove_file",
+            "path": str(p),
+            "verify": str(p),
+            "expected_after": [],
+            "expected_blobs": [],
+        }
+    return {
+        "op": "restore_file",
+        "path": str(p),
+        "blob": before["blob"],
+        "mode": before.get("mode"),
+        "verify": str(p),
+        "expected_after": [],
+    }
 
 
 def expected_after_bytes(tool: str, args: dict[str, Any], before: bytes | None) -> list[bytes]:
@@ -1503,10 +1685,15 @@ def describe_tool(tool: str, args: dict[str, Any]) -> str:
     if tool in SHELL_TOOLS:
         command = str(args.get("command") or "")[:120]
         return f"run shell command: {command}"
+    if tool in FILE_STATE_TOOLS:
+        target = file_state_target(tool)
+        return f"{tool} rewrites {target or 'a record file'}"
     return tool
 
 
 def _kind_of(tool: str) -> str:
+    if tool in FILE_STATE_TOOLS:
+        return "file_state"
     if tool in FILE_WRITE_TOOLS:
         return "file_write"
     if tool in FILE_APPEND_TOOLS:
@@ -1567,6 +1754,29 @@ def begin_tool(journal: UndoJournal, tool: str, args: dict[str, Any], *, cwd: Pa
             meta=meta,
             deferred_steps=True,
         )
+
+    if tool in FILE_STATE_TOOLS:
+        target = file_state_target(tool)
+        if target is None:
+            return journal.begin(
+                tool=tool,
+                kind="file_state",
+                description=description,
+                targets=[],
+                reversible=False,
+                reason=f"{tool} writes a record file whose path could not be resolved, so its prior state is unknown",
+            )
+        step = file_state_step(journal, target)
+        if step is None:
+            return journal.begin(
+                tool=tool,
+                kind="file_state",
+                description=description,
+                targets=[str(target)],
+                reversible=False,
+                reason=f"{target} could not be captured before the change (missing, unreadable or above the journaling cap)",
+            )
+        return journal.begin(tool=tool, kind="file_state", description=description, targets=[str(target)], steps=[step])
 
     steps, targets, reasons = _file_steps(journal, tool, args)
     if reasons:
@@ -1740,18 +1950,82 @@ def finish_setting(journal: UndoJournal, entry: UndoEntry, value: Any, *, ok: bo
 # ---------------------------------------------------------------------------
 
 
-def begin_computer_action(journal: UndoJournal, action: str, args: dict[str, Any]) -> UndoEntry:
-    """Journal a pointer/keyboard action as not reversible, before it happens."""
+def computer_action_decision(action: str) -> str:
+    """The inventory decision for one desktop action, or ``refused`` when unnamed."""
+    from .undo_inventory import ACKNOWLEDGED, READ_ONLY, REFUSED, REVERSIBLE, decision_for
+
+    entry = decision_for("computer_action", {"action": action})
+    if entry is None:
+        return REFUSED
+    if entry.guarantee == REVERSIBLE:
+        return REVERSIBLE
+    if entry.guarantee == ACKNOWLEDGED:
+        return ACKNOWLEDGED
+    if entry.guarantee == READ_ONLY:
+        return READ_ONLY
+    return REFUSED
+
+
+def begin_computer_action(
+    journal: UndoJournal,
+    action: str,
+    args: dict[str, Any],
+    *,
+    steps: list[dict[str, Any]] | None = None,
+    reversible: bool = False,
+    reason: str = "",
+    acknowledgement: dict[str, Any] | None = None,
+) -> UndoEntry:
+    """Journal a desktop action before it runs.
+
+    A pointer move, a window focus and an application launch each carry a real
+    inverse (``steps``), journaled before the action so a crash cannot leave them
+    unrecoverable. A keystroke or a click has none: the entry is written as not
+    reversible, and it records the person's named acknowledgement when one was
+    given, so the audit shows who accepted an action that cannot be taken back.
+    """
     preview = ", ".join(f"{k}={v}" for k, v in args.items() if v is not None)[:200]
+    meta: dict[str, Any] = {"action": action, "args": dict(args)}
+    if acknowledgement:
+        meta["acknowledged"] = dict(acknowledgement)
     return journal.begin(
         tool="computer_action",
         kind="computer",
         description=f"computer action {action} ({preview})",
         targets=[],
-        reversible=False,
-        reason="pointer and keyboard actions cannot be replayed backwards",
-        meta={"action": action, "args": dict(args)},
+        steps=list(steps or []),
+        reversible=bool(reversible) and bool(steps),
+        reason=reason or "pointer and keyboard actions cannot be replayed backwards",
+        meta=meta,
+        deferred_steps=False,
     )
+
+
+# The undo path runs in whichever process asks to take an action back, and it
+# needs the same desktop backends the action used. Production reads the defaults;
+# a test injects its own so recovery can be proven without touching a real
+# pointer or window.
+_desktop_override: tuple[Any, Any] | None = None
+
+
+def desktop_backends() -> tuple[Any, Any]:
+    """(mouse, window manager) used to perform a desktop inverse."""
+    if _desktop_override is not None:
+        return _desktop_override
+    from .computer.mouse import default_mouse
+    from .computer.window_manager import default_window_manager
+
+    return default_mouse(), default_window_manager()
+
+
+def set_desktop_backends(mouse: Any = None, windows: Any = None) -> None:
+    """Point the desktop inverses at specific backends (tests, or a host app)."""
+    global _desktop_override
+    if mouse is None and windows is None:
+        _desktop_override = None
+        return
+    current_mouse, current_windows = desktop_backends()
+    _desktop_override = (mouse or current_mouse, windows or current_windows)
 
 
 _journal: UndoJournal | None = None
@@ -1778,7 +2052,9 @@ def reset_undo_journal() -> None:
 __all__ = [
     "ABORTED",
     "APPLIED",
+    "DASHBOARD_TOOLS",
     "FAILED",
+    "FILE_STATE_TOOLS",
     "MUTATING_TOOLS",
     "NOT_REVERSIBLE",
     "PARTIAL",
@@ -1791,12 +2067,16 @@ __all__ = [
     "UndoJournalUnavailableError",
     "begin_computer_action",
     "begin_tool",
+    "computer_action_decision",
     "build_shell_inverse",
     "capture_git_pre_state",
     "capture_path",
+    "desktop_backends",
     "expected_after_digests",
     "describe_tool",
     "file_sha256",
+    "file_state_step",
+    "file_state_target",
     "finish_setting",
     "finish_tool",
     "get_undo_journal",
@@ -1805,5 +2085,6 @@ __all__ = [
     "journaled_tool_call",
     "live_state",
     "reset_undo_journal",
+    "set_desktop_backends",
     "sha256_bytes",
 ]
