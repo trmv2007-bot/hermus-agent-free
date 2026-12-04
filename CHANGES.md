@@ -1852,3 +1852,74 @@ Tests: `tests/test_recall_filter.py` (the rule, the cascade, the snapshot),
 `attachMic`→tap wiring), `tests/test_async_core.py` (the window on the native
 call, the compatible endpoint kept for when no window is requested, and a
 `/v1`-only endpoint still answering a windowed prompt).
+
+## Every desktop action is recoverable, or refused until the person accepts it by name
+
+The reversibility gate was failing on a single sentence: *transparency is good, but it is not
+recovery.* The inventory was honest — 65 of its decisions said "announced, no inverse" — and an
+announcement never took anything back. This closes the part of the desktop surface where a real
+inverse exists, and turns the part that has none into a refusal the person has to overrule.
+
+### The classification, before and after
+
+Reproduced from `core/undo_inventory.py` before touching it: 89 inventory rows — 21 reversible,
+65 announced, 3 refused — plus 30 read-only-but-suspicious, 119 decisions in total. After:
+
+| Decision | Before | After | What it means |
+|---|---|---|---|
+| reversible | 21 | 29 | the inverse is journaled before the action and a test proves it restores |
+| acknowledged | 0 | 8 | no inverse; refused until the person accepts *this exact call* by name, and the acceptance is in the journal |
+| announced | 65 | 59 | still only a notice — counted and listed by `/api/v1/undo/inventory` as the gap |
+| refused | 3 | 4 | never runs from the agent path |
+| read-only | 30 | 31 | changes nothing |
+
+The table grew from 119 rows to 131 because `computer_action` stopped being one decision: a pointer
+move, a window focus and a launch are now separate rows from a click or a keystroke.
+
+### Recovery that is real
+
+- **The control-room layout is a file the product owns**, so its prior bytes are journaled before any
+  of the five `dashboard_*` tools change it — with the same proofs as a file write: an undo refuses
+  when the file has been edited since, so a newer change is never clobbered.
+- **The pointer position, the window in front, and the process a launch started** are read and
+  journaled *before* the action. Undo restores them, and refuses honestly: a pointer that has been
+  moved by someone else is left where it is rather than yanked out from under a hand; a launch is not
+  closed when an application of that name was already running, because that would close work the
+  action did not start; a window that has since closed is reported as unrestored.
+- **A crashed whole-record change is recovered losslessly.** `recover()` restores the pre-state and
+  keeps whatever the crash left behind in its own journal entry first, so an application's partial
+  write is preserved and reported rather than overwritten.
+
+### The refusal
+
+`computer_action` with `type`, `press_key`, `hotkey`, `click`, `double_click`, `right_click`, `scroll`
+or `close_application` cannot be replayed backwards, so it now **refuses before it changes anything**.
+It runs only after a distinct, named confirmation: `core/acknowledgement.py` stores a request whose
+phrase is the action itself (`TYPE CANNOT BE UNDONE`), bound to the digest of that one call, spent by
+the first use, expiring in five minutes, audited to `acknowledgements.audit.jsonl`, and copied into
+the journal entry (`meta.acknowledged`) with who accepted it and when. The ordinary approval does not
+answer this question and does not unlock it.
+
+- `GET /api/v1/acknowledgements`, `POST /api/v1/acknowledgements/{id}`, `POST /api/v1/acknowledgements/{id}/decline`.
+- `GET /api/v1/undo/inventory` now returns `counts` and the `remainder` rows, so the gap is a number
+  the product reports about itself rather than a paragraph in a report.
+
+### Tests
+
+- `tests/test_undo_crash_classes.py` — one test per action class, each starting a real process and
+  killing it: an application writing the same file the action was journaled over, a truncated layout,
+  a shell command whose own program dies, a settings change interrupted mid-write with a second
+  writer, and a target application that dies between the acceptance and the keystroke. Every one
+  asserts the journal says what changed, what did not, and what is unknown — never that a crashed
+  action succeeded.
+- `tests/test_undo_recovery_groups.py` — the inverse for every recovered group, plus the refusals
+  that keep an undo from claiming recovery it cannot perform.
+- `tests/test_acknowledgement.py` — refusal by default, the exact phrase, one call per acceptance, a
+  spent acceptance, decline, expiry, the journal record, and that a generic approval does not unlock.
+- `tests/test_undo_inventory.py` — the rot-stopper stays: a registered mutating tool with no row still
+  fails. Added: the acknowledged set is exactly the irreducible input class, every controller action
+  has a row, and the remainder is counted with a reason on every row.
+
+Not closed, and counted rather than claimed: 59 announced decisions (memory writes, delegations,
+remote issues, MCP calls, package updates and the rest). They are listed by name and reason in the
+gate report and in `/api/v1/undo/inventory`.
