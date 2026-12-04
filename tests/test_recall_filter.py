@@ -21,6 +21,7 @@ EARLIER = "My name is Rishi, and what is seventeen times twenty-three?"
 
 # --- the rule ---------------------------------------------------------------
 
+
 def test_is_echo_matches_the_same_words_however_they_are_punctuated():
     assert is_echo(normalised(QUESTION), normalised(QUESTION))
     assert is_echo(normalised("what was the first question i asked you"), normalised(QUESTION + "?"))
@@ -43,6 +44,7 @@ def test_is_echo_catches_a_truncated_copy_but_not_a_short_prefix():
 
 
 # --- the harness cascade ----------------------------------------------------
+
 
 class _FakeMemory:
     def __init__(self, rows, recall_rows=None):
@@ -98,6 +100,7 @@ def test_cascade_recall_keeps_working_when_every_hit_is_the_turn(monkeypatch):
 
 
 # --- the personal-context snapshot -----------------------------------------
+
 
 def test_personal_context_snapshot_does_not_quote_the_current_turn(monkeypatch):
     fake = _FakeMemory(

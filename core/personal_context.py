@@ -64,8 +64,7 @@ class PersonalContext:
             # the model its own words back under "recent sessions" is how a
             # question becomes an answer about a question (HOME-276).
             echo = normalised(query)
-            relevant = [r for r in relevant
-                        if not is_echo(normalised(str(r.get("content") or r.get("value") or "")), echo)]
+            relevant = [r for r in relevant if not is_echo(normalised(str(r.get("content") or r.get("value") or "")), echo)]
             recent = [r for r in recent if not is_echo(normalised(str(r.get("content") or "")), echo)]
 
         goals = model.get("goals", [])
