@@ -111,7 +111,10 @@ def test_the_pooled_tier_sits_above_local_and_is_not_called_local():
 
 
 def test_the_shipped_default_is_the_pooled_model():
-    assert config.model == "pooled/pooled-model"
+    """The field default, not the live singleton: other tests move the singleton."""
+    from core.config import Config
+
+    assert Config.model_fields["model"].default == "pooled/pooled-model"
 
 
 # ------------------------------------------------------------- the decision
