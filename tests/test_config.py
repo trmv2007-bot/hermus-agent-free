@@ -18,7 +18,10 @@ def test_singleton_exposes_all_settings():
     # 202 → 206: the thinking layer added thinking_enabled,
     # thinking_routing_enabled, route_tier and thinking_repair_enabled.
     # 206 → 207: an autonomous turn's council budget (counsel_timeout).
-    assert len(Config.model_fields) == 207
+    # 207 → 208: ollama_num_ctx — the window a turn asks for, because Ollama
+    # truncates a prompt silently instead of refusing it (HOME-276: 6,018 tokens
+    # sent, 2,050 reached the model).
+    assert len(Config.model_fields) == 208
     assert {
         "personal_space_enabled",
         "personal_space_state_path",
