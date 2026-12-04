@@ -276,3 +276,41 @@ def test_a_chat_only_tier_completes_a_file_objective_end_to_end(monkeypatch, tmp
     assert str(len(content)) in str(result.get("response") or "")
     assert seen, "the model was never called"
     assert all(len(body) < 16_000 for body in seen), [len(body) for body in seen]
+
+
+def test_text_protocol_stream_still_delivers_the_answer(monkeypatch):
+    """The streaming contract survives the text protocol.
+
+    ``stream_chat_completions`` suppresses token deltas for a chat-only
+    provider because the reply is mostly tool-call JSON. The subscriber must
+    still get the parsed answer once, or a caller that iterates ``chat_stream``
+    (the first-run hello, the CLI) sees an empty turn and reports that the
+    model returned nothing.
+    """
+    from core import openai_compat
+    from core.llm import FreeLLM
+
+    llm = FreeLLM(model="pollinations/openai-fast")
+    monkeypatch.setattr(
+        llm,
+        "_stream_target",
+        lambda require_tools=False: {
+            "provider": "pollinations",
+            "model": "openai-fast",
+            "api_key": "",
+            "base_url": "",
+        },
+    )
+    monkeypatch.setattr(llm, "_free_slot", lambda provider, model: None)
+    monkeypatch.setattr(
+        openai_compat,
+        "stream_chat_completions",
+        lambda **kwargs: openai_compat.CompatResponse("the answer"),
+    )
+
+    pieces: list[str] = []
+    resp = llm.stream_chat([{"role": "user", "content": "hi"}], on_delta=pieces.append)
+
+    assert resp.content == "the answer"
+    assert "".join(pieces) == "the answer"
+    assert list(llm.chat_stream([{"role": "user", "content": "hi"}])) == ["the answer"]

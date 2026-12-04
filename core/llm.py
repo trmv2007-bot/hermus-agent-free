@@ -1326,6 +1326,11 @@ class FreeLLM:
                 )
                 if model_catalog.is_keyless(target["provider"]):
                     free_tier.mark_up(target["provider"])
+                # A text-protocol provider suppresses token deltas (its reply is
+                # mostly tool-call JSON), so the subscriber gets the parsed
+                # answer once here instead of nothing at all.
+                if get_provider(target["provider"]).get("text_tool_protocol"):
+                    _emit_chunks(resp.content, on_delta)
                 ladder.record_first_answer(
                     ladder.Rung(
                         target["provider"],
