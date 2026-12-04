@@ -1947,3 +1947,21 @@ answer this question and does not unlock it.
 Not closed, and counted rather than claimed: 59 announced decisions (memory writes, delegations,
 remote issues, MCP calls, package updates and the rest). They are listed by name and reason in the
 gate report and in `/api/v1/undo/inventory`.
+
+## The suite stops measuring the machine
+
+Two things made a green run a matter of luck, and both of them were in the tests.
+
+- **`tests/browser/test_first_answer.py` no longer asks a stopwatch whether the product
+  works.** The five-second answer bar and the 300ms per-request bar measured the PC: under a
+  sibling thread's GPU benchmark `/api/v1/console/state` took 364ms while the server had
+  answered it in a few milliseconds, and the same bars fail on the previous `main`. The answer
+  is now a condition — a new reply row in `#transcriptBody` — with a 120s liveness bound, and
+  the first screen is asserted as a shape: nothing left open, and no more than two requests in
+  flight when the command is submitted, which is the 49.8s defect the file exists for. The
+  measured milliseconds are still printed on every run.
+- **`test_agent_run_produces_evidence_bundle_and_skill` stopped racing its own recorder.** Its
+  fake screen alternated black and white on every capture, so whether the before/after pair
+  differed depended on how many frames the recorder's 20fps thread happened to grab between
+  the two explicit ones — about one run in eight, and more often once another test had warmed
+  the process. The screen is now dark until the action lands, which is what a screen does.

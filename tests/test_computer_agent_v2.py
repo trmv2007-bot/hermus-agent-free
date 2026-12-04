@@ -32,9 +32,9 @@ class _FreshController:
     """Build an isolated controller (no shared global emergency-stop state)."""
 
     @staticmethod
-    def make(frame_provider=None, locator=None, emergency=None, policy=None):
+    def make(frame_provider=None, locator=None, emergency=None, policy=None, mouse=None):
         return ComputerActionController(
-            mouse=DryRunMouse(),
+            mouse=mouse or DryRunMouse(),
             keyboard=DryRunKeyboard(),
             window_manager=DryRunWindowBackend(),
             frame_provider=frame_provider,
@@ -477,16 +477,36 @@ def test_skill_store_save_recall_and_list(tmp_path):
 
 
 def test_agent_run_produces_evidence_bundle_and_skill(tmp_path):
-    state = {"n": 0}
+    class _ScreenThatTurnsOnAClick(DryRunMouse):
+        """A screen that is dark until the action lands, then light.
 
-    def source():
-        state["n"] += 1
-        return Image.new("RGB", (64, 48), "black" if state["n"] % 2 == 1 else "white")
+        The recorder grabs frames on its own thread at 20fps, so a source that
+        alternated per call made the before/after pair depend on how many
+        background captures happened to land between the two explicit ones —
+        about one run in eight, and more often when another test in this file
+        had left the process warm. A screen is a state, not a call counter; the
+        verifier's job is to notice that the state changed when the action ran.
+        """
 
-    recorder = ScreenRecorder(source=CallableSource(source), fps=20, max_seconds=30)
+        def __init__(self) -> None:
+            super().__init__()
+            self.colour = "black"
+
+        def click(self, x: float, y: float, button: str = "left", clicks: int = 1) -> dict:
+            record = super().click(x, y, button=button, clicks=clicks)
+            self.colour = "white"
+            return record
+
+    mouse = _ScreenThatTurnsOnAClick()
+    recorder = ScreenRecorder(
+        source=CallableSource(lambda: Image.new("RGB", (64, 48), mouse.colour)),
+        fps=20,
+        max_seconds=30,
+    )
     controller = _FreshController.make(
         frame_provider=recorder.latest,
         locator=lambda frame, target: {"found": True, "x": 10, "y": 10, "confidence": 0.9, "description": target},
+        mouse=mouse,
     )
     policy = RecordingPolicy(str(tmp_path / "recordings"))
     skills = ComputerSkillStore(str(tmp_path / "recordings" / "skills"))
