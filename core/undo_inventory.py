@@ -73,6 +73,14 @@ def _ref(effect: str, how: str) -> InventoryEntry:
 
 
 _BYTES = "the prior bytes are in the journal's blob store and restored byte-for-byte"
+_MISSION_RECORD = (
+    f"{_BYTES}: the mission's record file is journaled before the resume and restored on undo, which refuses if the "
+    "record has been written since so a later run is never clobbered"
+)
+_TRANSCRIBE = (
+    "returns text and writes nothing unless remember=True; a call that remembers writes a memory, which has no "
+    "inverse, so that call is refused until the person accepts it by name"
+)
 _LAYOUT = (
     f"{_BYTES}: the layout file is journaled before the change and restored on undo, which refuses if the file has "
     "been edited since so a newer change is never clobbered"
@@ -132,21 +140,61 @@ INVENTORY: dict[str, InventoryEntry] = {
     "continuous_learning_add_finding": _ann("the learning store", "a finding is recorded; no inverse is recorded"),
     "continuous_learning_mark_false_positive": _ann("the learning store", "a finding is relabelled; no inverse is recorded"),
     # -- missions, delegation, fleets ---------------------------------------
-    "mission_start": _ann("a running mission", "starts work that keeps running; the entry names the mission to stop"),
-    "mission_resume": _ann("a running mission", "resumes work; the entry names the mission to stop"),
-    "delegate_tasks": _ann("subagent work", "spawns subagents that act on their own; what they change is journaled by them"),
-    "subagent_spawn": _ann("subagent work", "spawns one subagent; what it changes is journaled by it"),
-    "fleet_distribute_task": _ann("work on fleet workers", "hands a task to other machines, which journal their own changes"),
-    "harness_swarm_spawn": _ann("harness agents", "spawns harness agents; their changes are journaled on their machines"),
-    "pentest_distribute_task": _ann(
-        "work on distributed scanners", "hands a task to scanners; findings are appended, not reversed"
+    # A mission is a record file the product owns, and the engine runs it to
+    # completion before returning, so the record the call created can be removed
+    # and the record it resumed can be put back. The work the mission did is
+    # journaled by the tools it called, one action at a time.
+    "mission_start": _rev(
+        "one mission record",
+        "the missions directory is listed before the call; the undo removes the record this call created, and only "
+        "while it still holds the bytes the call left, so a mission that has since been resumed is kept and reported",
     ),
-    "swe_develop": _ann(
-        "the working tree, through a coding loop", "the loop edits files through journaled tools; the loop itself is announced"
+    "mission_resume": _rev("one mission record", _MISSION_RECORD),
+    "delegate_tasks": _ack(
+        "subagent work that keeps running",
+        "hands work to agents that act on their own, on their own schedule; the product refuses it until the person "
+        "accepts, by name, that this delegation cannot be recalled",
     ),
-    "start_self_improvement_background_checker": _ann("a background thread", "starts a watcher; it is stopped by its stop tool"),
-    "stop_self_improvement_background_checker": _ann("a background thread", "stops a watcher it started"),
-    "run_self_improvement_reflection": _ann("the improvement proposal store", "writes a proposal; proposals are additive"),
+    "subagent_spawn": _ack(
+        "one subagent's work",
+        "spawns an agent that acts on its own; the product refuses it until the person accepts, by name, that this "
+        "spawn cannot be recalled",
+    ),
+    "fleet_distribute_task": _ack(
+        "work on other machines",
+        "hands a task to fleet workers whose own changes are journaled where they run; the distribution itself cannot "
+        "be recalled, so the product refuses it until the person accepts it by name",
+    ),
+    "harness_swarm_spawn": _ack(
+        "harness agents on other machines",
+        "spawns agents outside this machine; the product refuses it until the person accepts, by name, that this "
+        "swarm cannot be recalled",
+    ),
+    "pentest_distribute_task": _ack(
+        "work on distributed scanners",
+        "tasks remote scanners whose findings are appended where they run; the product refuses it until the person "
+        "accepts it by name",
+    ),
+    "swe_develop": _ack(
+        "the working tree, through a coding loop",
+        "runs a multi-stage coding loop whose own edits are not all journaled by this process; the product refuses it "
+        "until the person accepts, by name, that the loop as a whole cannot be taken back",
+    ),
+    "start_self_improvement_background_checker": _rev(
+        "a background watcher",
+        "the undo runs the matching stop tool, which is a closed pair in the journal and idempotent, so a crash that "
+        "never started it is harmless",
+    ),
+    "stop_self_improvement_background_checker": _rev(
+        "a background watcher",
+        "the undo runs the matching start tool, which restarts the same watcher; the pause itself is not replayed and "
+        "the entry says so",
+    ),
+    "run_self_improvement_reflection": _ack(
+        "the product's own code, through a reflection",
+        "a reflection can change the product in the background, and that is not a record this process can take back; "
+        "the product refuses it until the person accepts, by name, that this reflection cannot be undone",
+    ),
     # -- control room layout -------------------------------------------------
     # The layout is one JSON file the product owns, so the prior bytes are
     # journaled before the change and restored on undo — the same mechanism as a
@@ -180,13 +228,32 @@ INVENTORY: dict[str, InventoryEntry] = {
     "screen_watch": _ref("a screen watcher", "the permission gate denies GUI control from the agent path"),
     "browser_click": _ann("the page in a controlled browser", "a click in a page cannot be replayed backwards; announced first"),
     "browser_type": _ann("the page in a controlled browser", "typed text cannot be replayed backwards; announced first"),
-    "screen_record_start": _ann("a recording on disk", "starts a capture; the entry names it so it can be stopped"),
-    "screen_record_stop": _ann("a recording on disk", "stops a capture"),
-    "screen_record_save": _ann("a file on disk", "saves a recording; the new file is named in the entry"),
-    "speech_synthesize": _ann("an audio file", "writes audio to the workspace; the new file is named in the entry"),
-    "speech_clone_prompt_create": _ann("the voice profile store", "writes a voice profile; it can be deleted by hand"),
-    "transcribe_audio": _ann("a transcript file", "writes a transcript; the new file is named in the entry"),
-    "transcribe_voice_memo": _ann("a transcript file", "writes a transcript; the new file is named in the entry"),
+    "screen_record_start": _ref(
+        "a capture of the host screen",
+        "the permission gate denies GUI capture from the agent path, and the frames it would buffer exist only in "
+        "memory until screen_record_save writes a file, which is journaled as its own row",
+    ),
+    "screen_record_stop": _ack(
+        "a capture in progress",
+        "ends a capture and closes its video writer; the moment the recording ended cannot be resumed, so the product "
+        "refuses it until the person accepts that this one cannot be undone",
+    ),
+    "screen_record_save": _rev(
+        "one recording file",
+        "the path the recording policy resolves is journaled byte-for-byte before the save: a new file is removed on "
+        "undo, an overwritten one is restored, and an undo refuses if the file has been written since",
+    ),
+    "speech_synthesize": _rev(
+        "one audio file",
+        "the speech directory is listed before the call; the undo removes the file this call created, and only while "
+        "it still holds the bytes the call left",
+    ),
+    "speech_clone_prompt_create": _rev(
+        "one voice profile",
+        "the speech directory is listed before the call; the undo removes the profile files this call created, and "
+        "only while they still hold the bytes the call left",
+    ),
+    "transcribe_audio": _ack("a memory written by a transcription", _TRANSCRIBE),
     # -- phone control (consent-gated on the device) -------------------------
     "android_connect": _ann("a paired phone connection", "pairs a phone; unpairing is a manual step, so this is announced"),
     "android_tap": _ann("the phone's screen", "a tap on the phone cannot be replayed backwards; announced and consent-gated"),
@@ -201,7 +268,11 @@ INVENTORY: dict[str, InventoryEntry] = {
     "android_permission_set_ops": _ann(
         "a phone app's special access", "changes special app access; the prior state is named in the entry"
     ),
-    "avatar_synthesize_audio": _ann("an audio file", "writes audio for the avatar; the new file is named in the entry"),
+    "avatar_synthesize_audio": _rev(
+        "one audio file for the avatar",
+        "the speech directory is listed before the call; the undo removes the file this call created, and only while "
+        "it still holds the bytes the call left",
+    ),
     # -- security scanners that keep state -----------------------------------
     "pentest_add_finding": _ann("a pentest run's findings", "appends a finding; findings are additive"),
     "pentest_create_run": _ann("a pentest run", "creates a run record; the entry names it"),
@@ -287,6 +358,7 @@ COMPUTER_ACTIONS: dict[str, InventoryEntry] = {
 
 # Tools whose name matched the mutation detector but which change nothing.
 NOT_STATE_CHANGING: dict[str, str] = {
+    "transcribe_voice_memo": "transcribes a voice memo to text; it calls the same engine with remember off, so it writes nothing",
     "check_update": "reports the available version and installs nothing",
     "rollback_diff": "compares two checkpoints and writes nothing",
     "screen_record_status": "reports whether a capture is running",
@@ -351,6 +423,9 @@ def decision_for(tool: str, args: dict[str, Any] | None = None) -> InventoryEntr
         if action and action in COMPUTER_ACTIONS:
             return COMPUTER_ACTIONS[action]
         return INVENTORY.get("computer_action")
+    decider = ARGS_DECISIONS.get(tool)
+    if decider is not None:
+        return decider(args)
     return INVENTORY.get(tool)
 
 
@@ -421,6 +496,22 @@ def remainder() -> list[dict[str, str]]:
     return [row for row in rows() if row["guarantee"] == ANNOUNCED]
 
 
+def _transcribe_decision(args: dict[str, Any] | None) -> InventoryEntry:
+    """Transcription writes only when it is asked to remember."""
+    if str((args or {}).get("remember") or "").lower() in ("1", "true", "yes"):
+        return INVENTORY["transcribe_audio"]
+    return InventoryEntry(
+        effect="none",
+        guarantee=READ_ONLY,
+        how="returns text and writes nothing unless remember is set",
+    )
+
+
+# A tool whose decision depends on its arguments, decided by the same table so
+# the gate and the listing cannot disagree about it.
+ARGS_DECISIONS: dict[str, Any] = {"transcribe_audio": _transcribe_decision}
+
+
 def acknowledged_names() -> list[str]:
     """Every decision the product refuses until the person accepts it by name."""
     names = [f"computer_action:{action}" for action, entry in COMPUTER_ACTIONS.items() if entry.guarantee == ACKNOWLEDGED]
@@ -430,6 +521,7 @@ def acknowledged_names() -> list[str]:
 
 __all__ = [
     "ACKNOWLEDGED",
+    "ARGS_DECISIONS",
     "ANNOUNCED",
     "COMPUTER_ACTIONS",
     "INVENTORY",

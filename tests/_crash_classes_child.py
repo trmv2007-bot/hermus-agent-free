@@ -6,8 +6,12 @@ then recovers from the journal alone.
 
     python _crash_classes_child.py <journal_root> <marker> <mode> [path]
 
-``mode`` is ``settings`` (a settings key changed and never sealed) or ``layout``
-(a dashboard panel added and never sealed). ``path`` is the settings/layout file.
+``mode`` is ``settings`` (a settings key changed and never sealed), ``layout``
+(a dashboard panel added and never sealed), ``missions`` (a mission record written
+under ``path`` and never sealed), ``speech`` (an audio file written under
+``path``), ``resume`` (an existing mission record rewritten), ``watcher`` (a
+background checker started) or ``acknowledged`` (a tool the inventory calls
+acknowledged, called without the person's acceptance).
 """
 
 from __future__ import annotations
@@ -54,6 +58,53 @@ def main(argv: list[str]) -> int:
 
         begin_tool(journal, "dashboard_add_panel", {"title": "Crash panel"})
         dashboard_state.add_panel(title="Crash panel", content="", kind="text", width=6, source="agent")
+    elif mode == "missions":
+        from core.mission import MissionReport, mission_engine
+        from core.undo import begin_tool
+
+        mission_engine.storage_dir = Path(argv[4])
+        mission_engine.storage_dir.mkdir(parents=True, exist_ok=True)
+        begin_tool(journal, "mission_start", {"goal": "the crashed mission"})
+        mission_engine._save_mission(MissionReport(mission_id="msn_crash_1", goal="the crashed mission"))
+    elif mode == "speech":
+        from core.speech import speech_engine
+        from core.undo import begin_tool
+
+        root = Path(argv[4])
+        root.mkdir(parents=True, exist_ok=True)
+        speech_engine.root = root
+        speech_engine.root.mkdir(parents=True, exist_ok=True)
+        speech_engine._discover = lambda requested=None, needs_advanced=False: ("piper", {"module": "s", "model": "s"})
+        speech_engine._piper_in_process = lambda text, model, path, voice: Path(path).write_bytes(b"RIFF" + bytes(80))
+        begin_tool(journal, "speech_synthesize", {"text": "the crashed sentence"})
+        speech_engine.synthesize("the crashed sentence")
+    elif mode == "resume":
+        from core.mission import MissionReport, mission_engine
+        from core.undo import begin_tool
+
+        mission_engine.storage_dir = Path(argv[4])
+        mission_engine.storage_dir.mkdir(parents=True, exist_ok=True)
+        mission_engine._save_mission(MissionReport(mission_id="msn_crash_resume", goal="g", state="blocked"))
+        begin_tool(journal, "mission_resume", {"mission_id": "msn_crash_resume"})
+        mission_engine._save_mission(MissionReport(mission_id="msn_crash_resume", goal="g", state="executing"))
+    elif mode == "watcher":
+        from core.undo import begin_tool
+
+        begin_tool(journal, "start_self_improvement_background_checker", {})
+    elif mode == "acknowledged":
+        from core.tool_registry import tool_registry
+
+        tool_registry.load()
+        tool_registry.executors["delegate_tasks"] = lambda **kw: {"success": True, "ran": True}
+        from core.undo import get_undo_journal
+
+        result = tool_registry.execute("delegate_tasks", {"prompt": "the refused work"})
+        out = {
+            "result": result,
+            "journal_entries": len(get_undo_journal()._load_all()),
+            "data_dir": str(Path(os.environ.get("HERMUS_DATA_DIR") or "")),
+        }
+        Path(argv[4]).write_text(json.dumps(out), encoding="utf-8")
     else:
         raise SystemExit(f"unknown mode {mode!r}")
 
