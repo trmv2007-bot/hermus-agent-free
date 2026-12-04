@@ -80,15 +80,49 @@ def test_every_reversible_row_is_actually_journaled_by_the_tool_path():
     )
 
 
-def test_every_refused_row_is_denied_by_the_permission_gate():
-    from core.permissions import permission_manager
+def test_every_refused_row_is_refused_by_the_registry_gate(monkeypatch):
+    """A refused row must be refused where the agent actually meets it.
 
+    The registry reads the inventory before it journals anything, so a refused
+    action never runs even when the permission table would allow it — the
+    inventory is the one authority for "this has no inverse".
+    """
+    from core.config import config
+    from core.tool_registry import tool_registry
+    from core.undo_inventory import decision_for
+
+    monkeypatch.setattr(config, "ask_policy", "allow", raising=False)
+    tool_registry.load()
     refused = [name for name, entry in INVENTORY.items() if entry.guarantee == REFUSED]
     assert refused, "the inventory should record at least one refused action"
+    # The one row that is refused only in its destructive form: a dry run writes
+    # nothing, so the refusal is asserted against the call that would.
+    refused_args = {"memory_sweep": {"dry_run": False}}
     for name in refused:
-        assert permission_manager.classify(name, {})["default"] == "deny", (
-            f"{name} is inventoried as refused but the permission gate would allow it"
-        )
+        args = refused_args.get(name, {})
+        if decision_for(name, args).guarantee != REFUSED:
+            continue
+        calls: list[dict] = []
+
+        def _stub(*_args, _calls=calls, **_kw):
+            _calls.append(dict(_kw))
+            return {"success": True}
+
+        monkeypatch.setitem(tool_registry.executors, name, _stub)
+        result = tool_registry.execute(name, args)
+        error = str(result.get("error") or "")
+        # Refused either by the permission table (the desktop) or by the inventory
+        # gate (everything else); what matters is that nothing ran.
+        assert error == "refused_by_inventory" or error.startswith("Permission DENIED"), (name, result)
+        assert calls == [], f"{name} ran from the agent path despite being refused"
+
+
+def test_a_preview_of_a_refused_lifecycle_pass_is_still_read_only():
+    """A dry run changes nothing, so it is not the refused action."""
+    from core.undo_inventory import READ_ONLY, decision_for
+
+    assert decision_for("memory_sweep", {"dry_run": True}).guarantee == READ_ONLY
+    assert decision_for("memory_sweep", {"dry_run": False}).guarantee == REFUSED
 
 
 def test_announced_rows_say_what_the_person_is_told():
@@ -192,6 +226,10 @@ EXPECTED_ACKNOWLEDGED = {
     "subagent_spawn",
     "swe_develop",
     "transcribe_audio",
+    # Writes executable product code, or runs it in-process: neither has an
+    # inverse an entry can hold.
+    "skill_harvest",
+    "skill_use",
 }
 
 

@@ -126,19 +126,61 @@ INVENTORY: dict[str, InventoryEntry] = {
     "setting_set": _rev("one settings key", "the prior value is journaled; the key is removed when it did not exist"),
     "config_set": _rev("one settings key", "the prior value is journaled; the key is removed when it did not exist"),
     # -- local memory and indexes -------------------------------------------
-    "memory_add": _ann("curated memory", "a memory write has no inverse; the entry records what was added"),
-    "memory2_remember": _ann("long-term memory", "a memory write has no inverse; the entry records what was added"),
-    "memory_ingest": _ann("the semantic index", "documents are embedded into local storage; re-ingesting is idempotent"),
-    "memory_sweep": _ann("memory lifecycle", "archives and purges stale memories; it previews with dry_run first"),
-    "embeddings_add": _ann("the embedding index", "index rows are added; no inverse is recorded"),
-    "embeddings_ingest": _ann("the embedding index", "a file or directory is embedded; no inverse is recorded"),
-    "embeddings_clear": _ann("the embedding index", "every row is dropped; there is no inverse, so this is announced"),
-    "skill_harvest": _ann("a new skill directory", "writes a SKILL.md; the new files are named in the entry"),
-    "skill_use": _ann(
-        "whatever the skill does", "a skill runs arbitrary code; it is announced and its own tools journal themselves"
+    "memory_add": _rev(
+        "one curated memory row",
+        "the row for that key is read before the call; the undo puts the prior value back, or removes the row when "
+        "there was none, and only while the value is still the one the call wrote",
     ),
-    "continuous_learning_add_finding": _ann("the learning store", "a finding is recorded; no inverse is recorded"),
-    "continuous_learning_mark_false_positive": _ann("the learning store", "a finding is relabelled; no inverse is recorded"),
+    "memory2_remember": _rev(
+        "one typed memory row",
+        "the store is asked which row the call would merge into; the undo forgets the new row, or puts the merged "
+        "row's prior fields back, and only while the content is still the one the call wrote",
+    ),
+    "memory_ingest": _rev(
+        "index rows for the documents",
+        "every chunk id under that source is listed before the call; the undo removes exactly the chunk ids that "
+        "appeared, each only while its text is unchanged",
+    ),
+    "memory_sweep": _ref(
+        "a whole pass over memory: archive, purge and consolidate",
+        "a lifecycle pass deletes and rewrites rows across the store, and no entry can hold them all; the permission "
+        "gate refuses it from the agent path",
+    ),
+    "embeddings_add": _rev(
+        "one chunk in the semantic index",
+        "the chunk ids under that source are listed before the call; the undo removes the chunk this call added, and "
+        "only while its text is unchanged. A chunk that already existed is replaced, which is not recoverable, so "
+        "that case is sealed as not reversible and says so",
+    ),
+    "embeddings_ingest": _rev(
+        "index rows for a file or directory",
+        "every chunk id under that source is listed before the call; the undo removes exactly the chunk ids that "
+        "appeared, each only while its text is unchanged",
+    ),
+    "embeddings_clear": _ref(
+        "every row of the semantic index",
+        "a wipe has no inverse: the vectors are derived from documents and only a full re-ingest brings them back; "
+        "the permission gate refuses it from the agent path",
+    ),
+    "skill_harvest": _ack(
+        "a new skill directory, and a registry entry that later turns execute",
+        "a harvest writes product code that later turns run, and a re-harvest replaces an existing skill directory; "
+        "the product refuses it until the person accepts, by name, that this harvest cannot be undone",
+    ),
+    "skill_use": _ack(
+        "whatever the skill's own code does",
+        "a skill runs its own code in this process, so no entry can bound what it changes; the product refuses it "
+        "until the person accepts, by name, that running this skill cannot be undone",
+    ),
+    "continuous_learning_add_finding": _ref(
+        "a finding in the learning store",
+        "the store records findings and has no unlearn path, so nothing can take this one back; refused from the agent path",
+    ),
+    "continuous_learning_mark_false_positive": _ref(
+        "a finding's label in the learning store",
+        "the store keeps no prior label and no unlearn path, so the relabelling cannot be taken back; refused from "
+        "the agent path",
+    ),
     # -- missions, delegation, fleets ---------------------------------------
     # A mission is a record file the product owns, and the engine runs it to
     # completion before returning, so the record the call created can be removed
@@ -496,6 +538,17 @@ def remainder() -> list[dict[str, str]]:
     return [row for row in rows() if row["guarantee"] == ANNOUNCED]
 
 
+def _sweep_decision(args: dict[str, Any] | None) -> InventoryEntry:
+    """A lifecycle pass previews by default, and a preview changes nothing."""
+    if str((args or {}).get("dry_run", True)).lower() in ("false", "0", "no"):
+        return INVENTORY["memory_sweep"]
+    return InventoryEntry(
+        effect="none",
+        guarantee=READ_ONLY,
+        how="reports what a lifecycle pass would archive or purge, and changes nothing",
+    )
+
+
 def _transcribe_decision(args: dict[str, Any] | None) -> InventoryEntry:
     """Transcription writes only when it is asked to remember."""
     if str((args or {}).get("remember") or "").lower() in ("1", "true", "yes"):
@@ -509,7 +562,10 @@ def _transcribe_decision(args: dict[str, Any] | None) -> InventoryEntry:
 
 # A tool whose decision depends on its arguments, decided by the same table so
 # the gate and the listing cannot disagree about it.
-ARGS_DECISIONS: dict[str, Any] = {"transcribe_audio": _transcribe_decision}
+ARGS_DECISIONS: dict[str, Any] = {
+    "transcribe_audio": _transcribe_decision,
+    "memory_sweep": _sweep_decision,
+}
 
 
 def acknowledged_names() -> list[str]:

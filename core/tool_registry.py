@@ -892,7 +892,7 @@ class ToolRegistry:
         return None
 
     def _check_acknowledgement(self, name: str, args: dict) -> tuple[dict | None, dict | None]:
-        """Refuse an action that cannot be undone until the person accepts it.
+        """Refuse what the inventory says cannot be undone, or wait for its name.
 
         Returns ``(refusal, record)``: a refusal dict to short-circuit the call,
         the accepted record when this call was already accepted, or ``(None,
@@ -903,10 +903,26 @@ class ToolRegistry:
             return None, None
         try:
             from .acknowledgement import get_acknowledgements, summarize_tool
-            from .undo_inventory import ACKNOWLEDGED, decision_for
+            from .undo_inventory import ACKNOWLEDGED, REFUSED, decision_for
 
             decision = decision_for(name, args)
-            if decision is None or decision.guarantee != ACKNOWLEDGED:
+            if decision is None:
+                return None, None
+            if decision.guarantee == REFUSED:
+                # One authority for refusals: the inventory says this action has
+                # no inverse and must not run from the agent path, and the gate
+                # enforces exactly that, whatever the permission table allows.
+                return (
+                    {
+                        "ok": False,
+                        "error": "refused_by_inventory",
+                        "tool": name,
+                        "reason": f"{name} cannot be undone: {decision.how}",
+                        "hint": "Tell the person plainly that this one is refused, and what it would have changed.",
+                    },
+                    None,
+                )
+            if decision.guarantee != ACKNOWLEDGED:
                 return None, None
             store = get_acknowledgements()
             record = store.consume(name, name, args)

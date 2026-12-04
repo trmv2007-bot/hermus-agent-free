@@ -130,6 +130,18 @@ DIR_SNAPSHOT_TOOLS: dict[str, str] = {
     "avatar_synthesize_audio": "avatar_audio",
 }
 
+# A memory write either creates a row or bumps one. Curated memory is addressed
+# by its unique key, typed memory by the id it mints; which happened is only
+# visible in the state before the call, so that is what is journaled.
+MEMORY_ROW_TOOLS: dict[str, str] = {"memory_add": "curated", "memory2_remember": "typed"}
+
+# The semantic index mints a chunk id per text, so "which rows did this call add"
+# is a set the journal can hold before the call and diff afterwards.
+EMBEDDING_ADD_TOOLS = frozenset({"embeddings_add"})
+EMBEDDING_PREFIX_TOOLS = frozenset({"embeddings_ingest", "memory_ingest"})
+EMBEDDING_TOOLS = EMBEDDING_ADD_TOOLS | EMBEDDING_PREFIX_TOOLS
+EMBEDDING_SNAPSHOT_LIMIT = 5000
+
 # A watcher is the one thing whose inverse is another tool, and the pair is a
 # closed set. Nothing else in the journal may call a tool.
 INVERSE_TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
@@ -147,6 +159,8 @@ MUTATING_TOOLS = (
     | FILE_STATE_TOOLS
     | frozenset(DIR_SNAPSHOT_TOOLS)
     | frozenset(INVERSE_TOOLS)
+    | frozenset(MEMORY_ROW_TOOLS)
+    | EMBEDDING_TOOLS
 )
 
 _PATH_KEYS = ("path", "file", "filename", "target")
@@ -641,6 +655,49 @@ class UndoJournal:
         so the inverse is computed from it now — which is exactly why the pre-state
         was written before the command ran.
         """
+        if entry.kind == "memory_row":
+            snapshot = entry.meta.get("memory") or {}
+            try:
+                live = _memory_live_row(snapshot)
+            except Exception:  # noqa: BLE001 - an unreadable store leaves the entry for a person
+                return
+            prior = snapshot.get("row") or None
+            steps: list[dict[str, Any]] = []
+            if live is not None:
+                store = str(snapshot.get("store") or "")
+                value = live.get("value") if store == "curated" else live.get("content")
+                if prior is None:
+                    if store == "curated":
+                        steps = [{"op": "forget_memory", "store": store, "key": snapshot.get("key")}]
+                    else:
+                        row_id = int(live.get("id") or 0)
+                        steps = [{"op": "forget_memory", "store": store, "row_id": row_id}] if row_id else []
+                else:
+                    steps = [{"op": "restore_memory", "store": store, "row": prior}]
+                for step in steps:
+                    step["unproven_value"] = str(value or "")[:120]
+            with self._lock:
+                entry.steps = steps
+                self._write(entry)
+            return
+        if entry.kind == "embedding_rows":
+            snapshot = entry.meta.get("embedding") or {}
+            prefix = str(snapshot.get("prefix") or "")
+            known = set(snapshot.get("ids") or [])
+            try:
+                from .embeddings import embedding_store
+
+                current = embedding_store.chunk_ids(prefix)
+            except Exception:  # noqa: BLE001 - an unreadable index leaves the entry for a person
+                return
+            with self._lock:
+                entry.steps = [
+                    {"op": "forget_embedding", "chunk_id": chunk_id, "source": prefix}
+                    for chunk_id in current
+                    if chunk_id not in known
+                ]
+                self._write(entry)
+            return
         if entry.kind == "created_files":
             # The files were created after the snapshot but before the seal, so
             # the journal knows they appeared and cannot prove they are its own.
@@ -861,6 +918,9 @@ class UndoJournal:
             "move": self._step_move,
             "set_setting": self._step_set_setting,
             "call_tool": self._step_call_tool,
+            "forget_memory": self._step_forget_memory,
+            "restore_memory": self._step_restore_memory,
+            "forget_embedding": self._step_forget_embedding,
             "restore_pointer": self._step_restore_pointer,
             "restore_focus": self._step_restore_focus,
             "close_app": self._step_close_app,
@@ -1116,6 +1176,154 @@ class UndoJournal:
             directory.mkdir(exist_ok=True)
         os.replace(source, dest)
         return {"op": "move", "src": str(source), "dst": str(dest), "ok": True}
+
+    def _step_forget_memory(
+        self,
+        step: dict[str, Any],
+        *,
+        force: bool,
+        unsealed: bool = False,
+        since: str = "",
+        preserve: Any = None,
+    ) -> dict[str, Any]:
+        """Forget the memory row this call created - and only while it is that row.
+
+        A row the person has edited since the call is theirs: it is reported and
+        kept, and only an explicit force forgets it anyway.
+        """
+        from .memory import memory
+
+        store = str(step.get("store") or "")
+        expected = str(step.get("expected_sha") or "")
+        row_id = int(step.get("row_id") or 0)
+        key = str(step.get("key") or "")
+        try:
+            if store == "curated":
+                row = memory.row_state("curated", key=key)
+                label = f"the memory keyed {key!r}"
+                live = _content_sha((row or {}).get("value")) if row else ""
+            else:
+                row = memory.row_by_id(store, row_id) if row_id else None
+                label = f"memory {row_id}"
+                live = _content_sha((row or {}).get("content")) if row else ""
+        except Exception as exc:  # noqa: BLE001 - an unreadable store is a refusal
+            return {"op": "forget_memory", "ok": False, "error": f"could not read {store} memory: {exc}"}
+        if row is None:
+            return {"op": "forget_memory", "ok": True, "note": "already gone"}
+        if unsealed and not expected and not force:
+            return {
+                "op": "forget_memory",
+                "ok": False,
+                "error": (
+                    f"the action died before it could record what it wrote, so {label} cannot be proven to be its "
+                    f"own ({str(step.get('unproven_value') or '')[:60]!r}). Undo left it; rerun with force=true to "
+                    "forget it."
+                ),
+            }
+        if expected and live != expected and not force:
+            return {
+                "op": "forget_memory",
+                "ok": False,
+                "error": (
+                    f"{label} has changed since the action (sha256 {live[:12]}, expected {expected[:12]}), so it is "
+                    "not this call's row any more. Undo left it; rerun with force=true to forget it anyway."
+                ),
+            }
+        result = memory.forget_row(store, row_id=row_id, key=key)
+        return {"op": "forget_memory", "ok": bool(result.get("success")), "error": str(result.get("error") or "")}
+
+    def _step_restore_memory(
+        self,
+        step: dict[str, Any],
+        *,
+        force: bool,
+        unsealed: bool = False,
+        since: str = "",
+        preserve: Any = None,
+    ) -> dict[str, Any]:
+        """Put back the row fields this call bumped, unless the row moved on since."""
+        from .memory import memory
+
+        store = str(step.get("store") or "")
+        expected = str(step.get("expected_sha") or "")
+        prior = dict(step.get("row") or {})
+        if not prior:
+            return {"op": "restore_memory", "ok": False, "error": "the entry holds no prior row to put back"}
+        row_id = int(prior.get("id") or 0)
+        key = str(prior.get("key") or "")
+        try:
+            if store == "curated":
+                live_row = memory.row_state("curated", key=key)
+                live = _content_sha((live_row or {}).get("value")) if live_row else ""
+                label = f"the memory keyed {key!r}"
+            else:
+                live_row = memory.row_by_id(store, row_id) if row_id else None
+                live = _content_sha((live_row or {}).get("content")) if live_row else ""
+                label = f"memory {row_id}"
+        except Exception as exc:  # noqa: BLE001 - an unreadable store is a refusal
+            return {"op": "restore_memory", "ok": False, "error": f"could not read {store} memory: {exc}"}
+        if unsealed and not expected and not force:
+            return {
+                "op": "restore_memory",
+                "ok": False,
+                "error": (
+                    f"the action died before it could record what it wrote, so putting {label}'s old fields back "
+                    "could overwrite work that is not its own. Undo left it; rerun with force=true to restore it."
+                ),
+            }
+        if expected and live != expected and not force:
+            return {
+                "op": "restore_memory",
+                "ok": False,
+                "error": (
+                    f"{label} has changed since the action (sha256 {live[:12]}, expected {expected[:12]}), so putting "
+                    "the old fields back would overwrite newer work. Undo left it; rerun with force=true to restore it."
+                ),
+            }
+        result = memory.restore_row(store, prior)
+        return {"op": "restore_memory", "ok": bool(result.get("success")), "error": str(result.get("error") or "")}
+
+    def _step_forget_embedding(
+        self,
+        step: dict[str, Any],
+        *,
+        force: bool,
+        unsealed: bool = False,
+        since: str = "",
+        preserve: Any = None,
+    ) -> dict[str, Any]:
+        """Remove one index chunk this call added, and only while its text is unchanged."""
+        from .embeddings import embedding_store
+
+        chunk_id = str(step.get("chunk_id") or "")
+        expected = str(step.get("expected_sha") or "")
+        if not chunk_id:
+            return {"op": "forget_embedding", "ok": False, "error": "the step names no chunk id"}
+        live = embedding_store.chunk_digest(chunk_id)
+        if live is None:
+            return {"op": "forget_embedding", "chunk_id": chunk_id, "ok": True, "note": "already absent"}
+        if unsealed and not expected and not force:
+            return {
+                "op": "forget_embedding",
+                "chunk_id": chunk_id,
+                "ok": False,
+                "error": (
+                    f"the action died before it could record what it wrote, so index chunk {chunk_id} cannot be "
+                    "proven to be its own. Undo left it; rerun with force=true to remove it."
+                ),
+            }
+        if expected and live != expected and not force:
+            return {
+                "op": "forget_embedding",
+                "chunk_id": chunk_id,
+                "ok": False,
+                "error": (
+                    f"index chunk {chunk_id} has changed since the action (sha256 {live[:12]}, expected "
+                    f"{expected[:12]}), so it is not this call's row any more. Undo left it; rerun with force=true."
+                ),
+            }
+        deleted = embedding_store.forget_chunk(chunk_id)
+        return {"op": "forget_embedding", "chunk_id": chunk_id, "ok": deleted > 0, "deleted": deleted}
 
     def _step_call_tool(self, step: dict[str, Any], **_: Any) -> dict[str, Any]:
         """Run the one tool that undoes this one, from a closed set.
@@ -1516,6 +1724,89 @@ def snapshot_dir(root: Path) -> dict[str, Any] | None:
     return {"root": str(root), "files": sorted(files), "missing": False}
 
 
+def _memory_live_row(snapshot: dict[str, Any]) -> dict[str, Any] | None:
+    """The row a journaled memory write is about, as it is now."""
+    from .memory import memory
+
+    if str(snapshot.get("store") or "") == "curated":
+        return memory.row_state("curated", key=str(snapshot.get("key") or ""))
+    return memory.row_state(
+        "typed",
+        kind=str(snapshot.get("kind") or ""),
+        content=str(snapshot.get("content") or ""),
+        project=snapshot.get("project"),
+    )
+
+
+def _content_sha(value: Any) -> str:
+    return hashlib.sha256(str(value or "").encode("utf-8")).hexdigest()
+
+
+def memory_state_snapshot(tool: str, args: dict[str, Any]) -> dict[str, Any] | None:
+    """The memory row this call would create or bump, as it is right now.
+
+    ``None`` means the store could not answer, which is a reason to declare the
+    call not reversible rather than to guess which inverse applies.
+    """
+    store = MEMORY_ROW_TOOLS.get(tool)
+    if store is None:
+        return None
+    try:
+        from .memory import memory
+
+        if store == "curated":
+            key = str(args.get("key") or "").strip()
+            if not key:
+                return None
+            return {"store": store, "key": key, "row": memory.row_state("curated", key=key)}
+        kind = str(args.get("kind") or "").strip()
+        content = str(args.get("content") or "")
+        if not kind:
+            return None
+        project = None
+        try:
+            from .integrations import resolve_active_project
+
+            project = resolve_active_project()
+        except Exception:  # noqa: BLE001 - the tool's own default is the store's default
+            project = None
+        return {
+            "store": store,
+            "kind": kind,
+            "content": content,
+            "project": project,
+            "row": memory.row_state("typed", kind=kind, content=content, project=project),
+        }
+    except Exception:  # noqa: BLE001 - an unreadable store is a refusal, not a guess
+        return None
+
+
+def embedding_prefix(tool: str, args: dict[str, Any]) -> str:
+    """The source prefix the embedding tool writes under."""
+    source = str(args.get("source") or "").strip()
+    if source:
+        return source
+    if tool in EMBEDDING_ADD_TOOLS:
+        return "manual"
+    return str(args.get("path") or "").strip()
+
+
+def embedding_set_snapshot(tool: str, args: dict[str, Any]) -> dict[str, Any] | None:
+    """Every chunk id under the source this call writes into, before it runs."""
+    prefix = embedding_prefix(tool, args)
+    if not prefix:
+        return None
+    try:
+        from .embeddings import embedding_store
+
+        ids = embedding_store.chunk_ids(prefix)
+    except Exception:  # noqa: BLE001 - an unreadable index is a refusal, not a guess
+        return None
+    if len(ids) > EMBEDDING_SNAPSHOT_LIMIT:
+        return None
+    return {"prefix": prefix, "ids": ids}
+
+
 def new_files_since(snapshot: dict[str, Any]) -> list[Path]:
     """Files under the snapshot root that were not there when it was taken."""
     root = Path(str(snapshot.get("root") or ""))
@@ -1847,6 +2138,13 @@ def describe_tool(tool: str, args: dict[str, Any]) -> str:
         return f"{tool} (undone by {INVERSE_TOOLS[tool][0]})"
     if tool in DIR_SNAPSHOT_TOOLS:
         return f"{tool} creates files under {DIR_SNAPSHOT_TOOLS[tool]}"
+    if tool in MEMORY_ROW_TOOLS:
+        store = MEMORY_ROW_TOOLS[tool]
+        if store == "curated":
+            return f"curate the memory keyed {args.get('key') or '(no key)'}"
+        return f"remember a {args.get('kind') or 'typed'} memory"
+    if tool in EMBEDDING_TOOLS:
+        return f"{tool} adds rows to the semantic index under {embedding_prefix(tool, args) or 'its source'}"
     return tool
 
 
@@ -1960,6 +2258,51 @@ def begin_tool(journal: UndoJournal, tool: str, args: dict[str, Any], *, cwd: Pa
             deferred_steps=True,
         )
 
+    if tool in MEMORY_ROW_TOOLS:
+        snapshot = memory_state_snapshot(tool, args)
+        if snapshot is None:
+            return journal.begin(
+                tool=tool,
+                kind="memory_row",
+                description=description,
+                targets=[],
+                reversible=False,
+                reason=f"the memory store could not say which row {tool} would write, so its prior state is unknown",
+            )
+        return journal.begin(
+            tool=tool,
+            kind="memory_row",
+            description=description,
+            targets=[],
+            reversible=True,
+            meta={"memory": snapshot},
+            deferred_steps=True,
+        )
+
+    if tool in EMBEDDING_TOOLS:
+        snapshot = embedding_set_snapshot(tool, args)
+        if snapshot is None:
+            return journal.begin(
+                tool=tool,
+                kind="embedding_rows",
+                description=description,
+                targets=[],
+                reversible=False,
+                reason=(
+                    f"the semantic index could not list the rows under {embedding_prefix(tool, args) or 'this source'}, "
+                    "so which rows the call adds cannot be proved"
+                ),
+            )
+        return journal.begin(
+            tool=tool,
+            kind="embedding_rows",
+            description=description,
+            targets=[],
+            reversible=True,
+            meta={"embedding": snapshot},
+            deferred_steps=True,
+        )
+
     if tool in FILE_STATE_TOOLS:
         target = file_state_target(tool, args)
         if target is None:
@@ -2009,6 +2352,10 @@ def finish_tool(journal: UndoJournal, entry: UndoEntry | None, result: Any) -> U
         return None
     ok, note = _result_status(result)
     effect: bool | None = None
+    if entry.kind == "memory_row":
+        return _finish_memory_row(journal, entry, result, ok=ok, note=note)
+    if entry.kind == "embedding_rows":
+        return _finish_embedding_rows(journal, entry, result, ok=ok, note=note)
     if entry.kind == "created_files":
         snapshot = entry.meta.get("dir_snapshot") or {}
         created = new_files_since(snapshot)
@@ -2045,6 +2392,78 @@ def finish_tool(journal: UndoJournal, entry: UndoEntry | None, result: Any) -> U
     if effect is None:
         effect = journal.observed_effect(entry)
     return journal.finalize(entry, ok=ok, note=note, effect=effect)
+
+
+def _finish_memory_row(journal: UndoJournal, entry: UndoEntry, result: Any, *, ok: bool, note: str) -> UndoEntry:
+    """Seal a memory write: forget the row it created, or put back the one it bumped."""
+    snapshot = entry.meta.get("memory") or {}
+    from .memory import memory
+
+    store = str(snapshot.get("store") or "")
+    prior = snapshot.get("row") or None
+    try:
+        if store == "curated":
+            key = str(snapshot.get("key") or "")
+            live = memory.row_state("curated", key=key)
+            if live is None:
+                return journal.finalize(entry, ok=ok, note=note, steps=[], effect=False)
+            digest = _content_sha(live.get("value"))
+            if prior is None:
+                step = {"op": "forget_memory", "store": store, "key": key, "expected_sha": digest}
+            else:
+                step = {"op": "restore_memory", "store": store, "row": prior, "expected_sha": digest}
+            changed = prior is None or _content_sha(prior.get("value")) != digest
+            return journal.finalize(entry, ok=ok, note=note, steps=[step], effect=changed)
+        kind = str(snapshot.get("kind") or "")
+        live = memory.row_state("typed", kind=kind, content=str(snapshot.get("content") or ""), project=snapshot.get("project"))
+        if live is None:
+            return journal.finalize(entry, ok=ok, note=note, steps=[], effect=False)
+        digest = _content_sha(live.get("content"))
+        if prior is None:
+            step = {"op": "forget_memory", "store": store, "row_id": int(live.get("id") or 0), "expected_sha": digest}
+        else:
+            step = {"op": "restore_memory", "store": store, "row": prior, "expected_sha": digest}
+        changed = prior is None or _content_sha(prior.get("content")) != digest
+        return journal.finalize(entry, ok=ok, note=note, steps=[step], effect=changed)
+    except Exception as exc:  # noqa: BLE001 - the action happened; say the inverse is unknown
+        entry.reversible = False
+        entry.reason = f"the memory store could not be re-read after the call: {exc}"
+        entry.steps = []
+        return journal.finalize(entry, ok=ok, note=note)
+
+
+def _finish_embedding_rows(journal: UndoJournal, entry: UndoEntry, result: Any, *, ok: bool, note: str) -> UndoEntry:
+    """Seal an index write: forget exactly the chunk ids this call added."""
+    snapshot = entry.meta.get("embedding") or {}
+    from .embeddings import embedding_store
+
+    prefix = str(snapshot.get("prefix") or "")
+    known = set(snapshot.get("ids") or [])
+    try:
+        if entry.tool in EMBEDDING_ADD_TOOLS:
+            added = str((result or {}).get("chunk_id") or "") if isinstance(result, dict) else ""
+            if added and added in known:
+                # The row already existed and was replaced: its prior content is
+                # not in this entry, so no inverse is claimed for it.
+                entry.reversible = False
+                entry.reason = f"chunk {added} already existed and its content was replaced, which cannot be put back"
+                entry.steps = []
+                return journal.finalize(entry, ok=ok, note=note, effect=True)
+        current = embedding_store.chunk_ids(prefix)
+    except Exception as exc:  # noqa: BLE001 - the action happened; say the inverse is unknown
+        entry.reversible = False
+        entry.reason = f"the semantic index could not be re-listed after the call: {exc}"
+        entry.steps = []
+        return journal.finalize(entry, ok=ok, note=note)
+    steps: list[dict[str, Any]] = []
+    for chunk_id in current:
+        if chunk_id in known:
+            continue
+        digest = embedding_store.chunk_digest(chunk_id)
+        if digest is None:
+            continue
+        steps.append({"op": "forget_embedding", "chunk_id": chunk_id, "expected_sha": digest, "source": prefix})
+    return journal.finalize(entry, ok=ok, note=note, steps=steps, effect=bool(steps))
 
 
 def _result_status(result: Any) -> tuple[bool, str]:

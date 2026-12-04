@@ -602,3 +602,87 @@ def test_an_acknowledged_action_refused_before_it_ran_survives_a_crash(journal, 
     pending = json.loads((Path(recorded["data_dir"]) / "acknowledgements.json").read_text(encoding="utf-8"))
     assert [item["state"] for item in pending] == ["pending"], "the card survived the crash, unanswered"
     assert journal._load_all() == []
+
+
+# ---------------------------------------------------------------------------
+# Class 8 — a memory row and an index chunk, written but never sealed
+# ---------------------------------------------------------------------------
+
+
+def test_a_memory_written_by_a_crashing_process_is_named_and_never_claimed(tmp_path, journal, monkeypatch):
+    """A memory row is not a file, so the pre-state has to be the row itself.
+
+    The killed process wrote the memory and died before it could seal which row
+    it wrote, so recovery ends the entry in ``pending`` and refuses to forget a
+    row it cannot prove — the same rule every other class follows.
+    """
+    from core import memory as memory_mod
+    from core.memory.store import MemoryFacade
+    from core.memory2 import Memory2
+
+    home = tmp_path / "child-home"
+    marker = tmp_path / "child.pid"
+    child = _spawn_isolated(home, CHILD, journal.root, marker, "memory")
+    try:
+        _wait_for(marker)
+    finally:
+        _kill(child)
+
+    info = json.loads(marker.read_text(encoding="utf-8"))
+    facade = MemoryFacade(store=Memory2(db_path=info["db"], index=False))
+    monkeypatch.setattr(memory_mod, "memory", facade)
+    try:
+        entry = journal._load_all()[0]
+        assert (entry.tool, entry.state) == ("memory2_remember", "pending"), "a crashed action is never applied"
+        project = (entry.meta.get("memory") or {}).get("project")
+        row = facade.row_state("typed", kind="semantic", content="the crashed memory", project=project)
+        assert row is not None, "the child really wrote the row"
+
+        result = journal.recover()
+
+        recovered = result["recovered"][0]
+        assert recovered["success"] is False, "recovery did not forget a row it cannot prove it wrote"
+        assert facade.row_state("typed", kind="semantic", content="the crashed memory", project=project) is not None
+        assert "cannot be proven" in json.dumps(recovered) or "proven" in json.dumps(recovered)
+        assert journal.get(entry.id).state in ("pending", "partial")
+
+        forced = journal.undo(entry.id, force=True)
+
+        assert forced["success"] is True, forced
+        assert facade.row_state("typed", kind="semantic", content="the crashed memory", project=project) is None
+    finally:
+        facade.close()
+
+
+def test_an_index_chunk_written_by_a_crashing_process_is_named_and_never_claimed(tmp_path, journal, monkeypatch):
+    from core import embeddings as embeddings_mod
+    from core.embeddings import EmbeddingStore
+
+    home = tmp_path / "child-home"
+    marker = tmp_path / "child.pid"
+    child = _spawn_isolated(home, CHILD, journal.root, marker, "embedding")
+    try:
+        _wait_for(marker)
+    finally:
+        _kill(child)
+
+    info = json.loads(marker.read_text(encoding="utf-8"))
+    store = EmbeddingStore(db_path=info["db"])
+    store._backend = "hash"
+    monkeypatch.setattr(embeddings_mod, "embedding_store", store)
+
+    entry = journal._load_all()[0]
+    assert (entry.tool, entry.state) == ("embeddings_add", "pending")
+    chunk_ids = store.chunk_ids("manual")
+    assert chunk_ids, "the child really indexed its line"
+
+    result = journal.recover()
+
+    recovered = result["recovered"][0]
+    assert recovered["success"] is False, "recovery did not delete a chunk it cannot prove it wrote"
+    assert store.chunk_ids("manual") == chunk_ids, "the chunk was left alone"
+
+    forced = journal.undo(entry.id, force=True)
+
+    assert forced["success"] is True, forced
+    assert store.chunk_ids("manual") == []

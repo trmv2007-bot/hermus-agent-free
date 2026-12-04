@@ -136,7 +136,12 @@ DEFAULT_POLICY: dict[str, tuple] = {
     # ---- upgrades: hybrid memory, sandbox, delegation, skill forge --------
     "memory_hybrid_search": (Risk.READ, Decision.ALLOW, [Capability.READ]),
     "memory2_recall": (Risk.READ, Decision.ALLOW, [Capability.READ]),
+    # These four are refused by the undo inventory, not here: the registry gate
+    # reads that table so a write with no inverse is refused in one place. The
+    # permission risk stays what it is (a lifecycle sweep may still be previewed
+    # with dry_run, which writes nothing).
     "memory_sweep": (Risk.WRITE, Decision.ASK, [Capability.WRITE_WORKSPACE]),
+    "embeddings_clear": (Risk.WRITE, Decision.ASK, [Capability.WRITE_WORKSPACE]),
     "skill_harvest": (Risk.WRITE, Decision.ALLOW, [Capability.WRITE_WORKSPACE]),
     "skill_forge_stats": (Risk.READ, Decision.ALLOW, [Capability.READ]),
     "delegate_tasks": (Risk.EXECUTE, Decision.ALLOW, [Capability.EXECUTE_SANDBOX]),

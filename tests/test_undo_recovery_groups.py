@@ -391,6 +391,9 @@ def test_every_reversible_row_has_an_inverse_the_journal_can_run(journal):
         "restore_focus",
         "close_app",
         "call_tool",
+        "forget_memory",
+        "restore_memory",
+        "forget_embedding",
     }
     claimed = {name for name, entry in INVENTORY.items() if entry.guarantee == REVERSIBLE}
     settings = {"perms_set", "setting_set", "config_set"}

@@ -439,6 +439,57 @@ class MemoryStore:
         self._index_add(new_id, content)
         return {"success": True, "id": new_id, "merged": False}
 
+    def row_for(self, kind: str, content: str, project: str | None = None) -> dict[str, Any] | None:
+        """The row ``remember`` would merge into, so its prior state can be journaled.
+
+        ``remember`` either inserts a row or bumps an existing one; the inverse
+        differs between the two, so the caller has to know which before the call.
+        """
+        project = project or getattr(config, "project", "default")
+        key = self._dedupe_key(kind, content, project)
+        with self._lock:
+            cur = self.conn().execute("SELECT * FROM memories WHERE key = ? OR key = ?", (key, self._legacy_key(kind, content)))
+            row = cur.fetchone()
+        return dict(row) if row else None
+
+    def row_by_id(self, memory_id: int) -> dict[str, Any] | None:
+        return self.get(memory_id)
+
+    def restore_row(self, row: dict[str, Any]) -> bool:
+        """Put a journaled row's fields back, by id, without touching anything else."""
+        memory_id = int(row.get("id") or 0)
+        if not memory_id:
+            return False
+        fields = {
+            k: row[k]
+            for k in (
+                "kind",
+                "content",
+                "project",
+                "importance",
+                "success",
+                "key",
+                "metadata",
+                "ts",
+                "session",
+                "expires_ts",
+                "pinned",
+                "decay",
+                "archived",
+                "access_count",
+                "last_access_ts",
+            )
+            if k in row
+        }
+        if not fields:
+            return False
+        with self._lock:
+            conn = self.conn()
+            assignments = ", ".join(f"{name} = ?" for name in fields)
+            conn.execute(f"UPDATE memories SET {assignments} WHERE id = ?", (*fields.values(), memory_id))
+            conn.commit()
+        return True
+
     def forget(self, memory_id: int, *, reason: str = "manual", tombstone: bool = True) -> bool:
         with self._lock:
             conn = self.conn()
@@ -686,6 +737,16 @@ class Memory2:
 
     def remember(self, kind: str, content: str, **kwargs) -> dict[str, Any]:
         return self.store.remember(kind, content, **kwargs)
+
+    # Undo support: the row a write would touch, and putting its fields back.
+    def row_for(self, kind: str, content: str, project: str | None = None) -> dict[str, Any] | None:
+        return self.store.row_for(kind, content, project)
+
+    def row_by_id(self, memory_id: int) -> dict[str, Any] | None:
+        return self.store.get(memory_id)
+
+    def restore_row(self, row: dict[str, Any]) -> bool:
+        return self.store.restore_row(row)
 
     # ----------------------------------------------------------------- lexical
     def recall(
