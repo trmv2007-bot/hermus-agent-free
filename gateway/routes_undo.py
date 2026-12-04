@@ -71,7 +71,7 @@ async def undo_inventory():
     """
     from core.permissions import permission_manager
     from core.tool_registry import tool_registry
-    from core.undo_inventory import rows, unclassified
+    from core.undo_inventory import counts, remainder, rows, unclassified
 
     listed = rows()
     missing = unclassified(
@@ -83,6 +83,11 @@ async def undo_inventory():
         "count": len(listed),
         "complete": not missing,
         "unclassified": missing,
+        # Counted, not summarised: a person reading this can see how much of the
+        # surface has a tested inverse, how much refuses until they accept it, and
+        # how much still has only an announcement.
+        "counts": counts(),
+        "remainder": remainder(),
         "entries": listed,
     }
 
@@ -124,4 +129,55 @@ async def confirm_action(token: str):
     result = confirm(token)
     if not result.get("ok") and str(result.get("error", "")).startswith("unknown or expired"):
         raise HTTPException(status_code=409, detail=result["error"])
+    return result
+
+
+# ---------------------------------------------------------------------------
+# The named acknowledgement for an action that cannot be undone
+# ---------------------------------------------------------------------------
+
+
+@router.get("/acknowledgements")
+async def acknowledgement_list():
+    """The irreversible actions waiting for the person's word, and the recent record."""
+    from core.acknowledgement import get_acknowledgements
+
+    store = get_acknowledgements()
+    return {
+        "success": True,
+        "pending": store.pending(),
+        "recent": store.recent(20),
+        "status": store.status(),
+    }
+
+
+@router.post("/acknowledgements/{request_id}")
+async def acknowledgement_accept(request_id: str, payload: dict):
+    """Accept one irreversible action, with exactly the phrase the card showed."""
+    from core.acknowledgement import get_acknowledgements
+
+    phrase = str(payload.get("phrase") or "")
+    if not phrase:
+        raise HTTPException(status_code=400, detail="phrase is required")
+    result = get_acknowledgements().accept(
+        request_id,
+        phrase,
+        accepted_by=str(payload.get("accepted_by") or "the person at this machine"),
+        source="gateway",
+    )
+    if not result.get("success"):
+        raise HTTPException(status_code=409, detail=result)
+    return result
+
+
+@router.post("/acknowledgements/{request_id}/decline")
+async def acknowledgement_decline(request_id: str, payload: dict | None = None):
+    """Decline one irreversible action; it will not run."""
+    from core.acknowledgement import get_acknowledgements
+
+    result = get_acknowledgements().decline(
+        request_id, declined_by=str((payload or {}).get("declined_by") or "the person at this machine")
+    )
+    if not result.get("success"):
+        raise HTTPException(status_code=404, detail=result)
     return result

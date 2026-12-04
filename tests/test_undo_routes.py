@@ -195,3 +195,40 @@ def test_the_static_undo_routes_are_not_shadowed_by_the_entry_route(journal, per
 
     missing = client.post("/api/v1/undo/undo_does_not_exist", json={})
     assert missing.status_code == 404, "an unknown id still gets its 404 from the entry route"
+
+
+def test_the_acknowledgement_routes_are_behind_the_gateway_token():
+    """Accepting an irreversible action is a control-plane write, so it is gated.
+
+    The gate is a dependency on the router, not a check inside each handler, which
+    is why the routes carry no `if not authorized` line of their own — and why a
+    static scan that only reads the handler body reports them as unauthenticated.
+    This asserts the real mounted app, with a token configured: no token and a
+    wrong token are refused with 401, the right one gets past the gate.
+    """
+    import os
+
+    from fastapi.testclient import TestClient
+
+    import gateway.gateway as gateway
+
+    os.environ["HERMUS_GATEWAY_TOKEN"] = "unit-token"
+    try:
+        with TestClient(gateway.app) as client:
+            for path in (
+                "/api/v1/acknowledgements/ack_missing",
+                "/api/v1/acknowledgements/ack_missing/decline",
+            ):
+                assert client.post(path, json={}).status_code == 401, path
+                assert client.post(path, json={}, headers={"X-Hermus-Token": "wrong"}).status_code == 401, path
+                # Past the gate: 404/409 for an unknown request id, never 401.
+                assert (
+                    client.post(
+                        path, json={"phrase": "CLICK CANNOT BE UNDONE"}, headers={"X-Hermus-Token": "unit-token"}
+                    ).status_code
+                    != 401
+                ), path
+            assert client.get("/api/v1/acknowledgements").status_code == 401
+            assert client.get("/api/v1/acknowledgements", headers={"X-Hermus-Token": "unit-token"}).status_code == 200
+    finally:
+        del os.environ["HERMUS_GATEWAY_TOKEN"]

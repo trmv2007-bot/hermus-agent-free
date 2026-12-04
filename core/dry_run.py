@@ -384,15 +384,36 @@ def plan_file_batch(ops: list[dict[str, Any]]) -> Plan:
 
 
 def _plan_computer(tool: str, args: dict[str, Any]) -> Plan:
+    """Describe a desktop action with the decision the journal will apply.
+
+    A pointer move, a window focus and an application launch each have an inverse
+    and say so; keystrokes, clicks and a close say they cannot be undone and that
+    the person must accept that by name before this one runs.
+    """
+    from .undo_inventory import ACKNOWLEDGED, REVERSIBLE, decision_for
+
     action = str(args.get("action") or tool)
     detail_args = args.get("args") if isinstance(args.get("args"), dict) else args
     shown = ", ".join(f"{k}={v}" for k, v in detail_args.items() if v is not None)[:160]
+    entry = decision_for("computer_action", {"action": action})
+    reversible = bool(entry is not None and entry.guarantee == REVERSIBLE)
+    if entry is None:
+        detail = f"desktop action '{action}' has no inventory decision; it is refused before it runs"
+    elif reversible:
+        detail = entry.how
+    elif entry.guarantee == ACKNOWLEDGED:
+        detail = (
+            "this action cannot be replayed backwards. It is refused until you accept, by name, that this exact "
+            "one cannot be undone: " + entry.how
+        )
+    else:
+        detail = entry.how
     return Plan(
         tool=tool,
         summary=f"computer action {action}" + (f" ({shown})" if shown else ""),
         changes=[],
-        reversible=False,
-        detail="pointer and keyboard actions cannot be replayed backwards; this is declared before the action runs",
+        reversible=reversible,
+        detail=detail,
     )
 
 

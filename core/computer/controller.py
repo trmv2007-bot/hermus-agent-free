@@ -26,6 +26,44 @@ from .permissions import ComputerPolicy, EmergencyStop, computer_policy, emergen
 from .target_detector import TargetDetector
 from .window_manager import WindowBackend, default_window_manager
 
+# The controller's method names and the inventory's action names differ for one
+# action: the tool calls it ``type`` and the method is ``type_text``.
+_INVENTORY_ACTION = {"type_text": "type"}
+
+# Every action this controller can perform. Each one has an inventory decision,
+# and a test fails when a new method appears without one — an action with no
+# decision is refused before it acts rather than run with no record.
+KNOWN_ACTIONS = frozenset(
+    {
+        "move_mouse",
+        "click",
+        "double_click",
+        "right_click",
+        "scroll",
+        "type_text",
+        "press_key",
+        "hotkey",
+        "open_application",
+        "close_application",
+        "focus_window",
+        "find_on_screen",
+    }
+)
+
+
+def _decision(action: str) -> str:
+    """The inventory's decision for one desktop action, or ``refused``."""
+    try:
+        from ..undo import computer_action_decision
+
+        return computer_action_decision(_INVENTORY_ACTION.get(action, action))
+    except Exception:  # noqa: BLE001 - a decision we cannot read is a refusal
+        return "refused"
+
+
+def _dry_run() -> bool:
+    return getattr(default_mouse(), "name", "") == "dry_run" and getattr(default_window_manager(), "name", "") == "dry_run"
+
 
 def _now() -> str:
     return datetime.now().astimezone().isoformat()
@@ -117,6 +155,18 @@ class ComputerActionController:
                     "risk": policy["risk"],
                     "reason": f"permission check unavailable: {exc}",
                 }
+        # Which decision the inventory makes for this action, before anything else
+        # is consulted: an action with no decision at all never runs.
+        acknowledged: dict[str, Any] | None = None
+        decision_class = _decision(action)
+        if decision_class == "refused" and action in KNOWN_ACTIONS:
+            return {
+                "allowed": False,
+                "decision": "deny",
+                "risk": policy["risk"],
+                "reason": f"desktop action '{action}' has no inventory decision, so it is refused before it acts",
+            }
+
         # Remote approval gate (no-op unless the gateway enables it).
         approval = getattr(self, "approval", None)
         if approval is not None:
@@ -137,7 +187,41 @@ class ComputerActionController:
                     "risk": policy["risk"],
                     "reason": f"approval check unavailable: {exc}",
                 }
-        return {"allowed": True, "decision": decision, "risk": policy["risk"], "reason": "ok"}
+        # The named acknowledgement. Some desktop actions have no inverse: a
+        # keystroke or a click inside a foreign application cannot be replayed
+        # backwards. Those are refused until the person accepts, by name and for
+        # this exact call, that it cannot be undone; the acceptance is spent by
+        # the first use and is copied into the journal entry below. An ordinary
+        # approval answers "may I act?" and does not answer this.
+        if decision_class == "acknowledged" and getattr(self, "_backend_is_real", lambda: False)():
+            from ..acknowledgement import get_acknowledgements, summarize
+
+            store = get_acknowledgements()
+            record = store.consume("computer_action", _INVENTORY_ACTION.get(action, action), args)
+            if record is None:
+                request = store.request("computer_action", _INVENTORY_ACTION.get(action, action), args, summarize(action, args))
+                return {
+                    "allowed": False,
+                    "decision": "acknowledge",
+                    "risk": policy["risk"],
+                    "reason": (
+                        f"{request['summary']} cannot be undone. It runs only after you accept that, by name, "
+                        f"for this one action."
+                    ),
+                    "acknowledgement_required": True,
+                    "acknowledgement": request,
+                }
+            acknowledged = record
+
+        result = {"allowed": True, "decision": decision, "risk": policy["risk"], "reason": "ok"}
+        if acknowledged:
+            result["decision"] = "acknowledged"
+            result["acknowledged"] = acknowledged
+        return result
+
+    def _backend_is_real(self) -> bool:
+        """Whether a real keystroke or pointer event would reach the desktop."""
+        return getattr(self.keyboard, "name", "") != "dry_run" and getattr(self.windows, "name", "") != "dry_run"
 
     # -- action record helpers ------------------------------------------
     def _record(
@@ -166,6 +250,9 @@ class ComputerActionController:
         if gate.get("prompt_id"):
             record["prompt_id"] = gate["prompt_id"]
             record["approval_required"] = True
+        if gate.get("acknowledgement_required"):
+            record["acknowledgement_required"] = True
+            record["acknowledgement"] = dict(gate.get("acknowledgement") or {})
         if error:
             record["error"] = error
         if focus is not None:
@@ -193,7 +280,7 @@ class ComputerActionController:
     ) -> dict[str, Any]:
         gate = self._gate(action, args)
         if not gate.get("allowed"):
-            entry = self._journal_abort(action, args, str(gate.get("reason") or "denied"))
+            entry = self._journal_abort(action, args, str(gate.get("reason") or "denied"), gate=gate)
             record = self._record(action, description, args, gate, error=gate.get("reason"))
             if entry is not None:
                 record["undo_id"] = entry.id
@@ -202,13 +289,13 @@ class ComputerActionController:
         evidence = self._focus_evidence(focus, focus_pid) if require_focus else None
         if evidence is not None and not evidence.get("ok"):
             reason = str(evidence.get("error") or "the foreground window is not the input target")
-            entry = self._journal_abort(action, args, reason)
+            entry = self._journal_abort(action, args, reason, gate=gate)
             record = self._record(action, description, args, gate, error=reason, focus=evidence)
             if entry is not None:
                 record["undo_id"] = entry.id
                 record["journal"] = "aborted"
             return record
-        entry = self._journal_begin(action, args)
+        entry = self._journal_begin(action, args, gate=gate)
         _presence_announce(action, args)
         try:
             result = fn()
@@ -218,10 +305,16 @@ class ComputerActionController:
             _presence_result(action, result)
             record = self._record(action, description, args, gate, backend_result=result, focus=evidence)
         except Exception as exc:  # noqa: BLE001
-            self._journal_finish(entry, ok=False, note=str(exc))
+            self._journal_finish(entry, ok=False, note=str(exc), action=action)
             _presence_result(action, {"ok": False, "error": str(exc)})
             return self._record(action, description, args, gate, error=str(exc), focus=evidence)
-        self._journal_finish(entry, ok=True)
+        if result.get("dry_run"):
+            # Nothing reached the desktop, so there is nothing to take back and
+            # the journal must not claim an applied action.
+            self._journal_abort_existing(entry, "dry run: no desktop input was sent and nothing changed")
+            record["journal"] = "dry_run"
+        else:
+            self._journal_finish(entry, ok=True, action=action)
         if entry is not None:
             record["undo_id"] = entry.id
         return record
@@ -316,31 +409,134 @@ class ComputerActionController:
             return None
         return self.journal
 
-    def _journal_begin(self, action: str, args: dict[str, Any]) -> Any | None:
+    def _inverse(self, action: str, args: dict[str, Any]) -> tuple[list[dict[str, Any]], bool, str]:
+        """The inverse of this desktop action, read *before* it runs.
+
+        Only an action with a real inverse gets one: the pointer position, the
+        window in front, and the process a launch started. Anything that lands
+        input in another application's window has none, and saying so here is the
+        point — the journal then records an action that cannot be taken back
+        instead of pretending otherwise.
+        """
+        if action == "move_mouse":
+            try:
+                position = self.mouse.position()
+            except Exception as exc:  # noqa: BLE001
+                return [], False, f"the pointer position could not be read before the move: {exc}"
+            if not position.get("ok", True) or position.get("x") is None:
+                return [], False, "the pointer position could not be read before the move, so it cannot be restored"
+            return [{"op": "restore_pointer", "x": position.get("x"), "y": position.get("y")}], True, ""
+        if action == "focus_window":
+            try:
+                foreground = self.windows.foreground()
+            except Exception as exc:  # noqa: BLE001
+                return [], False, f"the foreground window could not be read before the focus change: {exc}"
+            if not foreground.get("ok") or not str(foreground.get("title") or "").strip():
+                return [], False, "the foreground window could not be read before the focus change, so it cannot be restored"
+            return (
+                [
+                    {
+                        "op": "restore_focus",
+                        "title": str(foreground.get("title")),
+                        "hwnd": foreground.get("hwnd"),
+                        "pid": foreground.get("pid"),
+                    }
+                ],
+                True,
+                "",
+            )
+        if action == "open_application":
+            name = str(args.get("name") or "")
+            preexisting: bool | None = None
+            try:
+                listed = self.windows.list_windows()
+                if listed.get("ok"):
+                    needle = name.lower()
+                    preexisting = any(needle in str(title).lower() for title in listed.get("windows") or [])
+            except Exception:  # noqa: BLE001
+                preexisting = None
+            if preexisting is None:
+                return (
+                    [{"op": "close_app", "name": name, "preexisting": None}],
+                    False,
+                    "whether an application of that name was already open could not be read, so closing it is not a "
+                    "provable undo of this launch",
+                )
+            if preexisting:
+                return (
+                    [{"op": "close_app", "name": name, "preexisting": True}],
+                    False,
+                    f"{name} was already running before this launch, so closing it would close work this action did not start",
+                )
+            return [{"op": "close_app", "name": name, "preexisting": False}], True, ""
+        return [], False, "pointer and keyboard actions cannot be replayed backwards"
+
+    def _journal_begin(self, action: str, args: dict[str, Any], *, gate: dict[str, Any] | None = None) -> Any | None:
         journal = self._journal()
         if journal is None:
             return None
         try:
             from ..undo import begin_computer_action
 
-            return begin_computer_action(journal, action, args)
+            steps, reversible, reason = self._inverse(action, args)
+            acknowledgment = (gate or {}).get("acknowledged")
+            entry = begin_computer_action(
+                journal,
+                action,
+                args,
+                steps=steps,
+                reversible=reversible,
+                reason=reason,
+                acknowledgement=acknowledgment,
+            )
+            if acknowledgment:
+                try:
+                    from ..acknowledgement import get_acknowledgements
+
+                    get_acknowledgements().link(str(acknowledgment.get("id") or ""), entry.id)
+                except Exception:  # noqa: BLE001 - the journal entry is the record of record
+                    pass
+            return entry
         except Exception:  # noqa: BLE001
             return None
 
-    def _journal_finish(self, entry: Any | None, *, ok: bool, note: str = "") -> None:
-        if entry is None:
+    def _journal_finish(self, entry: Any | None, *, ok: bool, note: str = "", action: str = "") -> None:
+        journal = self._journal() if entry is not None else None
+        if entry is None or journal is None:
             return
         try:
-            self._journal().finalize(entry, ok=ok, note=note)
+            steps = entry.steps
+            if action == "move_mouse" and steps:
+                try:
+                    position = self.mouse.position()
+                except Exception:  # noqa: BLE001
+                    position = {}
+                if position.get("ok", True) and position.get("x") is not None:
+                    steps[0]["after_x"] = position.get("x")
+                    steps[0]["after_y"] = position.get("y")
+            journal.finalize(entry, ok=ok, note=note, steps=steps if action else None)
         except Exception:  # noqa: BLE001
             pass
 
-    def _journal_abort(self, action: str, args: dict[str, Any], reason: str) -> Any | None:
-        entry = self._journal_begin(action, args)
-        if entry is None:
+    def _journal_abort(self, action: str, args: dict[str, Any], reason: str, *, gate: dict[str, Any] | None = None) -> Any | None:
+        entry = self._journal_begin(action, args, gate=gate)
+        journal = self._journal() if entry is not None else None
+        if entry is None or journal is None:
+            return None
+        if gate and gate.get("acknowledgement_required"):
+            try:
+                entry.meta["acknowledgement_required"] = dict(gate.get("acknowledgement") or {})
+                journal._write(entry)
+            except Exception:  # noqa: BLE001
+                pass
+        return self._journal_abort_existing(entry, reason)
+
+    def _journal_abort_existing(self, entry: Any | None, reason: str) -> Any | None:
+        journal = self._journal() if entry is not None else None
+        if entry is None or journal is None:
             return None
         try:
-            self._journal().abort(entry, reason)
+            journal.abort(entry, reason)
         except Exception:  # noqa: BLE001
             pass
         return entry

@@ -61,9 +61,10 @@ def test_global_brake_stops_a_multi_step_action_midway(controller, journal, tmp_
     assert all(record.get("dry_run") for record in controller.mouse.calls)
 
     # The journal records the abort rather than pretending an action happened.
-    aborted = [entry for entry in journal.list(10) if entry["state"] == "aborted"]
+    # (Every dry-run action is now journaled as aborted too, because nothing was
+    # sent; the brake's refusals are the two that name the brake.)
+    aborted = [entry for entry in journal.list(10) if entry["state"] == "aborted" and "emergency stop" in entry["error"]]
     assert len(aborted) == 2
-    assert all("emergency stop" in entry["error"] for entry in aborted)
     aborted_ids = {entry["id"] for entry in aborted}
     assert {third.get("undo_id"), fourth.get("undo_id")} == aborted_ids
     assert journal.get(third["undo_id"]).state == "aborted"
@@ -76,7 +77,12 @@ def test_computer_halt_latch_stops_the_loop(controller, journal):
 
     assert refused["ok"] is False
     assert "person pressed stop" in refused["error"]
-    assert len(controller.mouse.calls) == 1
+    # One move reached the backend and the refused click added nothing. The move
+    # also *reads* the pointer first (its position is journaled so the undo can
+    # put it back), so count the events that move it, not every read.
+    moves = [call for call in controller.mouse.calls if call["action"] == "move"]
+    assert [(call["x"], call["y"]) for call in moves] == [(1.0, 1.0)]
+    assert not [call for call in controller.mouse.calls if call["action"] == "click"]
     aborted = [entry for entry in journal.list(10) if entry["state"] == "aborted"]
     assert aborted
 

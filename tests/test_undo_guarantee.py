@@ -303,7 +303,12 @@ def test_computer_action_is_journaled_as_not_reversible_before_it_runs(tmp_path,
     entry = journal.get(record["undo_id"])
     assert entry.reversible is False
     assert "cannot be replayed backwards" in entry.reason
-    assert entry.state == undo_mod.NOT_REVERSIBLE
+    # The dry-run backend sends nothing, so the entry must never claim the action
+    # happened; a real backend seals it as not reversible instead.
+    assert entry.state in (undo_mod.NOT_REVERSIBLE, undo_mod.ABORTED)
+    assert entry.state != undo_mod.APPLIED
+    if entry.state == undo_mod.ABORTED:
+        assert "dry run" in entry.error
 
 
 # ---------------------------------------------------------------------------

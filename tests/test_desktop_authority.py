@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from core.approval import ApprovalGrant, ApprovalRequest, args_digest
 from core.computer.controller import ComputerActionController
 from core.computer.permissions import ComputerPolicy, EmergencyStop
@@ -110,6 +112,28 @@ def _controller(tmp_path: Path) -> tuple[ComputerActionController, FakeKeyboard,
         journal=UndoJournal(tmp_path / "undo"),
     )
     return controller, keyboard, window
+
+
+@pytest.fixture(autouse=True)
+def acknowledgements(tmp_path, monkeypatch):
+    """The named acceptance, in a scratch store.
+
+    These fakes are not the dry-run backend, so the controller treats them as a
+    live desktop — and a keystroke on a live desktop has to be accepted by name
+    before it can be attempted at all. Each test that expects the foreground gate
+    to answer therefore accepts its one exact call first.
+    """
+    import core.acknowledgement as module
+    from core.acknowledgement import AcknowledgementStore
+
+    store = AcknowledgementStore(tmp_path / "acknowledgements.json")
+    monkeypatch.setattr(module, "_store", store)
+    return store
+
+
+def _accept(store, action: str, args: dict) -> None:
+    request = store.request("computer_action", action, args, "")
+    assert store.accept(request["id"], request["phrase"])["success"] is True
 
 
 # -- classification ------------------------------------------------------
@@ -247,10 +271,11 @@ def test_an_unreadable_permission_gate_refuses_the_action(tmp_path):
 # -- foreground guard ----------------------------------------------------
 
 
-def test_keyboard_refuses_when_the_foreground_is_not_the_opened_window(tmp_path):
+def test_keyboard_refuses_when_the_foreground_is_not_the_opened_window(tmp_path, acknowledgements):
     controller, keyboard, window = _controller(tmp_path)
     controller.expected_window = {"name": "note.txt", "pid": 123}
     window.set_foreground("Captain CO | Capy", pid=999)
+    _accept(acknowledgements, "type", {"text": "hello", "interval": 0.0})
 
     record = controller.type_text("hello")
     assert record["ok"] is False
@@ -260,9 +285,10 @@ def test_keyboard_refuses_when_the_foreground_is_not_the_opened_window(tmp_path)
     assert record["focus"]["expected"] == "note.txt"
 
 
-def test_keyboard_requires_a_declared_target_even_if_the_window_matches(tmp_path):
+def test_keyboard_requires_a_declared_target_even_if_the_window_matches(tmp_path, acknowledgements):
     controller, keyboard, window = _controller(tmp_path)
     window.set_foreground("note.txt - Notepad", pid=123)
+    _accept(acknowledgements, "type", {"text": "hello", "interval": 0.0})
 
     record = controller.type_text("hello")
     assert record["ok"] is False
@@ -270,10 +296,11 @@ def test_keyboard_requires_a_declared_target_even_if_the_window_matches(tmp_path
     assert keyboard.calls == []
 
 
-def test_keyboard_records_the_window_it_checked_and_sends_only_then(tmp_path):
+def test_keyboard_records_the_window_it_checked_and_sends_only_then(tmp_path, acknowledgements):
     controller, keyboard, window = _controller(tmp_path)
     controller.expected_window = {"name": "note.txt", "pid": 123}
     window.set_foreground("note.txt - Notepad", pid=123)
+    _accept(acknowledgements, "type", {"text": "hello", "interval": 0.0, "expect": "note.txt"})
 
     record = controller.type_text("hello", expect="note.txt")
     assert record["ok"] is True
@@ -282,10 +309,11 @@ def test_keyboard_records_the_window_it_checked_and_sends_only_then(tmp_path):
     assert record["focus"]["title"] == "note.txt - Notepad"
 
 
-def test_modal_save_dialog_of_the_same_process_is_an_allowed_target(tmp_path):
+def test_modal_save_dialog_of_the_same_process_is_an_allowed_target(tmp_path, acknowledgements):
     controller, keyboard, window = _controller(tmp_path)
     controller.expected_window = {"name": "note.txt", "pid": 123}
     window.set_foreground("Save As", pid=123)
+    _accept(acknowledgements, "type", {"text": r"C:\Temp\note.txt", "interval": 0.0, "expect": "note.txt"})
 
     record = controller.type_text(r"C:\Temp\note.txt", expect="note.txt")
     assert record["ok"] is True
@@ -293,9 +321,14 @@ def test_modal_save_dialog_of_the_same_process_is_an_allowed_target(tmp_path):
     assert record["focus"]["title"] == "Save As"
 
 
-def test_an_explicit_target_pid_authorises_a_modal_dialog(tmp_path):
+def test_an_explicit_target_pid_authorises_a_modal_dialog(tmp_path, acknowledgements):
     controller, keyboard, window = _controller(tmp_path)
     window.set_foreground("Save As", pid=123)
+    _accept(
+        acknowledgements,
+        "type",
+        {"text": "C:/Temp/note.txt", "interval": 0.0, "expect": "note.txt", "expect_pid": 123},
+    )
 
     record = controller.type_text("C:/Temp/note.txt", expect="note.txt", expect_pid=123)
     assert record["ok"] is True
@@ -304,10 +337,11 @@ def test_an_explicit_target_pid_authorises_a_modal_dialog(tmp_path):
     assert keyboard.calls == [{"action": "type_text", "text": "C:/Temp/note.txt"}]
 
 
-def test_a_different_process_with_the_same_title_is_refused(tmp_path):
+def test_a_different_process_with_the_same_title_is_refused(tmp_path, acknowledgements):
     controller, keyboard, window = _controller(tmp_path)
     controller.expected_window = {"name": "note.txt", "pid": 123}
     window.set_foreground("note.txt - Notepad", pid=456)
+    _accept(acknowledgements, "type", {"text": "hello", "interval": 0.0, "expect": "note.txt"})
 
     record = controller.type_text("hello", expect="note.txt")
     assert record["ok"] is False
@@ -315,10 +349,11 @@ def test_a_different_process_with_the_same_title_is_refused(tmp_path):
     assert keyboard.calls == []
 
 
-def test_a_refused_keystroke_is_journaled_as_aborted_not_applied(tmp_path):
+def test_a_refused_keystroke_is_journaled_as_aborted_not_applied(tmp_path, acknowledgements):
     controller, _keyboard, window = _controller(tmp_path)
     controller.expected_window = {"name": "note.txt", "pid": 123}
     window.set_foreground("Capy", pid=999)
+    _accept(acknowledgements, "type", {"text": "hello", "interval": 0.0, "expect": "note.txt"})
 
     record = controller.type_text("hello", expect="note.txt")
     assert record["ok"] is False
