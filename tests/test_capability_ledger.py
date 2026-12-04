@@ -77,10 +77,27 @@ def test_capability_ledger_records_blocked_action(tmp_path):
     assert "192.168.1.0/24" in rows[0]["use"]
 
 
-def test_permission_manager_records_capability_need_when_yellow_has_no_grant():
-    src = __import__("pathlib").Path("core/permissions.py").read_text(encoding="utf-8")
-    assert "_record_capability_need" in src
-    assert "yellow action needs scoped approval" in src
+def test_permission_manager_records_capability_need_when_yellow_has_no_grant(tmp_path):
+    """A yellow action with no grant becomes a recorded capability need.
+
+    The old form grepped ``core/permissions.py`` for the literal reason and read
+    red as soon as the reason became an f-string built from the zone, while the
+    product was right. This drives the path instead: a yellow tool with no grant
+    stops as ASK, and the ledger row that is written carries the reason.
+    """
+    from core.capability_ledger import get_capability_ledger
+    from core.permissions import PermissionManager
+
+    manager = PermissionManager(
+        overrides_path=tmp_path / "permissions.json",
+        approvals_path=tmp_path / "approvals.json",
+    )
+    stopped = manager.check("computer_action", args={"action": "type", "text": "hello"})
+    assert stopped["decision"] == "ask", stopped
+    assert stopped["safety"]["zone"] == "yellow", stopped
+
+    rows = get_capability_ledger().list_discovered()
+    assert any("yellow action needs scoped approval" in row["needed_approval_setup"] for row in rows), rows
 
 
 def test_tool_gateway_records_missing_tool_capability():
