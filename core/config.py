@@ -246,6 +246,11 @@ class Config(BaseSettings):
     # How an ASK decision resolves when no interactive prompt is attached.
     # "allow" (default, backward-compatible) | "deny" (strict / fail-safe).
     ask_policy: str = Field(default="allow", validation_alias="HERMUS_ASK_POLICY")
+    # How long an agent turn waits for a person to answer an approval card
+    # before returning the "waiting for approval" answer. A model-chosen
+    # multi-step workflow has to survive the approval pause; 0 keeps the old
+    # stop-at-the-first-card behavior.
+    approval_wait_seconds: int = Field(default=300, validation_alias="HERMUS_APPROVAL_WAIT_SECONDS")
     # Memory 2.0: typed + scored recall injected into the system prompt + auto-persist.
     memory2_enabled: EnvFlag = Field(default=True, validation_alias="HERMUS_MEMORY2_ENABLED")
     # Model Router 2.0: per-turn model selection.

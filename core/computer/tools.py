@@ -97,10 +97,11 @@ def register_computer_tools(registry) -> None:
         computer_action,
         _tool_def(
             "computer_action",
-            "Perform a computer-control action (move_mouse/click/type/press_key/hotkey/"
-            "open_application/find_on_screen/...). Returns computer_control_unavailable "
-            "with a reason when real control is unavailable (pass allow_dry_run=True only "
-            "for offline audit/testing).",
+            "Operate the live desktop: open_application (for example notepad), "
+            "focus_window, type, press_key, hotkey, click, move_mouse or find_on_screen. "
+            "This is the tool that changes what is visible on screen. Returns "
+            "computer_control_unavailable with a reason when real control is unavailable "
+            "(pass allow_dry_run=True only for offline audit/testing).",
             {
                 "type": "object",
                 "properties": {
