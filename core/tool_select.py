@@ -349,7 +349,7 @@ def protocol_block(tools: list[dict[str, Any]], *, max_description: int = 110) -
     lines = [
         "TOOLS: these are available to you now. To call one, reply with exactly one JSON object and nothing else:",
         '{"tool": "<name>", "arguments": {...}}',
-        'Do not say a listed tool is unavailable. Do not ask for permission in prose; the JSON call is the request.',
+        "Do not say a listed tool is unavailable. Do not ask for permission in prose; the JSON call is the request.",
         "If the tool you need is not listed, call expand_tools with the capability or its exact name.",
     ]
     for tool in rows:

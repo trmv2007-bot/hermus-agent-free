@@ -28,8 +28,7 @@ from core.request_budget import (
 )
 
 OBJECTIVE = (
-    "Make me a note in a scratch folder with today's date and these words: "
-    "HERMUS was here, then tell me how many bytes it is."
+    "Make me a note in a scratch folder with today's date and these words: HERMUS was here, then tell me how many bytes it is."
 )
 
 
@@ -62,8 +61,7 @@ def test_default_hosted_request_fits_the_16000_char_tier():
     budget = budget_for(agent.llm.provider)
     assert budget is not None and budget.max_chars == 16_000
     assert size.total_chars <= budget.max_chars, (
-        f"the default {agent.model_name} request is {size.total_chars:,} characters; "
-        f"the tier allows {budget.max_chars:,}"
+        f"the default {agent.model_name} request is {size.total_chars:,} characters; the tier allows {budget.max_chars:,}"
     )
     # The text-protocol tier sends no schemas; the tool list is inside the
     # prompt. Sending both would spend the budget twice.

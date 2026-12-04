@@ -506,7 +506,9 @@ class HermusAgent:
             # chat-only model answer "no file tools are available".
             self_model = (chr(10) + chr(10)).join(parts)
         except Exception as exc:
-            record_issue("self_model", "compact_prompt", exc, retryable=False, fallback="turn continues without the self-model section")
+            record_issue(
+                "self_model", "compact_prompt", exc, retryable=False, fallback="turn continues without the self-model section"
+            )
         protocol = protocol_block(offered) if uses_text_tool_protocol(provider) and offered else ""
         import tempfile
 
@@ -1221,7 +1223,9 @@ Rules:
                         "added": [schema_name(tool) for tool in fresh],
                         "tools_available": len(self.tools or []),
                         "output": (
-                            "Added for the rest of this turn: " + ", ".join(schema_name(tool) for tool in fresh) + ". Call it now."
+                            "Added for the rest of this turn: "
+                            + ", ".join(schema_name(tool) for tool in fresh)
+                            + ". Call it now."
                             if fresh
                             else "No tool matched that request. Pass an exact tool name in `tools` and try again."
                         ),
