@@ -142,6 +142,11 @@ EMBEDDING_PREFIX_TOOLS = frozenset({"embeddings_ingest", "memory_ingest"})
 EMBEDDING_TOOLS = EMBEDDING_ADD_TOOLS | EMBEDDING_PREFIX_TOOLS
 EMBEDDING_SNAPSHOT_LIMIT = 5000
 
+# Checkpoints are the product's own snapshot system, so they can undo each other:
+# a new checkpoint is taken back by deleting it, and a restore is taken back by
+# the checkpoint taken before it ran.
+CHECKPOINT_TOOLS = frozenset({"rollback_checkpoint", "rollback_restore"})
+
 # A watcher is the one thing whose inverse is another tool, and the pair is a
 # closed set. Nothing else in the journal may call a tool.
 INVERSE_TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
@@ -161,6 +166,7 @@ MUTATING_TOOLS = (
     | frozenset(INVERSE_TOOLS)
     | frozenset(MEMORY_ROW_TOOLS)
     | EMBEDDING_TOOLS
+    | CHECKPOINT_TOOLS
 )
 
 _PATH_KEYS = ("path", "file", "filename", "target")
@@ -655,6 +661,16 @@ class UndoJournal:
         so the inverse is computed from it now — which is exactly why the pre-state
         was written before the command ran.
         """
+        if entry.kind == "checkpoint" and entry.tool == "rollback_checkpoint":
+            known = set(entry.meta.get("checkpoints_before") or [])
+            try:
+                current = _checkpoint_ids()
+            except Exception:  # noqa: BLE001 - an unreadable store leaves the entry for a person
+                return
+            with self._lock:
+                entry.steps = [{"op": "delete_checkpoint", "checkpoint_id": cid} for cid in current if cid not in known]
+                self._write(entry)
+            return
         if entry.kind == "memory_row":
             snapshot = entry.meta.get("memory") or {}
             try:
@@ -921,6 +937,8 @@ class UndoJournal:
             "forget_memory": self._step_forget_memory,
             "restore_memory": self._step_restore_memory,
             "forget_embedding": self._step_forget_embedding,
+            "delete_checkpoint": self._step_delete_checkpoint,
+            "restore_checkpoint": self._step_restore_checkpoint,
             "restore_pointer": self._step_restore_pointer,
             "restore_focus": self._step_restore_focus,
             "close_app": self._step_close_app,
@@ -1176,6 +1194,67 @@ class UndoJournal:
             directory.mkdir(exist_ok=True)
         os.replace(source, dest)
         return {"op": "move", "src": str(source), "dst": str(dest), "ok": True}
+
+    def _step_delete_checkpoint(
+        self,
+        step: dict[str, Any],
+        *,
+        force: bool,
+        unsealed: bool = False,
+        since: str = "",
+        preserve: Any = None,
+    ) -> dict[str, Any]:
+        """Delete the checkpoint this call created, by its own id."""
+        checkpoint_id = str(step.get("checkpoint_id") or "")
+        if not checkpoint_id:
+            return {"op": "delete_checkpoint", "ok": False, "error": "the step names no checkpoint"}
+        manager = _rollback_manager()
+        if manager.get_checkpoint(checkpoint_id) is None:
+            return {"op": "delete_checkpoint", "checkpoint_id": checkpoint_id, "ok": True, "note": "already gone"}
+        if not manager.delete_checkpoint(checkpoint_id):
+            return {
+                "op": "delete_checkpoint",
+                "checkpoint_id": checkpoint_id,
+                "ok": False,
+                "error": f"checkpoint {checkpoint_id} could not be deleted",
+            }
+        return {"op": "delete_checkpoint", "checkpoint_id": checkpoint_id, "ok": True}
+
+    def _step_restore_checkpoint(
+        self,
+        step: dict[str, Any],
+        *,
+        force: bool,
+        unsealed: bool = False,
+        since: str = "",
+        preserve: Any = None,
+    ) -> dict[str, Any]:
+        """Put the working tree back from the checkpoint taken before the action."""
+        checkpoint_id = str(step.get("checkpoint_id") or "")
+        if not checkpoint_id:
+            return {"op": "restore_checkpoint", "ok": False, "error": "the step names no checkpoint"}
+        manager = _rollback_manager()
+        if manager.get_checkpoint(checkpoint_id) is None:
+            return {
+                "op": "restore_checkpoint",
+                "checkpoint_id": checkpoint_id,
+                "ok": False,
+                "error": f"checkpoint {checkpoint_id} is gone, so the tree it held cannot be put back",
+            }
+        result = manager.restore(checkpoint_id)
+        ok = bool(result.get("success"))
+        if ok:
+            # The pre-restore checkpoint existed only to make this undo possible.
+            try:
+                manager.delete_checkpoint(checkpoint_id)
+            except Exception:  # noqa: BLE001 - cleanup never fails an undo that worked
+                pass
+        return {
+            "op": "restore_checkpoint",
+            "checkpoint_id": checkpoint_id,
+            "ok": ok,
+            "error": "" if ok else str(result.get("error") or "the restore reported failure"),
+        }
 
     def _step_forget_memory(
         self,
@@ -1724,6 +1803,81 @@ def snapshot_dir(root: Path) -> dict[str, Any] | None:
     return {"root": str(root), "files": sorted(files), "missing": False}
 
 
+def _rollback_manager() -> Any:
+    from .rollback import rollback_manager
+
+    return rollback_manager
+
+
+def _checkpoint_ids() -> list[str]:
+    return [str(cp.id) for cp in _rollback_manager().list_checkpoints()]
+
+
+def _begin_checkpoint_tool(journal: UndoJournal, tool: str, args: dict[str, Any], description: str) -> UndoEntry:
+    """Journal the inverse of a checkpoint write before it runs."""
+    manager = _rollback_manager()
+    if tool == "rollback_restore":
+        # A restore overwrites the working tree, so its inverse is a checkpoint of
+        # the tree as it is now, taken before the restore touches anything.
+        try:
+            pre = manager.checkpoint(label=f"undo of rollback_restore {args.get('checkpoint_id') or ''}".strip())
+        except Exception as exc:  # noqa: BLE001 - no pre-state means no claim
+            return journal.begin(
+                tool=tool,
+                kind="checkpoint",
+                description=description,
+                targets=[],
+                reversible=False,
+                reason=f"a checkpoint of the working tree could not be taken before the restore: {exc}",
+            )
+        return journal.begin(
+            tool=tool,
+            kind="checkpoint",
+            description=description,
+            targets=[str(manager.workspace_dir)],
+            steps=[{"op": "restore_checkpoint", "checkpoint_id": str(pre.id)}],
+            reversible=True,
+            meta={"pre_checkpoint": str(pre.id)},
+        )
+    try:
+        known = _checkpoint_ids()
+    except Exception as exc:  # noqa: BLE001 - an unreadable store is a refusal, not a guess
+        return journal.begin(
+            tool=tool,
+            kind="checkpoint",
+            description=description,
+            targets=[],
+            reversible=False,
+            reason=f"the existing checkpoints could not be listed before the call: {exc}",
+        )
+    return journal.begin(
+        tool=tool,
+        kind="checkpoint",
+        description=description,
+        targets=[],
+        reversible=True,
+        meta={"checkpoints_before": known},
+        deferred_steps=True,
+    )
+
+
+def _finish_checkpoint_tool(journal: UndoJournal, entry: UndoEntry, result: Any, *, ok: bool, note: str) -> UndoEntry:
+    """Seal a checkpoint write: the new checkpoint is removed by its own id."""
+    if entry.tool == "rollback_restore":
+        return journal.finalize(entry, ok=ok, note=note, effect=True)
+    known = set(entry.meta.get("checkpoints_before") or [])
+    try:
+        current = _checkpoint_ids()
+    except Exception as exc:  # noqa: BLE001 - the action happened; say the inverse is unknown
+        entry.reversible = False
+        entry.reason = f"the checkpoints could not be re-listed after the call: {exc}"
+        entry.steps = []
+        return journal.finalize(entry, ok=ok, note=note)
+    created = [cid for cid in current if cid not in known]
+    steps = [{"op": "delete_checkpoint", "checkpoint_id": cid} for cid in created]
+    return journal.finalize(entry, ok=ok, note=note, steps=steps, effect=bool(steps))
+
+
 def _memory_live_row(snapshot: dict[str, Any]) -> dict[str, Any] | None:
     """The row a journaled memory write is about, as it is now."""
     from .memory import memory
@@ -2138,6 +2292,10 @@ def describe_tool(tool: str, args: dict[str, Any]) -> str:
         return f"{tool} (undone by {INVERSE_TOOLS[tool][0]})"
     if tool in DIR_SNAPSHOT_TOOLS:
         return f"{tool} creates files under {DIR_SNAPSHOT_TOOLS[tool]}"
+    if tool == "rollback_checkpoint":
+        return f"take checkpoint {args.get('label') or '(no label)'}"
+    if tool == "rollback_restore":
+        return f"restore checkpoint {args.get('checkpoint_id') or '(no id)'} over the working tree"
     if tool in MEMORY_ROW_TOOLS:
         store = MEMORY_ROW_TOOLS[tool]
         if store == "curated":
@@ -2175,6 +2333,8 @@ def begin_tool(journal: UndoJournal, tool: str, args: dict[str, Any], *, cwd: Pa
     if tool not in MUTATING_TOOLS:
         return None
     description = describe_tool(tool, args)
+    if tool in CHECKPOINT_TOOLS:
+        return _begin_checkpoint_tool(journal, tool, args, description)
     if tool in SHELL_TOOLS:
         workdir = Path(str(args.get("cwd") or cwd or Path.cwd()))
         command = str(args.get("command") or "")
@@ -2352,6 +2512,8 @@ def finish_tool(journal: UndoJournal, entry: UndoEntry | None, result: Any) -> U
         return None
     ok, note = _result_status(result)
     effect: bool | None = None
+    if entry.kind == "checkpoint":
+        return _finish_checkpoint_tool(journal, entry, result, ok=ok, note=note)
     if entry.kind == "memory_row":
         return _finish_memory_row(journal, entry, result, ok=ok, note=note)
     if entry.kind == "embedding_rows":

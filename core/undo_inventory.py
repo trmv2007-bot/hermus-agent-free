@@ -320,10 +320,26 @@ INVENTORY: dict[str, InventoryEntry] = {
     "pentest_create_run": _ann("a pentest run", "creates a run record; the entry names it"),
     "pentest_generate_patch": _ann("a patch file", "writes a patch into the run directory; the new file is named in the entry"),
     # -- updates -------------------------------------------------------------
-    "install_package": _ann("the Python environment", "installs a package; uninstalling is a manual step, so it is announced"),
-    "do_update": _ann("the installation", "replaces product files; the entry names the version it replaces"),
-    "rollback_checkpoint": _ann("a checkpoint", "writes a checkpoint; checkpoints are additive"),
-    "rollback_restore": _ann("the working tree", "restores a checkpoint over the current tree; it is not itself journaled"),
+    "install_package": _ref(
+        "the Python environment the product runs in",
+        "a package install cannot be taken back without uninstalling, which can break what depends on it; refused "
+        "from the agent path and left to the person",
+    ),
+    "do_update": _ref(
+        "the installation",
+        "it pulls the remote and reinstalls over the running product, so the version it replaces is only recoverable "
+        "if the person kept it; the agent path refuses it and the person updates from the CLI",
+    ),
+    "rollback_checkpoint": _rev(
+        "one checkpoint directory and its registry entry",
+        "the checkpoint ids are listed before the call; the undo deletes exactly the checkpoint this call created, by "
+        "the id it reported",
+    ),
+    "rollback_restore": _rev(
+        "the working tree",
+        "a checkpoint of the tree is taken before the restore; the undo restores that checkpoint, so the tree comes "
+        "back to what it was, and the checkpoint it used is removed afterwards",
+    ),
     # -- security tooling ----------------------------------------------------
     "shell_exploit": _ann("a sandboxed exploit run", "runs in the sandbox and is not journaled"),
     "custom_exploit_runtime": _ann("an exploit runtime", "runs generated code in the sandbox and is not journaled"),

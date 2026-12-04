@@ -2158,3 +2158,26 @@ risk an explicit decision rather than a side effect of a permission.
 Not closed, and counted rather than claimed: **29** announced decisions. Next in the ranking:
 updates and checkpoints (4), then security scans (3), browser input (2), phone (7), integrations (8)
 and sandbox (5).
+### The updates group (4 more rows, same pass)
+
+Four rows, and two of them are the product's own snapshot system:
+
+- **`rollback_checkpoint` is reversible.** The checkpoint ids are listed before the call; the undo
+  deletes exactly the checkpoint this call created, by the id it reported, and leaves every older one
+  alone. A crash between the checkpoint and the seal is recovered from that same listing: the
+  checkpoints that appeared are named and removed.
+- **`rollback_restore` is reversible.** A restore overwrites the working tree, so its inverse is a
+  checkpoint of the tree taken *before* it runs; the undo restores that checkpoint and then removes it,
+  because it existed only to make the undo possible.
+- **`do_update` and `install_package` are refused.** One pulls the remote and reinstalls over the
+  running product, the other changes the environment the product runs in; neither has an inverse an
+  entry can hold, so the agent path refuses them and leaves the update to the person.
+
+```
+{'announced': 25, 'reversible': 44, 'refused': 11, 'acknowledged': 19, 'read-only': 32}  # 131 rows
+```
+
+`tests/test_undo_checkpoints.py` — 5 tests: a new checkpoint deleted while its older siblings stay, a
+restore undone by the pre-restore checkpoint (asserting the newer work really comes back), both
+install paths refused through the registry with their executor never invoked, and a checkpoint left
+by a crashed process removed by recovery.
