@@ -1965,3 +1965,15 @@ Two things made a green run a matter of luck, and both of them were in the tests
   differed depended on how many frames the recorder's 20fps thread happened to grab between
   the two explicit ones — about one run in eight, and more often once another test had warmed
   the process. The screen is now dark until the action lands, which is what a screen does.
+- **Two tests that were red on `main` for reasons that were not the product.** `test_capability_ledger`
+  grepped `core/permissions.py` for the literal reason `"yellow action needs scoped approval"`, and
+  that reason became an f-string built from the zone; it now drives the path and reads the ledger row
+  the product writes. `test_delegation_connectivity` replaced `web_search` in
+  `tool_registry.executors`, but the delegation path calls `load(force=True)`, which clears and
+  rebuilds `executors` from the modules — so the real search ran, took 16–30s a step inside a 30s
+  budget, and timed the job out; it patches `tools.web_search.web_search` instead, which survives
+  every rebuild.
+- **`tests/conftest.py` writes a thread stack dump when one test runs past 300s**, to the file named
+  by `HERMUS_TEST_STALL_DUMP`. Pytest's capture takes fd 2 for the session, so a dump written to
+  stderr by a test that never returns is thrown away with the test — this is the one channel that
+  survives a run being killed, and it is what turns a silent stall into a stack.
