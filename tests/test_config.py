@@ -21,7 +21,9 @@ def test_singleton_exposes_all_settings():
     # 207 → 208: ollama_num_ctx — the window a turn asks for, because Ollama
     # truncates a prompt silently instead of refusing it (HOME-276: 6,018 tokens
     # sent, 2,050 reached the model).
-    assert len(Config.model_fields) == 208
+    # 208 → 209: approval_wait_seconds — a model-chosen turn waits for its
+    # approval card instead of ending at the first mutating step (gate 3).
+    assert len(Config.model_fields) == 209
     assert {
         "personal_space_enabled",
         "personal_space_state_path",
