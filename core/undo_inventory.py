@@ -4,8 +4,8 @@ An inventory is only worth having if it cannot quietly fall out of date, so the
 product carries one and a test enforces it: :func:`unclassified` reports any
 registered tool that looks like it changes state and has no row here. Adding a
 mutating tool therefore fails the suite until whoever wrote it says, in this
-table, whether the change is reversible (and how), announced before it happens,
-or refused.
+table, whether the change is reversible (and how), refused until the person
+accepts it by name, announced before it happens, or refused outright.
 
 Four decisions, the same four the tool path can honour:
 

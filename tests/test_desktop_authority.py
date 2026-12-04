@@ -123,8 +123,8 @@ def acknowledgements(tmp_path, monkeypatch):
     before it can be attempted at all. Each test that expects the foreground gate
     to answer therefore accepts its one exact call first.
     """
-    from core.acknowledgement import AcknowledgementStore
     import core.acknowledgement as module
+    from core.acknowledgement import AcknowledgementStore
 
     store = AcknowledgementStore(tmp_path / "acknowledgements.json")
     monkeypatch.setattr(module, "_store", store)
