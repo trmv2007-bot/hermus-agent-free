@@ -72,6 +72,38 @@ def summarize(action: str, args: dict[str, Any] | None) -> str:
     return f"{action} on the live desktop"
 
 
+_TOOL_ARG_KEYS = (
+    "prompt",
+    "objective",
+    "goal",
+    "task",
+    "instruction",
+    "description",
+    "command",
+    "text",
+    "input",
+    "path",
+)
+
+
+def summarize_tool(tool: str, args: dict[str, Any] | None) -> str:
+    """One plain sentence describing the irreversible thing a tool would do.
+
+    A tool that runs other agents cannot be undone, but its shape is nothing like
+    a keystroke, so it says what it was asked to do rather than where it clicked.
+    """
+    args = dict(args or {})
+    for key in _TOOL_ARG_KEYS:
+        value = str(args.get(key) or "").strip()
+        if not value:
+            continue
+        shown = " ".join(value.split())
+        if len(shown) > 160:
+            shown = shown[:157] + "..."
+        return f'run {tool} with "{shown}"'
+    return f"run {tool}"
+
+
 class AcknowledgementStore:
     """Pending, accepted and spent acknowledgements, on disk and in an audit log."""
 
@@ -304,4 +336,5 @@ __all__ = [
     "phrase_for",
     "reset_acknowledgements",
     "summarize",
+    "summarize_tool",
 ]

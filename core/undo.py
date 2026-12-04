@@ -112,8 +112,41 @@ DASHBOARD_TOOLS = frozenset(
 )
 FILE_STATE_TOOLS = DASHBOARD_TOOLS
 
+MISSION_TOOLS = frozenset({"mission_resume"})
+# A recording is one file the product owns, at a path the recording policy
+# resolves (and confines) before the write — the same shape as the layout file.
+RECORDING_TOOLS = frozenset({"screen_record_save"})
+FILE_STATE_TOOLS = DASHBOARD_TOOLS | MISSION_TOOLS | RECORDING_TOOLS
+
+# Tools whose whole effect is new files under one directory the product owns,
+# named by the call itself (a minted id, a uuid). The journal snapshots the
+# directory before the call, so "this file was not there before" is a fact it can
+# prove afterwards, and the inverse is "remove the files this call created" —
+# digest-checked, because a file edited since is not ours to delete.
+DIR_SNAPSHOT_TOOLS: dict[str, str] = {
+    "mission_start": "missions",
+    "speech_synthesize": "speech",
+    "speech_clone_prompt_create": "speech_prompts",
+    "avatar_synthesize_audio": "avatar_audio",
+}
+
+# A watcher is the one thing whose inverse is another tool, and the pair is a
+# closed set. Nothing else in the journal may call a tool.
+INVERSE_TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
+    "start_self_improvement_background_checker": ("stop_self_improvement_background_checker", {}),
+    "stop_self_improvement_background_checker": ("start_self_improvement_background_checker", {}),
+}
+
 MUTATING_TOOLS = (
-    FILE_WRITE_TOOLS | FILE_APPEND_TOOLS | FILE_EDIT_TOOLS | FILE_DELETE_TOOLS | FILE_MOVE_TOOLS | SHELL_TOOLS | FILE_STATE_TOOLS
+    FILE_WRITE_TOOLS
+    | FILE_APPEND_TOOLS
+    | FILE_EDIT_TOOLS
+    | FILE_DELETE_TOOLS
+    | FILE_MOVE_TOOLS
+    | SHELL_TOOLS
+    | FILE_STATE_TOOLS
+    | frozenset(DIR_SNAPSHOT_TOOLS)
+    | frozenset(INVERSE_TOOLS)
 )
 
 _PATH_KEYS = ("path", "file", "filename", "target")
@@ -608,6 +641,20 @@ class UndoJournal:
         so the inverse is computed from it now — which is exactly why the pre-state
         was written before the command ran.
         """
+        if entry.kind == "created_files":
+            # The files were created after the snapshot but before the seal, so
+            # the journal knows they appeared and cannot prove they are its own.
+            # Building the steps anyway is what lets recovery report them by
+            # name, and refuse to delete a file it cannot prove — the same rule
+            # the unsealed path applies to every other class.
+            snapshot = entry.meta.get("dir_snapshot")
+            if not snapshot:
+                return
+            created = new_files_since(snapshot)
+            with self._lock:
+                entry.steps = [{"op": "remove_file", "path": str(path), "verify": str(path)} for path in created]
+                self._write(entry)
+            return
         pre = entry.meta.get("git_pre")
         if not pre:
             return
@@ -813,6 +860,7 @@ class UndoJournal:
             "remove_dir": self._step_remove_dir,
             "move": self._step_move,
             "set_setting": self._step_set_setting,
+            "call_tool": self._step_call_tool,
             "restore_pointer": self._step_restore_pointer,
             "restore_focus": self._step_restore_focus,
             "close_app": self._step_close_app,
@@ -1068,6 +1116,33 @@ class UndoJournal:
             directory.mkdir(exist_ok=True)
         os.replace(source, dest)
         return {"op": "move", "src": str(source), "dst": str(dest), "ok": True}
+
+    def _step_call_tool(self, step: dict[str, Any], **_: Any) -> dict[str, Any]:
+        """Run the one tool that undoes this one, from a closed set.
+
+        The journal never stores an arbitrary tool name to run later: the pair is
+        declared in ``INVERSE_TOOLS``, and this refuses anything outside it. A
+        watcher's inverse is idempotent, so running it after a crash that never
+        started the watcher is harmless; the result is reported either way.
+        """
+        tool = str(step.get("tool") or "")
+        allowed = {inverse for inverse, _args in INVERSE_TOOLS.values()}
+        if tool not in allowed:
+            return {"op": "call_tool", "ok": False, "error": f"{tool!r} is not a declared inverse tool"}
+        try:
+            from .tool_registry import tool_registry
+
+            result = tool_registry.execute(tool, dict(step.get("args") or {}))
+        except Exception as exc:  # noqa: BLE001 - a failing inverse is reported, not raised
+            return {"op": "call_tool", "tool": tool, "ok": False, "error": str(exc)}
+        if isinstance(result, dict) and (result.get("error") or result.get("success") is False):
+            return {
+                "op": "call_tool",
+                "tool": tool,
+                "ok": False,
+                "error": str(result.get("error") or "the inverse tool reported failure"),
+            }
+        return {"op": "call_tool", "tool": tool, "ok": True}
 
     # -- desktop inverses ---------------------------------------------------
     def _step_restore_pointer(self, step: dict[str, Any], **_: Any) -> dict[str, Any]:
@@ -1338,7 +1413,7 @@ def capture_path(journal: UndoJournal, path: Path | str) -> dict[str, Any]:
     return {"existed": True, "dir": False, "blob": journal.put_blob(data), "size": size, "mode": mode}
 
 
-def file_state_target(tool: str) -> Path | None:
+def file_state_target(tool: str, args: dict[str, Any] | None = None) -> Path | None:
     """The one record file ``tool`` rewrites, or ``None`` when it is not known.
 
     Resolved at call time, never at import: a run pointed at a scratch home must
@@ -1348,6 +1423,21 @@ def file_state_target(tool: str) -> Path | None:
         from .dashboard_state import dashboard_state
 
         return Path(dashboard_state.path)
+    if tool in RECORDING_TOOLS:
+        raw = str((args or {}).get("path") or "recording.mp4")
+        try:
+            from .computer import recording_policy
+
+            return Path(recording_policy.output_path(raw))
+        except Exception:  # noqa: BLE001 - an invalid or out-of-root path cannot be watched
+            return None
+    if tool == "mission_resume":
+        mission_id = str((args or {}).get("mission_id") or "").strip()
+        if not mission_id:
+            return None
+        from .mission import mission_engine
+
+        return Path(mission_engine.storage_dir) / f"{mission_id}.json"
     return None
 
 
@@ -1375,6 +1465,71 @@ def file_state_step(journal: UndoJournal, path: Path | str) -> dict[str, Any] | 
         "verify": str(p),
         "expected_after": [],
     }
+
+
+DIR_SNAPSHOT_LIMIT = 500
+
+
+def dir_snapshot_root(kind: str) -> Path | None:
+    """The directory a result-named tool writes into, resolved at call time."""
+    try:
+        if kind == "missions":
+            from .mission import mission_engine
+
+            return Path(mission_engine.storage_dir)
+        if kind == "speech":
+            from .speech import speech_engine
+
+            return Path(speech_engine.root)
+        if kind == "speech_prompts":
+            from .speech import speech_engine
+
+            return Path(speech_engine.prompt_root())
+        if kind == "avatar_audio":
+            from .avatar import get_avatar_service
+
+            return Path(get_avatar_service().audio_dir)
+    except Exception:  # noqa: BLE001 - an unresolvable root is a refusal, not a guess
+        return None
+    return None
+
+
+def snapshot_dir(root: Path) -> dict[str, Any] | None:
+    """Every file under ``root``, so a later listing can tell what appeared.
+
+    The cap is deliberate: a snapshot is evidence, not a mirror of the disk, and a
+    directory too large to list cheaply is refused rather than truncated — a
+    truncated snapshot would make an old file look new and let an undo delete it.
+    """
+    root = Path(root)
+    if not root.exists() or not root.is_dir():
+        return {"root": str(root), "files": {}, "missing": True}
+    files: list[str] = []
+    try:
+        for path in root.rglob("*"):
+            if path.is_file():
+                files.append(str(path))
+                if len(files) > DIR_SNAPSHOT_LIMIT:
+                    return None
+    except OSError:
+        return None
+    return {"root": str(root), "files": sorted(files), "missing": False}
+
+
+def new_files_since(snapshot: dict[str, Any]) -> list[Path]:
+    """Files under the snapshot root that were not there when it was taken."""
+    root = Path(str(snapshot.get("root") or ""))
+    known = set(snapshot.get("files") or [])
+    if not root.is_dir():
+        return []
+    out: list[Path] = []
+    try:
+        for path in sorted(root.rglob("*")):
+            if path.is_file() and str(path) not in known:
+                out.append(path)
+    except OSError:
+        return []
+    return out
 
 
 def expected_after_bytes(tool: str, args: dict[str, Any], before: bytes | None) -> list[bytes]:
@@ -1686,8 +1841,12 @@ def describe_tool(tool: str, args: dict[str, Any]) -> str:
         command = str(args.get("command") or "")[:120]
         return f"run shell command: {command}"
     if tool in FILE_STATE_TOOLS:
-        target = file_state_target(tool)
+        target = file_state_target(tool, args)
         return f"{tool} rewrites {target or 'a record file'}"
+    if tool in INVERSE_TOOLS:
+        return f"{tool} (undone by {INVERSE_TOOLS[tool][0]})"
+    if tool in DIR_SNAPSHOT_TOOLS:
+        return f"{tool} creates files under {DIR_SNAPSHOT_TOOLS[tool]}"
     return tool
 
 
@@ -1755,8 +1914,54 @@ def begin_tool(journal: UndoJournal, tool: str, args: dict[str, Any], *, cwd: Pa
             deferred_steps=True,
         )
 
+    if tool in INVERSE_TOOLS:
+        inverse, inverse_args = INVERSE_TOOLS[tool]
+        return journal.begin(
+            tool=tool,
+            kind="inverse_tool",
+            description=description,
+            targets=[],
+            steps=[{"op": "call_tool", "tool": inverse, "args": dict(inverse_args)}],
+            reversible=True,
+            meta={"inverse_tool": inverse},
+        )
+
+    if tool in DIR_SNAPSHOT_TOOLS:
+        root = dir_snapshot_root(DIR_SNAPSHOT_TOOLS[tool])
+        if root is None:
+            return journal.begin(
+                tool=tool,
+                kind="created_files",
+                description=description,
+                targets=[],
+                reversible=False,
+                reason=f"the directory {tool} writes into could not be resolved, so what it creates cannot be known",
+            )
+        snapshot = snapshot_dir(root)
+        if snapshot is None:
+            return journal.begin(
+                tool=tool,
+                kind="created_files",
+                description=description,
+                targets=[str(root)],
+                reversible=False,
+                reason=(
+                    f"{root} holds more than {DIR_SNAPSHOT_LIMIT} files, so a listing taken before the call cannot "
+                    "prove which files the call created"
+                ),
+            )
+        return journal.begin(
+            tool=tool,
+            kind="created_files",
+            description=description,
+            targets=[str(root)],
+            reversible=True,
+            meta={"dir_snapshot": snapshot},
+            deferred_steps=True,
+        )
+
     if tool in FILE_STATE_TOOLS:
-        target = file_state_target(tool)
+        target = file_state_target(tool, args)
         if target is None:
             return journal.begin(
                 tool=tool,
@@ -1804,6 +2009,27 @@ def finish_tool(journal: UndoJournal, entry: UndoEntry | None, result: Any) -> U
         return None
     ok, note = _result_status(result)
     effect: bool | None = None
+    if entry.kind == "created_files":
+        snapshot = entry.meta.get("dir_snapshot") or {}
+        created = new_files_since(snapshot)
+        steps: list[dict[str, Any]] = []
+        for path in created:
+            digest = file_sha256(path)
+            if digest is None:
+                continue
+            steps.append(
+                {
+                    "op": "remove_file",
+                    "path": str(path),
+                    "verify": str(path),
+                    # The inverse may only delete the bytes this call left behind:
+                    # a file edited since is someone else's and is reported, not
+                    # removed.
+                    "expected_after": [digest],
+                }
+            )
+        entry.targets = list(dict.fromkeys([*entry.targets, *[step["path"] for step in steps]]))
+        return journal.finalize(entry, ok=ok, note=note, steps=steps, effect=bool(steps))
     if entry.kind == "shell":
         pre = entry.meta.get("git_pre")
         if pre:
@@ -1855,7 +2081,14 @@ class UndoJournalUnavailableError(RuntimeError):
         self.reason = reason
 
 
-def journaled_tool_call(journal: UndoJournal, tool: str, args: dict[str, Any], fn: Any) -> Any:
+def journaled_tool_call(
+    journal: UndoJournal,
+    tool: str,
+    args: dict[str, Any],
+    fn: Any,
+    *,
+    acknowledgement: dict[str, Any] | None = None,
+) -> Any:
     """Run ``fn`` with its inverse journaled before and verified after.
 
     A mutation whose inverse cannot be recorded is refused: the product never
@@ -1869,6 +2102,15 @@ def journaled_tool_call(journal: UndoJournal, tool: str, args: dict[str, Any], f
         if tool in MUTATING_TOOLS:
             raise UndoJournalUnavailableError(tool, str(exc)) from exc
         entry = None
+    if entry is not None and acknowledgement:
+        # The audit chain: this journal entry is the one the person's acceptance
+        # authorised. A missing store never blocks an action already journaled.
+        try:
+            from .acknowledgement import get_acknowledgements
+
+            get_acknowledgements().link(str(acknowledgement.get("id") or ""), entry.id)
+        except Exception:  # noqa: BLE001
+            pass
     try:
         result = fn()
     except Exception as exc:
@@ -2053,8 +2295,11 @@ __all__ = [
     "ABORTED",
     "APPLIED",
     "DASHBOARD_TOOLS",
+    "DIR_SNAPSHOT_TOOLS",
     "FAILED",
     "FILE_STATE_TOOLS",
+    "INVERSE_TOOLS",
+    "RECORDING_TOOLS",
     "MUTATING_TOOLS",
     "NOT_REVERSIBLE",
     "PARTIAL",
@@ -2072,6 +2317,7 @@ __all__ = [
     "capture_git_pre_state",
     "capture_path",
     "desktop_backends",
+    "dir_snapshot_root",
     "expected_after_digests",
     "describe_tool",
     "file_sha256",
@@ -2084,7 +2330,9 @@ __all__ = [
     "journal_setting",
     "journaled_tool_call",
     "live_state",
+    "new_files_since",
     "reset_undo_journal",
     "set_desktop_backends",
     "sha256_bytes",
+    "snapshot_dir",
 ]

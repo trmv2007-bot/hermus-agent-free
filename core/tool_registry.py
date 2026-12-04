@@ -759,6 +759,15 @@ class ToolRegistry:
         if permission_denied is not None:
             return permission_denied
 
+        # ---- Acknowledgement gate ----------------------------------------
+        # An action the inventory cannot undo does not run on a "may I act?".
+        # It waits for a confirmation that names it and is bound to this exact
+        # call; the desktop gate in core.computer covers the pointer, this one
+        # covers every other tool that ends the person's day differently.
+        acknowledgement_refused, acknowledgement = self._check_acknowledgement(name, args)
+        if acknowledgement_refused is not None:
+            return acknowledgement_refused
+
         fn = self.executors.get(name)
         if not fn:
             # Last-chance custom API
@@ -788,7 +797,7 @@ class ToolRegistry:
         # with its inverse journaled first (core.undo), so an undo is a guarantee
         # rather than a feature of whichever tool happened to implement it.
         try:
-            result = self._journaled(name, args, fn)
+            result = self._journaled(name, args, fn, acknowledgement=acknowledgement)
             if not self._looks_like_error(result):
                 return result
             trail = self._walk_fallback(name, args, result)
@@ -819,7 +828,7 @@ class ToolRegistry:
         }
 
     @staticmethod
-    def _journaled(name: str, args: dict, fn):
+    def _journaled(name: str, args: dict, fn, *, acknowledgement: dict | None = None):
         """Run ``fn`` through the undo journal when the tool is a known mutation.
 
         A journal that cannot be opened or written is a stop condition: the tool
@@ -829,7 +838,7 @@ class ToolRegistry:
             from .undo import UndoJournalUnavailableError, get_undo_journal, journaled_tool_call
 
             journal = get_undo_journal()
-            return journaled_tool_call(journal, name, args, lambda: fn(**args))
+            return journaled_tool_call(journal, name, args, lambda: fn(**args), acknowledgement=acknowledgement)
         except UndoJournalUnavailableError as exc:
             return {"error": "undo_journal_unavailable", "reason": exc.reason, "tool": name}
         except ImportError:  # noqa: BLE001 - a build without the journal keeps its old behavior
@@ -881,6 +890,47 @@ class ToolRegistry:
         except Exception:
             pass
         return None
+
+    def _check_acknowledgement(self, name: str, args: dict) -> tuple[dict | None, dict | None]:
+        """Refuse an action that cannot be undone until the person accepts it.
+
+        Returns ``(refusal, record)``: a refusal dict to short-circuit the call,
+        the accepted record when this call was already accepted, or ``(None,
+        None)`` when the tool is reversible, read-only, or for the desktop, which
+        has its own gate because it alone knows whether a real pointer would move.
+        """
+        if name == "computer_action":
+            return None, None
+        try:
+            from .acknowledgement import get_acknowledgements, summarize_tool
+            from .undo_inventory import ACKNOWLEDGED, decision_for
+
+            decision = decision_for(name, args)
+            if decision is None or decision.guarantee != ACKNOWLEDGED:
+                return None, None
+            store = get_acknowledgements()
+            record = store.consume(name, name, args)
+            if record is not None:
+                return None, record
+            request = store.request(name, name, args, summarize_tool(name, args))
+        except Exception:  # noqa: BLE001 - a gate failure never becomes a crash
+            return None, None
+        return (
+            {
+                "ok": False,
+                "error": "acknowledgement_required",
+                "tool": name,
+                "reason": (f"{request['summary']} cannot be undone, and no undo record can cover it, so it has not run."),
+                "acknowledgement_required": True,
+                "acknowledgement": request,
+                "phrase": request.get("phrase"),
+                "hint": (
+                    "Say what would happen and that it cannot be taken back. It runs only after the person "
+                    f"accepts it by name: POST /undo/acknowledgements/{request['id']} with the exact phrase."
+                ),
+            },
+            None,
+        )
 
     @staticmethod
     def _looks_like_error(result: Any) -> bool:

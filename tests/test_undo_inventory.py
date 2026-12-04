@@ -180,11 +180,28 @@ EXPECTED_ACKNOWLEDGED = {
     "computer_action:right_click",
     "computer_action:scroll",
     "computer_action:type",
+    # Actions that are not input but have no inverse this process can take back:
+    # work handed to other agents, a reflection that rewrites the product, a
+    # capture that ends, and a memory a transcription writes.
+    "delegate_tasks",
+    "fleet_distribute_task",
+    "harness_swarm_spawn",
+    "pentest_distribute_task",
+    "run_self_improvement_reflection",
+    "screen_record_stop",
+    "subagent_spawn",
+    "swe_develop",
+    "transcribe_audio",
 }
 
 
-def test_the_acknowledged_rows_are_exactly_the_irreducible_input_class():
-    """Adding or removing one of these must be a deliberate edit to this test."""
+def test_the_acknowledged_rows_are_exactly_the_named_acceptance_class():
+    """Adding or removing one of these must be a deliberate edit to this test.
+
+    An acknowledgement is only for actions with no inverse at all: input that
+    lands in someone else's window, work another agent runs on its own, a change
+    the product makes to itself, or a capture that has already ended.
+    """
     from core.undo_inventory import acknowledged_names
 
     assert set(acknowledged_names()) == EXPECTED_ACKNOWLEDGED

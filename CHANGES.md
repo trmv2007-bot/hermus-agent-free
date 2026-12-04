@@ -1988,3 +1988,103 @@ Two things made a green run a matter of luck, and both of them were in the tests
   by `HERMUS_TEST_STALL_DUMP`. Pytest's capture takes fd 2 for the session, so a dump written to
   stderr by a test that never returns is thrown away with the test — this is the one channel that
   survives a run being killed, and it is what turns a silent stall into a stack.
+
+## Gate 4, pass two: work handed to a mission, and the files the product creates
+
+Pass one closed the desktop surface. This pass takes the two groups the gate report ranked next —
+missions (11 decisions) and media files (8) — and applies the same rule with no announcement left
+standing: an action either has an inverse a test proves, or the product refuses it before it changes
+anything and names what it would have done.
+
+### The classification, before and after
+
+Measured from `core/undo_inventory.py` at `4185bac3` and at this head, with the same commands:
+
+| Decision | Before | After | What changed |
+|---|---|---|---|
+| reversible | 29 | **37** | 8 rows got a tested inverse |
+| acknowledged | 8 | **17** | 9 rows with no inverse now refuse until accepted by name |
+| announced | 59 | **40** | 19 of them stopped being an announcement |
+| refused | 4 | **5** | `screen_record_start` |
+| read-only | 31 | **32** | `transcribe_voice_memo` |
+| **rows** | **131** | **131** | no row was added; 19 rows changed decision |
+
+The row count did not move because nothing new was registered: every change is a decision on an
+existing row. `transcribe_voice_memo` left the inventory altogether — it calls the same engine as
+`transcribe_audio` with `remember` off, so it writes nothing and is read-only, not a mutation that
+needs an announcement. `transcribe_audio` itself is now decided *by its arguments*: read-only unless
+`remember` is set, in which case it is acknowledged. The gate and the listing read the same
+`ARGS_DECISIONS` table, so they cannot disagree.
+
+### Recovery that is real (+8 reversible)
+
+A tool whose whole effect is new files under one directory the product owns is journaled by
+**listing that directory before the call**. Afterwards the journal knows which files appeared, and
+the inverse removes those files — and only those, because each step carries the digest of the bytes
+the call left, so a file the person edited since is reported and kept, not deleted.
+
+| Tool | Directory (resolved at call time) | Test |
+|---|---|---|
+| `mission_start` | `mission_engine.storage_dir` | record written by `_save_mission`; undo removes it and the directory is byte-identical |
+| `speech_synthesize` | `speech_engine.root` | file written by `SpeechEngine.synthesize` itself (only the TTS binary is stubbed) |
+| `speech_clone_prompt_create` | `speech_engine.prompt_root()` | the snapshot is the prompt root, not the speech root |
+| `avatar_synthesize_audio` | `AvatarService.audio_dir` | the **avatar** audio directory — a single "speech" guess would have found nothing and still said reversible |
+
+Two rows take back a record instead: `mission_resume` restores the mission record it rewrote,
+byte-for-byte, and refuses when the record has changed since. A new recording (`screen_record_save`)
+is journaled against the path the recording policy resolves and confines.
+
+`start_self_improvement_background_checker` and its stop are the one pair whose inverse is another
+tool. The journal does not store an arbitrary tool name to run later: the pair is declared in
+`INVERSE_TOOLS` and the step handler refuses anything outside it.
+
+### Recovery for the crash that happens before the seal
+
+A directory snapshot is taken before the call, so a process that dies between creating a file and
+sealing the entry leaves the journal holding a listing and no proof. `recover()` now rebuilds the
+steps from that listing: it **names** the files that appeared, refuses to delete a file it cannot
+prove is its own, and removes them only when the person forces it. The entry stays `pending`, never
+`applied`.
+
+### Refusals (+9 acknowledged)
+
+`delegate_tasks`, `subagent_spawn`, `fleet_distribute_task`, `harness_swarm_spawn`,
+`pentest_distribute_task`, `swe_develop`, `run_self_improvement_reflection`, `screen_record_stop` and
+`transcribe_audio` (when it is asked to remember) cannot be taken back: they hand work to a model,
+another agent, or a reflection that rewrites the product, or they end a capture that can never be
+resumed. They now **refuse before they run**, and the refusal is the same named, one-shot,
+digest-bound acceptance that pass one introduced for the desktop:
+
+- `core/tool_registry.py` checks the inventory's decision for every non-desktop tool *before*
+  `_journaled` runs, so an acknowledged tool never executes on a permission alone. The accepted
+  record is spent by that one call, and its id is linked to the journal entry it authorised.
+- The phrase is generalised past the desktop (`RUN DELEGATE_TASKS WITH "…" CANNOT BE UNDONE`) because
+  a tool that runs other agents is not a click, and the wording has to say what would happen.
+- A refused call writes **no journal entry at all** — there is nothing to be half-applied, which is
+  why the crash test for this class asserts an empty journal.
+
+### One claim was withdrawn
+
+`screen_record_start` was going to be reversible through a "stop the capture" inverse. It is not: the
+permission gate denies GUI capture from the agent path outright, and the frames exist only in memory
+until `screen_record_save` writes a file (which is journaled). Claiming an inverse for it would have
+described a path the product never takes, so the row is **refused** and says why.
+`run_self_improvement_reflection` moved the other way: a reflection rewrites the product's own code
+in the background, so a directory snapshot of its records was not recovery — it is acknowledged.
+
+### Tests
+
+- `tests/test_undo_missions_media.py` — 16 tests: the mission record and its removal, a resume that
+  restores the prior bytes, a record changed since that is reported instead of overwritten, a speech
+  file removed while an edited one is kept, the four snapshot roots checked against the directories
+  the writers actually use, a recording path outside the output root refused, the declared inverse
+  pair, and the registry gate (including one accepted call, a spent acceptance, an acceptance that
+  does not authorise a different call, and every acknowledged tool covered by looping the inventory).
+- `tests/test_undo_crash_classes.py` — 5 new classes, one test each, each starting a real process and
+  killing it: a mission record written but never sealed, a speech file written but never sealed, a
+  mission record rewritten by a crashed resume, a watcher started by a crashed process, and an
+  acknowledged call refused before it ran. Every one asserts `pending`/`partial`, never `applied`.
+
+Not closed, and counted rather than claimed: **40** announced decisions. The ranking for the next
+pass is unchanged from the gate report — memory (11), then updates, scanners, browser, phone,
+integrations and sandbox.

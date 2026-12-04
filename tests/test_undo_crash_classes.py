@@ -463,3 +463,142 @@ def test_no_class_reports_a_crashed_action_as_applied_without_proof(tmp_path, jo
     for entry in entries:
         assert entry.state in (undo_mod.PENDING, undo_mod.PARTIAL), entry.state
         assert entry.state != undo_mod.APPLIED
+
+
+# ---------------------------------------------------------------------------
+# Class 7 — a mission record (and a speech file) created but never sealed
+# ---------------------------------------------------------------------------
+
+
+def _spawn_isolated(home: Path, *args: str) -> subprocess.Popen:
+    """A child with its own home, so its journal is not the session's."""
+    env = dict(os.environ)
+    env["HERMUS_HOME"] = str(home)
+    env["HERMUS_DATA_DIR"] = str(home / "data")
+    return subprocess.Popen(
+        [sys.executable, str(args[0]), *[str(a) for a in args[1:]]],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+    )
+
+
+@pytest.mark.parametrize(
+    ("mode", "sofar", "member"),
+    [
+        ("missions", "missions", "msn_crash_1.json"),
+        ("speech", "speech", None),
+    ],
+)
+def test_a_file_created_by_a_crashing_process_is_named_and_never_claimed(tmp_path, journal, mode, sofar, member):
+    """Missions and media files share one class: a directory listed before the call.
+
+    The killed process wrote the file and died before it could seal which files it
+    created, so the journal has a listing but no proof. Recovery must end the
+    entry in ``pending``/``partial`` — never ``applied`` — and must not delete a
+    file it cannot prove is its own until the person forces it.
+    """
+    root = tmp_path / sofar
+    marker = tmp_path / "child.pid"
+    child = _spawn_isolated(tmp_path / "child-home", CHILD, journal.root, marker, mode, root)
+    try:
+        _wait_for(marker)
+    finally:
+        _kill(child)
+
+    entries = journal._load_all()
+    assert len(entries) == 1, entries
+    entry = entries[0]
+    assert entry.state == "pending", "a crashed action is never recorded as applied"
+    created = [root / member] if member else sorted(root.glob("*.wav"))
+    assert created and all(path.exists() for path in created), "the child really wrote its file"
+
+    result = journal.recover()
+
+    recovered = result["recovered"][0]
+    assert recovered["success"] is False, "recovery did not delete a file it cannot prove it wrote"
+    assert all(path.exists() for path in created), "the file was left alone, and the refusal says so"
+    assert created[0].name in json.dumps(recovered), "the refusal names the file it left alone"
+    assert journal.get(entry.id).state in ("pending", "partial"), journal.get(entry.id).state
+
+    forced = journal.undo(entry.id, force=True)
+
+    assert forced["success"] is True, forced
+    assert not any(path.exists() for path in created)
+
+
+def test_a_mission_record_rewritten_by_a_crashing_process_is_restored(tmp_path, journal):
+    root = tmp_path / "missions"
+    marker = tmp_path / "child.pid"
+    child = _spawn_isolated(tmp_path / "child-home", CHILD, journal.root, marker, "resume", root)
+    try:
+        _wait_for(marker)
+    finally:
+        _kill(child)
+
+    entry = journal._load_all()[0]
+    assert (entry.tool, entry.state) == ("mission_resume", "pending")
+    record = root / "msn_crash_resume.json"
+    assert json.loads(record.read_text(encoding="utf-8"))["state"] == "executing"
+
+    result = journal.recover()
+
+    assert result["recovered"][0]["success"] is True, result["recovered"][0]
+    restored = json.loads(record.read_text(encoding="utf-8"))
+    assert restored["state"] == "blocked", "the record is back to the state the resume started from"
+
+
+def test_a_watcher_started_by_a_crashing_process_is_stopped_by_its_declared_inverse(tmp_path, journal, monkeypatch):
+    """The inverse of a watcher is another tool, and recovery still runs it.
+
+    The tool is stubbed so no real background checker starts; what is proven is
+    that recovery reaches for the one declared inverse and nothing else.
+    """
+    from core.tool_registry import tool_registry
+    from core.undo import INVERSE_TOOLS
+
+    calls: list[str] = []
+    inverse = INVERSE_TOOLS["start_self_improvement_background_checker"][0]
+    tool_registry.load()
+    monkeypatch.setitem(tool_registry.executors, inverse, lambda **kw: calls.append(inverse) or {"success": True})
+
+    marker = tmp_path / "child.pid"
+    child = _spawn_isolated(tmp_path / "child-home", CHILD, journal.root, marker, "watcher")
+    try:
+        _wait_for(marker)
+    finally:
+        _kill(child)
+
+    entry = journal._load_all()[0]
+    assert (entry.tool, entry.state) == ("start_self_improvement_background_checker", "pending")
+
+    result = journal.recover()
+
+    assert result["recovered"][0]["success"] is True, result["recovered"][0]
+    assert calls == [inverse]
+    assert journal.get(entry.id).state == "undone"
+
+
+def test_an_acknowledged_action_refused_before_it_ran_survives_a_crash(journal, tmp_path):
+    """The acknowledged class has no journal entry at all — and that is the point.
+
+    A refused call is never partially applied, so there is nothing for a crash to
+    leave half-done: after the process dies, the journal is empty and the card the
+    person would answer is still pending.
+    """
+    out = tmp_path / "child.json"
+    home = tmp_path / "child-home"
+    marker = tmp_path / "child.pid"
+    child = _spawn_isolated(home, CHILD, journal.root, marker, "acknowledged", out)
+    try:
+        _wait_for(out)
+    finally:
+        _kill(child)
+
+    recorded = json.loads(out.read_text(encoding="utf-8"))
+    assert recorded["result"]["error"] == "acknowledgement_required"
+    assert recorded["journal_entries"] == 0, "a refusal that changes nothing journals nothing"
+
+    pending = json.loads((Path(recorded["data_dir"]) / "acknowledgements.json").read_text(encoding="utf-8"))
+    assert [item["state"] for item in pending] == ["pending"], "the card survived the crash, unanswered"
+    assert journal._load_all() == []
