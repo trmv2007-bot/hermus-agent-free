@@ -337,15 +337,25 @@ class PermissionManager:
         elif emergency is not None:
             decision = Decision.DENY
             info["emergency_stop"] = emergency
-        elif decision == Decision.ASK and safety.get("zone") == "yellow" and self.approvals is not None:
-            approval_match = self.approvals.allowed(tool_name, args or {}, safety, consume=True)
-            if approval_match:
-                decision = Decision.ALLOW
-            else:
-                request = self.approvals.create_request(tool_name, args or {}, safety)
-                if request.get("success"):
-                    info["approval_request"] = request.get("request")
-                    self._record_capability_need(tool_name, args or {}, safety, reason="yellow action needs scoped approval")
+        elif decision == Decision.ASK and safety.get("zone") in {"green", "yellow"} and self.approvals is not None:
+            # A green ASK only waits when the operator asked for confirmation
+            # (HERMUS_ASK_POLICY=ask). Under the default "allow" it is audited
+            # and runs, so creating a pending card for it would fill the inbox
+            # with approvals for work that already happened.
+            from .config import config as _config
+
+            green_waits = safety.get("zone") == "green" and str(getattr(_config, "ask_policy", "allow")).lower() != "allow"
+            if safety.get("zone") == "yellow" or green_waits:
+                approval_match = self.approvals.allowed(tool_name, args or {}, safety, consume=True)
+                if approval_match:
+                    decision = Decision.ALLOW
+                else:
+                    request = self.approvals.create_request(tool_name, args or {}, safety)
+                    if request.get("success"):
+                        info["approval_request"] = request.get("request")
+                        self._record_capability_need(
+                            tool_name, args or {}, safety, reason=f"{safety.get('zone')} action needs scoped approval"
+                        )
 
         info["decision"] = decision.value
         info["agent"] = agent
@@ -575,13 +585,24 @@ class PermissionManager:
             return {"success": False, "error": "approval request not found", "id": request_id}
         if req.status != "approved":
             return {"success": False, "error": f"approval request is {req.status}, not approved", "request": req.to_dict()}
+        if self.approvals is not None:
+            self.approvals.mark_retry(request_id, state="running")
         try:
             from .tools import get_tool_gateway
 
             result = get_tool_gateway().execute(req.tool, dict(req.args_redacted), actor="approval-retry")
             payload = result.to_dict() if hasattr(result, "to_dict") else dict(result)
+            if self.approvals is not None:
+                self.approvals.mark_retry(
+                    request_id,
+                    state="done" if payload.get("ok", False) else "error",
+                    result=payload,
+                    error=str(payload.get("error_message") or payload.get("error_code") or ""),
+                )
             return {"success": bool(payload.get("ok", False)), "request": req.to_dict(), "result": payload}
         except Exception as exc:
+            if self.approvals is not None:
+                self.approvals.mark_retry(request_id, state="error", error=str(exc))
             return {"success": False, "error": str(exc), "request": req.to_dict()}
 
     def recent(self, limit: int = 20) -> list[dict[str, Any]]:

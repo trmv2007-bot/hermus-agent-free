@@ -1853,6 +1853,30 @@ Tests: `tests/test_recall_filter.py` (the rule, the cascade, the snapshot),
 call, the compatible endpoint kept for when no window is requested, and a
 `/v1`-only endpoint still answering a windowed prompt).
 
+## An approval now feeds the same turn, not the next one
+
+A model-chosen desktop workflow used to die at its first yellow action: the
+agent showed the card, returned "waiting for approval", and the person's
+approval ran the one retried call but never resumed the model that chose it.
+That is execution, not a multi-step workflow, and it is exactly the gap the
+4 Dec audit named under desktop autonomy.
+
+The loop now waits on the card it emitted (bounded by
+`HERMUS_APPROVAL_WAIT_SECONDS`, default 300 s, cancellation-aware), observes the
+retried result — or the denial — and continues in the same turn. A green-zone
+ASK such as `file_write` under `HERMUS_ASK_POLICY=ask` now produces a real card
+with a plain-language summary and a matching green-zone grant instead of a dead
+end that told the person to change a policy. The retry is recorded on the
+request (`retry_state` / `retry_result`) so the waiting turn never executes the
+approved action a second time. `computer_action` is offered with the core tools
+for every turn, because desktop control is a core capability of a desktop
+companion, not an optional extra, and the tool selection event now reaches the
+run trace.
+
+Tests: `tests/test_approval_continuation.py` (green ASK card and grant, one
+recorded retry, deny writes nothing, the agent continues after an approved step
+and after a denial).
+
 ## Every desktop action is recoverable, or refused until the person accepts it by name
 
 The reversibility gate was failing on a single sentence: *transparency is good, but it is not
