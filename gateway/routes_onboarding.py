@@ -84,6 +84,33 @@ def state_payload() -> dict[str, Any]:
     stored = (state.get("brain") or {}).get("model")
     resolved = brain_mod.resolve_brain(preferred=stored, status=status)
     upgrade = brain_mod.upgrade_offer(recorded=stored, status=status)
+    # The resolver plans what *should* answer; the ladder measured what did. A
+    # dead pool is not a reason to keep naming it, so when the measured route is
+    # a backup, the endpoint names the model that actually answered and the
+    # status is marked degraded until the configured rung answers again.
+    route = ladder.current_route()
+    downgrade = route.get("downgrade") or {"active": False}
+    if downgrade.get("active"):
+        serving = downgrade.get("answering") or {}
+        failed = downgrade.get("failed") or {}
+        served = brain_mod.served_brain(
+            str(serving.get("provider") or ""),
+            str(serving.get("model") or ""),
+            status=status,
+            reason=f"{failed.get('ref') or 'the configured model'} {failed.get('plain') or 'did not answer'}",
+        )
+        served["tier"] = serving.get("tier") or model_catalog.tier_of(str(serving.get("ref") or ""))
+        served["ladder"] = route.get("steps") or []
+        served["skipped"] = [
+            {"ref": step.get("ref"), "why": step.get("why")}
+            for step in route.get("steps") or []
+            if step.get("state") == "skipped" and step.get("ref")
+        ]
+        served["degraded"] = True
+        served["degraded_from"] = failed.get("ref") or ""
+        served["fix"] = downgrade.get("fix") or ""
+        resolved = served
+    fix = (downgrade.get("fix") if downgrade.get("active") else "") or brain_mod.fix_command(resolved, status=status)
     return {
         "complete": onboarding.is_usable(state),
         "upgrade_pending": onboarding.upgrade_pending(state),
@@ -120,9 +147,21 @@ def state_payload() -> dict[str, Any]:
         # What the first real request measured: which rung answered, how long it
         # took, and why the rungs above it were passed over.
         "first_answer": ladder.last_answer(),
+        # The live route: when the configured model is down and another one is
+        # answering, this carries the plain notice, the status line and the one
+        # action that ends the downgrade. ``active`` is false when they agree.
+        "degraded": downgrade,
+        # The one field a surface should read for "which model answered": it is
+        # the measured route, never the configured plan.
+        "answering": {
+            "ref": resolved.get("model") or "",
+            "model": resolved.get("name") or "",
+            "tier": resolved.get("tier") or "",
+            "degraded": bool(downgrade.get("active")),
+        },
         "keyless": list(model_catalog.KEYLESS_PROVIDERS),
         "wait_notice": (free_tier.recent_notices(1) or [""])[0],
-        "fix": brain_mod.fix_command(resolved, status=status),
+        "fix": fix,
         "check": state.get("check"),
         "profiles": {
             key: {"label": value["label"], "sentence": value["sentence"], "detail": value["detail"]}
