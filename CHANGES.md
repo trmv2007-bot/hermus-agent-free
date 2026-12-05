@@ -19,19 +19,19 @@ skip is listed with its reason.
 **Isolated:** the job no longer exports one `/tmp/hermus-ci-home`. Every batch gets a fresh
 `HERMUS_HOME` and `HERMUS_DATA_DIR` created inside the job, because a shared home let memory,
 permission and onboarding state from one suite poison another — that produced the
-`sqlite3.DatabaseError: database disk image is malformed` failures in five reading tests.
+`sqlite3.DatabaseError: database disk image is malformed` failures in the reading tests.
 
-The fifteen failures at `0ec07a3f` are fixed at their sources:
+The fifteen failures at `0ec07a3f` are fixed at their sources, and none of them was a product
+defect:
 
-- **Product:** `computer_action` now reports `computer_control_unavailable` before the GUI approval
-  gate, so a machine with no pyautogui, no display, or a test-process input guard is told the truth
-  instead of being asked to approve an action that cannot run. The permission layer itself still
-  blocks every GUI call that could act (`tests/test_desktop_authority.py` unchanged).
 - **Harness:** the acknowledgement gate added by PR #122 is intended (a phone tap, typed text and a
   skill's own code have no inverse). The loop tests now accept the exact request the product raises,
   with its phrase and one-use rule, instead of expecting an unaccepted call to run. `sandbox_run` is
   refused from the agent path by inventory, so its test pins the refusal and proves the sandbox itself
-  still executes; the websocket tool call uses the reversible `shell_execute` path.
+  still executes; the websocket tool call uses the reversible `shell_execute` path. The GUI fallback
+  test now walks the approval gate the product deliberately puts first
+  (`tests/test_real_input_guard.py` pins the same order) and then asserts the guard's answer. Seven
+  failures were the malformed-database state from the shared home.
 - **Environment:** `test_computer_capability_is_honest` accepted only a "pyautogui" reason. On a CI
   image the input guard is the layer that answers, and its reason is the truthful one; the test now
   accepts either layer.

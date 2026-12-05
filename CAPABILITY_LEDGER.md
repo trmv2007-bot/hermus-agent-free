@@ -57,7 +57,7 @@ open a proposal that updates this table.
 | Broad local scan | Find malware/leaked secrets/unsafe files | Private data exposure | Folder scope + purpose + redaction policy | not_granted |
 | Agent wallet | Earn/spend/invest from isolated funds | Financial loss/compliance | Wallet/account + reserve + ledger + risk limits | not_granted |
 | Delegated communication | Speak as/for user on approved channels | Reputation/privacy/social harm | Connector + identity/send policy | not_granted |
-
+| Missing or gated capability: computer_action | Needed to continue requested action on the requested target | unknown until scoped | Review blocker and grant only the minimum needed scope. Reason: yellow action needs scoped approval | not_granted |
 ## Blocked powers
 
 | Power | Reason |

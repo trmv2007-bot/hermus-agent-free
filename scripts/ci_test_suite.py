@@ -108,10 +108,23 @@ def build_batches(groups: int, *, include_browser: bool = True) -> list[tuple[st
 
 
 def parse_junit(path: Path) -> list[Case]:
-    """Read pytest's JUnit XML into one record per test case."""
+    """Read pytest's JUnit XML into one record per test case.
+
+    The file is written by the pytest process in this job, but it is still an
+    XML document read by CI. A DOCTYPE or ENTITY declaration is how an XML file
+    asks the parser to expand entities (including local files in some parsers),
+    and pytest never emits one, so a document that carries one is not parsed.
+    """
     try:
-        tree = ElementTree.parse(path)
-    except (OSError, ElementTree.ParseError):
+        raw = path.read_bytes()
+    except OSError:
+        return []
+    head = raw[:65536].lower()
+    if b"<!doctype" in head or b"<!entity" in head:
+        return []
+    try:
+        tree = ElementTree.fromstring(raw)
+    except ElementTree.ParseError:
         return []
     cases: list[Case] = []
     for case in tree.iter("testcase"):

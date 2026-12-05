@@ -71,7 +71,20 @@ def test_computer_action_reports_unavailable_on_fallback(tmp_path):
     tool_registry.load(force=True)
     if _has_pyautogui() and _has_display():
         pytest.skip("real control available — covered by host-E2E test")
-    r = tool_registry.execute("computer_action", {"action": "click", "args": {"x": 5, "y": 5}})
+    args = {"action": "click", "args": {"x": 5, "y": 5}}
+    first = tool_registry.execute("computer_action", args)
+    # A GUI action always asks the person before it can touch a desktop, even a
+    # desktop this machine cannot reach; approving it is how the guard's own
+    # answer becomes observable. The product deliberately puts that approval
+    # first (test_real_input_guard pins the same order), so this test walks the
+    # path instead of expecting the capability probe to pre-empt the gate.
+    if first.get("approval_required"):
+        from core.permissions import permission_manager
+
+        request = first["permission"]["approval_request"]
+        approved = permission_manager.approvals.resolve_request(request["id"], "approve", notes="fallback test")
+        assert approved.get("grant"), approved
+    r = tool_registry.execute("computer_action", args)
     assert r.get("ok") is False
     assert r.get("error") == "computer_control_unavailable"
     assert r.get("reason")

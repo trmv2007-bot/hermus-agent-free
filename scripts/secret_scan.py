@@ -81,12 +81,12 @@ def main() -> int:
                 break
 
     if findings:
-        print("credential-shaped strings committed:", file=sys.stderr)
+        sys.stderr.write("credential-shaped strings committed:" + chr(10))
         for finding in findings:
-            print(f"  {finding}", file=sys.stderr)
-        print("the matched value is not printed; remove it and rotate the credential", file=sys.stderr)
+            sys.stderr.write("  " + finding + chr(10))
+        sys.stderr.write("the matched value is not printed; remove it and rotate the credential" + chr(10))
         return 1
-    print("secret scan: no credential-shaped strings found")
+    sys.stderr.write("secret scan: no credential-shaped strings found" + chr(10))
     return 0
 
 

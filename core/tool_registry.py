@@ -751,27 +751,6 @@ class ToolRegistry:
             except Exception:
                 args = {"input": args}
 
-        # ---- Honest capability before approval ------------------------------
-        # A desktop action that cannot reach a desktop has nothing to approve.
-        # Asking first hid `computer_control_unavailable` behind an approval card
-        # on a machine with no pyautogui, no display, or the test-process input
-        # guard; the tool's own answer is the truthful one. `_check_permission`
-        # keeps its unconditional GUI gate for every call that could act.
-        if name == "computer_action" and not args.get("allow_dry_run"):
-            try:
-                from .computer import detect_computer_capability
-
-                capability = detect_computer_capability()
-                if not capability.get("available"):
-                    return {
-                        "ok": False,
-                        "error": "computer_control_unavailable",
-                        "reason": capability.get("reason"),
-                        "capability": capability,
-                    }
-            except Exception:  # noqa: BLE001 - the gate must not crash
-                pass
-
         # ---- Permission gate (architecture upgrade) ------------------------
         # Runs before the existence check so DENY-listed tools are blocked even
         # when no executor is registered (e.g. credential_access / GUI actions).
