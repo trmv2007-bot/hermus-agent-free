@@ -833,6 +833,58 @@ Rules:
             }
         )
 
+    def _fast_name(self) -> str:
+        """The name the person chose in onboarding, if there is one."""
+        try:
+            from .onboarding import load as load_onboarding
+
+            return str(load_onboarding().get("name") or "")
+        except Exception:  # noqa: BLE001 - a name is a nicety, never a dependency
+            return ""
+
+    def _finish_fast_turn(self, user_message: str, text: str, resp: Any, emit) -> dict[str, Any]:
+        """Close a short conversational turn the way the full loop would.
+
+        The exchange is kept in the trajectory and in session memory, so the
+        next turn — cheap or full — sees it. Nothing is claimed as work: there
+        were no tools, so there is nothing to verify or roll back.
+        """
+        try:
+            self.trajectory.append({"role": "user", "content": user_message, "tool_calls": []})
+            self.trajectory.append({"role": "assistant", "content": text, "tool_calls": []})
+            memory.add_session_message(self.session_id, "assistant", text)
+            memory.add_session_message(self.session_id, "user", user_message)
+        except Exception as exc:  # noqa: BLE001 - memory must not fail the answer
+            record_issue("memory", "fast_turn_record", exc, retryable=False, fallback="turn not recorded in session memory")
+        usage = getattr(resp, "usage", None) or {}
+        try:
+            if usage:
+                memory.add_token_usage(self.session_id, usage)
+        except Exception:  # noqa: BLE001
+            pass
+        emit("turn_finished", {"steps": 1, "tools": 0, "chars": len(text), "skill": None, "verified": None})
+        return {
+            "session_id": self.session_id,
+            "response": text,
+            "tool_results": [],
+            "tool_calls": [],
+            "steps": 1,
+            "max_steps": self.max_steps,
+            "skill_created": None,
+            "memory_results": [],
+            "tools_available": len(self.tools),
+            "plan": None,
+            "strategy": "fast_chat",
+            "strategy_meta": {},
+            "router": None,
+            "project": self.project,
+            "verification": None,
+            "waiting_for_approval": None,
+            "status": "done",
+            "events": None,
+            "fast": True,
+        }
+
     def _chat_impl(
         self,
         user_message: str,
@@ -886,6 +938,43 @@ Rules:
         if sig != getattr(self, "_custom_api_sig", None):
             self._custom_api_sig = sig
             self.reload_tools()
+
+        # A greeting does not need the tool catalogue: plain conversation takes
+        # the short prompt (core.fast_turn), everything else keeps the full loop.
+        # The fast answer is used only when it is an answer — a tool request or
+        # an "I need access" sentence falls through to the normal turn before a
+        # word of it is shown.
+        if stream and getattr(config, "fast_chat_enabled", True):
+            try:
+                from .fast_turn import build_messages, is_simple_conversation, looks_like_tool_request, small_system
+
+                if is_simple_conversation(user_message):
+                    fast_messages = build_messages(self.trajectory, user_message, self._fast_name())
+                    emit(
+                        "fast_turn",
+                        {
+                            "prompt_chars": sum(len(m["content"]) for m in fast_messages),
+                            "turns": len(fast_messages) - 2,
+                            "system_chars": len(small_system(self._fast_name())),
+                        },
+                    )
+                    emit("step_started", {"step": 1, "of": 1})
+                    fast_resp = self.llm.stream_chat(
+                        fast_messages, tools=None, on_delta=_delta_sink(emit, 1)
+                    )
+                    fast_text = str(getattr(fast_resp, "content", "") or "").strip()
+                    if fast_text and not getattr(fast_resp, "tool_calls", None) and not looks_like_tool_request(fast_text):
+                        emit("step_observed", {"step": 1, "tool_calls": 0, "chars": len(fast_text)})
+                        return self._finish_fast_turn(user_message, fast_text, fast_resp, emit)
+                    emit(
+                        "fast_turn_fallback",
+                        {
+                            "reason": "the short answer asked for a tool" if fast_text else "the short answer was empty",
+                            "chars": len(fast_text),
+                        },
+                    )
+            except Exception as exc:  # noqa: BLE001 - the cheap road must never break a turn
+                record_issue("agent", "fast_turn", exc, retryable=False, fallback="the full turn answered")
 
         task_id = None
         try:

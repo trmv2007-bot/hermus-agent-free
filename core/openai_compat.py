@@ -7,9 +7,11 @@ Ollama /v1, LM Studio, vLLM, and any custom base_url.
 
 from __future__ import annotations
 
+import gzip
 import json
 import time
 import uuid
+import zlib
 from typing import Any
 
 import requests
@@ -22,6 +24,71 @@ from .providers import (
     resolve_endpoint,
 )
 from .token_counter import token_counter
+
+
+def _looks_gzipped(body: bytes) -> bool:
+    """A gzip body without a Content-Encoding header.
+
+    The loopback pool forwards a provider's compressed SSE bytes without the
+    header, so ``requests`` hands them over undecoded. A 200 whose body starts
+    with the gzip magic is unambiguously gzip; the old code parsed it as zero
+    events and the room rendered "(No response generated)".
+    """
+    return body[:2] == b"\x1f\x8b"
+
+
+def _decode_response_text(resp) -> str:
+    """Response text, un-gzipping a body the server failed to label."""
+    content_encoding = str((resp.headers or {}).get("Content-Encoding") or "").lower()
+    if "gzip" in content_encoding:
+        return resp.text  # requests already decoded it
+    raw = resp.content or b""
+    if _looks_gzipped(raw):
+        try:
+            return gzip.decompress(raw).decode("utf-8", "replace")
+        except (OSError, EOFError, zlib.error):
+            return resp.text
+    return resp.text
+
+
+def _iter_stream_lines(resp):
+    """SSE lines from a response body, transparently un-gzipping it.
+
+    Yields decoded ``str`` lines without the newline. Works chunk by chunk, so
+    tokens still reach the caller while the answer is being written.
+    """
+    decoder = None
+    decided = False
+    buf = b""
+
+    for chunk in resp.iter_content(chunk_size=1024):
+        if not chunk:
+            continue
+        if not decided:
+            buf += chunk
+            if len(buf) < 2:
+                continue
+            decided = True
+            if _looks_gzipped(buf):
+                decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
+            chunk, buf = buf, b""
+        if decoder is not None:
+            try:
+                chunk = decoder.decompress(chunk)
+            except zlib.error as exc:
+                raise CompatAPIError(f"gzip stream could not be decoded: {exc}", status_code=0) from exc
+        if not chunk:
+            continue
+        buf += chunk
+        while b"\n" in buf:
+            line, buf = buf.split(b"\n", 1)
+            yield line.decode("utf-8", "replace")
+    if decoder is not None:
+        tail = decoder.flush()
+        if tail:
+            buf += tail
+    if buf:
+        yield buf.decode("utf-8", "replace")
 
 
 class CompatResponse:
@@ -389,7 +456,7 @@ def chat_completions(
     try:
         resp = requests.post(url, headers=headers, json=body, timeout=timeout)
         latency_ms = int((time.time() - start) * 1000)
-        text = resp.text
+        text = _decode_response_text(resp)
         try:
             data = resp.json()
         except Exception:
@@ -472,8 +539,14 @@ async def achat_completions(
         resp = await http.post(url, headers=headers, json=body, timeout=timeout)
         latency_ms = int((time.time() - start) * 1000)
         text = resp.text
+        raw = getattr(resp, "content", b"") or b""
+        if "gzip" not in str((resp.headers or {}).get("Content-Encoding") or "").lower() and _looks_gzipped(raw):
+            try:
+                text = gzip.decompress(raw).decode("utf-8", "replace")
+            except (OSError, EOFError, zlib.error):
+                pass
         try:
-            data = resp.json()
+            data = json.loads(text)
         except Exception:
             data = {"raw_text": text[:2000]}
         return _parse_chat_response(
@@ -564,7 +637,7 @@ def stream_chat_completions(
                     status_code=resp.status_code,
                     rate_limit=rate,
                 )
-            for raw_line in resp.iter_lines(decode_unicode=True):
+            for raw_line in _iter_stream_lines(resp):
                 if not raw_line:
                     continue
                 line = raw_line.strip()
