@@ -264,3 +264,28 @@ def test_the_notice_clears_on_recovery_without_a_restart(monkeypatch):
     assert state["degraded"] == {"active": False}
     assert state["resolved"]["model"] == POOLED_REF
     assert "degraded" not in json.dumps(state["resolved"])
+
+
+def test_a_malformed_route_record_cannot_crash_the_reader(monkeypatch):
+    """``route.json`` is a file: a hand-edited or truncated record is still input.
+
+    RubberDuck found this after #125 was green: a string where the route's
+    ``answering`` object belongs reached ``_answering_ref`` and the state
+    endpoint and raised ``AttributeError``. The reader now treats an unusable
+    record as "no downgrade"; this is defense in depth, because the writer is
+    atomic and never produces a partial document.
+    """
+    from core import runtime as runtime_mod
+
+    ladder._current_route = {
+        "version": 1,
+        "configured": POOLED_REF,
+        "answering": "not-a-dict",
+        "steps": "not-a-list",
+        "downgrade": {"active": True, "answering": "\x00", "failed": None},
+    }
+    assert runtime_mod._answering_ref(None) == ""
+    assert ladder.current_downgrade() == {"active": False}
+    state = _state()
+    assert state["degraded"] == {"active": False}
+    assert isinstance(state["ladder"], list)
