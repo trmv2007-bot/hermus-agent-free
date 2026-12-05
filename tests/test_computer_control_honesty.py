@@ -47,10 +47,19 @@ def test_computer_capability_is_honest(tmp_path):
     cap = detect_computer_capability()
     assert "available" in cap and "reason" in cap and "backends" in cap
     assert cap["dry_run_only"] is (not cap["available"])
-    # If pyautogui is absent, availability MUST be false with a reason.
+    assert cap["reason"], "unavailability must carry a reason"
+    # If pyautogui is absent, availability MUST be false with a reason. The
+    # reason may come from either layer that makes it false: the missing module
+    # or the default-deny input guard, which refuses real input to any test
+    # process even where pyautogui is installed. Both are the truth; the test
+    # used to pin only the pyautogui wording and failed in CI, where the guard's
+    # answer is the one that wins.
     if not _has_pyautogui():
         assert cap["available"] is False
-        assert cap["reason"].lower().startswith("pyautogui unavailable") or "pyautogui" in cap["reason"].lower()
+        reason = cap["reason"].lower()
+        assert any(
+            marker in reason for marker in ("pyautogui", "display", "real input disabled", "computer control unavailable")
+        ), cap["reason"]
 
 
 def test_computer_action_reports_unavailable_on_fallback(tmp_path):

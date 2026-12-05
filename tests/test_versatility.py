@@ -6,6 +6,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
+sys.path.insert(0, str(Path(__file__).parent))
 
 
 def test_tool_registry_discovers_tools():
@@ -125,9 +126,16 @@ def test_mcp_echo_server_end_to_end():
                 s.stop()
 
 
-def test_skill_use_passes_task_context():
+def test_skill_use_passes_task_context(monkeypatch):
+    from _acknowledge import accept_irreversible_calls
+
     from core.skill_manager import skill_manager
     from core.tool_registry import tool_registry
+
+    # Running a skill's own code has no inverse, so the product asks the person
+    # to accept that by name. This test is about the task context reaching the
+    # skill, not the gate, so it accepts the exact request the product raises.
+    accept_irreversible_calls(monkeypatch)
 
     # Use existing web research skill which accepts query=
     tool_registry.load(force=True)

@@ -675,11 +675,13 @@ def test_websocket_duplex_chat_cancel_and_tool():
             assert "turn_started" in seen and deltas > 0, seen[:15]
 
             # direct tool call over the same socket, still permission-gated + sandboxed
-            ws.send_json({"action": "tool", "name": "sandbox_run", "args": {"command": "echo over_socket"}})
+            # (sandbox_run itself is refused from the agent path by the undo
+            # inventory; shell_execute is the reversible, journaled path)
+            ws.send_json({"action": "tool", "name": "shell_execute", "args": {"command": "echo over_socket", "timeout": 10}})
             for _ in range(40):
                 msg = ws.receive_json()
                 if msg.get("type") == "tool_result":
-                    assert "over_socket" in msg["result"]["stdout"]
+                    assert "over_socket" in (msg["result"].get("stdout") or "")
                     break
             else:
                 raise AssertionError("no tool_result on the socket")

@@ -27,4 +27,4 @@ jobs:
         run: pip install pip-audit && pip-audit -r requirements.txt
       - name: Secret pattern scan
         run: |
-          ! grep -RInE '(api[_-]?key|secret|password|token)\s*[:=]\s*["'"'][^"'"']{12,}["'"']' core gateway tools tests --exclude='*.pyc' || true
+          ! grep -RInE '(api[_-]?key|secret|password|token)\s*[:=]\s*["'"'][^"'"']{12,}["'"']' core gateway tools tests --exclude='*.pyc'

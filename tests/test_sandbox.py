@@ -312,13 +312,28 @@ def test_shell_tool_routes_through_the_sandbox():
 
 
 def test_registry_tool_sandbox_run_is_gated():
+    """The agent path refuses sandbox_run by inventory; the sandbox itself still runs.
+
+    ``sandbox_run`` executes whatever the jailed command does, and a command that
+    escapes the jail is exactly the case no undo entry can cover, so PR #122
+    refuses it from the agent path. That refusal is the gate this test now pins;
+    the execution path is proven directly, where a caller who deliberately owns
+    the sandbox can still use it.
+    """
     from core.permissions import permission_manager
     from core.tool_registry import tool_registry
 
     tool_registry.load(force=True)
     assert permission_manager.classify("sandbox_run")["default"] in ("ask", "allow")
-    out = tool_registry.execute("sandbox_run", {"command": "echo registry_ok"})
-    assert out.get("stdout", "").strip() == "registry_ok" or out.get("success") is True
+
+    refused = tool_registry.execute("sandbox_run", {"command": "echo registry_ok"})
+    assert refused.get("ok") is False
+    assert refused.get("error") == "refused_by_inventory"
+    assert "cannot be undone" in json.dumps(refused)
+
+    direct = sandbox.run("echo registry_ok", purpose="test:registry:sandbox")
+    assert direct.get("success") is True, direct
+    assert "registry_ok" in (direct.get("stdout") or "")
 
 
 def test_concurrency_cap_does_not_hang():
