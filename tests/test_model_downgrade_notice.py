@@ -122,7 +122,7 @@ def _recorded_brain():
 def _answer(model: str = POOLED_REF) -> str:
     from core.llm import FreeLLM
 
-    return FreeLLM(model).chat([{"role": "user", "content": "What is 17 times 23?"}]).content
+    return FreeLLM(str(model or "").strip() or POOLED_REF).chat([{"role": "user", "content": "What is 17 times 23?"}]).content
 
 
 def _turn(events: list | None = None) -> dict:

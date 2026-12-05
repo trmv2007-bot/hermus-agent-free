@@ -89,7 +89,9 @@ def state_payload() -> dict[str, Any]:
     # a backup, the endpoint names the model that actually answered and the
     # status is marked degraded until the configured rung answers again.
     route = ladder.current_route()
-    downgrade = route.get("downgrade") or {"active": False}
+    downgrade = ladder.current_downgrade()
+    steps = route.get("steps") if isinstance(route.get("steps"), list) else []
+    steps = [step for step in steps if isinstance(step, dict)]
     if downgrade.get("active"):
         serving = downgrade.get("answering") or {}
         failed = downgrade.get("failed") or {}
@@ -100,10 +102,10 @@ def state_payload() -> dict[str, Any]:
             reason=f"{failed.get('ref') or 'the configured model'} {failed.get('plain') or 'did not answer'}",
         )
         served["tier"] = serving.get("tier") or model_catalog.tier_of(str(serving.get("ref") or ""))
-        served["ladder"] = route.get("steps") or []
+        served["ladder"] = steps
         served["skipped"] = [
             {"ref": step.get("ref"), "why": step.get("why")}
-            for step in route.get("steps") or []
+            for step in steps
             if step.get("state") == "skipped" and step.get("ref")
         ]
         served["degraded"] = True
