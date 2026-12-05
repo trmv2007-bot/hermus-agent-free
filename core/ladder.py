@@ -562,6 +562,8 @@ def _fix_for_failure(provider: str, state: str) -> str:
 
 def _failure_step(steps: list[dict[str, Any]], configured: str) -> dict[str, Any] | None:
     for entry in steps:
+        if not isinstance(entry, dict):
+            continue
         if entry.get("ref") == configured and entry.get("outcome") in (REJECTED, BUSY, GONE, DOWN):
             return entry
     return None
@@ -598,11 +600,24 @@ def current_route() -> dict[str, Any]:
 
 
 def current_downgrade() -> dict[str, Any]:
-    """Whether the room is on a backup model, and what it owes the person."""
+    """Whether the room is on a backup model, and what it owes the person.
+
+    ``route.json`` is a file on disk, so it is validated like one: a truncated or
+    hand-edited record must not turn every answer or the state endpoint into an
+    AttributeError. Unknown shapes read as "no downgrade", and the two nested
+    objects are always dicts.
+    """
     downgrade = current_route().get("downgrade") or {}
     if not isinstance(downgrade, dict) or not downgrade.get("active"):
         return {"active": False}
-    return dict(downgrade)
+    clean = dict(downgrade)
+    for key in ("answering", "failed"):
+        if not isinstance(clean.get(key), dict):
+            clean[key] = {}
+    answering, failed = clean["answering"], clean["failed"]
+    if not (answering.get("provider") and answering.get("model") and failed.get("ref")):
+        return {"active": False}
+    return clean
 
 
 def consume_notice() -> str:

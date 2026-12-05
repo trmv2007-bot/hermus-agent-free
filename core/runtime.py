@@ -516,7 +516,11 @@ def _answering_ref(downgrade: dict[str, Any] | None = None) -> str:
     """The model that most recently answered, for the status line to name."""
     from . import ladder
 
-    answering = (downgrade or {}).get("answering") or ladder.current_route().get("answering") or {}
+    answering = (downgrade or {}).get("answering")
+    if not isinstance(answering, dict):
+        answering = ladder.current_route().get("answering")
+    if not isinstance(answering, dict):
+        return ""
     return str(answering.get("ref") or "")
 
 
