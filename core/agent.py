@@ -959,9 +959,7 @@ Rules:
                         },
                     )
                     emit("step_started", {"step": 1, "of": 1})
-                    fast_resp = self.llm.stream_chat(
-                        fast_messages, tools=None, on_delta=_delta_sink(emit, 1)
-                    )
+                    fast_resp = self.llm.stream_chat(fast_messages, tools=None, on_delta=_delta_sink(emit, 1))
                     fast_text = str(getattr(fast_resp, "content", "") or "").strip()
                     if fast_text and not getattr(fast_resp, "tool_calls", None) and not looks_like_tool_request(fast_text):
                         emit("step_observed", {"step": 1, "tool_calls": 0, "chars": len(fast_text)})
