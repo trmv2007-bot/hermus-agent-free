@@ -40,7 +40,7 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from xml.etree import ElementTree
+from xml.parsers import expat
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -110,45 +110,81 @@ def build_batches(groups: int, *, include_browser: bool = True) -> list[tuple[st
 def parse_junit(path: Path) -> list[Case]:
     """Read pytest's JUnit XML into one record per test case.
 
-    The file is written by the pytest process in this job, but it is still an
-    XML document read by CI. A DOCTYPE or ENTITY declaration is how an XML file
-    asks the parser to expand entities (including local files in some parsers),
-    and pytest never emits one, so a document that carries one is not parsed.
+    Expat is used directly instead of ``xml.etree.ElementTree.parse`` so the
+    reader can refuse the features that turn XML into a file-read primitive:
+    a document type declaration, an entity declaration, or an attempt to fetch
+    an external entity raises before any element is built. pytest never emits
+    any of them, so a report that does is not trusted.
     """
     try:
         raw = path.read_bytes()
     except OSError:
         return []
-    head = raw[:65536].lower()
-    if b"<!doctype" in head or b"<!entity" in head:
-        return []
-    try:
-        tree = ElementTree.fromstring(raw)
-    except ElementTree.ParseError:
-        return []
+
     cases: list[Case] = []
-    for case in tree.iter("testcase"):
-        classname = case.get("classname") or ""
-        name = case.get("name") or ""
-        nodeid = f"{classname}::{name}" if classname else name
-        outcome = "passed"
-        message = ""
-        child = next(iter(case), None)
-        if child is not None:
-            tag = child.tag.rsplit("}", 1)[-1]
-            if tag == "failure":
-                outcome = "failed"
-            elif tag == "error":
-                outcome = "error"
-            elif tag == "skipped":
-                outcome = "skipped"
-            message = (child.get("message") or child.text or "").strip()
+    stack: list[str] = []
+    current: dict[str, str] | None = None
+
+    def start(name: str, attrs: dict[str, str]) -> None:
+        nonlocal current
+        stack.append(name)
+        if name == "testcase":
+            current = {
+                "classname": attrs.get("classname") or "",
+                "name": attrs.get("name") or "",
+                "time": attrs.get("time") or "0",
+                "outcome": "passed",
+                "message": "",
+            }
+            cases.append(current)
+        elif current is not None and len(stack) >= 2 and stack[-2] == "testcase":
+            mapped = {"failure": "failed", "error": "error", "skipped": "skipped"}.get(name)
+            if mapped:
+                current["outcome"] = mapped
+                current["message"] = attrs.get("message") or ""
+
+    def end(name: str) -> None:
+        nonlocal current
+        stack.pop()
+        if name == "testcase":
+            current = None
+
+    def characters(data: str) -> None:
+        if current is not None and current["outcome"] != "passed" and not current["message"].strip():
+            current["message"] += data
+
+    def refuse(*_args) -> None:
+        raise ValueError("JUnit reports must not declare a DTD or an entity")
+
+    parser = expat.ParserCreate()
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    parser.CharacterDataHandler = characters
+    parser.StartDoctypeDeclHandler = refuse
+    parser.EntityDeclHandler = refuse
+    parser.ExternalEntityRefHandler = lambda *_args: 0
+    parser.SkippedEntityHandler = refuse
+    try:
+        parser.Parse(raw, True)
+    except (expat.ExpatError, ValueError):
+        return []
+
+    out: list[Case] = []
+    for item in cases:
+        nodeid = f"{item['classname']}::{item['name']}" if item["classname"] else item["name"]
         try:
-            duration = float(case.get("time") or 0.0)
+            duration = float(item["time"])
         except ValueError:
             duration = 0.0
-        cases.append(Case(nodeid=nodeid, outcome=outcome, message=message, time=duration))
-    return cases
+        out.append(
+            Case(
+                nodeid=nodeid,
+                outcome=item["outcome"],
+                message=" ".join(item["message"].split()),
+                time=duration,
+            )
+        )
+    return out
 
 
 def run_batch(name: str, paths: list[str], results: Path, keep: bool) -> BatchResult:
@@ -224,7 +260,7 @@ def summary_markdown(results: list[BatchResult], elapsed: float) -> str:
             totals[key] += value
     verdict = "failed" if any(batch.failed for batch in results) else "passed"
     lines = [
-        f"## Pytest — {verdict}",
+        f"## Pytest - {verdict}",
         "",
         (
             f"{totals['passed']} passed, {totals['failed']} failed, {totals['errors']} errors, "
