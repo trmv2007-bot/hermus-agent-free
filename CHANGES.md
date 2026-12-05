@@ -7,6 +7,28 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-05 · The room says when it is on a backup model
+
+**Fixed:** KeyPool is started by hand, so after a reboot the pooled rung is dead and the ladder answers
+from the keyless Pollinations tier without a word — and `/api/v1/onboarding/state` and the room's status
+line could still name the configured model. The room now says so: once in the answer, continuously in
+the status line and the state endpoint, and it clears on its own when the pool is back.
+
+- `core/ladder.py` records the live route in `data/route.json`: which rung answered, and when the
+  configured one failed, the plain clause why, the model that answered instead, and the action that
+  ends it. The notice is armed once per downgrade and is not repeated on later turns.
+- The chat answer is prefixed with one plain paragraph — `Running on a backup model: pooled-model from
+  your pooled gateway at 127.0.0.1:8787 did not answer, so openai-fast from Pollinations answered
+  instead. Start KeyPool to bring pooled-model back.` — and `agent_response` carries
+  the measured route so the status line does not fall back to the routing plan.
+- `/api/v1/onboarding/state` serves the answering model in `resolved`, `pickup`, `answer` and the new
+  `answering`, marks it `degraded`, and shows the measured walk in `ladder`; `fix` is `Start KeyPool`.
+- A loopback pool that fails is retried after 30 seconds instead of 15 minutes, and while a downgrade is
+  active the configured rung keeps its place at the front of the chain, so recovery clears the state on
+  the next turn without a restart.
+- `tests/test_model_downgrade_notice.py` covers a dead pool with a working fallback, a healthy pool, the
+  state endpoint in both cases, and recovery in the same process.
+
 ## 2026-12-05 · An install that is behind can update itself
 
 **Fixed:** the update branch of `install.ps1` fetched `--depth 1` and then demanded a fast-forward. A

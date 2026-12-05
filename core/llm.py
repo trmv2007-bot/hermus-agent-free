@@ -376,6 +376,13 @@ class FreeLLM:
             "notice": self.last_notice,
         }
 
+    def _configured_ref(self, fallback: str = "") -> str:
+        """The model this call was built for, in ``provider/model`` form."""
+        name = str(self.model_name or "")
+        if "/" in name:
+            return name
+        return f"{self.provider}/{name}" if name else str(fallback or "")
+
     def _hosted_candidates(self, requested, *, require_tools: bool, chain: bool = True) -> list:
         """The chain this call walks: the requested rung first, then the rest.
 
@@ -487,6 +494,9 @@ class FreeLLM:
                         require_tools=bool(requested_tools),
                     )
                     self._note_route(rung.provider, rung.model)
+                    measured = ladder.remember_answer(rung)
+                    steps.append(ladder.step(measured.state, measured, "a cached answer from this rung"))
+                    ladder.record_route(measured, steps, configured=self._configured_ref(requested.ref))
                     return cached
             try:
                 extra_kwargs = {}
@@ -529,6 +539,7 @@ class FreeLLM:
             measured = ladder.remember_answer(rung, int(getattr(resp, "latency_ms", 0) or 0))
             steps.append(ladder.step(measured.state, measured, "", measured.latency_ms))
             ladder.record_last_answer(measured, steps)
+            ladder.record_route(measured, steps, configured=self._configured_ref(requested.ref))
             try:
                 multi_key_manager.mark_key_success(
                     rung.provider,
@@ -952,6 +963,9 @@ class FreeLLM:
                         require_tools=bool(requested_tools),
                     )
                     self._note_route(rung.provider, rung.model)
+                    measured = ladder.remember_answer(rung)
+                    steps.append(ladder.step(measured.state, measured, "a cached answer from this rung"))
+                    ladder.record_route(measured, steps, configured=self._configured_ref(requested.ref))
                     return cached
             try:
                 extra_kwargs = {}
@@ -995,6 +1009,7 @@ class FreeLLM:
             measured = ladder.remember_answer(rung, int(getattr(resp, "latency_ms", 0) or 0))
             steps.append(ladder.step(measured.state, measured, "", measured.latency_ms))
             ladder.record_last_answer(measured, steps)
+            ladder.record_route(measured, steps, configured=self._configured_ref(requested.ref))
             try:
                 multi_key_manager.mark_key_success(
                     rung.provider,

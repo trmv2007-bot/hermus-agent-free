@@ -491,6 +491,35 @@ def _chat_with_compat(
         return agent.chat(text)
 
 
+def _apply_downgrade(result: dict[str, Any]) -> dict[str, Any] | None:
+    """Put the one downgrade sentence in front of the answer, and name the backup.
+
+    The ladder measured which rung answered. When it was not the configured one,
+    the person is owed that fact in the answer itself — not only in a status line
+    they may not be looking at — once per downgrade, with the action that ends it.
+    """
+    from . import ladder
+
+    downgrade = ladder.current_downgrade()
+    if not downgrade.get("active"):
+        return None
+    notice = ladder.consume_notice()
+    text = str(result.get("response") or "")
+    if notice and notice not in text:
+        result["response"] = f"{notice}\n\n{text}" if text else notice
+    result["degraded"] = downgrade
+    result["model"] = (downgrade.get("answering") or {}).get("ref") or result.get("model") or ""
+    return downgrade
+
+
+def _answering_ref(downgrade: dict[str, Any] | None = None) -> str:
+    """The model that most recently answered, for the status line to name."""
+    from . import ladder
+
+    answering = (downgrade or {}).get("answering") or ladder.current_route().get("answering") or {}
+    return str(answering.get("ref") or "")
+
+
 def _read_only_chat(
     agent: Any,
     text: str,
@@ -887,6 +916,7 @@ def execute(
             if suffix and suffix.strip() not in str(result.get("response") or ""):
                 result["response"] = str(result.get("response") or "") + suffix
 
+        downgrade = None if read_only else _apply_downgrade(result)
         if on_event is not None:
             try:
                 on_event(
@@ -896,6 +926,8 @@ def execute(
                         "steps": result.get("steps"),
                         "tool_calls": list(result.get("tool_calls") or [])[:30],
                         "run_kind": "chat",
+                        "degraded": downgrade or {},
+                        "model": "" if read_only else _answering_ref(downgrade),
                     },
                 )
             except Exception:
@@ -1029,6 +1061,7 @@ def execute(
             mission_mind.finish(result)
         except Exception:
             pass
+    _apply_downgrade(result)
     _emit(
         "agent_response",
         {
@@ -1036,6 +1069,8 @@ def execute(
             "run_kind": "mission",
             "mission_id": result.get("mission_id"),
             "state": result.get("state"),
+            "degraded": result.get("degraded") or {},
+            "model": _answering_ref(result.get("degraded")),
         },
     )
     return result

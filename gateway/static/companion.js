@@ -165,6 +165,7 @@
 
   var plan = { steps: [], nodes: [], live: false, open: true };
   var routingNow = null;
+  var degradedNow = null;
 
   var STEP_WORDS = {
     planned: "planned",
@@ -380,6 +381,7 @@
     var reply = exchange(text).reply;
     clearPlan();
     routingNow = null;
+    degradedNow = null;
     setBusy(true);
     under("");
     player.reset();
@@ -449,6 +451,7 @@
             speak.remainder(d.text);
           }
           if (d.model) modelLabel = d.model;
+          if (d.degraded && d.degraded.active) degradedNow = d.degraded;
           return;
         }
         if (ev === "approval_required") {
@@ -533,9 +536,11 @@
       if (!sawApproval) speak.flush();
       if (reply.dataset.tone === "quiet") mood("error");
       settleNote(reply.parentNode);
-      var routed = reply.dataset.tone === "quiet" ? "" : routingLine();
+      var routed = reply.dataset.tone === "quiet" ? ""
+        : (degradedNow ? String(degradedNow.status_line || "") : (routingLine() || modelLabel));
       under(routed || modelLabel);
-      $("#under").title = routed ? String(routingNow.reason || "") : "";
+      $("#under").title = degradedNow ? String(degradedNow.notice || "")
+        : (routed ? String(routingNow.reason || "") : "");
       $("#say").focus();
     }).catch(function () {
       setBusy(false);
@@ -1199,7 +1204,11 @@
           : resolved.kind === "local" ? " on this machine." : ".";
       /* The one line that says how to make this faster, beside the fact of what
          is answering: a local model is the answer to both speed and privacy. */
-      fillRow("model", "on", "Answering with " + resolved.name + where, onboarding.speed || "");
+      var backup = onboarding.degraded && onboarding.degraded.active
+        ? " On a backup model — " + ((onboarding.degraded.failed || {}).ref || "the configured model") + " did not answer."
+        : "";
+      var fix = onboarding.degraded && onboarding.degraded.active ? onboarding.fix : onboarding.speed;
+      fillRow("model", "on", "Answering with " + resolved.name + where + backup, fix || "");
     }
 
     if (!voice) {
@@ -1423,7 +1432,19 @@
         $("#roomName").textContent = name;
         var brain = s.brain || {};
         modelInfo = { kind: (s.resolved && s.resolved.kind) || brain.kind, fix: s.fix || "" };
-        modelLabel = s.pickup ? s.pickup + (brain.source ? " · " + brain.source : "") : "";
+        /* Name the model that answered, and the source that model came from —
+           never the recorded choice's endpoint, which is a different fact once
+           the room has fallen back. A downgrade says so on the same line. */
+        modelLabel = s.pickup
+          ? s.pickup + ((s.resolved && s.resolved.source) ? " · " + s.resolved.source : "")
+          : "";
+        if (s.degraded && s.degraded.active) {
+          degradedNow = s.degraded;
+          modelLabel = String(s.degraded.status_line || modelLabel);
+          /* A reload must not hide the fact that the room is on a backup: the
+             line stays until the configured model answers again. */
+          under(modelLabel);
+        }
         /* The first paint says nothing about the machinery. The one exception
            is a missing model, because that changes what the answer will be and
            a person deserves to know before they type. */
