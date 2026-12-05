@@ -28,6 +28,10 @@ ANSWER_TEXT = "I am here. This answer came from the local model on your machine.
 #: genuinely still running and press Stop.
 SLOW_MS = 0
 
+#: Milliseconds spent before the first token, so a test can see what the room
+#: shows while the model is still thinking.
+FIRST_MS = 0
+
 #: A gate a test can open when it has finished looking at the turn in flight.
 #: The stub waits on it before its last token, so "mid-flight" is a state the
 #: test chooses rather than a race it wins.
@@ -55,6 +59,11 @@ def _hold(after_tools: bool = True) -> None:
 #:
 #: Empty means the model simply answers ``ANSWER_TEXT``.
 SCRIPT: dict = {}
+
+#: Every request the stub received, newest last. A test can prove the shape the
+#: product really sent: whether it streamed, carried tools, and how big the
+#: prompt was.
+REQUESTS: list[dict] = []
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -91,6 +100,14 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception:
             body = {}
         wants_stream = bool(body.get("stream"))
+        REQUESTS.append(
+            {
+                "stream": wants_stream,
+                "tools": len(body.get("tools") or []),
+                "messages": len(body.get("messages") or []),
+                "prompt_chars": sum(len(str(m.get("content") or "")) for m in (body.get("messages") or [])),
+            }
+        )
         script = dict(SCRIPT)
         after_tools = "Tool results (step" in json.dumps(body.get("messages") or [], default=str)
         tools = list(script.get("tools") or []) if (not after_tools and body.get("tools")) else []
@@ -135,6 +152,10 @@ class _Handler(BaseHTTPRequestHandler):
         pieces = [answer[:18], answer[18:38], answer[38:]]
         try:
             for i, piece in enumerate(pieces):
+                if i == 0 and FIRST_MS:
+                    import time
+
+                    time.sleep(FIRST_MS / 1000.0)
                 if i == len(pieces) - 1:
                     _hold()
                 chunk = {

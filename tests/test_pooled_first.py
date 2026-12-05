@@ -56,6 +56,14 @@ def _isolated_environment(monkeypatch, tmp_path):
     monkeypatch.setattr(key_sources, "checkout_env_path", lambda: tmp_path / "no-checkout-env")
     monkeypatch.setattr(config, "allow_local_models", False)
     monkeypatch.setattr(brain, "local_status", lambda force=False: dict(NO_LOCAL))
+    # The onboarding record is read by ``state_payload`` below. Other modules in
+    # the same batch write their own brain into the batch home (the Control Room
+    # redirect test records ``ollama/test:1b``), so reading the ambient file made
+    # this module's answer depend on test order. Its own empty record is the only
+    # state these assertions may see.
+    from core import onboarding
+
+    monkeypatch.setattr(onboarding, "state_path", lambda: tmp_path / "onboarding.json")
     for provider in model_catalog.KEYLESS_PROVIDERS:
         from core import free_tier
 

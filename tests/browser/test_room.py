@@ -161,6 +161,11 @@ def gateway(local_model, tmp_path_factory):
             "HERMUS_DATA_DIR": str(data),
             "HERMUS_MODEL": f"ollama/{_room_model.MODEL_NAME}",
             "HERMUS_OLLAMA_BASE_URL": _room_model.BASE,
+            # The stub speaks the OpenAI-compatible SSE shape, not Ollama's
+            # native one. Without this the product takes its native call (a
+            # single JSON body) and "streaming" is a local re-chunking, which
+            # would make the room's live rendering untestable.
+            "HERMUS_OLLAMA_NUM_CTX": "0",
             "HERMUS_PROFILE": "fairy",
             "HERMUS_NO_DOTENV": "1",
             "PYTHONPATH": str(ROOT),
@@ -611,3 +616,60 @@ class TestKeyboardFirst:
                 assert outline["style"] != "none" and outline["width"] > 0, f"{target} has no focus ring: {outline}"
         finally:
             room.close()
+
+
+def test_the_room_hears_you_before_the_model_answers(browser, gateway):
+    """The room shows it heard the person while the model is still thinking.
+
+    The stub waits 1.5 s before its first token. In that window the reply line
+    must already say one calm word, timed from the Enter keypress in the page —
+    not from a Python round-trip, so the number is the one a person's eye sees.
+    """
+    _room_model.FIRST_MS = 1500
+    room = room_at(browser, gateway, 1440)
+    room.page.evaluate(
+        """() => {
+            window.__roomProbe = {t0: 0, ack: null, ack_text: '', last: '', last_at: null};
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' && e.target && e.target.id === 'say' && !window.__roomProbe.t0) {
+                    window.__roomProbe.t0 = performance.now();
+                }
+            }, true);
+            const scan = () => {
+                const reply = document.querySelector('#thread .exchange:last-child .reply');
+                if (!reply) return;
+                const text = reply.textContent || '';
+                const at = performance.now() - (window.__roomProbe.t0 || performance.now());
+                if (text && window.__roomProbe.ack === null) {
+                    window.__roomProbe.ack = Math.round(at);
+                    window.__roomProbe.ack_text = text;
+                }
+                if (text !== window.__roomProbe.last) {
+                    window.__roomProbe.last = text;
+                    window.__roomProbe.last_at = Math.round(at);
+                }
+            };
+            new MutationObserver(scan).observe(document.querySelector('#thread'), {
+                childList: true, subtree: true, characterData: true
+            });
+        }"""
+    )
+    try:
+        room.ask("what is 17 times 23")
+        room.page.wait_for_function("() => window.__roomProbe.ack !== null", timeout=1500)
+        heard = room.page.evaluate("() => window.__roomProbe")
+        assert heard["ack"] is not None and heard["ack"] < 300, f"the room took {heard['ack']} ms to show it heard"
+        assert heard["ack_text"].strip() == "On it.", heard
+        assert heard["ack"] < 1500, "the acknowledgement waited for the model instead of preceding it"
+        text = room.wait_for_answer(_room_model.ANSWER_TEXT, timeout_ms=30000)
+        assert _room_model.ANSWER_TEXT in text, f"the answer never completed: {text[:200]!r}"
+        final = room.page.evaluate(
+            """() => { const r = document.querySelector('#thread .exchange:last-child .reply');
+                 return { text: r.textContent, streaming: r.dataset.streaming, ack: r.dataset.ack || '' }; }"""
+        )
+        assert final["streaming"] == "false"
+        assert final["ack"] != "true", "the acknowledgement was never replaced by the answer"
+        assert final["text"].startswith(_room_model.ANSWER_TEXT[:18])
+    finally:
+        _room_model.FIRST_MS = 0
+        room.close()

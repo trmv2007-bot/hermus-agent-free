@@ -39,6 +39,27 @@ defect:
 Other swallowed statuses in the workflows are gone as well: the Ruff repair step no longer runs
 `ruff check --fix || true`, the security secret scan no longer ends in `|| true`, and the optional
 Playwright dependency install reports its failure as a warning while the QA step remains the gate.
+## 2026-12-05 · The room hears you before the model answers
+
+**Fixed:** the room's first words waited out the whole agent prompt. Measured on the pooled endpoint
+on this PC: a full agent request (14–15 KB of prompt plus 18–30 tool schemas) reached its first token
+at a **3.44 s median across 32 requests**, and on the pool's Gemini route it sometimes answered 200
+with no content at all — the loopback forwarded gzip bytes without a `Content-Encoding` header, the
+client read zero events and the room said "(No response generated)".
+
+- `gateway/static/companion.js` paints `On it.` in the reply line at the moment Enter is pressed
+  (measured **2–3 ms** in Chromium, before any model call), and replaces it with the model's first
+  tokens. A turn that ends without an answer replaces the acknowledgement instead of leaving it up.
+- `core/fast_turn.py` answers plain conversation from a short prompt (≈430 characters, no tools):
+  **1.73 s** to first token against **4.05 s** for the full prompt, medians of five alternating
+  requests on the same endpoint. Work-shaped messages — files, system, web, memory, capabilities —
+  keep the full turn. A short answer that turns out to be a tool request is dropped and the full
+  turn runs instead, so nothing is lost.
+- `core/openai_compat.py` decodes a gzip body the server forwarded without its header, on both the
+  streaming and the plain path, so an unlabelled 200 can no longer read as an empty answer.
+- `HERMUS_FAST_CHAT=0` restores the single full path. `tests/test_fast_turn.py`,
+  `tests/test_fast_turn_agent.py` and the room's browser test pin the gate, the prompt size, the
+  fallback, the gzip decode and the sub-300 ms acknowledgement.
 
 ## 2026-12-05 · The room says when it is on a backup model
 

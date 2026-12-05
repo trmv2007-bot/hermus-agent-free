@@ -397,6 +397,12 @@ class Config(BaseSettings):
     redis_url: str | None = Field(default=None, validation_alias="REDIS_URL")
     gateway_stream_enabled: EnvFlag = Field(default=True, validation_alias="HERMUS_STREAM_ENABLED")
     gateway_stream_tokens: EnvFlag = Field(default=True, validation_alias="HERMUS_STREAM_TOKENS")
+    #: Plain conversation answers from a short prompt instead of the full agent
+    #: prompt. Measured on the pooled endpoint: 1.73 s to first token instead of
+    #: 4.05 s. Work-shaped messages keep the full turn; a short answer that asks
+    #: for a tool is dropped and the full turn runs. HERMUS_FAST_CHAT=0 restores
+    #: the old single path.
+    fast_chat_enabled: EnvFlag = Field(default=True, validation_alias="HERMUS_FAST_CHAT")
 
     # ---- Per-turn tool selection -------------------------------------------
     # Every agent call otherwise ships all ~197 tool schemas: measured at ~16K
