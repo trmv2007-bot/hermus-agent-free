@@ -7,8 +7,24 @@ the full turn runs instead.
 
 from __future__ import annotations
 
+import pytest
+
 from core.agent import HermusAgent
 from core.llm import LLMResponse
+
+
+@pytest.fixture(autouse=True)
+def _session_memory_stub(monkeypatch):
+    """Keep these turns out of the session database.
+
+    The point of this file is the prompt and the fallback, not persistence, and
+    a test that writes the shared home's SQLite file can hand the next test a
+    half-written database. Production keeps writing memory; the test does not.
+    """
+    import core.agent as agent_module
+
+    monkeypatch.setattr(agent_module.memory, "add_session_message", lambda *a, **k: None, raising=False)
+    monkeypatch.setattr(agent_module.memory, "add_token_usage", lambda *a, **k: None, raising=False)
 
 
 class _ScriptedLLM:
