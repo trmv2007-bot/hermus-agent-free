@@ -27,7 +27,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python scripts/ci_test_suite.py --batches 3 --results-dir "$RUNNER_TEMP/hermus-ci-results"
+          python scripts/ci_test_suite.py --batches 3 --db-guard --results-dir "$RUNNER_TEMP/hermus-ci-results"
       - name: Upload pytest results
         if: always()
         uses: actions/upload-artifact@v4

@@ -63,10 +63,11 @@ class BatchResult:
     xml: Path | None = None
     cases: list[Case] = field(default_factory=list)
     error: str = ""
+    corrupt_databases: list[str] = field(default_factory=list)
 
     @property
     def failed(self) -> bool:
-        return self.returncode != 0 or bool(self.error)
+        return self.returncode != 0 or bool(self.error) or bool(self.corrupt_databases)
 
     def counts(self) -> dict[str, int]:
         out = {"tests": len(self.cases), "failed": 0, "errors": 0, "skipped": 0, "passed": 0}
@@ -187,7 +188,7 @@ def parse_junit(path: Path) -> list[Case]:
     return out
 
 
-def run_batch(name: str, paths: list[str], results: Path, keep: bool) -> BatchResult:
+def run_batch(name: str, paths: list[str], results: Path, keep: bool, db_guard: bool = False) -> BatchResult:
     """One pytest invocation with its own home, XML file and log."""
     result = BatchResult(name=name, paths=paths)
     home = Path(tempfile.mkdtemp(prefix=f"hermus-ci-{name}-"))
@@ -202,6 +203,13 @@ def run_batch(name: str, paths: list[str], results: Path, keep: bool) -> BatchRe
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUNBUFFERED"] = "1"
     env.pop("HERMUS_ALLOW_REAL_HOME", None)
+    guard_log = results / f"{name}.db-guard.log"
+    if db_guard:
+        env["HERMUS_DB_GUARD"] = "1"
+        env["HERMUS_DB_GUARD_LOG"] = str(guard_log)
+    else:
+        env.pop("HERMUS_DB_GUARD", None)
+        env.pop("HERMUS_DB_GUARD_LOG", None)
     command = [
         sys.executable,
         "-m",
@@ -243,6 +251,10 @@ def run_batch(name: str, paths: list[str], results: Path, keep: bool) -> BatchRe
         result.xml = xml_path if xml_path.exists() else None
         if result.xml is not None:
             result.cases = parse_junit(result.xml)
+        if guard_log.exists():
+            result.corrupt_databases = [
+                line for line in guard_log.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()
+            ]
         if not keep:
             shutil.rmtree(home, ignore_errors=True)
     return result
@@ -279,6 +291,11 @@ def summary_markdown(results: list[BatchResult], elapsed: float) -> str:
         )
 
     failures = [(batch.name, case) for batch in results for case in batch.cases if case.outcome in ("failed", "error")]
+    corrupt = [line for batch in results for line in batch.corrupt_databases]
+    if corrupt:
+        lines.extend(["", "### Corrupt product database", "", "A test left a SQLite database malformed; the batch is failed."])
+        lines.extend(f"- `{line}`" for line in corrupt)
+
     if failures:
         lines.extend(["", "### Failed", ""])
         for batch_name, case in failures:
@@ -335,6 +352,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--keep-homes", action="store_true", help="leave the per-batch HERMUS_HOME on disk for inspection")
     parser.add_argument(
+        "--db-guard",
+        action="store_true",
+        help="check the product memory database after every test and name the first test that leaves it corrupt",
+    )
+    parser.add_argument(
         "--no-browser",
         action="store_true",
         help="skip the browser batch (for a local run while another thread owns the browser stub)",
@@ -352,7 +374,7 @@ def main(argv: list[str] | None = None) -> int:
     results: list[BatchResult] = []
     for name, paths in batches:
         print(f"\n===== batch {name}: {len(paths)} path(s) =====", flush=True)
-        results.append(run_batch(name, paths, results_dir, keep=args.keep_homes))
+        results.append(run_batch(name, paths, results_dir, keep=args.keep_homes, db_guard=args.db_guard))
     elapsed = time.monotonic() - started
 
     summary = summary_markdown(results, elapsed)

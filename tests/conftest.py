@@ -263,8 +263,51 @@ def pytest_runtest_setup(item):
     _stall_timer.start()
 
 
+_DB_GUARD = os.environ.get("HERMUS_DB_GUARD") == "1"
+_DB_GUARD_LOG = os.environ.get("HERMUS_DB_GUARD_LOG") or ""
+_DB_GUARD_REPORTED: set[str] = set()
+
+
+def _check_product_databases(item) -> None:
+    """Record the first test after which a product SQLite database is corrupt.
+
+    Off unless HERMUS_DB_GUARD=1. The CI runner turns it on so a malformed
+    database names the test that left it, instead of surfacing many tests later
+    as `database disk image is malformed`. The check opens the file with its own
+    connection and asks SQLite for a quick integrity check; it never writes.
+    """
+    if not _DB_GUARD or not _DB_GUARD_LOG:
+        return
+    import sqlite3
+
+    module = sys.modules.get("core.memory")
+    facade = getattr(module, "memory", None) if module is not None else None
+    candidates = [getattr(getattr(facade, "_v1", None), "db_path", None)]
+    for path in candidates:
+        if not path:
+            continue
+        text = str(path)
+        if text in _DB_GUARD_REPORTED or not Path(text).exists():
+            continue
+        try:
+            conn = sqlite3.connect(text, timeout=0.5)
+            try:
+                row = conn.execute("PRAGMA quick_check(1)").fetchone()
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            result = f"error: {exc}"
+        else:
+            result = str(row[0]) if row else "no result"
+        if result != "ok":
+            _DB_GUARD_REPORTED.add(text)
+            with open(_DB_GUARD_LOG, "a", encoding="utf-8") as stream:
+                stream.write(item.nodeid + chr(9) + text + chr(9) + result + chr(10))
+
+
 def pytest_runtest_teardown(item, nextitem):
     global _stall_timer
     if _stall_timer is not None:
         _stall_timer.cancel()
         _stall_timer = None
+    _check_product_databases(item)
