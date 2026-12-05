@@ -2241,3 +2241,71 @@ for that exact call.
   measured" — which is how an empty class quietly comes back.
 - `tests/test_undo_inventory.py::test_nothing_is_left_merely_announced` is the gate as a test: a new
   tool that is only announced fails the suite.
+
+## Gate 4, pass four: every reversible row, performed by its own name
+
+Passes one to three made 47 rows reversible, but the tests proved each *mechanism*, not each *row*:
+the review counted 25 rows with a test that performs the action and takes it back, and 22 that were
+aliases or riders on a shared mechanism. `47 reversible` was therefore a number a reader could not
+check. This pass makes that sentence true as written, and **changes no decision** — the classification
+is identical before and after, because no row is added and none moves:
+
+| Decision | Before | After |
+|---|---|---|
+| reversible | 47 | **47** |
+| acknowledged | 21 | 21 |
+| refused | 30 | 30 |
+| announced | 0 | 0 |
+| read-only | 33 | 33 |
+| rows | 131 | 131 |
+
+### One loop over row names
+
+`tests/test_undo_every_reversible_row.py` keys a `CASES` table by the inventory's own row name and
+parametrises the test over it, so the test ids are the rows — `[file_move]`, `[memory_ingest]`,
+`[dashboard_remove_panel]` — and a row that loses its case fails by name instead of by mechanism. Each
+case performs the action through the same journal calls the tool makes, undoes it, and asserts the
+state the row promised: the bytes back, the entry gone, the created row forgotten, the bumped row
+restored, the checkpoint removed, the record deleted.
+
+### The count, as the suite prints it
+
+```
+47 reversible rows: 44 exercised, 3 cannot be exercised
+```
+
+- **41** rows have a perform-and-undo case in this file, across eleven families: 15 file aliases,
+  3 shell, 3 settings files, 5 memory/index, 2 missions, 5 dashboard panels, 2 watchers,
+  2 checkpoints, 2 pentest records, 1 speech file, 1 catalog.
+- **3** desktop rows — `move_mouse`, `focus_window`, `open_application` — are exercised by their own
+  named tests in `tests/test_undo_recovery_groups.py`; the accounting reads that source and fails if a
+  named test disappears.
+- **3** rows cannot be performed on this machine at all: `speech_clone_prompt_create` (no OmniVoice
+  clone service), `avatar_synthesize_audio` (no HeyGem avatar service), `screen_record_save` (no
+  screen-capture backend). Each is a `CANNOT` entry carrying its reason, asserted by its own test, so
+  the gap is a number in the suite's own output rather than a footnote in a report.
+
+The accounting is itself a test: `test_the_reversible_class_is_fully_accounted` compares the union of
+cases, elsewhere-tests and cannot-entries against the inventory's reversible set in both directions, so
+a new reversible row with no case fails, and a case naming a row that is not reversible fails too.
+
+### What the loop caught in my own fixtures
+
+- **An unsealed settings entry refuses to undo.** The first version journaled a settings write and
+  undid it without sealing it, and the journal answered `still running in process` — correct
+  behaviour, wrong fixture. The case now seals the entry with the value it wrote, exactly as the real
+  tool does.
+- **Move rows take the source under `path`.** `begin_tool` resolves the source through the same key
+  every other file row uses, so a fixture passing `source` journaled nothing and the row looked
+  irreversible.
+
+Both were fixture bugs rather than product bugs, and both are the reason a row-by-row loop earns its
+runtime: neither would appear as a failure in a mechanism test.
+
+### What is not closed
+
+The three cannot-exercise rows are claims about hardware this machine does not have.
+`screen_record_save` says reversible over a recording no backend here can produce; on a machine with a
+capture backend it needs the same case, and until then its reversibility is unverified rather than
+proven. Nothing else moved: the 21 acknowledged rows still wait for the teacher's read, and no row's
+decision was changed to make the count easier.
