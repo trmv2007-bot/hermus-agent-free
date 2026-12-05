@@ -92,6 +92,24 @@ def _isolate_permission_policy(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolate_acknowledgements(tmp_path_factory, monkeypatch):
+    """Every test gets its own acceptance store.
+
+    The store is a process singleton on disk, so a request one test accepted
+    stayed readable by the next: a leftover acceptance for the same argument
+    digest would have unlocked a call a later test expected to be refused, and a
+    refusal's recorded request would leak into whatever came next. The product is
+    unchanged; only the file the store points at is a test's own.
+    """
+    from core import acknowledgement
+
+    store = acknowledgement.AcknowledgementStore(tmp_path_factory.mktemp("acknowledgements") / "acknowledgements.json")
+    monkeypatch.setattr(acknowledgement, "_store", store, raising=False)
+    yield
+    acknowledgement.reset_acknowledgements()
+
+
+@pytest.fixture(autouse=True)
 def _no_key_store(monkeypatch):
     """No test may read a key that belongs to whoever's machine it runs on.
 

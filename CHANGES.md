@@ -7,6 +7,33 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-05 · The complete suite runs in the two processes gate 7 needs
+
+`scripts/gate_suite.py` runs everything (`pytest -q --ignore=tests/test_voice_live.py`) and then the
+speech module on its own (`pytest -q tests/test_voice_live.py`). Nothing is skipped or deselected, and
+the script's exit code is the gate's.
+
+`tests/test_voice_live.py` loads faster-whisper, which is native code, and on this PC that module has
+twice taken the interpreter down inside a full-suite run — once as
+`RuntimeError: mkl_malloc: failed to allocate memory` inside `ctranslate2.encode`, once as
+`Windows fatal exception: access violation` during the model load. The second leaves no Python frame
+at all: the run dies and takes every result with it.
+
+Measured before choosing the split, 20 runs of the module alone: six with no model resident, nine
+with a model loaded (free RAM down to 348 MB), five while the GPU was generating. All 20 passed,
+peak RSS 452–500 MB, in every state — so the module is not failing on its own footprint, and no
+timeout or memory setting makes it safe inside a process already carrying ~2,550 tests. Running it
+alone turns a possible native crash into one failed module instead of a lost run.
+
+**Isolated:** `tests/conftest.py` gives every test its own acknowledgement store. The store is a
+process singleton on disk, so an acceptance one test obtained stayed readable by the next; a leftover
+acceptance for the same argument digest could unlock a call a later test expected to be refused. The
+fixture points the store at the test's own file and resets the singleton afterwards — the same kind of
+isolation the permission-policy fixture already gives each test.
+
+The six tests that asserted the pre-gate contract are fixed on `main` by #128; this branch does not
+carry a second version of them.
+
 ## 2026-12-05 · A red suite can fail the check again
 
 **Fixed:** the hosted test step was `python -m pytest ... | tee /tmp/pytest.log`. A pipeline reports the
