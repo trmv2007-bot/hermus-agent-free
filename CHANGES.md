@@ -7,6 +7,39 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-05 · A red suite can fail the check again
+
+**Fixed:** the hosted test step was `python -m pytest ... | tee /tmp/pytest.log`. A pipeline reports the
+status of its last command, so the step reported `tee`'s 0: at `0ec07a3f` CI logged **15 failed, 2511
+passed, 57 skipped** and concluded success. The pipe is gone. `scripts/ci_test_suite.py` runs pytest in
+isolated batches, writes one JUnit XML and one log per batch, and exits nonzero when any batch's pytest
+did. The step summary is written by the same script, so a green run still states the counts and every
+skip is listed with its reason.
+
+**Isolated:** the job no longer exports one `/tmp/hermus-ci-home`. Every batch gets a fresh
+`HERMUS_HOME` and `HERMUS_DATA_DIR` created inside the job, because a shared home let memory,
+permission and onboarding state from one suite poison another — that produced the
+`sqlite3.DatabaseError: database disk image is malformed` failures in the reading tests.
+
+The fifteen failures at `0ec07a3f` are fixed at their sources, and none of them was a product
+defect:
+
+- **Harness:** the acknowledgement gate added by PR #122 is intended (a phone tap, typed text and a
+  skill's own code have no inverse). The loop tests now accept the exact request the product raises,
+  with its phrase and one-use rule, instead of expecting an unaccepted call to run. `sandbox_run` is
+  refused from the agent path by inventory, so its test pins the refusal and proves the sandbox itself
+  still executes; the websocket tool call uses the reversible `shell_execute` path. The GUI fallback
+  test now walks the approval gate the product deliberately puts first
+  (`tests/test_real_input_guard.py` pins the same order) and then asserts the guard's answer. Seven
+  failures were the malformed-database state from the shared home.
+- **Environment:** `test_computer_capability_is_honest` accepted only a "pyautogui" reason. On a CI
+  image the input guard is the layer that answers, and its reason is the truthful one; the test now
+  accepts either layer.
+
+Other swallowed statuses in the workflows are gone as well: the Ruff repair step no longer runs
+`ruff check --fix || true`, the security secret scan no longer ends in `|| true`, and the optional
+Playwright dependency install reports its failure as a warning while the QA step remains the gate.
+
 ## 2026-12-05 · The room says when it is on a backup model
 
 **Fixed:** KeyPool is started by hand, so after a reboot the pooled rung is dead and the ladder answers

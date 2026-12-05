@@ -10,8 +10,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      # Keep CI state disposable and independent from a developer machine.
-      HERMUS_HOME: /tmp/hermus-ci-home
+      # No HERMUS_HOME here on purpose. The test runner creates a fresh
+      # HERMUS_HOME and HERMUS_DATA_DIR for every batch, inside the job; one
+      # shared home is what produced the malformed-database failures.
       HERMUS_SANDBOX: local
       HERMUS_SANDBOX_NETWORK: "false"
       HERMUS_ASK_POLICY: allow
@@ -22,12 +23,18 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements-dev.txt
       - run: python -m compileall -q core gateway tools hermus_cli scheduler
-      - name: Test suite
+      - name: Test suite (isolated batches, pytest's status is the step's)
+        shell: bash
         run: |
-          python -m pytest tests/ -q --ignore=tests/eval --tb=short -rf | tee /tmp/pytest.log
-      - name: Pytest failure summary (shows failed tests in the PR checks)
-        if: failure()
-        run: tail -n 150 /tmp/pytest.log >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          python scripts/ci_test_suite.py --batches 3 --db-guard --results-dir "$RUNNER_TEMP/hermus-ci-results"
+      - name: Upload pytest results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-results
+          path: ${{ runner.temp }}/hermus-ci-results
+          if-no-files-found: warn
 
       # Normalize the historical Ruff backlog once on the dedicated repair
       # branch. The actual fixes are committed so main will validate the exact
@@ -35,7 +42,7 @@ jobs:
       - name: Normalize Ruff debt (repair branch only)
         if: github.event_name == 'push' && github.ref == 'refs/heads/fix/all-green'
         run: |
-          python -m ruff check . --fix || true
+          python -m ruff check . --fix
           python -m ruff format .
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -80,7 +87,12 @@ jobs:
           done
           if [ "$ok" != "1" ]; then
             echo "::warning ::no playwright chromium; QA will use system chrome (lower button threshold)"
-            npx playwright install-deps chromium 2>/dev/null || true
+            if ! npx playwright install-deps chromium; then
+              # The fallback browser is system Chrome, whose own dependencies may
+              # already be on the image. The QA step below remains the gate: if
+              # Chrome cannot launch, that step fails and names the phase.
+              echo "::warning ::system browser dependencies were not installed; the QA step will prove whether Chrome can launch"
+            fi
           fi
       - name: Browser QA against mocked services
         run: |

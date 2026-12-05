@@ -12,6 +12,7 @@ device/emulator are separately marked NOT VERIFIED.
 from __future__ import annotations
 
 import pytest
+from _acknowledge import accept_irreversible_calls
 
 from core.android.agent import AndroidAgentController
 from core.android.simulate import APP_TASKS, SimulatedAndroidDevice
@@ -21,8 +22,9 @@ def _g(consents=None, **devkw) -> AndroidAgentController:
     return AndroidAgentController(device=SimulatedAndroidDevice(**devkw), consents=consents)
 
 
-def test_agentic_phone_control_add_task_end_to_end():
+def test_agentic_phone_control_add_task_end_to_end(monkeypatch):
     """'add X to tasks' -> plan -> observe -> type -> tap Add -> verify -> complete."""
+    accept_irreversible_calls(monkeypatch)
     ctl = _g(tasks=["Existing item"])
     res = ctl.run_goal("add 'Buy milk' to tasks")
 
@@ -37,7 +39,8 @@ def test_agentic_phone_control_add_task_end_to_end():
     assert any("present" in r and "goal satisfied" in r for r in res.reasoning)
 
 
-def test_agentic_phone_control_reobserves_and_detects_state_change():
+def test_agentic_phone_control_reobserves_and_detects_state_change(monkeypatch):
+    accept_irreversible_calls(monkeypatch)
     ctl = _g(tasks=[])
     before = ctl.observe()
     assert before["ok"] is True
@@ -54,8 +57,12 @@ def test_agentic_phone_control_reobserves_and_detects_state_change():
     assert "Water plants" in ctl.device.tasks()
 
 
-def test_consent_denied_fails_safely_not_covert():
+def test_consent_denied_fails_safely_not_covert(monkeypatch):
     """Without consent, observation and control are unavailable — never auto-granted."""
+    # The irreversible tap is refused by the acknowledgement gate before Android's
+    # own consent gate. Accept it so the consent refusal, which this test is about,
+    # is the one that answers.
+    accept_irreversible_calls(monkeypatch)
     ctl = _g(consents=[])
     # No consent granted -> observation must be refused.
     obs = ctl.observe()
@@ -75,8 +82,9 @@ def test_consent_can_be_granted_then_enforces_revoke():
     assert obs.get("ok") is False
 
 
-def test_verification_detects_noop_tap():
+def test_verification_detects_noop_tap(monkeypatch):
     """Tapping a non-actionable element yields no state change; verify reports it."""
+    accept_irreversible_calls(monkeypatch)
     ctl = _g(tasks=[])
     _obs = ctl.observe()
     # Tap in the title area (not a button) -> device raises noop/absent element.
