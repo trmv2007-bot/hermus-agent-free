@@ -7,6 +7,25 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-05 · An install that is behind can update itself
+
+**Fixed:** the update branch of `install.ps1` fetched `--depth 1` and then demanded a fast-forward. A
+shallow fetch grafts the fetched tip parentless, so an installed HEAD is never seen as its ancestor and
+every behind install died with `fatal: Not possible to fast-forward` — reported as "local/diverged
+changes", which points at edits that do not exist.
+
+- The update path asks the repository itself (`git rev-parse --is-shallow-repository`) whether it is
+  shallow. A full clone gets a plain `git fetch` (never re-shallowed); a shallow one fetches the tip at
+  depth 1 and then deepens that fetched history (64, 256, 1024, 4096 commits) until HEAD is an ancestor,
+  falling back to `--unshallow` only when deepening cannot connect. An install 11 commits behind now
+  fetches about 120 commits, not the whole history, and stays shallow.
+- An up-to-date checkout reports `Already up to date at <sha>` and exits 0 without moving anything.
+- A real local edit is refused by name — `Existing checkout has local changes to: history.txt.` — and
+  local commits not in the ref are named too.
+- `tests/test_install_update.py` drives the real `install.ps1` through Windows PowerShell against
+  throwaway remotes: shallow behind, local edit, already current, full clone, deep-history depth
+  economics, and a local commit ahead.
+
 ## 2026-12-04 · One turn that fits a free tier
 
 **Measured:** the default `pollinations/openai-fast` turn was 13,702 characters of system prompt plus 12,948 of 30 tool schemas (≈28,200 characters); the anonymous Classic tier allows **16,000**, so the endpoint answered 413 before the model could call a tool. The same turn now measures **4,053 characters** (compact prompt + seven-tool core offer, no schemas on a text-protocol tier; 4,752 with the plan block in the measured run), and a request that still cannot fit is refused with the tier and the number instead of being sent.
