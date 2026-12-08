@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
 MODEL_NAME = "room-test:1b"
 
@@ -229,9 +229,15 @@ BASE = ""
 
 
 def serve(port: int = 0) -> HTTPServer:
-    """Serve the stub on ``port``; 0 means an ephemeral port, read back into BASE."""
+    """Serve the stub on ``port``; 0 means an ephemeral port, read back into BASE.
+
+    One thread per connection: a turn the room leaves streaming (a page closed
+    mid-answer, a stop) keeps its response open, and a single-threaded server
+    would make the *next* test's turn queue behind it for as long as the old
+    socket lives. The real Ollama serves concurrent connections; so does this.
+    """
     global BASE
-    server = HTTPServer(("127.0.0.1", port), _Handler)
+    server = ThreadingHTTPServer(("127.0.0.1", port), _Handler)
     BASE = f"http://127.0.0.1:{server.server_address[1]}"
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server

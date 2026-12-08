@@ -595,9 +595,24 @@ def test_step_budgets_scale_with_config():
 
 
 # ------------------------------------------------------------------ SWE agent
-def test_swe_coder_phase_is_agent_backed(tmp_path, no_file_scan):
+def test_swe_coder_phase_is_agent_backed(tmp_path, no_file_scan, monkeypatch):
     """With a bound agent, files_modified comes from the real checkpoint diff."""
+    import subprocess as _subprocess
+
+    import core.swe_mode as swe_mode
     from core.swe_mode import SoftwareEngineerMode
+
+    # The product runs the repo's own tests after the agent edits. This test is
+    # about the checkpoint diff, so it answers that step instead of letting a real
+    # `pytest -v` (bounded by the product at 30s) measure how loaded the PC is.
+    runs: list[list[str]] = []
+
+    class _TestRun:
+        def run(self, cmd, **kwargs):
+            runs.append(list(cmd))
+            return _subprocess.CompletedProcess(cmd, 0, stdout="1 passed", stderr="")
+
+    monkeypatch.setattr(swe_mode, "subprocess", _TestRun())
 
     root = tmp_path / "repo"
     root.mkdir()
@@ -623,3 +638,5 @@ def test_swe_coder_phase_is_agent_backed(tmp_path, no_file_scan):
     d = res.to_dict()
     assert any(f.endswith("app.py") for f in d["files_modified"]), d["files_modified"]
     assert d["phases_executed"][0] == "inspect"
+    # The product still ran the repo's tests through its own runner, exactly once.
+    assert runs and runs[0][1:] == ["-m", "pytest", "-v"], runs

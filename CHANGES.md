@@ -7,6 +7,55 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-05 · The complete suite runs in the two processes gate 7 needs
+
+`scripts/gate_suite.py` runs everything (`pytest -q --ignore=tests/test_voice_live.py`) and then the
+speech module on its own (`pytest -q tests/test_voice_live.py`). Nothing is skipped or deselected, and
+the script's exit code is the gate's.
+
+`tests/test_voice_live.py` loads faster-whisper, which is native code, and on this PC that module has
+twice taken the interpreter down inside a full-suite run — once as
+`RuntimeError: mkl_malloc: failed to allocate memory` inside `ctranslate2.encode`, once as
+`Windows fatal exception: access violation` during the model load. The second leaves no Python frame
+at all: the run dies and takes every result with it.
+
+Measured before choosing the split, 20 runs of the module alone: six with no model resident, nine
+with a model loaded (free RAM down to 348 MB), five while the GPU was generating. All 20 passed,
+peak RSS 452–500 MB, in every state — so the module is not failing on its own footprint, and no
+timeout or memory setting makes it safe inside a process already carrying ~2,550 tests. Running it
+alone turns a possible native crash into one failed module instead of a lost run.
+
+**Isolated:** `tests/conftest.py` gives every test its own acknowledgement store. The store is a
+process singleton on disk, so an acceptance one test obtained stayed readable by the next; a leftover
+acceptance for the same argument digest could unlock a call a later test expected to be refused. The
+fixture points the store at the test's own file and resets the singleton afterwards — the same kind of
+isolation the permission-policy fixture already gives each test.
+
+### Still measuring the machine, after round 1
+
+Three more places where a green run depended on something other than the product, all found by running
+the suite three times in a row rather than once:
+
+- `test_web_crawl_strategy.py` asserted a zero-delay crawl finished in **under 250 ms**. On a loaded
+  machine it took 257 ms while the product was right. It now observes the politeness gate itself: with
+  delay 0 the worker never asks it to wait. That is the property; the clock was a proxy for it.
+- `test_universal_runtime.py` drove `SoftwareEngineerMode`, which runs the repo's tests with a 30 s
+  bound. Under load that subprocess timed out and failed a test whose subject is the checkpoint diff.
+  The test answers that step and still asserts the runner was invoked with `pytest -v`.
+- `test_first_answer.py` counted **every** request the traced page made — including the idle stream and
+  the command turn — so #127 adding assets read as "35 requests is a storm". It now counts only the
+  first three seconds after navigation, which is the screen the assertion is named for.
+
+And one order-dependent failure in the room's browser tests (`test_room_thinking.py`, the `[420]`
+case): the reply still read "On it." when a 40 s wait expired, while three standalone runs of the same
+test passed. `tests/browser/_room_model.py` served with a plain `HTTPServer` — one connection at a
+time — and a turn the room leaves streaming keeps its response open, so the next test's turn could
+queue behind it. Each connection now gets its own thread, as the real Ollama does. The browser
+directory fell from 370 s to 272 s with that change, which is the same hazard seen as cost.
+
+The six tests that asserted the pre-gate contract are fixed on `main` by #128; this branch does not
+carry a second version of them.
+
 ## 2026-12-05 · A red suite can fail the check again
 
 **Fixed:** the hosted test step was `python -m pytest ... | tee /tmp/pytest.log`. A pipeline reports the
