@@ -137,6 +137,7 @@
 
   function answer(reply, text, tone) {
     var split = splitNote(text);
+    reply.removeAttribute("data-ack");
     reply.textContent = split.body;
     reply.dataset.streaming = "false";
     if (split.note) reply.dataset.note = split.note;
@@ -388,6 +389,13 @@
     speak.spoken = 0;
     speak.source = "";
 
+    /* The room heard you before the model did. Measured on this PC: the row
+       is in the DOM 3 ms after Enter, the first model token often seconds
+       later — an empty bubble for that long is the spinner this replaces.
+       The first real token (or agent_response) overwrites it. */
+    reply.dataset.ack = "true";
+    reply.textContent = "On it.";
+
     if (modelInfo.kind === "stub") {
       answer(reply, "I cannot answer — no model is reachable on this machine. " +
         (modelInfo.fix ? "Fix it with: " + modelInfo.fix : ""), "quiet");
@@ -521,7 +529,7 @@
       });
     }).then(function () {
       if (controller.signal.aborted || sawApproval) return;
-      if (!seen && !reply.textContent) {
+      if (!seen && (reply.dataset.ack === "true" || !reply.textContent)) {
         return fetchStoredAnswer(jobId, reply, {
           whenMissed: failed ? "That did not finish — " + failed : "Nothing came back. The gateway did not finish this turn.",
           tone: "quiet"
@@ -532,7 +540,9 @@
       if (controller.signal.aborted) return;
       reply.dataset.streaming = "false";
       setBusy(false);
-      if (!reply.textContent && !sawApproval) answer(reply, "Nothing came back.", "quiet");
+      if ((!reply.textContent || reply.dataset.ack === "true") && !sawApproval) {
+        answer(reply, "Nothing came back.", "quiet");
+      }
       if (!sawApproval) speak.flush();
       if (reply.dataset.tone === "quiet") mood("error");
       settleNote(reply.parentNode);
