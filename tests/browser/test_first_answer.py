@@ -53,6 +53,9 @@ ANSWER_BOUND_S = 120
 #: old 300ms bar took 364ms and the server had answered it in a few
 #: milliseconds. The bound is generous on purpose and states what it means.
 FIRST_SCREEN_BOUND_S = 10
+#: The window after navigation that belongs to the first screen; after it, the
+#: idle stream and the command's own traffic are expected.
+FIRST_SCREEN_WINDOW_S = 3.0
 
 #: How many requests may still be open when the command is submitted. The room
 #: legitimately has one in flight (its own state stream); a crowd is the defect.
@@ -167,7 +170,7 @@ def trace(gateway, tmp_path_factory):
         page.goto(gateway + "/control", wait_until="load", timeout=60000)
         page.wait_for_timeout(10000)
         stuck = {rid: at[1] for rid, at in started.items() if (time.time() - origin) - at[0] > 1.0}
-        first_screen = [record["ms"] for record in records if record["at"] <= 3.0]
+        first_screen = [record["ms"] for record in records if record["at"] <= FIRST_SCREEN_WINDOW_S]
 
         baseline = page.evaluate("() => document.querySelectorAll('#transcriptBody .msg.hermus').length")
         page.fill("#command", "what can you do?")
@@ -193,7 +196,9 @@ def trace(gateway, tmp_path_factory):
         # open afterwards is one the turn had to queue behind. That count, not a
         # stopwatch, is what the old 300ms bar was really looking for.
         inflight_at_submit = sum(1 for record in records if record["at"] <= submitted_at < record["at"] + record["ms"] / 1000.0)
-        slowest = max((record for record in records if record["at"] <= 3.0), key=lambda r: r["ms"], default=None)
+        slowest = max(
+            (record for record in records if record["at"] <= FIRST_SCREEN_WINDOW_S), key=lambda r: r["ms"], default=None
+        )
         # Shown by `pytest -s`, and by pytest's captured-output block on a
         # failure: the number a stopwatch would have judged is still reported.
         if slowest:
@@ -265,7 +270,11 @@ class TestFirstAnswer:
     def test_the_first_screen_is_one_bundle_not_a_storm(self, trace):
         # 10 scripts + 3 stylesheets + the document + one console state bundle
         # + a live-event stream. A storm is what the old page did: 50+.
-        assert len(trace["records"]) < 30, f"{len(trace['records'])} requests is a storm, not a screen"
+        # Only the first-screen window counts: the count is product assets, and
+        # it must not include the idle stream or the command's own requests, or
+        # adding one script to the room reads as a storm.
+        first_screen = [record for record in trace["records"] if record["at"] <= FIRST_SCREEN_WINDOW_S]
+        assert len(first_screen) < 30, f"{len(first_screen)} first-screen requests is a storm: {[r['url'] for r in first_screen]}"
 
     def test_diagnostics_were_not_requested(self, trace, gateway):
         """A page load must never trigger the doctor or the engine probe."""

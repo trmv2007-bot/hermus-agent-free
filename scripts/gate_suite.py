@@ -25,8 +25,12 @@ Nothing is skipped or deselected: the same tests run, and this script's exit cod
 is the gate's.
 
 A part that hangs is also a failure, not silence: each part has a wall-clock
-bound (default 3600 s for the suite, 900 s for the speech module) and is killed
+bound (default 2400 s for the suite, 600 s for the speech module) and is killed
 and counted as failed when it passes it. A run that never ends is not evidence.
+The bounds are set from the measured healthy band — a clean full run on this PC
+has taken 24-30 minutes and the speech module 30-60 seconds — so 2400 s is about
+1.3x the slowest healthy run: wide enough for a bad day, narrow enough that a
+stall cannot pass for a slow one.
 """
 
 from __future__ import annotations
@@ -66,8 +70,8 @@ def run(args: list[str], timeout: int) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--only", choices=("unit", "voice"), help="run one part instead of both")
-    parser.add_argument("--unit-timeout", type=int, default=3600, help="wall-clock bound for the suite (seconds)")
-    parser.add_argument("--voice-timeout", type=int, default=900, help="wall-clock bound for the speech module (seconds)")
+    parser.add_argument("--unit-timeout", type=int, default=2400, help="wall-clock bound for the suite (seconds)")
+    parser.add_argument("--voice-timeout", type=int, default=600, help="wall-clock bound for the speech module (seconds)")
     options = parser.parse_args()
 
     parts: list[tuple[list[str], int]] = []
