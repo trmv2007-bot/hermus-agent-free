@@ -31,6 +31,28 @@ acceptance for the same argument digest could unlock a call a later test expecte
 fixture points the store at the test's own file and resets the singleton afterwards — the same kind of
 isolation the permission-policy fixture already gives each test.
 
+### Still measuring the machine, after round 1
+
+Three more places where a green run depended on something other than the product, all found by running
+the suite three times in a row rather than once:
+
+- `test_web_crawl_strategy.py` asserted a zero-delay crawl finished in **under 250 ms**. On a loaded
+  machine it took 257 ms while the product was right. It now observes the politeness gate itself: with
+  delay 0 the worker never asks it to wait. That is the property; the clock was a proxy for it.
+- `test_universal_runtime.py` drove `SoftwareEngineerMode`, which runs the repo's tests with a 30 s
+  bound. Under load that subprocess timed out and failed a test whose subject is the checkpoint diff.
+  The test answers that step and still asserts the runner was invoked with `pytest -v`.
+- `test_first_answer.py` counted **every** request the traced page made — including the idle stream and
+  the command turn — so #127 adding assets read as "35 requests is a storm". It now counts only the
+  first three seconds after navigation, which is the screen the assertion is named for.
+
+And one order-dependent failure in the room's browser tests (`test_room_thinking.py`, the `[420]`
+case): the reply still read "On it." when a 40 s wait expired, while three standalone runs of the same
+test passed. `tests/browser/_room_model.py` served with a plain `HTTPServer` — one connection at a
+time — and a turn the room leaves streaming keeps its response open, so the next test's turn could
+queue behind it. Each connection now gets its own thread, as the real Ollama does. The browser
+directory fell from 370 s to 272 s with that change, which is the same hazard seen as cost.
+
 The six tests that asserted the pre-gate contract are fixed on `main` by #128; this branch does not
 carry a second version of them.
 
