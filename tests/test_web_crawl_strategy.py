@@ -119,16 +119,26 @@ class TestPerDomainDelayPropagation:
         assert elapsed_ms >= 250, f"delay not honored (elapsed {elapsed_ms:.0f}ms)"
 
     def test_zero_delay_is_fast(self):
+        # A stopwatch measures the PC, not the policy. The property is that the
+        # worker never asks the politeness gate to wait when the delay is zero, so
+        # the gate itself is the thing observed.
         urls = ["http://x.example/a", "http://x.example/b"]
         plan = plan_crawl(
             urls, requested_pages=2, requested_depth=0, requested_concurrency=1, per_domain_delay_ms=0, max_pages_ceiling=5
         )
         router = RecordingRouter()
         worker = CrawlWorker(plan, router=router, policy=_policy())
-        started = time.monotonic()
+        waits: list[float | None] = []
+
+        class WaitProbe(threading.Event):
+            def wait(self, timeout=None):
+                waits.append(timeout)
+                return super().wait(timeout)
+
+        worker._stop = WaitProbe()
         worker.run()
-        elapsed_ms = (time.monotonic() - started) * 1000
-        assert elapsed_ms < 250, f"zero delay should be fast (elapsed {elapsed_ms:.0f}ms)"
+        assert waits == [], f"zero delay still waited on the politeness gate: {waits}"
+        assert len(router.calls) == 2
 
 
 class TestGatewayPropagatesConfig:
