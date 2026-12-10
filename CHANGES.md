@@ -7,6 +7,44 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-10 · A first install spends its time once, and shows what it spends it on
+
+The HOME-338 trial measured a stranger's first install at 17m18s and pointed at the optional packages
+phase: 314.3s for fifteen pip calls. Re-measured on this machine today, the pre-change build takes
+**10m20s (620s)** cold — the 17m18s was a slower link, not the code — so the fair question was how
+many of those 620 seconds two levers remove. Answer: about 16 cold, none warm. What they do fix is
+that nothing is installed twice and no phase understates its own cost.
+
+Same machine, same day, fresh clone and fresh home per run, empty pip cache for the cold column:
+
+| build | cold | warm | optional phase, cold | optional phase, warm |
+|---|---|---|---|---|
+| before | 620s | 184s | 244.6s | 59.0s |
+| one optional pip call | 598s | — | 182.8s | — |
+| one optional call + one canonical install | 604s | 183s | 220.2s | 42.5s |
+
+**Optional packages are one pip call.** `install_optional` installed `requirements-optional.txt` with
+fifteen separate pip calls, each re-resolving the environment from scratch. It now installs the file
+in one pass and retries one requirement at a time only when that batch fails, so a wheel this machine
+cannot build costs attribution instead of the other fourteen packages. The launcher filters the
+batch's output to pip's `Collecting <package>` lines, so the phase still names what it is on — 58
+package names on a cold cache, transitive wheels included — and never prints the resolver's own
+output or a red `ERROR`. That phase falls 244.6s → 182.8s cold and 59.0s → 42.5s warm.
+
+**The canonical file is installed once.** `setup.ps1` ran `pip install -r requirements.txt` into the
+new venv and then handed the same file to `bootstrap.py`, which installs it again as the `Python
+packages` phase. The first pass had no phase, no timer and nothing in the report — which is why that
+phase reported 3.2s while the download it names actually took about 320s. The installer now only
+upgrades pip, the phase reports 317.8s cold and 78.4s warm, and the install is ~30s faster cold and
+~4s warm for not running the resolver and the extraction twice.
+
+**What is left, and why these levers cannot reach it.** After both changes, about nine of the ten
+cold minutes are the network: ~307MB of wheels for 130 packages, fetched by pip one request at a
+time. No rearrangement of pip calls touches that. The next lever is a parallel installer/resolver —
+`uv` is free, local, needs no account, and the bootstrap would have to fetch it — and beyond that
+the honest option is feedback rather than speed: name the wheel being downloaded, so a ten-minute
+wait reads as progress instead of silence.
+
 ## 2026-12-10 · A simple listing answers, a refusal is a sentence, and the loop stays free
 
 Measured on the live room (`a5049397`, HOME-336): "List the files in my Downloads folder"
