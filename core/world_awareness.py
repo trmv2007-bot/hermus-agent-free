@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import subprocess
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -195,7 +196,13 @@ class WorldAwareness:
             return []
         rows = []
         try:
-            for proc in psutil.process_iter(["pid", "name", "status"]):
+            for index, proc in enumerate(psutil.process_iter(["pid", "name", "status"])):
+                if index and index % 50 == 0:
+                    # psutil's Windows calls run through ctypes and hold the GIL;
+                    # a full scan starved the gateway's event loop for hundreds of
+                    # milliseconds (measured 600 ms on this PC). Yield between
+                    # chunks so the room keeps answering while awareness refreshes.
+                    time.sleep(0)
                 info = proc.info
                 name = str(info.get("name") or "")
                 if name:
