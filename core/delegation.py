@@ -594,8 +594,12 @@ class RpcClient:
         env["HERMUS_DATA_DIR"] = str(self._data_dir)
         for k, v in self.extra_env.items():
             env[str(k)] = str(v)
-        if self.model:
-            env["HERMUS_MODEL"] = self.model
+        # A worker with a data directory of its own no longer reads the parent's
+        # saved model selection, so the effective model travels in the
+        # environment. An explicit --model or HERMUS_MODEL still wins.
+        chosen = self.model or env.get("HERMUS_MODEL") or str(getattr(config, "model", "") or "")
+        if chosen:
+            env["HERMUS_MODEL"] = chosen
         return env
 
     def _discard_data_dir(self) -> None:

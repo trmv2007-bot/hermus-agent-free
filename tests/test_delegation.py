@@ -235,10 +235,14 @@ def test_a_worker_gets_its_own_data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMUS_DATA_DIR", str(parent_data))
     client = RpcClient(depth=1)
     try:
-        worker_data = Path(client.spawn_env()["HERMUS_DATA_DIR"])
+        env = client.spawn_env()
+        worker_data = Path(env["HERMUS_DATA_DIR"])
         assert worker_data != parent_data
         assert parent_data in worker_data.parents
         assert worker_data.is_dir()
+        # The worker no longer reads the parent's saved selection, so the
+        # effective model travels with the environment.
+        assert env.get("HERMUS_MODEL") == config.model
     finally:
         client.close()
     assert not worker_data.exists(), "the worker's private data directory is cleaned on close"
