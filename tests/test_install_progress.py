@@ -162,3 +162,45 @@ def test_the_windows_installer_delegates_every_install_to_the_bootstrap():
         "setup.ps1 installs dependencies itself again; every dependency install belongs to bootstrap.py's phases: "
         + " | ".join(pip_lines)
     )
+
+
+class _FakeStdout:
+    def __init__(self, lines):
+        self._lines = lines
+
+    def __iter__(self):
+        return iter(self._lines)
+
+
+class _FakeProc:
+    def __init__(self, lines):
+        self.stdout = _FakeStdout(lines)
+        self.returncode = 0
+
+    def wait(self, timeout=None):
+        return 0
+
+
+def test_a_download_names_the_wheel_and_how_much_has_arrived(monkeypatch, capsys):
+    """Ten silent minutes is where a stranger quits; the wheel is the progress."""
+    lines = [
+        "Collecting numpy>=2.0\n",
+        "  Downloading numpy-2.1.3-cp313-cp313-win_amd64.whl (14.9 MB)\n",
+        "     \u2501\u2501\u2501 14.9/14.9 MB 5.2 MB/s eta 0:00:00\n",
+        "  Using cached redis-8.2.0-py3-none-any.whl (732 kB)\n",
+        "  Downloading groq-1.7.0-py3-none-any.whl (143 kB)\n",
+    ]
+    monkeypatch.setattr(live.subprocess, "Popen", lambda *a, **k: _FakeProc(lines))
+    live._live_run(["py", "-m", "pip", "install", "-r", "requirements-optional.txt"])
+    out = capsys.readouterr().out
+    assert "    \u2193 numpy 2.1.3 (14.9 MB) \u00b7 1 wheel, 14.9 MB" in out
+    assert "    \u2193 groq 1.7.0 (143 kB) \u00b7 2 wheels, 15.0 MB" in out
+    assert "Using cached" not in out, "a cached wheel is not a wait"
+    assert "eta 0:00:00" not in out, "the bar is noise, the line is the progress"
+
+
+def test_a_wheel_filename_reads_as_a_package_and_a_version():
+    assert live._wheel_name("numpy-2.1.3-cp313-cp313-win_amd64.whl") == "numpy 2.1.3"
+    assert live._wheel_name("https://files.example/x/groq-1.7.0-py3-none-any.whl") == "groq 1.7.0"
+    assert live._wheel_name("somepkg-2.0.1.tar.gz") == "somepkg 2.0.1"
+    assert live._wheel_name("plainname.whl") == "plainname"

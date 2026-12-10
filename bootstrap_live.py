@@ -88,6 +88,78 @@ def _package_line(line: str) -> str | None:
     return f"    · {match.group(1)}" if match else None
 
 
+#: pip's wheel line — "Downloading <file> (14.9 MB)". The file is the only proof
+#: that bytes are moving, and its size is what the wait is made of.
+_DOWNLOADING = re.compile(r"^\s*Downloading\s+(\S+)")
+_SIZE = re.compile(r"\((\d+(?:\.\d+)?)\s*([kKMGT]?B)\)")
+_UNITS = {"B": 1, "kB": 1000, "KB": 1000, "MB": 1000**2, "GB": 1000**3, "TB": 1000**4}
+
+
+def _size_of(line: str) -> int:
+    match = _SIZE.search(line)
+    if not match:
+        return 0
+    return int(float(match.group(1)) * _UNITS.get(match.group(2), 1))
+
+
+def _human_size(size: int) -> str:
+    if size >= 1000**3:
+        return f"{size / 1000**3:.1f} GB"
+    if size >= 1000**2:
+        return f"{size / 1000**2:.1f} MB"
+    if size >= 1000:
+        return f"{size / 1000:.0f} kB"
+    return f"{size} B"
+
+
+def _wheel_name(filename: str) -> str:
+    """`numpy-2.1.3-cp313-cp313-win_amd64.whl` reads as `numpy 2.1.3`."""
+    base = filename.split("#", 1)[0].rstrip("/").split("/")[-1]
+    for suffix in (".whl", ".tar.gz", ".zip"):
+        if base.endswith(suffix):
+            base = base[: -len(suffix)]
+            break
+    parts = base.split("-")
+    if len(parts) >= 2 and parts[1][:1].isdigit():
+        return f"{parts[0]} {parts[1]}"
+    return parts[0] or filename
+
+
+class _DownloadProgress:
+    """Name each wheel as it arrives, with the running count and total size.
+
+    pip's resolver prints hundreds of lines for a fifteen-package file, and the
+    optional phase captures all of them, so the one line that answers "is this
+    stuck?" never reached the person reading the install. A wheel already in the
+    pip cache prints nothing, because nothing is being waited for.
+    """
+
+    def __init__(self) -> None:
+        self.wheels = 0
+        self.total = 0
+
+    def __call__(self, line: str) -> str | None:
+        match = _DOWNLOADING.match(line)
+        if not match:
+            return None
+        size = _size_of(line)
+        self.wheels += 1
+        self.total += size
+        amount = f" ({_human_size(size)})" if size else ""
+        wheels = f"{self.wheels} wheel" + ("" if self.wheels == 1 else "s")
+        return f"    ↓ {_wheel_name(match.group(1))}{amount} · {wheels}, {_human_size(self.total)}"
+
+
+def _optional_keep() -> Any:
+    """The package names pip collects, plus the wheels it fetches, in order."""
+    progress = _DownloadProgress()
+
+    def keep(line: str) -> str | None:
+        return _package_line(line) or progress(line)
+
+    return keep
+
+
 def _optional_label(cmd: Any) -> str:
     """The package a single optional install names, for one quiet progress line.
 
@@ -210,7 +282,7 @@ def _live_run(*popen_args: Any, **kwargs: Any) -> subprocess.CompletedProcess[st
             print(f"    · {name}", flush=True)
             return _original_run(*popen_args, **kwargs)
         # The bulk call: stream it, but show only the packages it reaches.
-        return _stream(popen_args, kwargs, keep=_package_line)
+        return _stream(popen_args, kwargs, keep=_optional_keep())
 
     _open(phase)
     return _stream(popen_args, kwargs, after=(phase, cmd))
