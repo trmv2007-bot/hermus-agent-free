@@ -15,6 +15,7 @@ runs fifteen pip commands reads as one phase instead of fifteen contradictory
 from __future__ import annotations
 
 import os
+import re
 import runpy
 import subprocess
 import sys
@@ -64,6 +65,8 @@ def _phase_of(cmd: Any) -> str | None:
     if " -m pip " in joined:
         if " install " not in joined:
             return None
+        if "requirements-optional" in joined:
+            return "optional"
         return "packages" if " -r " in joined or " --requirement " in joined else "optional"
     if "playwright" in joined or "scrapling" in joined:
         return "browser"
@@ -72,6 +75,17 @@ def _phase_of(cmd: Any) -> str | None:
 
 def _is_install_command(cmd: Any) -> bool:
     return _phase_of(cmd) is not None
+
+
+#: pip's per-package line, which is the only progress a bulk optional install
+#: can report without printing the resolver's own output.
+_COLLECTING = re.compile(r"^\s*Collecting ([A-Za-z0-9_.-]+)")
+
+
+def _package_line(line: str) -> str | None:
+    """The one line worth showing from a bulk pip install: the package it is on."""
+    match = _COLLECTING.match(line)
+    return f"    · {match.group(1)}" if match else None
 
 
 def _optional_label(cmd: Any) -> str:
@@ -83,6 +97,9 @@ def _optional_label(cmd: Any) -> str:
     the red ERROR used to come from.
     """
     if not isinstance(cmd, (list, tuple)) or not cmd:
+        return ""
+    if any(str(part) == "-r" or str(part).startswith("--requirement") for part in cmd):
+        # A requirements file is the bulk call, which streams and names itself.
         return ""
     spec = str(cmd[-1])
     if spec.startswith("-"):
@@ -121,6 +138,61 @@ def _after(phase: str, cmd: Any) -> None:
         _close()
 
 
+def _stream(
+    popen_args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+    *,
+    keep: Any = None,
+    after: tuple[str, Any] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Run one install command with its output streamed, or filtered to ``keep``.
+
+    ``keep`` turns a line into what to print (or None to drop it); without it
+    every line is printed, which is what the canonical package install wants.
+    ``after`` closes a phase when this command is the last one in it.
+    """
+    kwargs = dict(kwargs)
+    cmd = popen_args[0] if popen_args else kwargs.get("args")
+    cwd = kwargs.pop("cwd", None)
+    timeout = kwargs.pop("timeout", None)
+    check = kwargs.pop("check", False)
+    env = dict(kwargs.pop("env", None) or os.environ)
+    env.setdefault("PIP_PROGRESS_BAR", "on")
+    env.setdefault("PIP_DISABLE_PIP_VERSION_CHECK", "1")
+
+    # bootstrap.py requests captured text output. We stream it and retain it so
+    # its existing error reporting remains unchanged.
+    proc = subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+    )
+    lines: list[str] = []
+    assert proc.stdout is not None
+    try:
+        for line in proc.stdout:
+            shown = keep(line) if keep else f"  {line.rstrip()}"
+            if shown:
+                print(shown, flush=True)
+            lines.append(line)
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        raise
+    output = "".join(lines)
+    if after:
+        _after(*after)
+    result = subprocess.CompletedProcess(cmd, proc.returncode, output, "")
+    if check and proc.returncode:
+        raise subprocess.CalledProcessError(proc.returncode, cmd, output=output, stderr="")
+    return result
+
+
 def _live_run(*popen_args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
     cmd = popen_args[0] if popen_args else kwargs.get("args")
     phase = _phase_of(cmd)
@@ -136,44 +208,12 @@ def _live_run(*popen_args: Any, **kwargs: Any) -> subprocess.CompletedProcess[st
         name = _optional_label(cmd)
         if name:
             print(f"    · {name}", flush=True)
-        return _original_run(*popen_args, **kwargs)
+            return _original_run(*popen_args, **kwargs)
+        # The bulk call: stream it, but show only the packages it reaches.
+        return _stream(popen_args, kwargs, keep=_package_line)
 
-    cwd = kwargs.pop("cwd", None)
-    timeout = kwargs.pop("timeout", None)
-    check = kwargs.pop("check", False)
-    env = dict(kwargs.pop("env", None) or os.environ)
-    env.setdefault("PIP_PROGRESS_BAR", "on")
-    env.setdefault("PIP_DISABLE_PIP_VERSION_CHECK", "1")
-
-    # bootstrap.py requests captured text output. We stream it and retain it so
-    # its existing error reporting remains unchanged.
     _open(phase)
-    proc = subprocess.Popen(
-        cmd,
-        cwd=cwd,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        bufsize=1,
-    )
-    lines: list[str] = []
-    assert proc.stdout is not None
-    try:
-        for line in proc.stdout:
-            print(f"  {line.rstrip()}", flush=True)
-            lines.append(line)
-        proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait()
-        raise
-    output = "".join(lines)
-    _after(phase, cmd)
-    result = subprocess.CompletedProcess(cmd, proc.returncode, output, "")
-    if check and proc.returncode:
-        raise subprocess.CalledProcessError(proc.returncode, cmd, output=output, stderr="")
-    return result
+    return _stream(popen_args, kwargs, after=(phase, cmd))
 
 
 def main() -> None:
