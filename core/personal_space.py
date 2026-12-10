@@ -553,7 +553,9 @@ class PersonalSpace:
         try:
             while True:
                 try:
-                    self.tick()
+                    # The tick harvests files and reads the input state: on the
+                    # loop it stalls every request behind a disk walk.
+                    await asyncio.to_thread(self.tick)
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:

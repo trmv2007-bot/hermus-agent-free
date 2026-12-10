@@ -154,9 +154,83 @@ DEFAULT_POLICY: dict[str, tuple] = {
     "system_config": (Risk.ADMIN, Decision.ASK, [Capability.ADMIN]),
 }
 
+# The model's own file tools name the same capabilities as read_file /
+# write_file. Classifying them is what keeps a read-only folder listing allowed
+# under every profile, without the shell: unclassified tools default to ASK, and
+# an ASK read is exactly the permission fight a listing should never start.
+DEFAULT_POLICY.update(
+    {
+        "file_read": (Risk.READ, Decision.ALLOW, [Capability.READ]),
+        "file_search": (Risk.READ, Decision.ALLOW, [Capability.READ]),
+    }
+)
+
 DEFAULT_DECISION = Decision.ASK
 DEFAULT_RISK = Risk.READ
 DEFAULT_CAPS = [Capability.READ]
+
+
+#: Categories a refusal can name in the person's own vocabulary.
+_SHELL_TOOLS = frozenset({"shell", "shell_execute", "sandbox_run", "run_backend", "backend_execute", "sudo"})
+_GUI_TOOLS = frozenset(
+    {
+        "click",
+        "type_text",
+        "keyboard",
+        "mouse",
+        "computer_action",
+        "screen_action_before",
+        "screen_action_after",
+        "screen_watch",
+        "screen_record_start",
+    }
+)
+_WRITE_TOOLS = frozenset(
+    {
+        "write_file",
+        "create_file",
+        "append_file",
+        "file_write",
+        "file_edit",
+        "delete_file",
+        "move_file",
+        "overwrite_file",
+        "curate_memory",
+        "embeddings_ingest",
+    }
+)
+_NETWORK_TOOLS = frozenset(
+    {"web_crawl", "web_session", "network_scan", "http_request", "port_scan", "avatar_prepare_voice", "avatar_render_video"}
+)
+
+
+def approval_sentence(tool_name: str, *, decision: str = "ask", pending: bool = False, permanent: bool = False) -> str:
+    """One short, actionable sentence for a tool that needs a yes.
+
+    The model gets this as the tool's error, and it is short enough to hand to
+    the person unchanged: what is blocked, where to approve it, and what can be
+    done instead. Never the CLI incantation, which is a developer's answer to a
+    person's question.
+    """
+    name = str(tool_name or "that action")
+    low = name.lower()
+    if low in _SHELL_TOOLS or "shell" in low:
+        action, alternative = "Opening shell commands", "ask me to read or list the folder with the file tool instead"
+    elif low in _GUI_TOOLS or "screen" in low or low.startswith("computer"):
+        action, alternative = "Controlling the desktop", "ask me to describe what is on screen instead"
+    elif low in _WRITE_TOOLS or low.startswith(("write_", "delete_", "move_")):
+        action, alternative = "Changing files", "ask me to put the change in my workspace instead"
+    elif low in _NETWORK_TOOLS or low.startswith(("web_", "browser_")):
+        action, alternative = "Reaching the network", "ask me to work from what is already on this machine instead"
+    else:
+        action, alternative = f"Using {name.replace('_', ' ')}", "ask me for a read-only alternative"
+    if permanent:
+        return f"{action} is refused here: it is a protected control-plane action that cannot be turned on from the room."
+    if str(decision).lower() == "deny":
+        return f"{action} is switched off for this room — turn it on under Permissions, or {alternative}."
+    if pending:
+        return f"{action} needs your approval — approve the request in the Approvals tab, or {alternative}."
+    return f"{action} needs your approval — approve it in the Approvals tab, or {alternative}."
 
 
 def _nested(data: dict[str, Any], keys: list[str]) -> Any:
@@ -243,7 +317,7 @@ class PermissionManager:
         if tool_name in ("write_file", "create_file", "append_file"):
             target = str(args.get("path") or args.get("file") or "").replace("\\", "/")
             lowered = target.lower()
-            if any(s in lowered for s in ("/etc/", "~/.ssh", ".env", "credentials", "id_rsa")):
+            if any(s in lowered for s in ("/etc/", "~/.ssh", "/.ssh", ".env", "credentials", "id_rsa")):
                 risk, decision = Risk.ADMIN, Decision.ASK
                 caps = [Capability.WRITE_SYSTEM, Capability.CREDENTIALS]
             else:

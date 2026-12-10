@@ -258,6 +258,21 @@ class Receipt:
         return "Not verified: " + ("; ".join(self.problems) or self.claim)
 
 
+REFUSAL_ERROR_CODES = frozenset({"POLICY_DENIED", "PERMISSION_DENIED"})
+
+
+def refused_results(tool_results: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """The tool results that are a permission refusal, not a failed attempt."""
+    out = []
+    for entry in tool_results or []:
+        if not isinstance(entry, dict):
+            continue
+        result = entry.get("result")
+        if isinstance(result, dict) and str(result.get("error_code") or "") in REFUSAL_ERROR_CODES:
+            out.append(entry)
+    return out
+
+
 def build_receipt(
     task: str,
     tool_results: list[dict[str, Any]] | None,
@@ -274,7 +289,22 @@ def build_receipt(
     narrates the work it never did reads as a clean pass.
     """
     evidence = collect_evidence(tool_results, base_dir=base_dir)
-    changed = any(e.kind in ("file", "command") for e in evidence) or any(
+    refused = refused_results(tool_results)
+    if refused:
+        # A policy "no" changed nothing and is not a gap to repair. The repair
+        # instruction would only make the same refused call again — slower.
+        first = refused[0].get("result") or {}
+        plain = str(first.get("plain") or first.get("error") or "").strip()
+        return Receipt(
+            verified=False,
+            verdict="blocked",
+            claim="the action needs your approval",
+            evidence=evidence,
+            problems=[plain or "the action needs your approval before it can run"],
+            changed=False,
+            repair_required=False,
+        )
+    changed = any(e.kind in ("file", "command") and e.substantiated for e in evidence) or any(
         str((tr or {}).get("tool") or "") in MUTATING_TOOLS
         and isinstance((tr or {}).get("result"), dict)
         and "error" not in (tr or {}).get("result", {})
