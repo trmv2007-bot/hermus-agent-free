@@ -916,7 +916,9 @@ def execute(
                     repair["repaired"] = True
                     result = repair
                 receipt = mind.finish(result, attempt=1)
-            suffix = evidence_line(receipt) or mind.unverified_line()
+            # A refusal is the answer, not an unmet task: no "Not verified"
+            # footnote on top of a sentence the person can act on.
+            suffix = "" if receipt.verdict == "blocked" else (evidence_line(receipt) or mind.unverified_line())
             if suffix and suffix.strip() not in str(result.get("response") or ""):
                 result["response"] = str(result.get("response") or "") + suffix
 

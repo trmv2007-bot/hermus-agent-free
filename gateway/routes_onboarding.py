@@ -15,6 +15,7 @@ The contract this router implements:
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import subprocess
@@ -213,9 +214,32 @@ async def companion_js():
 # -- state ------------------------------------------------------------------
 
 
+#: Building the state payload probes three local runtimes. On the event loop
+#: that stalled every other request for the length of a refused connect
+#: (measured 1.3-3.9 s), which is what a companion must never do. It runs in a
+#: worker thread, and a short cache keeps the companion page's repeated calls
+#: from repeating the probe.
+_STATE_TTL_SECONDS = 2.0
+_state_cache: tuple[float, dict[str, Any]] | None = None
+_state_lock = threading.Lock()
+
+
+def _cached_state_payload() -> dict[str, Any]:
+    global _state_cache
+    now = time.monotonic()
+    with _state_lock:
+        cached = _state_cache
+    if cached is not None and now - cached[0] < _STATE_TTL_SECONDS:
+        return cached[1]
+    payload = state_payload()
+    with _state_lock:
+        _state_cache = (now, payload)
+    return payload
+
+
 @router.get("/api/v1/onboarding/state")
 async def onboarding_state():
-    return state_payload()
+    return await asyncio.to_thread(_cached_state_payload)
 
 
 @router.post("/api/v1/onboarding/name")

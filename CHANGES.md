@@ -7,6 +7,41 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-10 · A simple listing answers, a refusal is a sentence, and the loop stays free
+
+Measured on the live room (`a5049397`, HOME-336): "List the files in my Downloads folder"
+took 147.6 s on this PC and never listed anything. `file_read {"path": "~/Downloads"}`
+returned `File not found` because `~` was never expanded; the fallback `shell_execute` was
+denied; the receipt counted the refused command as a change; and that started a repair
+turn the governor sent to the council (the room's own log shows a 190.8 s council turn
+that proposed granting itself the permission through the same denied tool).
+
+**Paths.** `core/paths.py` expands `~`, `$HOME` and `%USERPROFILE%` once, in
+`ToolRegistry.execute`, before the permission gate — so every tool receives the real path
+and the gate judges the real one. A not-found result names the path it tried:
+`File not found: C:\Users\…\Downloads (the path was ~/Downloads)`. A missing file is
+`FILE_NOT_FOUND`, no longer `TOOL_NOT_FOUND` (which had also recorded a capability the
+product does have as missing).
+
+**A refusal is an answer.** The permission gate returns one actionable sentence —
+"Opening shell commands is switched off for this room — turn it on under Permissions, or
+ask me to read or list the folder with the file tool instead" — and the agent stops the
+turn on it: no critic call, no repair turn, no council. When the refused call is a plain
+directory listing, the agent answers it once with `file_read` and says that is what it
+did. `file_read` and `file_search` are classified read-only (ALLOW), so a folder listing
+needs no shell and no permission; private folders keep the safety policy's yellow ASK.
+
+**The loop.** `/api/v1/onboarding/state` probed three local runtimes on the event loop:
+1.3–3.9 s per cold call, with `/readyz` 2.9 s behind it. It now runs in a worker thread
+with a 2 s cache; `/` resolves its redirect the same way; `personal_space.tick` moved off
+the loop. A warm turn now answers `/readyz` in a 3.9 ms median. The remaining single
+spikes (201–229 ms) are synchronous per-event state writes on publisher threads
+(`presence.set_state` costs 5.9 ms and the sentinel writes its log on every event); the
+loop thread samples idle in `select` throughout, so it is filed as its own issue rather
+than changed here.
+
+---
+
 ## 2026-12-05 · The complete suite runs in the two processes gate 7 needs
 
 `scripts/gate_suite.py` runs everything (`pytest -q --ignore=tests/test_voice_live.py`) and then the

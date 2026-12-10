@@ -3,61 +3,73 @@
 from pathlib import Path
 
 from core.cache import file_cache
+from core.paths import resolve_user_path
+
+
+def _target(path: str) -> Path:
+    """The real path a tool call named, with home shorthands expanded."""
+    return Path(resolve_user_path(path))
+
+
+def _missing(path: str) -> dict:
+    """A not-found result that names the path actually tried."""
+    tried = str(_target(path))
+    if tried != str(path):
+        return {"error": f"File not found: {tried} (the path was {path})", "path": tried, "requested": str(path)}
+    return {"error": f"File not found: {tried}", "path": tried}
 
 
 def file_read(path: str) -> dict:
     try:
-        p = Path(path)
+        p = _target(path)
         if not p.exists():
-            return {"error": f"File not found: {path}"}
+            return _missing(path)
         if p.is_dir():
-            files = [str(x) for x in p.iterdir()]
-            return {"type": "directory", "path": path, "files": files[:50]}
+            files = sorted(str(x) for x in p.iterdir())
+            return {"type": "directory", "path": str(p), "count": len(files), "files": files[:50]}
         # Use optimized file cache
-        content = file_cache.read(path)
+        content = file_cache.read(str(p))
         if content is None:
             content = p.read_text(encoding="utf-8", errors="ignore")[:10000]
         else:
             content = content[:10000]
-        return {"type": "file", "path": path, "content": content, "size": p.stat().st_size}
+        return {"type": "file", "path": str(p), "content": content, "size": p.stat().st_size}
     except Exception as e:
         return {"error": str(e)}
 
 
 def file_write(path: str, content: str) -> dict:
     try:
-        p = Path(path)
+        p = _target(path)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(content, encoding="utf-8")
         # Clear file cache for this path - optimize
-        if path in file_cache.cache:
-            del file_cache.cache[path]
-        return {"success": True, "path": path, "size": len(content)}
+        file_cache.cache.pop(str(p), None)
+        return {"success": True, "path": str(p), "size": len(content)}
     except Exception as e:
         return {"error": str(e)}
 
 
 def file_edit(path: str, old_text: str, new_text: str) -> dict:
     try:
-        p = Path(path)
+        p = _target(path)
         if not p.exists():
-            return {"error": f"File not found: {path}"}
-        content = file_cache.read(path) or p.read_text(encoding="utf-8")
+            return _missing(path)
+        content = file_cache.read(str(p)) or p.read_text(encoding="utf-8")
         if old_text not in content:
-            return {"error": f"Old text not found in {path}"}
+            return {"error": f"Old text not found in {p}"}
         new_content = content.replace(old_text, new_text, 1)
         p.write_text(new_content, encoding="utf-8")
         # Clear cache
-        if path in file_cache.cache:
-            del file_cache.cache[path]
-        return {"success": True, "path": path}
+        file_cache.cache.pop(str(p), None)
+        return {"success": True, "path": str(p)}
     except Exception as e:
         return {"error": str(e)}
 
 
 def file_search(query: str, directory: str = ".") -> dict:
     try:
-        p = Path(directory)
+        p = _target(directory)
         matches = []
         for file in p.rglob("*"):
             if file.is_file() and query.lower() in file.name.lower():
@@ -72,12 +84,12 @@ def file_search(query: str, directory: str = ".") -> dict:
 def append_file(path: str, content: str) -> dict:
     """Append to a file, creating it when absent. Journaled by the tool registry."""
     try:
-        p = Path(path)
+        p = _target(path)
         p.parent.mkdir(parents=True, exist_ok=True)
         with p.open("a", encoding="utf-8", newline="") as handle:
             handle.write(content)
-        file_cache.cache.pop(path, None)
-        return {"success": True, "path": path, "appended": len(content), "size": p.stat().st_size}
+        file_cache.cache.pop(str(p), None)
+        return {"success": True, "path": str(p), "appended": len(content), "size": p.stat().st_size}
     except Exception as e:
         return {"error": str(e)}
 
@@ -85,14 +97,14 @@ def append_file(path: str, content: str) -> dict:
 def delete_file(path: str) -> dict:
     """Delete one file. Journaled by the tool registry before the unlink."""
     try:
-        p = Path(path)
+        p = _target(path)
         if not p.exists():
-            return {"error": f"File not found: {path}"}
+            return _missing(path)
         if p.is_dir():
-            return {"error": f"{path} is a directory; refusing to remove a tree"}
+            return {"error": f"{p} is a directory; refusing to remove a tree"}
         p.unlink()
-        file_cache.cache.pop(path, None)
-        return {"success": True, "path": path}
+        file_cache.cache.pop(str(p), None)
+        return {"success": True, "path": str(p)}
     except Exception as e:
         return {"error": str(e)}
 
@@ -100,14 +112,14 @@ def delete_file(path: str) -> dict:
 def move_file(path: str, destination: str) -> dict:
     """Move one file. Journaled by the tool registry before the rename."""
     try:
-        p = Path(path)
-        dest = Path(destination)
+        p = _target(path)
+        dest = _target(destination)
         if not p.exists():
-            return {"error": f"File not found: {path}"}
+            return _missing(path)
         dest.parent.mkdir(parents=True, exist_ok=True)
         p.replace(dest)
-        file_cache.cache.pop(path, None)
-        return {"success": True, "path": path, "destination": str(dest)}
+        file_cache.cache.pop(str(p), None)
+        return {"success": True, "path": str(p), "destination": str(dest)}
     except Exception as e:
         return {"error": str(e)}
 

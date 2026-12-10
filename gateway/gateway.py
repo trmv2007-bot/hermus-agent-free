@@ -756,7 +756,9 @@ async def root(request: Request):
     # The token a browser carries on `/` has to survive the hop to the room, or a
     # gateway with HERMUS_GATEWAY_TOKEN set opens a page that cannot answer.
     query = f"?{request.url.query}" if request.url.query else ""
-    return RedirectResponse(url=redirect_target() + query, status_code=307)
+    # The redirect target resolves a model (a local probe); it is not an
+    # event-loop job.
+    return RedirectResponse(url=await asyncio.to_thread(redirect_target) + query, status_code=307)
 
 
 @app.get("/favicon.ico")
