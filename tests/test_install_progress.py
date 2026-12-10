@@ -36,6 +36,17 @@ def test_each_install_command_belongs_to_one_phase():
     assert live._phase_of(["py", "hermus.py", "gateway", "start"]) is None
 
 
+def test_a_package_named_scrapling_is_a_package_not_the_browser_runtime():
+    """`pip install scrapling[ai]` is the last optional package; scrapling.exe is the browser."""
+    assert live._phase_of(["py", "-m", "pip", "install", "scrapling[ai]>=0.3.10,<0.5"]) == "optional"
+    assert live._phase_of([".../.venv/Scripts/scrapling.exe", "install"]) == "browser"
+
+
+def test_pip_check_is_not_an_install_phase():
+    """It verifies the environment and installs nothing, so it opens no block."""
+    assert live._phase_of(["py", "-m", "pip", "check"]) is None
+
+
 def test_one_announcement_per_phase_and_no_reopening(capsys):
     live._open("packages")
     live._close()
@@ -84,20 +95,22 @@ def test_each_optional_package_is_named_once_while_pip_stays_out_of_it(monkeypat
     assert "pip noise" not in out, "pip's own output must not reach a green install"
 
 
-def test_the_browser_phase_closes_on_its_own_command(capsys):
-    """The last install phase has one command, so it can close before the report."""
+def test_the_browser_phase_closes_after_its_final_command_not_its_first(capsys):
+    """Playwright installs it, Scrapling finishes it: "done" belongs after the second."""
     live._open("browser")
-    live._after("browser")
+    live._after("browser", ["py", "-m", "playwright", "install", "chromium"])
+    mid = capsys.readouterr().out
+    assert "done" not in mid, "the phase said done while Scrapling had not run yet"
+    live._after("browser", ["py", "-m", "scrapling", "install"])
     out = capsys.readouterr().out
-    assert out.count("▶ Browser runtime") == 1
     assert out.count("◀ Browser runtime done") == 1
 
 
 def test_a_multi_command_phase_stays_open(capsys):
     """Fifteen optional pip calls are one phase, not fifteen finished ones."""
     live._open("optional")
-    live._after("optional")
-    live._after("optional")
+    live._after("optional", ["py", "-m", "pip", "install", "redis"])
+    live._after("optional", ["py", "-m", "pip", "install", "groq"])
     out = capsys.readouterr().out
     assert "▶ Optional packages" in out
     assert "done" not in out

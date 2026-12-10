@@ -43,21 +43,30 @@ _open_phase: str | None = None
 _opened_at: float = 0.0
 _closed: set[str] = set()
 
-#: Phases whose work is one command: the browser runtime is installed once, so
-#: its block can close as soon as that command returns instead of waiting for a
-#: phase that never starts.
-_ONE_COMMAND = {"browser"}
+#: The command that ends a phase. The browser runtime is installed by
+#: Playwright and then finished by Scrapling's own installer, and only the second
+#: one means the phase is over — closing on the first printed "done" while
+#: Scrapling was still streaming, which is the contradiction this file exists to
+#: stop.
+_FINAL_COMMAND = {"browser": "scrapling"}
 
 
 def _phase_of(cmd: Any) -> str | None:
-    """Which install phase a command belongs to, or None when it is not one."""
+    """Which install phase a command belongs to, or None when it is not one.
+
+    A pip command is decided first, because the package it installs can be named
+    ``scrapling`` without being the browser runtime's own installer; and a pip
+    command that is not an install at all (``pip check``) is not a phase.
+    """
     if not isinstance(cmd, (list, tuple)):
         return None
     joined = " " + " ".join(str(part).lower() for part in cmd) + " "
+    if " -m pip " in joined:
+        if " install " not in joined:
+            return None
+        return "packages" if " -r " in joined or " --requirement " in joined else "optional"
     if "playwright" in joined or "scrapling" in joined:
         return "browser"
-    if " -m pip " in joined:
-        return "packages" if " -r " in joined or " --requirement " in joined else "optional"
     return None
 
 
@@ -103,9 +112,12 @@ def _close() -> None:
     _open_phase = None
 
 
-def _after(phase: str) -> None:
-    """A phase whose work is one command is over when that command returns."""
-    if phase in _ONE_COMMAND:
+def _after(phase: str, cmd: Any) -> None:
+    """Close a phase when its final command returns, never a moment earlier."""
+    marker = _FINAL_COMMAND.get(phase)
+    if not marker or not isinstance(cmd, (list, tuple)):
+        return
+    if marker in " ".join(str(part).lower() for part in cmd):
         _close()
 
 
@@ -157,7 +169,7 @@ def _live_run(*popen_args: Any, **kwargs: Any) -> subprocess.CompletedProcess[st
         proc.wait()
         raise
     output = "".join(lines)
-    _after(phase)
+    _after(phase, cmd)
     result = subprocess.CompletedProcess(cmd, proc.returncode, output, "")
     if check and proc.returncode:
         raise subprocess.CalledProcessError(proc.returncode, cmd, output=output, stderr="")
