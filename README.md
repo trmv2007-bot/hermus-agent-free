@@ -15,7 +15,35 @@ the product.
 
 ## Install
 
-**Windows 10/11** — PowerShell:
+You need [Git](https://git-scm.com/downloads) and Python 3.10 or newer. The
+commands below make the checkout, install into it, and open the room.
+
+**Windows 10/11** — PowerShell, in the folder you want the checkout in:
+
+```powershell
+git clone https://github.com/trmv2007-bot/hermus-agent-free
+cd hermus-agent-free
+.\setup.cmd
+.\hermus
+```
+
+**Linux, macOS, WSL or Termux**:
+
+```bash
+git clone https://github.com/trmv2007-bot/hermus-agent-free
+cd hermus-agent-free
+./setup.sh
+./hermus
+```
+
+That is the whole install. It creates a project-local `.venv`, installs the
+packages, and opens the room on `127.0.0.1:8000`. It never touches your
+documents, and re-running the setup command is safe: it repairs what is already
+there. The first one takes a few minutes — it downloads Python packages and one
+Chromium for the browser tools, one phase at a time.
+
+Without Git yet? This one-liner downloads the same tree as a zip instead, into
+`%USERPROFILE%\hermus-agent-free` on Windows or `~/hermus-agent-free` elsewhere:
 
 ```powershell
 $p = Join-Path $env:TEMP "hermus-install.ps1"
@@ -23,14 +51,9 @@ Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/trmv2007-b
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p
 ```
 
-**Linux, macOS, WSL or Termux**:
-
 ```bash
 curl -fsSL https://raw.githubusercontent.com/trmv2007-bot/hermus-agent-free/main/install.sh | bash
 ```
-
-It installs into its own folder, never touches your documents, and running it
-twice is safe. A few minutes.
 
 ## First run: it answers before it asks you anything
 
@@ -40,6 +63,16 @@ A fresh install resolves a model down a ladder and says which rung answered:
 2. a **keyless** hosted free tier (Pollinations, then OVHcloud AI Endpoints) — no account, no key, no sign-up. The room says so the first time a turn goes there, because "your words left this machine" is not something to leave implicit;
 3. a free-tier key, if you pasted one (Groq, Mistral, OpenRouter, Gemini — all free, no card);
 4. the offline stub, named as the stub, with the one command that fixes it.
+
+Two rungs only exist on a machine that already has them, and both are named out
+loud rather than used quietly:
+
+- a **pooled gateway** on this machine (a KeyPool or a proxy on `127.0.0.1:8787`).
+  It looks local and is not: it forwards to a hosted model with the key already
+  in your environment, and every surface that names the model also says your
+  words leave the machine;
+- **`HERMUS_MODEL`**, if you set it yourself. A model you named is never
+  second-guessed; it is probed, and if it cannot answer the room says so.
 
 The installer still offers to install a local model, because local is faster and
 private: one question, about 0.6 GB, no account. Say yes and the first answer
@@ -51,10 +84,15 @@ The room listens on `127.0.0.1` only, because a command nobody asked for a netwo
 listener from should not open one. `hermus gateway start` is the deliberate version
 that binds every interface, for webhooks and a fleet on your LAN.
 
-Setup itself is three choices, each already selected — what should answer you,
-what it may do, what it is called — then it types a real question to the model you
-chose and streams the answer back as proof. If nothing can answer, it says so once
-and gives you the command that fixes it.
+When the install already has a model that answers, the room opens directly; once it
+has answered, the line under the input names it — and, when that model is hosted,
+says in the same line that your words leave this machine. When nothing can answer yet, the first
+screen is three choices, each already selected — what should answer you, what it
+may do, what it is called — then it types a real question and streams the answer
+back as proof; Enter alone finishes each step. Either way, if something cannot
+answer, it says so once and gives you the command that fixes it. Nothing says you
+chose something you did not: a model the install resolved for itself is named as
+the model this install found.
 
 ## Use it
 
@@ -66,16 +104,19 @@ Three commands. That is the whole command line for a person:
 ./hermus understand   # what it can and cannot do on this machine
 ```
 
-The installer puts Hermus in its own folder — `~/hermus-agent-free` on Linux,
-macOS, WSL and Termux, `%USERPROFILE%\hermus-agent-free` on Windows — and does not
-add it to `PATH`, so run the launcher from there:
+Run them from the checkout. Nothing is added to `PATH`; add that folder yourself
+if you want the bare `hermus` everywhere.
+
+The room's port is `8000`, and a second room does not race the first:
 
 ```bash
-cd ~/hermus-agent-free && ./hermus         # Windows: cd $env:USERPROFILE\hermus-agent-free; .\hermus
+./hermus --port 8001  # this room, on the port you name
 ```
 
-Add that folder to `PATH` if you want the bare `hermus` everywhere; nothing else is
-required.
+With no `--port`, a launcher that finds `8000` taken says so, opens the next free
+port, and prints the line that pins it (`hermus --port 8001`). With `--port`, a
+taken port is one sentence and a refusal, never a bind failure. A room that
+belongs to *this* checkout and is still running is simply reopened.
 
 In the room:
 

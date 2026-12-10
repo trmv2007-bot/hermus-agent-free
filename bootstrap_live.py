@@ -5,6 +5,11 @@ The canonical bootstrap deliberately captures subprocess output for API/reportin
 For interactive setup we wrap only download/install subprocesses so their output
 is streamed to the terminal while still returning a normal CompletedProcess to
 bootstrap.py.
+
+Progress here is monotonic by construction: a phase is announced once, closed
+once, and never re-announced. There is no per-command banner, so an install that
+runs fifteen pip commands reads as one phase instead of fifteen contradictory
+"in progress" / "done" pairs.
 """
 
 from __future__ import annotations
@@ -14,6 +19,7 @@ import runpy
 import subprocess
 import sys
 import time
+from pathlib import Path
 from typing import Any
 
 from core.console_encoding import configure_console
@@ -23,24 +29,113 @@ configure_console()
 
 _original_run = subprocess.run
 
+#: The phases this launcher can announce, in the order a fresh install meets
+#: them. A phase that is not named here is not announced at all.
+PHASES = {
+    "packages": "Python packages",
+    "optional": "Optional packages",
+    "browser": "Browser runtime",
+}
+
+#: The phase currently open, its start, and the phases already closed. A closed
+#: phase can never be opened again, which is what makes the output monotonic.
+_open_phase: str | None = None
+_opened_at: float = 0.0
+_closed: set[str] = set()
+
+#: The command that ends a phase. The browser runtime is installed by
+#: Playwright and then finished by Scrapling's own installer, and only the second
+#: one means the phase is over — closing on the first printed "done" while
+#: Scrapling was still streaming, which is the contradiction this file exists to
+#: stop.
+_FINAL_COMMAND = {"browser": "scrapling"}
+
+
+def _phase_of(cmd: Any) -> str | None:
+    """Which install phase a command belongs to, or None when it is not one.
+
+    A pip command is decided first, because the package it installs can be named
+    ``scrapling`` without being the browser runtime's own installer; and a pip
+    command that is not an install at all (``pip check``) is not a phase.
+    """
+    if not isinstance(cmd, (list, tuple)):
+        return None
+    joined = " " + " ".join(str(part).lower() for part in cmd) + " "
+    if " -m pip " in joined:
+        if " install " not in joined:
+            return None
+        return "packages" if " -r " in joined or " --requirement " in joined else "optional"
+    if "playwright" in joined or "scrapling" in joined:
+        return "browser"
+    return None
+
 
 def _is_install_command(cmd: Any) -> bool:
-    if not isinstance(cmd, (list, tuple)):
-        return False
-    parts = [str(x).lower() for x in cmd]
-    joined = " ".join(parts)
-    return (
-        " -m pip " in f" {joined} "
-        or "playwright" in joined
-        and " install" in joined
-        or "scrapling" in joined
-        and " install" in joined
-    )
+    return _phase_of(cmd) is not None
+
+
+def _optional_label(cmd: Any) -> str:
+    """The package a single optional install names, for one quiet progress line.
+
+    The optional phase runs one pip call per requirement, and on a loaded
+    machine that is minutes of silence. The package name is the one line that
+    says work is happening without printing pip's own output — which is where
+    the red ERROR used to come from.
+    """
+    if not isinstance(cmd, (list, tuple)) or not cmd:
+        return ""
+    spec = str(cmd[-1])
+    if spec.startswith("-"):
+        return ""
+    name = spec.split(";", 1)[0]
+    for stop in ("[", " ", ">", "<", "=", "!", "~"):
+        name = name.split(stop, 1)[0]
+    return name.strip()
+
+
+def _open(label: str) -> None:
+    global _open_phase, _opened_at
+    if _open_phase == label or label in _closed:
+        return
+    _close()
+    _open_phase = label
+    _opened_at = time.monotonic()
+    print(f"\n▶ {PHASES[label]}", flush=True)
+
+
+def _close() -> None:
+    global _open_phase
+    if _open_phase is None:
+        return
+    print(f"◀ {PHASES[_open_phase]} done ({time.monotonic() - _opened_at:.1f}s)", flush=True)
+    _closed.add(_open_phase)
+    _open_phase = None
+
+
+def _after(phase: str, cmd: Any) -> None:
+    """Close a phase when its final command returns, never a moment earlier."""
+    marker = _FINAL_COMMAND.get(phase)
+    if not marker or not isinstance(cmd, (list, tuple)):
+        return
+    if marker in " ".join(str(part).lower() for part in cmd):
+        _close()
 
 
 def _live_run(*popen_args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
     cmd = popen_args[0] if popen_args else kwargs.get("args")
-    if not _is_install_command(cmd) or kwargs.get("input") is not None:
+    phase = _phase_of(cmd)
+    if phase is None or kwargs.get("input") is not None:
+        return _original_run(*popen_args, **kwargs)
+
+    # Optional packages are one pip call per requirement, and pip prints its own
+    # ERROR for anything it cannot build. Streaming that would put a red line
+    # inside a green install for a package the report describes in one sentence,
+    # so the phase is announced once and the output is captured instead.
+    if phase == "optional":
+        _open(phase)
+        name = _optional_label(cmd)
+        if name:
+            print(f"    · {name}", flush=True)
         return _original_run(*popen_args, **kwargs)
 
     cwd = kwargs.pop("cwd", None)
@@ -52,9 +147,7 @@ def _live_run(*popen_args: Any, **kwargs: Any) -> subprocess.CompletedProcess[st
 
     # bootstrap.py requests captured text output. We stream it and retain it so
     # its existing error reporting remains unchanged.
-    print("\n▶ HERMUS download/install in progress", flush=True)
-    print("  Package download progress is live below; sizes/ETA appear when pip or the installer provides them.", flush=True)
-    started = time.monotonic()
+    _open(phase)
     proc = subprocess.Popen(
         cmd,
         cwd=cwd,
@@ -74,18 +167,24 @@ def _live_run(*popen_args: Any, **kwargs: Any) -> subprocess.CompletedProcess[st
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait()
-        output = "".join(lines)
         raise
     output = "".join(lines)
-    elapsed = time.monotonic() - started
-    state = "DONE" if proc.returncode == 0 else "FAILED"
-    print(f"◀ HERMUS download/install {state} ({elapsed:.1f}s)", flush=True)
+    _after(phase, cmd)
     result = subprocess.CompletedProcess(cmd, proc.returncode, output, "")
     if check and proc.returncode:
         raise subprocess.CalledProcessError(proc.returncode, cmd, output=output, stderr="")
     return result
 
 
-subprocess.run = _live_run  # type: ignore[assignment]
-sys.argv = [str(__import__("pathlib").Path(__file__).resolve().parent / "bootstrap.py"), *sys.argv[1:]]
-runpy.run_path(sys.argv[0], run_name="__main__")
+def main() -> None:
+    """Patch subprocess.run for the lifetime of one real bootstrap run."""
+    subprocess.run = _live_run  # type: ignore[assignment]
+    sys.argv = [str(Path(__file__).resolve().parent / "bootstrap.py"), *sys.argv[1:]]
+    try:
+        runpy.run_path(sys.argv[0], run_name="__main__")
+    finally:
+        _close()
+
+
+if __name__ == "__main__":
+    main()

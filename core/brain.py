@@ -342,6 +342,21 @@ def privacy_line(provider: str) -> str:
     return f"your words leave this machine for {tier_label(provider)} — install Ollama to keep them local"
 
 
+def privacy_tag(provider: str) -> str:
+    """The same fact as :func:`privacy_line`, in a phrase that fits one line.
+
+    The room's footer is one quiet line under the input, so a hosted model gets
+    a complete short sentence there and the full one in Systems. A local model
+    gets nothing: there is no fact to confess.
+    """
+    key = str(provider or "").strip().lower()
+    if not key or key in ("ollama", "lmstudio", "nollama", "mock", "stub"):
+        return ""
+    if key == POOLED_PROVIDER:
+        return "words leave this machine through your pooled gateway"
+    return f"words leave this machine for {tier_label(key)}"
+
+
 def speed_hint(brain: dict[str, Any]) -> str:
     """One line on what would make this brain faster, for the first screen."""
     if brain.get("kind") == "local":
@@ -715,12 +730,17 @@ def resolve_brain(
     status: dict[str, Any] | None = None,
     need_tools: bool = True,
     incumbent: str | None = None,
+    chosen: bool = False,
 ) -> dict[str, Any]:
     """Resolve once down the ladder: pooled, local, keyless, keyed, then the honest stub.
 
     A named model (``HERMUS_MODEL``, or the one onboarding recorded) is honoured
     as named and probed for reachability instead, because a person who pinned a
     model is not asking to have it reconsidered.
+
+    ``chosen`` says whether a person picked that recorded model or an installer
+    resolved it on its own. The second case is not a decision and is never named
+    as one: the surface says what this install found, not what "you chose".
 
     The local rung exists and is skipped unless ``HERMUS_ALLOW_LOCAL_MODELS`` is
     on; the reason it was skipped is in the ladder like any other. Nothing here
@@ -746,14 +766,15 @@ def resolve_brain(
             # output names a decision nobody made, and hides that this run will
             # measure it before trusting it.
             if (os.environ.get("HERMUS_MODEL") or "").strip() != named:
-                probed["source"] = "the model you chose earlier"
+                probed["source"] = "the model you chose earlier" if chosen else "the model this install found"
             probed["tier"] = tier
             probed["ladder"] = [
                 _step(
                     tier,
                     "chose" if probed["kind"] != "stub" else "skipped",
                     ref=named,
-                    why=probed.get("reason") or "chosen by you",
+                    why=probed.get("reason")
+                    or ("chosen by you" if chosen else "recorded during install, when nothing was asked"),
                 )
             ]
             return probed

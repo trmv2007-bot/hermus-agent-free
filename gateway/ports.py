@@ -97,6 +97,21 @@ def _bind_problem(host: str, port: int) -> str | None:
     return None
 
 
+def install_id(root: str | os.PathLike[str]) -> str:
+    """A short, opaque name for one install folder.
+
+    Two Hermus installs on one machine share every endpoint, so "is the room on
+    this port mine?" cannot be answered by the health check alone. The launcher
+    compares this name instead of opening whatever happens to answer on the
+    default port, which is how a second install used to take over the first
+    one's room without saying anything.
+    """
+    import hashlib
+
+    resolved = os.path.abspath(os.path.realpath(root))
+    return hashlib.sha256(resolved.encode("utf-8", "replace")).hexdigest()[:12]
+
+
 def listener_pid(port: int) -> int | None:
     """The process listening on ``port``, when the OS will name it."""
     try:

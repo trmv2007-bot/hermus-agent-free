@@ -201,14 +201,21 @@ def is_complete(state: dict[str, Any]) -> bool:
     return incomplete_reason(state) == ""
 
 
-def record_brain(state: dict[str, Any], brain: dict[str, Any]) -> dict[str, Any]:
-    """Store the resolved brain. Resetting the check because the model changed."""
+def record_brain(state: dict[str, Any], brain: dict[str, Any], *, chosen: bool = False) -> dict[str, Any]:
+    """Store the resolved brain. Resetting the check because the model changed.
+
+    ``chosen`` records whether a person actually made this choice. An installer
+    that resolved a model on its own still records one — the room must know what
+    will answer — but it does not record a decision nobody made, and every
+    surface that names the model reads this to say so in plain words.
+    """
     state["brain"] = {
         "kind": brain.get("kind"),
         "provider": brain.get("provider"),
         "name": brain.get("name"),
         "model": brain.get("model"),
         "source": brain.get("source"),
+        "chosen": bool(chosen),
         "chosen_at": _now(),
     }
     state["check"] = {"ok": False, "reason": "the chosen model has not answered yet", "at": None, "model": None}
