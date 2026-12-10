@@ -151,3 +151,14 @@ def test_a_bulk_optional_install_names_each_package_and_hides_the_resolver(monke
     assert "    \u00b7 redis" in out
     assert "Using cached" not in out, "the resolver's own output is not progress"
     assert "ERROR" not in out, "a failed bulk call is reported by the install report, not in red"
+
+
+def test_the_windows_installer_delegates_every_install_to_the_bootstrap():
+    """One install phase, one report: setup.ps1 must not run the resolver itself."""
+    script = (Path(__file__).resolve().parents[1] / "setup.ps1").read_text(encoding="utf-8")
+    pip_lines = [line for line in script.splitlines() if "pip" in line and " install" in line]
+    assert pip_lines, "the installer still upgrades pip before bootstrap creates the venv's packages"
+    assert all("--upgrade pip" in line for line in pip_lines), (
+        "setup.ps1 installs dependencies itself again; every dependency install belongs to bootstrap.py's phases: "
+        + " | ".join(pip_lines)
+    )
