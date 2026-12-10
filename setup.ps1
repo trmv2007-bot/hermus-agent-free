@@ -37,11 +37,13 @@ if(-not(Test-Path $venvPy)){Info 'Creating project-local .venv';& $py -m venv $v
 if(-not $VerifyOnly){
   Info 'Upgrading pip in .venv';& $venvPy -m pip install --upgrade pip;if($LASTEXITCODE -ne 0){Fail 'Could not upgrade pip inside .venv.'}
   Info 'Installing canonical Python dependencies (live progress below)';$pipArgs=@('-m','pip','install','--disable-pip-version-check','--progress-bar','on');if($Repair){$pipArgs+='--upgrade'};$pipArgs+=@('-r',(Join-Path $Root 'requirements.txt'));& $venvPy @pipArgs;if($LASTEXITCODE -ne 0){Fail 'Python dependency installation failed. See the pip error above.'}
-  if(-not $SkipOptional -and(Test-Path(Join-Path $Root 'requirements-optional.txt'))){$optional=@(Get-Content(Join-Path $Root 'requirements-optional.txt')|Where-Object{$_.Trim() -and -not $_.Trim().StartsWith('#') -and -not $_.Trim().StartsWith('-')});$i=0;foreach($line in $optional){$i++;$spec=$line.Trim();Info "Optional [$i/$($optional.Count)] $spec";& $venvPy -m pip install --disable-pip-version-check --progress-bar on $spec;if($LASTEXITCODE -ne 0){Warn "Optional dependency unavailable: $spec"}}}
+  # Optional packages are installed by bootstrap.py itself (install_optional):
+  # one implementation and one report. A second pass here installed every
+  # package twice and printed pip's own ERROR for a marker it had broken.
 }
 $packageJson=Join-Path $Root 'package.json'
 if(Test-Path $packageJson){if(-not(Has 'node')){Fail 'Node.js is required because package.json is present.'};if(-not(Has 'npm')){Fail 'npm is required because package.json is present.'};Info 'Installing JavaScript dependencies (live npm output below)';if(Test-Path(Join-Path $Root 'package-lock.json')){& npm ci}else{& npm install};if($LASTEXITCODE -ne 0){Fail 'JavaScript dependency installation failed.'}}else{if(Has 'node'){Good 'Node.js detected; no JS package manifest requires it.'}else{Info 'Node.js/npm not required: no JS package manifest is present.'};if(Has 'bun'){Good "Optional Bun detected: $(& bun --version)"}else{Info 'Bun not required: no Bun manifest is present.'}}
-if($VerifyOnly){Info 'Running canonical Doctor in verification-only mode';& $venvPy bootstrap_live.py --verify-only}else{Info 'Running canonical HERMUS bootstrap/Doctor with live download progress';$args=@();if($Repair){$args+='--repair'};& $venvPy bootstrap_live.py @args}
+if($VerifyOnly){Info 'Running canonical Doctor in verification-only mode';& $venvPy bootstrap_live.py --verify-only}else{Info 'Running canonical HERMUS bootstrap/Doctor with live download progress';$args=@();if($Repair){$args+='--repair'};if($SkipOptional){$args+='--skip-optional'};& $venvPy bootstrap_live.py @args}
 if($LASTEXITCODE -ne 0){Fail 'HERMUS Doctor reported an incomplete installation. Fix the reported item and re-run setup.ps1.'}
 Good 'HERMUS fresh-machine setup completed.'
 Good "Runtime: $venvPy"

@@ -319,6 +319,52 @@ class TestOneScreen:
             room.close()
 
 
+    @pytest.mark.parametrize("width", [1440, 420])
+    def test_the_privacy_footer_is_readable_in_full(self, browser, gateway, width, shots):
+        """A sentence that says the words left the machine is not cut in half.
+
+        Two moments are measured: the footer the room sets by itself, and the
+        longest line the product can put there (a model name plus the hosted
+        sentence), which is the exact shape the cold trial found clipped.
+        """
+        room = room_at(browser, gateway, width)
+        measure = """() => {
+            const el = document.querySelector('#under');
+            const cs = getComputedStyle(el);
+            const line = parseFloat(cs.lineHeight) || 15;
+            const r = el.getBoundingClientRect();
+            return {
+              text: (el.textContent || '').trim(),
+              scrollW: el.scrollWidth, clientW: el.clientWidth,
+              lines: Math.round((r.height / line) * 10) / 10,
+              docW: document.documentElement.scrollWidth, winW: window.innerWidth,
+              left: r.left, right: r.right, win: window.innerWidth
+            };
+        }"""
+        try:
+            room.ask("what can you do?")
+            room.wait_for_answer(_room_model.ANSWER_TEXT, timeout_ms=25000)
+            seen = room.page.evaluate(measure)
+            assert seen["text"], "the footer says nothing about the model"
+            assert "\u2026" not in seen["text"], f"the footer is truncated: {seen['text']!r}"
+
+            worst = "pooled/pooled-model \u00b7 words leave this machine through your pooled gateway"
+            room.page.evaluate("(t) => { document.querySelector('#under').textContent = t; }", worst)
+            room.page.wait_for_timeout(120)
+            measured = room.page.evaluate(measure)
+            assert measured["text"] == worst
+            assert "\u2026" not in measured["text"]
+            assert measured["scrollW"] <= measured["clientW"] + 1, (
+                f"the footer is {measured['scrollW']}px wide in {measured['clientW']}px at {width}px"
+            )
+            assert measured["lines"] <= 2, f"the footer takes {measured['lines']} lines at {width}px"
+            assert measured["docW"] <= measured["winW"] + 1, "the footer pushed the page sideways"
+            assert measured["left"] >= 0 and measured["right"] <= measured["win"] + 1
+            room.page.screenshot(path=str(shots / f"room-footer-{width}.png"))
+        finally:
+            room.close()
+
+
 class TestTheConversationIsThePage:
     def test_a_typed_message_streams_an_answer(self, browser, gateway):
         room = room_at(browser, gateway, 1440)

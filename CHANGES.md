@@ -7,6 +7,47 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-10 · A first install stops looking broken
+
+The cold trial (HOME-338) reached a working room in 16m52s and survived, but a stranger read three
+false alarms on the way: a red `ERROR` inside a green install, a launcher with no port option, and a
+model described as "chosen by you" when nobody was asked. These are friction removals, not new
+machinery.
+
+**Optional packages never print as errors.** `setup.ps1` ran its own optional pass, which handed pip
+an unquoted PEP 508 marker (`pyautogui>=0.9.54; platform_system=="Linux" or …`), so pip printed
+`ERROR: Invalid requirement` and the script printed `[WARN] Optional dependency unavailable` — then
+`bootstrap.py` installed the same package successfully. The second pass is gone; `install_optional`
+owns it, passes each requirement as one argv element, and only records a package as skipped after the
+module itself fails to import. The report line is `optional, skipped: <name> — <one reason>`.
+
+**Progress is monotonic.** `bootstrap_live.py` used to print `▶ in progress` / `◀ DONE` around every
+pip command — twenty contradictory pairs in one install. It now announces one block per phase
+(packages, optional, browser), closes each before the next opens, and never re-opens a closed one.
+Optional installs are captured rather than streamed, so pip's red lines cannot land inside a green
+install.
+
+**The room has a port you can name.** `hermus --port 8001` is documented and honoured. With no
+`--port`, a busy 8000 moves to the next free port and says which one it used and how to pin it; with
+`--port`, a busy port is one sentence and a refusal. `/healthz` now names the install it serves, so a
+launcher reopens *its own* room and never another install's.
+
+**The model line says what happened.** `onboarding.record_brain` records whether a person chose the
+model or an installer resolved it, and `resolve_brain` reads it: an installer-recorded model is "the
+model this install found", not "chosen by you".
+
+**The privacy footer is readable.** The footer truncated the routing reason at 78 characters mid
+sentence. It now shows the model and, when the answer is hosted, one complete sentence — "words leave
+this machine through your pooled gateway" — inside the input's width; the full sentence is in the
+line's title and in Systems.
+
+**The README's first block produces a checkout.** It had no clone step at all. Install now starts
+with `git clone` + `cd` + the setup command for each platform, the zip one-liner is the fallback, and
+the ladder names the pooled rung that answers on a machine that has one. Also fixed: `setup.sh` had a
+stray `c` before its shebang, so `./setup.sh` could not run at all.
+
+---
+
 ## 2026-12-05 · The complete suite runs in the two processes gate 7 needs
 
 `scripts/gate_suite.py` runs everything (`pytest -q --ignore=tests/test_voice_live.py`) and then the
