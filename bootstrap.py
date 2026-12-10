@@ -105,6 +105,10 @@ OPTIONAL_PIP_BY_IMPORT: dict[str, str] = {
     "telegram": "python-telegram-bot",
     "discord": "discord.py",
     "sqlite_vec": "sqlite-vec",
+    # The package is piper-tts; the module it installs is `piper`. Without this
+    # the optional pass would probe `piper_tts`, find nothing, and report a voice
+    # that is actually installed as skipped.
+    "piper": "piper-tts",
 }
 OPTIONAL_NO_PIP_HINT = {"omnivoice"}
 
@@ -424,6 +428,38 @@ def _optional_specs(path: Path = ROOT / "requirements-optional.txt") -> Iterable
     return specs
 
 
+def _requirement_name(spec: str) -> str:
+    """The package a requirement line names, without extras, version or marker."""
+    head = str(spec or "").split(";", 1)[0].strip()
+    for stop in ("[", " ", ">", "<", "=", "!", "~"):
+        head = head.split(stop, 1)[0]
+    return head.strip()
+
+
+def _import_name(spec: str) -> str:
+    """The module a requirement line makes importable, for a capability probe.
+
+    A pip name is not an import name (``python-telegram-bot`` imports as
+    ``telegram``), and the probe below decides whether a capability is really
+    missing, so the mismatch is resolved through the same map the repair hints
+    use rather than guessed.
+    """
+    pip_name = _requirement_name(spec)
+    for module, pip in OPTIONAL_PIP_BY_IMPORT.items():
+        if pip.lower() == pip_name.lower():
+            return module
+    return pip_name.replace("-", "_")
+
+
+def _optional_reason(result: subprocess.CompletedProcess[str]) -> str:
+    """One plain line for a failed optional install, never pip's raw error dump."""
+    lines = [line.strip() for line in ((result.stdout or "") + (result.stderr or "")).splitlines() if line.strip()]
+    for line in reversed(lines):
+        if line.startswith("ERROR:"):
+            return line[len("ERROR:") :].strip().split(" (from versions", 1)[0][:200]
+    return lines[-1][:200] if lines else f"pip exited {result.returncode}"
+
+
 def install_required(interpreter: Path | None = None, *, repair: bool = False) -> dict[str, Any]:
     """Install the canonical required dependency file in the selected venv."""
     py = interpreter or Path(sys.executable)
@@ -448,28 +484,40 @@ def install_required(interpreter: Path | None = None, *, repair: bool = False) -
 
 
 def install_optional(interpreter: Path | None = None) -> dict[str, Any]:
-    """Install optional requirements independently and report every failure."""
+    """Install optional requirements independently and report every failure.
+
+    A failure here is not a verdict on the capability: pip can fail on a wheel
+    that this machine cannot build while the module is already importable, and
+    the fallback for every optional package is the module itself. The capability
+    is only recorded as skipped once that probe has actually failed too, so a
+    green install never says "unavailable" about something that works.
+    """
     py = interpreter or Path(sys.executable)
     failures: list[dict[str, Any]] = []
     installed: list[str] = []
-    skipped: list[str] = []
+    already: list[str] = []
     for spec in _optional_specs():
         # A PEP 508 marker is passed as one argv element; pip evaluates it for
         # the selected interpreter/platform without shell quoting surprises.
         try:
             result = _run([str(py), "-m", "pip", "install", "--disable-pip-version-check", spec], timeout=1800)
         except (OSError, subprocess.SubprocessError) as exc:
-            failures.append({"requirement": spec, "detail": f"{type(exc).__name__}: {exc}"})
+            failures.append({"requirement": spec, "reason": f"{type(exc).__name__}: {exc}"})
             continue
         if result.returncode == 0:
             installed.append(spec)
-        else:
-            failures.append({"requirement": spec, "detail": _tail(result)})
+            continue
+        # The fallback: is the capability already here regardless of pip?
+        if _module_ok(_import_name(spec)):
+            already.append(spec)
+            continue
+        failures.append({"requirement": spec, "reason": _optional_reason(result)})
     return {
         "ok": not failures,
         "installed": installed,
+        "already": already,
         "failed": failures,
-        "skipped": skipped,
+        "skipped": [],
         "file": str(ROOT / "requirements-optional.txt"),
         "interpreter": str(py),
     }
@@ -719,14 +767,18 @@ def print_installation_report(report: dict[str, Any], *, optional_install: dict[
     if optional_install:
         failed = optional_install.get("failed") or []
         skipped = optional_install.get("skipped") or []
+        already = optional_install.get("already") or []
         if failed:
-            print(f"{OPTIONAL_STATUS} Optional packages: {len(failed)} optional requirement(s) unavailable")
+            print(f"{OPTIONAL_STATUS} Optional packages: {len(failed)} optional, skipped — not needed to run")
             for failure in failed:
-                print(f"    OPTIONAL: {failure.get('requirement')}: {failure.get('detail', '')[-500:]}")
+                name = _requirement_name(failure.get("requirement", ""))
+                reason = failure.get("reason") or failure.get("detail") or "pip failed"
+                print(f"    optional, skipped: {name} — {str(reason).splitlines()[0][:200]}")
         elif skipped:
             print(f"{OPTIONAL_STATUS} Optional packages: {', '.join(str(item) for item in skipped)}")
         else:
-            print(f"{REQUIRED_STATUS} Optional packages: selected optional requirements installed or already satisfied")
+            total = len(optional_install.get("installed") or []) + len(already)
+            print(f"{REQUIRED_STATUS} Optional packages: {total} installed or already satisfied")
     print("-" * 78)
     overall = report.get("overall") or {}
     print(
@@ -1094,7 +1146,7 @@ def first_run(*, interactive: bool | None = None) -> dict[str, Any]:
         if _ollama_up():
             if _pull_model(brain_mod.SMALLEST_LOCAL_MODEL)["ok"]:
                 resolved = brain_mod.resolve_brain()
-                onboarding.save(onboarding.record_brain(state, resolved))
+                onboarding.save(onboarding.record_brain(state, resolved, chosen=True))
                 print(f"Model: {brain_mod.pickup_line(resolved)}")
                 print("Source:", resolved["source"])
                 return {"ok": True, "model": resolved["model"], "source": resolved["source"]}
@@ -1116,13 +1168,13 @@ def first_run(*, interactive: bool | None = None) -> dict[str, Any]:
             model = next(m for p, _, m, _ in brain_mod.FREE_TIER if p == provider)
             if _store_free_key(provider, env_key, key):
                 resolved = brain_mod.free_brain(provider, model, env_key)
-                onboarding.save(onboarding.record_brain(state, resolved))
+                onboarding.save(onboarding.record_brain(state, resolved, chosen=True))
                 print(f"Model: {brain_mod.pickup_line(resolved)}")
                 print("Source:", resolved["source"])
                 return {"ok": True, "model": resolved["model"], "source": resolved["source"]}
 
     resolved = brain_mod.stub_brain("declined every free option during install")
-    onboarding.record_brain(state, resolved)
+    onboarding.record_brain(state, resolved, chosen=True)
     state["declined_all"] = True
     onboarding.save(state)
     print("Model: answering with the offline stub — no model installed.")
@@ -1156,7 +1208,7 @@ def main(argv: list[str] | None = None) -> int:
         # After the first real request, the provider that answered is the one
         # worth naming: the recorded pin may be a rung this run measured busy.
         stored = (measured.get("ref") if measured else "") or (state.get("brain") or {}).get("model")
-        resolved = brain_mod.resolve_brain(preferred=stored)
+        resolved = brain_mod.resolve_brain(preferred=stored, chosen=bool((state.get("brain") or {}).get("chosen")))
         print(f"Model: {brain_mod.pickup_line(resolved)}")
         print(f"Source: {resolved['source']}")
         for step in resolved.get("ladder") or []:

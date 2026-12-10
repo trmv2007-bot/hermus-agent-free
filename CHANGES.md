@@ -61,6 +61,80 @@ next keystroke; the type then refused with "no input target declared". `computer
 the opened or focused window and passes it as `expect` to the next keyboard action, and the live
 foreground still has to match it. A test opens a note and types after an accepted acknowledgement.
 
+## 2026-12-10 · A simple listing answers, a refusal is a sentence, and the loop stays free
+
+Measured on the live room (`a5049397`, HOME-336): "List the files in my Downloads folder"
+took 147.6 s on this PC and never listed anything. `file_read {"path": "~/Downloads"}`
+returned `File not found` because `~` was never expanded; the fallback `shell_execute` was
+denied; the receipt counted the refused command as a change; and that started a repair
+turn the governor sent to the council (the room's own log shows a 190.8 s council turn
+that proposed granting itself the permission through the same denied tool).
+
+**Paths.** `core/paths.py` expands `~`, `$HOME` and `%USERPROFILE%` once, in
+`ToolRegistry.execute`, before the permission gate — so every tool receives the real path
+and the gate judges the real one. A not-found result names the path it tried:
+`File not found: C:\Users\…\Downloads (the path was ~/Downloads)`. A missing file is
+`FILE_NOT_FOUND`, no longer `TOOL_NOT_FOUND` (which had also recorded a capability the
+product does have as missing).
+
+**A refusal is an answer.** The permission gate returns one actionable sentence —
+"Opening shell commands is switched off for this room — turn it on under Permissions, or
+ask me to read or list the folder with the file tool instead" — and the agent stops the
+turn on it: no critic call, no repair turn, no council. When the refused call is a plain
+directory listing, the agent answers it once with `file_read` and says that is what it
+did. `file_read` and `file_search` are classified read-only (ALLOW), so a folder listing
+needs no shell and no permission; private folders keep the safety policy's yellow ASK.
+
+**The loop.** `/api/v1/onboarding/state` probed three local runtimes on the event loop:
+1.3–3.9 s per cold call, with `/readyz` 2.9 s behind it. It now builds the payload in a
+worker thread (the probes keep their own caches); `/` resolves its redirect the same way;
+`personal_space.tick` moved off the loop. A warm turn now answers `/readyz` in a 3.9 ms
+median. The remaining single
+spikes (201–229 ms) are synchronous per-event state writes on publisher threads
+(`presence.set_state` costs 5.9 ms and the sentinel writes its log on every event); the
+loop thread samples idle in `select` throughout, so it is filed as its own issue rather
+than changed here.
+## 2026-12-10 · A first install stops looking broken
+
+The cold trial (HOME-338) reached a working room in 16m52s and survived, but a stranger read three
+false alarms on the way: a red `ERROR` inside a green install, a launcher with no port option, and a
+model described as "chosen by you" when nobody was asked. These are friction removals, not new
+machinery.
+
+**Optional packages never print as errors.** `setup.ps1` ran its own optional pass, which handed pip
+an unquoted PEP 508 marker (`pyautogui>=0.9.54; platform_system=="Linux" or …`), so pip printed
+`ERROR: Invalid requirement` and the script printed `[WARN] Optional dependency unavailable` — then
+`bootstrap.py` installed the same package successfully. The second pass is gone; `install_optional`
+owns it, passes each requirement as one argv element, and only records a package as skipped after the
+module itself fails to import. The report line is `optional, skipped: <name> — <one reason>`.
+
+**Progress is monotonic.** `bootstrap_live.py` used to print `▶ in progress` / `◀ DONE` around every
+pip command — twenty contradictory pairs in one install. It now announces one block per phase
+(packages, optional, browser), closes each before the next opens, and never re-opens a closed one.
+Optional installs are captured rather than streamed, so pip's red lines cannot land inside a green
+install.
+
+**The room has a port you can name.** `hermus --port 8001` is documented and honoured. With no
+`--port`, a busy 8000 moves to the next free port and says which one it used and how to pin it; with
+`--port`, a busy port is one sentence and a refusal. `/healthz` now names the install it serves, so a
+launcher reopens *its own* room and never another install's.
+
+**The model line says what happened.** `onboarding.record_brain` records whether a person chose the
+model or an installer resolved it, and `resolve_brain` reads it: an installer-recorded model is "the
+model this install found", not "chosen by you".
+
+**The privacy footer is readable.** The footer truncated the routing reason at 78 characters mid
+sentence. It now shows the model and, when the answer is hosted, one complete sentence — "words leave
+this machine through your pooled gateway" — inside the input's width; the full sentence is in the
+line's title and in Systems.
+
+**The README's first block produces a checkout.** It had no clone step at all. Install now starts
+with `git clone` + `cd` + the setup command for each platform, the zip one-liner is the fallback, and
+the ladder names the pooled rung that answers on a machine that has one. Also fixed: `setup.sh` had a
+stray `c` before its shebang, so `./setup.sh` could not run at all.
+
+---
+
 ## 2026-12-05 · The complete suite runs in the two processes gate 7 needs
 
 `scripts/gate_suite.py` runs everything (`pytest -q --ignore=tests/test_voice_live.py`) and then the

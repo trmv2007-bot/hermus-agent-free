@@ -16,6 +16,7 @@ These tests hold the split:
 from __future__ import annotations
 
 import http.server
+import json
 import threading
 from pathlib import Path
 
@@ -23,6 +24,8 @@ import pytest
 
 from hermus_cli import SPECS, build_parser
 from hermus_cli import start as start_cmd
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def first_section(help_text: str) -> str:
@@ -64,9 +67,20 @@ def test_hermus_alone_runs_the_start_path_not_terminal_chat(monkeypatch):
 
 
 class _Ready(http.server.BaseHTTPRequestHandler):
+    """A running gateway: it answers readiness and names the install it serves."""
+
     def do_GET(self):  # noqa: N802 - http.server's spelling
-        body = b'{"status": "ready"}'
-        self.send_response(200 if self.path.rstrip("/") == "/readyz" else 404)
+        from gateway.ports import install_id
+
+        path = self.path.rstrip("/")
+        body = (
+            b'{"status": "ready"}'
+            if path == "/readyz"
+            else json.dumps({"status": "ok", "pid": 4242, "install": install_id(ROOT)}).encode("utf-8")
+            if path == "/healthz"
+            else b""
+        )
+        self.send_response(200 if path in ("/readyz", "/healthz") else 404)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()

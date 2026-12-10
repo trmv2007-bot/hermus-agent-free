@@ -80,6 +80,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Persona profile (hermus profile list) - gives the agent an independent memory + system prompt",
     )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help="Port for the room (default 8000, or the next free port when that one is taken)",
+    )
 
     for spec in SPECS:
         spec.configure(subparsers)

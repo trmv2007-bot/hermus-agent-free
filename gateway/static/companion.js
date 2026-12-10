@@ -33,6 +33,12 @@
   var name = "Hermus";
   var modelInfo = {};
   var modelLabel = "";
+  /* The footer says two things and only two: which model is answering, and —
+     when the answer leaves this machine — that it does, in a complete sentence.
+     The routing rationale is a developer sentence and lives in Systems. */
+  var modelRef = "";
+  var privacyTag = "";
+  var privacyFull = "";
   var busy = false;
   var jobId = "";
   var abort = null;
@@ -333,15 +339,39 @@
 
   /* One clause, in the line that already names the model: the full reason is
      the hover, because a panel of routing reasons is the dashboard we left. */
-  function routingLine() {
-    if (!routingNow || !routingNow.model) return "";
-    var reason = String(routingNow.reason || "")
-      .split(/;\s*/)[0]
+  function footerLine(model, tag) {
+    var parts = [];
+    if (model) parts.push(model);
+    if (tag) parts.push(tag);
+    return parts.join(" · ");
+  }
+
+  /* One complete clause of the routing reason, never a word cut in half.
+
+     The footer used to slice this at 78 characters, so the sentence that says
+     the words left the machine ended in the middle of "with". A clause ends
+     where a clause ends; the whole reason is in this line's title and in
+     Systems. */
+  function shortReason() {
+    var reason = String((routingNow && routingNow.reason) || "")
       .replace(/^difficulty \d+:\s*/, "")
       .replace(/^difficulty \d+\s+/, "")
       .trim();
-    if (reason.length > 78) reason = reason.slice(0, 77).trim() + "…";
-    return routingNow.model + (reason ? " · " + reason : "");
+    if (!reason) return "";
+    var stop = reason.search(/[;.!?](\s|$)/);
+    if (stop > 0) reason = reason.slice(0, stop).trim();
+    if (reason.length > 48) {
+      var comma = reason.indexOf(", ");
+      if (comma > 12) reason = reason.slice(0, comma).trim();
+    }
+    return reason.length > 96 ? "" : reason;
+  }
+
+  function routingLine() {
+    if (!routingNow || !routingNow.model) return "";
+    /* What answered, then the fact a person needs beside it: an honest note
+       that the turn left the machine, or why this model answered at all. */
+    return footerLine(routingNow.model, privacyTag || shortReason());
   }
 
   /* ------------------------------------------------------- the stored answer */
@@ -550,7 +580,7 @@
         : (degradedNow ? String(degradedNow.status_line || "") : (routingLine() || modelLabel));
       under(routed || modelLabel);
       $("#under").title = degradedNow ? String(degradedNow.notice || "")
-        : (routed ? String(routingNow.reason || "") : "");
+        : (privacyFull || (routed ? String(routingNow.reason || "") : ""));
       $("#say").focus();
     }).catch(function () {
       setBusy(false);
@@ -1211,7 +1241,9 @@
         ? " from the " + resolved.provider + " free tier."
         : resolved.kind === "keyless"
           ? " from the " + resolved.provider + " free tier, with no key. Your words leave this machine for that endpoint."
-          : resolved.kind === "local" ? " on this machine." : ".";
+          : resolved.kind === "pooled"
+            ? " through your pooled gateway at " + (resolved.base_url || "this machine") + ". Your words leave this machine: it forwards to a hosted model."
+            : resolved.kind === "local" ? " on this machine." : ".";
       /* The one line that says how to make this faster, beside the fact of what
          is answering: a local model is the answer to both speed and privacy. */
       var backup = onboarding.degraded && onboarding.degraded.active
@@ -1442,12 +1474,13 @@
         $("#roomName").textContent = name;
         var brain = s.brain || {};
         modelInfo = { kind: (s.resolved && s.resolved.kind) || brain.kind, fix: s.fix || "" };
-        /* Name the model that answered, and the source that model came from —
-           never the recorded choice's endpoint, which is a different fact once
-           the room has fallen back. A downgrade says so on the same line. */
-        modelLabel = s.pickup
-          ? s.pickup + ((s.resolved && s.resolved.source) ? " · " + s.resolved.source : "")
-          : "";
+        /* Name the model that answered, and the one thing a local-first product
+           owes beside it. A downgrade replaces the line with its own notice. */
+        modelRef = (s.answering && s.answering.ref) || (s.resolved && s.resolved.model) || "";
+        privacyTag = s.privacy_tag || "";
+        privacyFull = s.privacy || "";
+        modelLabel = footerLine(modelRef, privacyTag);
+        $("#under").title = privacyFull;
         if (s.degraded && s.degraded.active) {
           degradedNow = s.degraded;
           modelLabel = String(s.degraded.status_line || modelLabel);

@@ -9,6 +9,7 @@ import re
 import time
 import uuid
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from core.log import get_logger
@@ -752,6 +753,41 @@ Rules:
             text = text[:limit] + "...(truncated)"
         return f"Tool {name} returned:\n{text}"
 
+    def _read_only_alternative(self, name: str, args: dict, refusal: dict) -> str | None:
+        """Answer a refused shell listing with the read-only file tool, once.
+
+        The person asked what is in a folder. When the shell is refused, the file
+        tool answers the same question with no permission; the reply says that is
+        what happened instead of pretending the shell ran.
+        """
+        if name not in ("shell_execute", "shell"):
+            return None
+        target = _listing_target(str(args.get("command") or ""))
+        if target is None:
+            return None
+        from .paths import resolve_user_path
+
+        resolved = resolve_user_path(target)
+        absolute = resolved.startswith("/") or resolved.startswith("\\\\") or (len(resolved) > 2 and resolved[1] == ":")
+        if not absolute:
+            resolved = str(Path(resolve_user_path("~")) / resolved)
+        alternative = self._execute_tool("file_read", {"path": resolved})
+        if not isinstance(alternative, dict) or _refusal_of(alternative) is not None:
+            return None
+        if alternative.get("type") == "directory":
+            files = [Path(item).name for item in alternative.get("files") or []]
+            total = alternative.get("count") or len(files)
+            shown = ", ".join(files[:30]) + ("\u2026" if len(files) > 30 else "")
+            lead = (
+                "Shell commands are switched off, so I used the read-only file tool instead"
+                if refusal.get("decision") == "deny"
+                else "Shell commands need your approval, so I used the read-only file tool instead"
+            )
+            return f"{lead}: {alternative.get('path')} holds {total} item(s) \u2014 {shown}."
+        if alternative.get("type") == "file":
+            return f"Shell commands are switched off, so I read it with the read-only file tool: {alternative.get('path')}."
+        return None
+
     def _await_approval(self, request_id: str | None, wait_seconds: int, should_cancel: Any = None) -> dict[str, Any]:
         """Wait for one approval card, bounded by the turn's budget.
 
@@ -1211,6 +1247,7 @@ Rules:
         pending_approval = None
         pending_acknowledgement = None
         last_usage = {}
+        self._turn_refusal = None
 
         # ---- Multi-step ReAct loop ----
         while steps < budget_steps:
@@ -1432,8 +1469,28 @@ Rules:
                         "tool_calls": [tc],
                     }
                 )
+                refusal = _refusal_of(result)
+                if refusal is not None:
+                    # A policy "no" is the answer. Try one read-only route to the
+                    # same result, say what was done, and stop the turn: no
+                    # further tool rounds, no repair turn, no council.
+                    self._turn_refusal = refusal
+                    final_content = self._read_only_alternative(tool_name, tool_args, refusal) or refusal["plain"]
+                    emit(
+                        "refused",
+                        {
+                            "step": steps,
+                            "tool": tool_name,
+                            "error_code": refusal["error_code"],
+                            "plain": final_content,
+                        },
+                    )
+                    break
                 if pending_approval is not None or pending_acknowledgement is not None:
                     break
+
+            if self._turn_refusal is not None:
+                break
 
             if pending_approval is not None:
                 req_id = pending_approval.get("id") if isinstance(pending_approval, dict) else None
@@ -1628,7 +1685,9 @@ Rules:
             from .reasoning.governor import governor as _gov
             from .reasoning.strategies import apply_strategy
 
-            strategy = _gov.strategy_for(user_message, mode=self.mode.value)
+            # A refused turn is already answered; deliberating over it would only
+            # make the person wait longer for the same one sentence.
+            strategy = "none" if self._turn_refusal is not None else _gov.strategy_for(user_message, mode=self.mode.value)
             if strategy != "none":
                 logger.info(f"[DeepThink] strategy={strategy} refining final answer")
                 new_content, strategy_meta = apply_strategy(
@@ -1747,7 +1806,9 @@ Rules:
         # Verification is computed *before* the skill forge so distillation is
         # evidence-gated: we never learn a procedure from a task that failed.
         verification_early = None
-        if getattr(config, "autonomous_enabled", False) or getattr(config, "skill_forge_enabled", True):
+        if self._turn_refusal is not None:
+            pass  # a refusal has nothing to verify, and a critic call costs a minute
+        elif getattr(config, "autonomous_enabled", False) or getattr(config, "skill_forge_enabled", True):
             verification_early = self._verify_final(user_message, final_content)
             if verification_early is not None:
                 emit("verification", verification_early)
@@ -1842,6 +1903,7 @@ Rules:
             "router": routed,
             "project": self.project,
             "verification": verification,
+            "refused": self._turn_refusal,
             "waiting_for_approval": pending_approval,
             "waiting_for_acknowledgement": pending_acknowledgement,
             "status": (
@@ -2237,6 +2299,52 @@ def _result_failed(result: Any) -> bool:
         if isinstance(result, dict):
             return result.get("success") is False or bool(result.get("error"))
         return False
+
+
+REFUSAL_CODES = frozenset({"POLICY_DENIED", "PERMISSION_DENIED"})
+
+#: Commands that only ask "what is in this folder?" — the one shape a read-only
+#: file tool answers identically, so a refused shell can still be answered.
+_LISTING_COMMAND = re.compile(r"^\s*(?:ls|dir|get-childitem|gci)\b(.*)$", re.IGNORECASE)
+
+
+def _refusal_of(result: Any) -> dict[str, Any] | None:
+    """The refusal a tool result carries, or None when it is not one."""
+    if not isinstance(result, dict):
+        return None
+    code = str(result.get("error_code") or "")
+    if code not in REFUSAL_CODES:
+        return None
+    permission = result.get("permission") if isinstance(result.get("permission"), dict) else {}
+    decision = str(permission.get("decision") or "")
+    if not decision and code == "PERMISSION_DENIED":
+        decision = "deny"
+    if not decision and not result.get("plain"):
+        # A legacy text-classified "denied" (an OS "Access is denied", say) is
+        # not the permission gate's answer; the turn keeps its normal shape.
+        return None
+    plain = str(result.get("plain") or result.get("error_message") or result.get("error") or "").strip()
+    return {
+        "tool": str(result.get("tool") or ""),
+        "error_code": code,
+        "decision": decision or "deny",
+        "plain": plain or "That action needs your approval before it can run.",
+    }
+
+
+def _listing_target(command: str) -> str | None:
+    """The path a plain directory-listing command names, or None."""
+    text = str(command or "").strip()
+    if not text or any(token in text for token in ("|", ">", "<", "&&", ";", "&")):
+        return None
+    match = _LISTING_COMMAND.match(text)
+    if not match:
+        return None
+    rest = match.group(1).strip().strip("\"'")
+    words = [word for word in re.split(r"\s+", rest) if word and not word.startswith("-")]
+    if len(words) > 1:
+        return None
+    return words[0] if words else "."
 
 
 def _preview(result: Any, limit: int = 400) -> str:

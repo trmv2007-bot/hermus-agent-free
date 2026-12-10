@@ -402,6 +402,8 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
 
 /* the line ------------------------------------------------------------ */
 .dock {
+  box-sizing: border-box;
+  width: 100%;
   padding: 0 clamp(16px, 5vw, 40px) clamp(16px, 3vh, 26px);
   display: flex;
   flex-direction: column;
@@ -444,15 +446,20 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
 }
 .line .btn[data-mode="stop"]:hover { background: var(--bad-soft); }
 
-/* the one line under the input: the model, or a failure worth naming */
+/* the one line under the input: the model, or a failure worth naming.
+   It wraps inside the input's own width instead of running past it, because a
+   sentence that is cut off is a sentence the person did not get to read. */
 .under {
   margin: 0;
+  max-width: min(660px, 100%);
   min-height: 15px;
   font-family: var(--mono);
   font-size: 10.5px;
+  line-height: 1.5;
   letter-spacing: 0.05em;
   color: var(--dim);
   text-align: center;
+  text-wrap: pretty;
   overflow-wrap: anywhere;
 }
 /* the microphone: one control, three honest states ---------------------- */

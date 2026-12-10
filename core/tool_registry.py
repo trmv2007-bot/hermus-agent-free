@@ -751,6 +751,12 @@ class ToolRegistry:
             except Exception:
                 args = {"input": args}
 
+        # Home-relative paths are the person's, not a shell's: expand them
+        # before any gate reads or judges the path (see core.paths).
+        from .paths import resolve_tool_args
+
+        args = resolve_tool_args(args)
+
         # ---- Permission gate (architecture upgrade) ------------------------
         # Runs before the existence check so DENY-listed tools are blocked even
         # when no executor is registered (e.g. credential_access / GUI actions).
@@ -848,7 +854,7 @@ class ToolRegistry:
         """Return a denial result dict to short-circuit execution, or None to allow."""
         try:
             from .config import config
-            from .permissions import Decision, permission_manager
+            from .permissions import Decision, approval_sentence, permission_manager
 
             decision = permission_manager.check(name, args=args)
             if not getattr(config, "permissions_enforce", True):
@@ -856,9 +862,20 @@ class ToolRegistry:
             d = Decision(decision["decision"])
             if d == Decision.ALLOW:
                 return None
+            safety_info = decision.get("safety") if isinstance(decision.get("safety"), dict) else {}
+            plain = approval_sentence(
+                name,
+                decision=d.value,
+                pending=bool(decision.get("approval_request")),
+                permanent=bool(decision.get("immutable")) or safety_info.get("zone") == "red",
+            )
             if d == Decision.DENY:
                 return {
                     "error": f"Permission DENIED for tool '{name}'",
+                    "error_message": plain,
+                    "plain": plain,
+                    "error_code": "POLICY_DENIED",
+                    "needs_approval": False,
                     "permission": decision,
                     "hint": f"Enable with: hermus perms set {name} allow",
                 }
@@ -875,6 +892,9 @@ class ToolRegistry:
                     return {
                         "ok": False,
                         "error": f"Permission requires confirmation (ASK) for GUI tool '{name}'",
+                        "error_message": plain,
+                        "plain": plain,
+                        "error_code": "APPROVAL_REQUIRED",
                         "permission": decision,
                         "approval_required": True,
                         "hint": "Approve the pending request; it will run the exact action that was shown.",
@@ -884,6 +904,9 @@ class ToolRegistry:
                     return None
                 return {
                     "error": f"Permission requires confirmation (ASK) for tool '{name}'",
+                    "error_message": plain,
+                    "plain": plain,
+                    "error_code": "APPROVAL_REQUIRED",
                     "permission": decision,
                     "hint": f"Enable with: hermus perms set {name} allow  (or set HERMUS_ASK_POLICY=allow)",
                 }

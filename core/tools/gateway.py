@@ -419,8 +419,19 @@ def _classify_registry_result(raw: Any) -> tuple[bool, Any, dict]:
                     },
                 },
             )
+        # A path that does not exist is not a missing capability: it is a
+        # normal tool outcome with the path in it, and it must not be recorded
+        # as a tool the product lacks.
+        lowered = err.strip().lower()
+        if lowered.startswith("file not found") or lowered.startswith("old text not found"):
+            return False, raw, {"error": err, "error_code": "FILE_NOT_FOUND", "error_message": errmsg, "retryable": False}
+        # A permission refusal is typed by the gate itself, not guessed from
+        # words: POLICY_DENIED here is what stops a turn (and its repair) from
+        # treating a "no" as a puzzle.
+        if str(permission.get("decision", "")).lower() == "deny" or raw.get("error_code") == "POLICY_DENIED":
+            return False, raw, {"error": err, "error_code": "POLICY_DENIED", "error_message": errmsg, "retryable": False}
         # Tool-not-found marker: registry returns available_sample/hint.
-        if "Unknown tool" in err or "not found" in err.lower() or "available_sample" in raw:
+        if "Unknown tool" in err or "available_sample" in raw:
             try:
                 from ..capability_ledger import CapabilityEntry, get_capability_ledger
 

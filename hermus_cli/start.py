@@ -8,6 +8,7 @@ here downloads, asks a question, or changes a setting.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -66,6 +67,68 @@ def answering(port: int, timeout: float = 1.5) -> bool:
         return False
 
 
+def _health(port: int, timeout: float = 1.0) -> dict | None:
+    """The gateway's own liveness answer on ``port``, or None when nothing there is one."""
+    try:
+        with urllib.request.urlopen(room_url(port) + "healthz", timeout=timeout) as response:
+            body = json.loads(response.read().decode("utf-8"))
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+    return body if isinstance(body, dict) and body.get("status") == "ok" else None
+
+
+def my_room(port: int) -> bool:
+    """Is the gateway on this port *this* install's room?
+
+    A room of another install answers the same health check, so the answer is
+    the install name beside it: opening the wrong install's room on a busy
+    default port is the silent race this check exists to stop.
+    """
+    body = _health(port)
+    if not body:
+        return False
+    from gateway.ports import install_id
+
+    return body.get("install") == install_id(ROOT)
+
+
+def _holder(port: int) -> str:
+    """A short, plain account of what is on a taken port."""
+    from gateway import ports
+
+    pid = ports.listener_pid(port)
+    return f"pid {pid}" if pid else "another program"
+
+
+def choose_port(preferred: int, *, explicit: bool) -> tuple[int, str]:
+    """The port the room should use, and the one line that explains a change.
+
+    A person who named a port gets that port or a refusal; a person who did not
+    gets the next free one, named out loud, instead of a silent race with
+    whatever already held 8000. Nothing here can start a second room beside a
+    working one without saying so.
+    """
+    from gateway import ports
+
+    if not ports.port_in_use(preferred):
+        return preferred, ""
+    holder = _holder(preferred)
+    if explicit:
+        raise SystemExit(
+            f"Port {preferred} is already in use ({holder}). "
+            f"Choose another one: hermus --port {preferred + 1} (or stop what holds it)."
+        )
+    for candidate in range(preferred + 1, preferred + 20):
+        if not ports.port_in_use(candidate):
+            return candidate, (
+                f"Port {preferred} is already in use ({holder}), so the room opened on {candidate}. "
+                f"Pin it with: hermus --port {candidate}"
+            )
+    raise SystemExit(
+        f"Ports {preferred}-{preferred + 19} are all in use; nothing was started. Choose a free one: hermus --port <number>"
+    )
+
+
 def spawn_gateway(port: int) -> subprocess.Popen:
     """Start the gateway on its own, so it outlives the terminal that asked."""
     command = [
@@ -86,30 +149,43 @@ def spawn_gateway(port: int) -> subprocess.Popen:
     return subprocess.Popen(command, **kwargs)
 
 
-def wait_until_ready(port: int, timeout: float = READY_TIMEOUT_S) -> bool:
+def wait_until_ready(port: int, timeout: float = READY_TIMEOUT_S, proc: subprocess.Popen | None = None) -> bool:
+    """Wait for the room, and stop waiting the moment the gateway it started dies.
+
+    The old wait could spend three minutes on a process that had already exited,
+    so a port collision read as "did not come up" long after the reason was known.
+    """
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if answering(port):
             return True
+        if proc is not None and proc.poll() is not None:
+            return False
         time.sleep(0.5)
     return False
 
 
 def run(args, ctx: CLIContext) -> None:
-    port = int(os.environ.get("HERMUS_GATEWAY_PORT") or config.gateway_port)
+    explicit = getattr(args, "port", None)
+    port = int(explicit or os.environ.get("HERMUS_GATEWAY_PORT") or config.gateway_port)
+
+    if my_room(port):
+        print(f"Hermus is already running at {room_url(port)}")
+    else:
+        port, note = choose_port(port, explicit=explicit is not None)
+        if note:
+            print(note)
+        print("Starting Hermus...")
+        proc = spawn_gateway(port)
+        if not wait_until_ready(port, proc=proc):
+            print(
+                f"Hermus did not come up at {room_url(port)}. Run it in a terminal to see why: hermus gateway start --port {port}"
+            )
+            raise SystemExit(1)
+        print(f"Hermus is running at {room_url(port)}")
+
     url = room_url(port)
     link = room_link(port)
-
-    if answering(port):
-        print(f"Hermus is already running at {url}")
-    else:
-        print("Starting Hermus...")
-        spawn_gateway(port)
-        if not wait_until_ready(port):
-            print(f"Hermus did not come up at {url}. Run it in a terminal to see why: hermus gateway start --port {port}")
-            raise SystemExit(1)
-        print(f"Hermus is running at {url}")
-
     print(f"The room is open in your browser, listening on {LOOPBACK} only.")
     print("Close this window whenever you like; Hermus keeps running.")
     try:

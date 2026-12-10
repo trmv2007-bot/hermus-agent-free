@@ -602,13 +602,31 @@ def test_a_recorded_model_is_not_announced_as_a_pin(monkeypatch):
     """The install output names a pin only when there is one."""
     monkeypatch.delenv("HERMUS_MODEL", raising=False)
     brain.ladder.reset()
+    # Wording, not measurement: a rung marked down by another test in this
+    # process must not decide which sentence this test reads.
+    monkeypatch.setattr(brain.ladder, "reason_for", lambda ref: "")
+    free_tier.reset_health()
     recorded = brain.resolve_brain(preferred="pollinations/openai-fast", status=NO_LOCAL)
     assert recorded["model"] == "pollinations/openai-fast"
-    assert recorded["source"] == "the model you chose earlier"
+    # An install resolved this one on its own. Saying "you chose" would name a
+    # decision nobody made, which is exactly what a stranger read as a lie.
+    assert recorded["source"] == "the model this install found"
+    assert recorded["ladder"][0]["why"] == "recorded during install, when nothing was asked"
 
     monkeypatch.setenv("HERMUS_MODEL", "pollinations/openai-fast")
     pinned = brain.resolve_brain(status=NO_LOCAL)
     assert pinned["source"] == "set by you (HERMUS_MODEL)"
+
+
+def test_a_model_the_person_picked_is_named_as_their_choice(monkeypatch):
+    """When a person did pick it, the install says so — the flag is the difference."""
+    monkeypatch.delenv("HERMUS_MODEL", raising=False)
+    brain.ladder.reset()
+    monkeypatch.setattr(brain.ladder, "reason_for", lambda ref: "")
+    free_tier.reset_health()
+    chosen = brain.resolve_brain(preferred="pollinations/openai-fast", status=NO_LOCAL, chosen=True)
+    assert chosen["source"] == "the model you chose earlier"
+    assert chosen["ladder"][0]["why"] == "chosen by you"
 
 
 def test_a_pinned_model_is_never_overridden(monkeypatch):
