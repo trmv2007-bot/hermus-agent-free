@@ -56,6 +56,11 @@ arguments, spends the acceptance, and returns the real result to the model; the 
 acknowledgement payload through its typed result envelope. A test drives a `computer_action type`
 through the card and the `TYPE CANNOT BE UNDONE` phrase and asserts the keystroke lands.
 
+The controller is rebuilt for every call, so the window `open_application` opened was lost before the
+next keystroke; the type then refused with "no input target declared". `computer_action` now remembers
+the opened or focused window and passes it as `expect` to the next keyboard action, and the live
+foreground still has to match it. A test opens a note and types after an accepted acknowledgement.
+
 ## 2026-12-05 · The complete suite runs in the two processes gate 7 needs
 
 `scripts/gate_suite.py` runs everything (`pytest -q --ignore=tests/test_voice_live.py`) and then the

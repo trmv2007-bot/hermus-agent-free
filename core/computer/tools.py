@@ -80,6 +80,13 @@ def _normalise_args(action: str, supplied: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+# A keystroke goes to the window this process opened or focused, not to whatever
+# happens to be in front. The controller is rebuilt per call, so remember the
+# target here and pass it as ``expect`` to the next keyboard action; the
+# controller still refuses if the live foreground does not match it.
+_LAST_EXPECTED_WINDOW: dict[str, Any] = {}
+
+
 def _tool_def(name: str, desc: str, params: dict[str, Any]) -> dict[str, Any]:
     return {"type": "function", "function": {"name": name, "description": desc, "parameters": params}}
 
@@ -103,6 +110,12 @@ def register_computer_tools(registry) -> None:
                 "reason": f"action '{action}' expects args to be an object, received {type(args).__name__}",
             }
         supplied = _normalise_args(action, args or {})
+        if action in ("type", "press_key", "hotkey") and supplied.get("expect") is None:
+            remembered = str(_LAST_EXPECTED_WINDOW.get("name") or "").strip()
+            if remembered:
+                supplied["expect"] = remembered
+                if supplied.get("expect_pid") is None and _LAST_EXPECTED_WINDOW.get("pid"):
+                    supplied["expect_pid"] = _LAST_EXPECTED_WINDOW["pid"]
         missing = [key for key in schema if supplied.get(key) is None]
         if missing:
             received = sorted(str(key) for key in supplied)
@@ -130,6 +143,13 @@ def register_computer_tools(registry) -> None:
             result = method(**kwargs)
         result = dict(result or {})
         result["allow_dry_run"] = bool(allow_dry_run)
+        if action in ("open_application", "focus_window") and result.get("ok"):
+            target = getattr(ctl, "expected_window", None) or {}
+            if target.get("name"):
+                _LAST_EXPECTED_WINDOW.clear()
+                _LAST_EXPECTED_WINDOW.update({"name": str(target["name"]), "pid": target.get("pid")})
+        elif action == "close_application" and result.get("ok"):
+            _LAST_EXPECTED_WINDOW.clear()
         return result
 
     registry.register(
