@@ -37,6 +37,13 @@ completing at 100% with zero deliverables) and now passes the honest contract: t
 reports 0 progress, and says why. Existing mission/restart/SWE tests that completed on synthetic prose
 now leave a real file behind, because the rule they were implicitly testing changed.
 
+The CI batch dealer deals sorted files round-robin, so this PR's new test file moved
+`test_sentinel_extras.py` from unit-1 to unit-2. There its
+`HarnessRunner(isolated=True, workers=3)` subprocesses inherited the batch's `data/memory.db` and
+corrupted it. `_run_worker_subprocess` now gives every isolated worker its own
+`HERMUS_HOME`/`HERMUS_DATA_DIR` under the task directory, so `isolated=True` isolates the home as
+well as the cwd.
+
 ## 2026-12-05 · The complete suite runs in the two processes gate 7 needs
 
 `scripts/gate_suite.py` runs everything (`pytest -q --ignore=tests/test_voice_live.py`) and then the

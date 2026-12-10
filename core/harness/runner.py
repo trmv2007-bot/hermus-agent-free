@@ -571,6 +571,12 @@ class HarnessRunner:
         task_dir.mkdir(parents=True, exist_ok=True)
         task_file = task_dir / "task.json"
         task_file.write_text(json.dumps(task.to_dict(), default=str), encoding="utf-8")
+        # own cwd and own home: parallel workers must not write one SQLite database together
+        worker_home = task_dir / "home"
+        (worker_home / "data").mkdir(parents=True, exist_ok=True)
+        worker_env = dict(os.environ)
+        worker_env["HERMUS_HOME"] = str(worker_home)
+        worker_env["HERMUS_DATA_DIR"] = str(worker_home / "data")
         cmd = [
             _sys.executable,
             "-m",
@@ -589,6 +595,7 @@ class HarnessRunner:
             proc = _sp.run(
                 cmd,
                 cwd=str(root),
+                env=worker_env,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
