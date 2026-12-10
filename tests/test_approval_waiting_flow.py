@@ -69,7 +69,9 @@ def test_agent_preserves_approval_required_metadata_in_tool_result():
     # Tolerate the formatter splitting the emit(...) call across lines.
     assert re.search(r'emit\(\s*"approval_required"', src)
     assert '"waiting_for_approval": pending_approval' in src
-    assert '"status": "waiting_for_approval" if pending_approval else "done"' in src
+    assert '"waiting_for_acknowledgement": pending_acknowledgement' in src
+    for state in ('"waiting_for_approval"', '"waiting_for_acknowledgement"', '"done"'):
+        assert state in src
 
 
 def test_mission_promotes_approval_required_to_blocked_state():
