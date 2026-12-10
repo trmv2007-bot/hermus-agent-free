@@ -283,6 +283,11 @@ class IndependentCritic:
             "html_document",
             "package_json",
             "deliverable_bytes",
+            # Structured evidence collected by core.thinking.receipt: a file
+            # read back, a command's exit status and output, or a fetched page.
+            "file",
+            "command",
+            "web",
         }
         positive_statuses = {"valid", "passed", "open", "clean", "true"}
         independent_proof = any(
