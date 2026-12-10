@@ -42,6 +42,50 @@ _OPTIONAL_ARGS = {
     "open_application": ["path"],
 }
 
+# The model knows these words from every other desktop tool; accept them once,
+# at the boundary, instead of teaching it this tool's private spelling.
+_ACTION_ALIASES = {
+    "move_mouse": {"x": ("x", "left", "x_pos"), "y": ("y", "top", "y_pos")},
+    "click": {"x": ("x", "left", "x_pos"), "y": ("y", "top", "y_pos")},
+    "double_click": {"x": ("x", "left", "x_pos"), "y": ("y", "top", "y_pos")},
+    "right_click": {"x": ("x", "left", "x_pos"), "y": ("y", "top", "y_pos")},
+    "scroll": {"amount": ("amount", "delta", "clicks", "lines")},
+    "type": {"text": ("text", "content", "string", "message")},
+    "press_key": {"key": ("key", "key_name", "shortcut", "hotkey")},
+    "hotkey": {"keys": ("keys", "key", "shortcut", "chord", "combination", "hotkey")},
+    "open_application": {
+        "name": ("name", "application", "app", "program", "target"),
+        "path": ("path", "file_path", "file"),
+    },
+    "close_application": {
+        "name": ("name", "application", "app", "program", "window", "title", "target"),
+    },
+    "focus_window": {
+        "name": ("name", "application", "app", "program", "window", "title", "target"),
+    },
+    "find_on_screen": {"target": ("target", "text", "query", "needle")},
+}
+
+
+def _normalise_args(action: str, supplied: dict[str, Any]) -> dict[str, Any]:
+    """Map the obvious target aliases onto the action's canonical keys."""
+    out = dict(supplied)
+    for key, aliases in _ACTION_ALIASES.get(action, {}).items():
+        if out.get(key) is not None:
+            continue
+        for alias in aliases:
+            if out.get(alias) is not None:
+                out[key] = out[alias]
+                break
+    return out
+
+
+# A keystroke goes to the window this process opened or focused, not to whatever
+# happens to be in front. The controller is rebuilt per call, so remember the
+# target here and pass it as ``expect`` to the next keyboard action; the
+# controller still refuses if the live foreground does not match it.
+_LAST_EXPECTED_WINDOW: dict[str, Any] = {}
+
 
 def _tool_def(name: str, desc: str, params: dict[str, Any]) -> dict[str, Any]:
     return {"type": "function", "function": {"name": name, "description": desc, "parameters": params}}
@@ -59,10 +103,31 @@ def register_computer_tools(registry) -> None:
                 "reason": f"unknown action '{action}' (choose {sorted(_ACTIONS)})",
             }
         method_name, schema = _ACTIONS[action]
-        supplied = args or {}
+        if args is not None and not isinstance(args, dict):
+            return {
+                "ok": False,
+                "error": "invalid_args",
+                "reason": f"action '{action}' expects args to be an object, received {type(args).__name__}",
+            }
+        supplied = _normalise_args(action, args or {})
+        if action in ("type", "press_key", "hotkey") and supplied.get("expect") is None:
+            remembered = str(_LAST_EXPECTED_WINDOW.get("name") or "").strip()
+            if remembered:
+                supplied["expect"] = remembered
+                if supplied.get("expect_pid") is None and _LAST_EXPECTED_WINDOW.get("pid"):
+                    supplied["expect_pid"] = _LAST_EXPECTED_WINDOW["pid"]
         missing = [key for key in schema if supplied.get(key) is None]
         if missing:
-            return {"ok": False, "error": "missing_args", "reason": f"action '{action}' requires {missing}"}
+            received = sorted(str(key) for key in supplied)
+            return {
+                "ok": False,
+                "error": "missing_args",
+                "reason": f"action '{action}' requires {schema}; missing {missing}; received {received}",
+                "action": action,
+                "required": list(schema),
+                "missing": missing,
+                "received": received,
+            }
         kwargs = {key: supplied.get(key) for key in schema}
         for key in _OPTIONAL_ARGS.get(action, []):
             if supplied.get(key) is not None:
@@ -78,6 +143,13 @@ def register_computer_tools(registry) -> None:
             result = method(**kwargs)
         result = dict(result or {})
         result["allow_dry_run"] = bool(allow_dry_run)
+        if action in ("open_application", "focus_window") and result.get("ok"):
+            target = getattr(ctl, "expected_window", None) or {}
+            if target.get("name"):
+                _LAST_EXPECTED_WINDOW.clear()
+                _LAST_EXPECTED_WINDOW.update({"name": str(target["name"]), "pid": target.get("pid")})
+        elif action == "close_application" and result.get("ok"):
+            _LAST_EXPECTED_WINDOW.clear()
         return result
 
     registry.register(

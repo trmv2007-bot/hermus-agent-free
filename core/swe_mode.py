@@ -367,7 +367,7 @@ class SoftwareEngineerMode:
             task=task,
             files_content=files_content,
             execution_log=test_details.get("stdout", ""),
-            artifacts=files_modified,
+            artifacts=[str(root / f) for f in files_modified if (root / f).exists()],
             requirements=[task],
         )
 

@@ -18,6 +18,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .artifact_manager import verified_deliverables
 from .workspace import workspace
 
 
@@ -30,6 +31,11 @@ class VerificationResult:
     behavioral_verified: bool = True
     structural_score: float = 1.0
     behavioral_score: float = 1.0
+    #: How many real checks the verifier executed. A result with zero checks
+    #: proves nothing and can never be ``verified``: an empty check set scored
+    #: as a perfect pass was how a mission with an empty output folder reported
+    #: "Behavioral: 100%".
+    checks_run: int = 0
     evidence: list[dict[str, Any]] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
@@ -87,23 +93,35 @@ class PythonVerifier(BaseVerifier):
                 errors.append(f"Syntax error in {p.name}:{e.lineno}: {e.msg}")
                 suggestions.append(f"Fix Python syntax error at {p.name} line {e.lineno}")
 
-        struct_score = (struct_passed / max(1, struct_total)) if struct_total > 0 else (1.0 if not errors else 0.0)
-        structural_verified = bool(struct_score >= 0.8 and not errors)
+        if struct_total == 0:
+            errors.append("No Python source files to verify")
+            suggestions.append("Write the Python module the task asked for, then verify it.")
+
+        struct_score = (struct_passed / max(1, struct_total)) if struct_total > 0 else 0.0
+        structural_verified = bool(struct_total > 0 and struct_score >= 0.8 and not errors)
 
         # --- B. BEHAVIORAL VERIFICATION ---
         behav_passed = 0
         behav_total = 0
 
-        # 1. Output Traceback Check
-        behav_total += 1
-        error_markers = ("Traceback (most recent call last):", "ModuleNotFoundError:", "ImportError:", "NameError:", "TypeError:")
-        found_markers = [m for m in error_markers if m in execution_output]
-        if found_markers:
-            errors.append(f"Runtime exceptions detected in output: {', '.join(found_markers)}")
-            suggestions.append("Resolve the unhandled Python exceptions from execution output.")
-        else:
-            behav_passed += 1
-            evidence.append({"type": "behavioral", "check": "runtime_output", "status": "clean"})
+        # 1. Output Traceback Check. An empty output is not a clean run; it is
+        # no run at all, and it must not count as a behavioral check.
+        if execution_output.strip():
+            behav_total += 1
+            error_markers = (
+                "Traceback (most recent call last):",
+                "ModuleNotFoundError:",
+                "ImportError:",
+                "NameError:",
+                "TypeError:",
+            )
+            found_markers = [m for m in error_markers if m in execution_output]
+            if found_markers:
+                errors.append(f"Runtime exceptions detected in output: {', '.join(found_markers)}")
+                suggestions.append("Resolve the unhandled Python exceptions from execution output.")
+            else:
+                behav_passed += 1
+                evidence.append({"type": "behavioral", "check": "runtime_output", "status": "clean"})
 
         # 2. Test Execution Check
         test_files = [p for p in py_files if "test" in p.name.lower()]
@@ -137,13 +155,17 @@ class PythonVerifier(BaseVerifier):
             except Exception as e:
                 warnings.append(f"Could not execute test runner: {e}")
 
-        behav_score = (behav_passed / max(1, behav_total)) if behav_total > 0 else 1.0
+        behav_score = (behav_passed / max(1, behav_total)) if behav_total > 0 else 0.0
+        if behav_total == 0:
+            errors.append("No execution output or test run to verify behavior")
+            suggestions.append("Run the module or its tests so the behavioral claim has a result behind it.")
         behavioral_verified = bool(
-            behav_score >= 0.8 and not any("Runtime exceptions" in e or "Pytest failed" in e for e in errors)
+            behav_total > 0 and behav_score >= 0.8 and not any("Runtime exceptions" in e or "Pytest failed" in e for e in errors)
         )
 
+        checks_run = struct_total + behav_total
         total_score = round((struct_score * 0.4) + (behav_score * 0.6), 2)
-        verified = bool(structural_verified and behavioral_verified)
+        verified = bool(structural_verified and behavioral_verified and checks_run > 0)
 
         return VerificationResult(
             verified=verified,
@@ -153,6 +175,7 @@ class PythonVerifier(BaseVerifier):
             behavioral_verified=behavioral_verified,
             structural_score=round(struct_score, 2),
             behavioral_score=round(behav_score, 2),
+            checks_run=checks_run,
             evidence=evidence,
             errors=errors,
             warnings=warnings,
@@ -224,10 +247,11 @@ class AndroidVerifier(BaseVerifier):
                 suggestions.append("Run `./gradlew assembleDebug` to compile and package the APK.")
 
         behav_score = 1.0 if behav_passed else (0.5 if "apk" not in str(context.get("task", "")).lower() else 0.0)
-        behavioral_verified = bool(behav_score >= 0.5)
+        behavioral_verified = bool(behav_passed)
+        checks_run = struct_passed + (1 if apk_files else 0)
 
         total_score = round((struct_score * 0.4) + (behav_score * 0.6), 2)
-        verified = bool(structural_verified and behavioral_verified and not errors)
+        verified = bool(structural_verified and behavioral_verified and checks_run > 0 and not errors)
 
         return VerificationResult(
             verified=verified,
@@ -237,6 +261,7 @@ class AndroidVerifier(BaseVerifier):
             behavioral_verified=behavioral_verified,
             structural_score=round(struct_score, 2),
             behavioral_score=round(behav_score, 2),
+            checks_run=checks_run,
             evidence=evidence,
             errors=errors,
             warnings=warnings,
@@ -267,26 +292,49 @@ class WebVerifier(BaseVerifier):
         else:
             errors.append("No HTML entrypoint or package.json found")
 
+        behav_passed = 0
+        behav_total = 0
+        if html_files:
+            behav_total += 1
+            try:
+                html_text = html_files[0].read_text(encoding="utf-8", errors="ignore")[:64000].lower()
+                if "<html" in html_text and "</html>" in html_text:
+                    behav_passed += 1
+                    evidence.append({"type": "behavioral", "check": "html_document", "status": "valid"})
+                else:
+                    errors.append("HTML entrypoint is not a complete document")
+            except Exception as e:
+                errors.append(f"HTML entrypoint is unreadable: {e}")
+        if pkg_files:
+            behav_total += 1
+            try:
+                json.loads(pkg_files[0].read_text(encoding="utf-8"))
+                behav_passed += 1
+                evidence.append({"type": "behavioral", "check": "package_json", "status": "valid"})
+            except Exception as e:
+                errors.append(f"package.json is invalid: {e}")
+
         port = context.get("port")
-        behav_ok = True
         if port:
+            behav_total += 1
             try:
                 import urllib.request
 
                 req = urllib.request.urlopen(f"http://127.0.0.1:{port}", timeout=2)
                 if req.status in (200, 301, 302):
+                    behav_passed += 1
                     evidence.append({"type": "behavioral", "check": "http_response", "port": port, "status": req.status})
                 else:
-                    behav_ok = False
                     errors.append(f"HTTP server on port {port} returned status {req.status}")
             except Exception as e:
-                behav_ok = False
                 errors.append(f"HTTP server unreachable on port {port}: {e}")
 
+        behav_ok = bool(behav_total > 0 and behav_passed == behav_total)
         struct_score = 1.0 if struct_ok else 0.0
-        behav_score = 1.0 if behav_ok else 0.0
+        behav_score = (behav_passed / behav_total) if behav_total > 0 else 0.0
         total_score = round((struct_score * 0.5) + (behav_score * 0.5), 2)
-        verified = bool(struct_ok and behav_ok and not errors)
+        checks_run = (1 if struct_ok else 0) + behav_total
+        verified = bool(struct_ok and behav_ok and checks_run > 0 and not errors)
 
         return VerificationResult(
             verified=verified,
@@ -294,6 +342,9 @@ class WebVerifier(BaseVerifier):
             domain=self.domain,
             structural_verified=struct_ok,
             behavioral_verified=behav_ok,
+            structural_score=struct_score,
+            behavioral_score=round(behav_score, 2),
+            checks_run=checks_run,
             evidence=evidence,
             errors=errors,
             warnings=warnings,
@@ -344,6 +395,7 @@ class GitVerifier(BaseVerifier):
             domain=self.domain,
             structural_verified=struct_ok,
             behavioral_verified=behav_ok,
+            checks_run=1 if evidence else 0,
             evidence=evidence,
             errors=errors,
             warnings=warnings,
@@ -360,9 +412,11 @@ class LinuxVerifier(BaseVerifier):
 
         struct_ok = True
         behav_ok = True
+        checks_run = 0
 
         target_file = context.get("file") or context.get("target_path")
         if target_file:
+            checks_run += 1
             p = Path(target_file)
             if p.exists():
                 if os.access(p, os.X_OK):
@@ -374,6 +428,7 @@ class LinuxVerifier(BaseVerifier):
 
         port = context.get("port")
         if port:
+            checks_run += 1
             import socket
 
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -386,13 +441,19 @@ class LinuxVerifier(BaseVerifier):
                 behav_ok = False
                 errors.append(f"Port {port} is not listening")
 
-        verified = bool(struct_ok and behav_ok and not errors)
+        if checks_run == 0:
+            verified = False
+            behav_ok = False
+            errors.append("Nothing to verify: pass a target file or a listening port")
+        else:
+            verified = bool(struct_ok and behav_ok and not errors)
         return VerificationResult(
             verified=verified,
             score=1.0 if verified else 0.4,
             domain=self.domain,
             structural_verified=struct_ok,
             behavioral_verified=behav_ok,
+            checks_run=checks_run,
             evidence=evidence,
             errors=errors,
             suggestions=suggestions,
@@ -443,6 +504,7 @@ class ResearchVerifier(BaseVerifier):
             domain=self.domain,
             structural_verified=struct_ok,
             behavioral_verified=behav_ok,
+            checks_run=2,
             evidence=evidence,
             errors=errors,
             warnings=warnings,
@@ -463,18 +525,30 @@ class FileVerifier(BaseVerifier):
             return VerificationResult(verified=False, score=0.0, domain=self.domain, errors=["No target file specified"])
 
         p = Path(target) if Path(target).is_absolute() else root_dir / target
-        if not p.exists():
-            return VerificationResult(verified=False, score=0.0, domain=self.domain, errors=[f"File {p} does not exist"])
+        if not p.is_file():
+            return VerificationResult(
+                verified=False,
+                score=0.0,
+                domain=self.domain,
+                checks_run=1,
+                errors=[f"File {p} does not exist or is not a regular file"],
+            )
+
+        size = readable_bytes(p)
+        if size <= 0:
+            return VerificationResult(
+                verified=False,
+                score=0.0,
+                domain=self.domain,
+                checks_run=1,
+                errors=[f"File {p} is empty or unreadable"],
+            )
 
         artifacts.append(str(p))
-        size = p.stat().st_size
         evidence.append({"type": "structural", "check": "file_exists", "path": str(p), "size": size})
 
         struct_ok = True
         behav_ok = size > 0
-
-        if size == 0:
-            errors.append(f"File {p} is empty (0 bytes)")
 
         if p.suffix.lower() == ".json":
             try:
@@ -491,6 +565,7 @@ class FileVerifier(BaseVerifier):
             domain=self.domain,
             structural_verified=struct_ok,
             behavioral_verified=behav_ok,
+            checks_run=1,
             evidence=evidence,
             errors=errors,
             artifacts=artifacts,
@@ -510,24 +585,55 @@ class GenericVerifier(BaseVerifier):
     )
 
     def verify(self, context: dict[str, Any]) -> VerificationResult:
+        """The fallback verifier: readable deliverables, not model prose.
+
+        The model's summary is the *claim* under test, never the proof. Before
+        this rule any non-empty answer "verified" a generic mission — which is
+        how a run that wrote nothing reported ``Behavioral: 100%``. A generic
+        mission now passes only when at least one deliverable the mission
+        produced is a readable, non-empty file right now.
+        """
         text = str(context.get("output") or context.get("result") or "").strip()
         low = text.lower()
         problems = [m for m in self.ERROR_MARKERS if m in low]
-        ok = bool(text) and not problems
+        deliverables = verified_deliverables(context.get("artifacts") or [])
 
-        evidence = [
-            {"type": "behavioral", "check": "marker_scan", "status": "clean" if ok else "failed", "problems_found": problems}
+        evidence: list[dict[str, Any]] = [
+            {
+                "type": "structural",
+                "check": "deliverable_bytes",
+                "status": "passed" if deliverables else "failed",
+                "count": len(deliverables),
+                "paths": deliverables[:10],
+            }
         ]
-        errors = [f"Problem marker detected: '{p}'" for p in problems] if problems else []
+        errors = [f"Problem marker detected: '{p}'" for p in problems]
+        if not deliverables:
+            errors.append("No readable deliverable on disk; the model's text is a claim, not proof of work.")
 
+        if text:
+            evidence.append(
+                {
+                    "type": "behavioral",
+                    "check": "marker_scan",
+                    "status": "failed" if problems else "clean",
+                    "problems_found": problems,
+                }
+            )
+
+        ok = bool(deliverables) and not problems
         return VerificationResult(
             verified=ok,
-            score=1.0 if ok else (0.3 if text else 0.0),
+            score=1.0 if ok else 0.0,
             domain=self.domain,
-            structural_verified=bool(text),
+            structural_verified=bool(deliverables),
             behavioral_verified=ok,
+            structural_score=1.0 if deliverables else 0.0,
+            behavioral_score=1.0 if ok else 0.0,
+            checks_run=1 + (1 if text else 0),
             evidence=evidence,
             errors=errors,
+            artifacts=deliverables,
         )
 
 
@@ -598,7 +704,8 @@ class VerifierRegistry:
             domain = self.auto_detect_domain(task, ctx.get("files_modified"), ctx)
 
         verifier = self.get(domain)
-        return verifier.verify(ctx)
+        result = verifier.verify(ctx)
+        return _refuse_vacuous_result(result)
 
     def verify_multi(
         self,
@@ -616,18 +723,39 @@ class VerifierRegistry:
         combined_suggestions = [s for r in results for s in r.suggestions]
         combined_artifacts = list(set(a for r in results for a in r.artifacts))
 
-        return VerificationResult(
-            verified=all_verified,
-            score=round(avg_score, 2),
-            domain="composite(" + ",".join(domains) + ")",
-            structural_verified=all(r.structural_verified for r in results),
-            behavioral_verified=all(r.behavioral_verified for r in results),
-            evidence=combined_evidence,
-            errors=combined_errors,
-            warnings=combined_warnings,
-            suggestions=combined_suggestions,
-            artifacts=combined_artifacts,
+        return _refuse_vacuous_result(
+            VerificationResult(
+                verified=all_verified,
+                score=round(avg_score, 2),
+                domain="composite(" + ",".join(domains) + ")",
+                structural_verified=all(r.structural_verified for r in results),
+                behavioral_verified=all(r.behavioral_verified for r in results),
+                checks_run=sum(r.checks_run for r in results),
+                evidence=combined_evidence,
+                errors=combined_errors,
+                warnings=combined_warnings,
+                suggestions=combined_suggestions,
+                artifacts=combined_artifacts,
+            )
         )
+
+
+def _refuse_vacuous_result(result: VerificationResult) -> VerificationResult:
+    """A verifier that ran nothing cannot certify anything.
+
+    Every individual verifier now records ``checks_run``; this is the last line
+    of defence so a future verifier that forgets cannot reintroduce the empty-set
+    pass. A zero-check result is downgraded to a failure with a named reason.
+    """
+    if result.verified and result.checks_run <= 0:
+        result.verified = False
+        result.structural_verified = False
+        result.behavioral_verified = False
+        result.score = 0.0
+        result.structural_score = 0.0
+        result.behavioral_score = 0.0
+        result.errors = list(result.errors) + ["verifier ran zero checks: an empty check set is not a pass"]
+    return result
 
 
 verifier_registry = VerifierRegistry()

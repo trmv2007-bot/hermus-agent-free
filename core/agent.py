@@ -812,6 +812,30 @@ Rules:
             record_issue("approval", "await_resolution", exc, retryable=False, fallback="turn stops at the approval card")
             return {"state": "unavailable", "error": str(exc)}
 
+    def _await_acknowledgement(self, request_id: str | None, wait_seconds: int, should_cancel: Any = None) -> dict[str, Any]:
+        """Wait for one named acknowledgement, without spending it.
+
+        The tool call returned ``acknowledgement_required`` because the person
+        had not yet sent the phrase. The answer arrives through its own endpoint,
+        so this loop is where the blocked call can be resumed in the same turn.
+        """
+        if not request_id or wait_seconds <= 0:
+            return {"state": "unavailable"}
+        try:
+            from .acknowledgement import await_acceptance, get_acknowledgements
+
+            return await_acceptance(
+                get_acknowledgements(),
+                str(request_id),
+                float(wait_seconds),
+                should_cancel=should_cancel,
+            )
+        except Exception as exc:  # noqa: BLE001 - the turn ends honestly rather than pretending it resumed
+            record_issue(
+                "acknowledgement", "await_acceptance", exc, retryable=False, fallback="turn stops at the acknowledgement"
+            )
+            return {"state": "unavailable", "error": str(exc)}
+
     def _approved_tool_result(self, outcome: dict[str, Any], tool_name: str, tool_args: dict[str, Any]) -> dict[str, Any]:
         """The result a waiting turn should observe after an approval.
 
@@ -825,11 +849,18 @@ Rules:
             payload = retry.get("result") if isinstance(retry.get("result"), dict) else retry
             if isinstance(payload, dict):
                 if payload.get("ok") is False:
-                    return {
+                    failure = {
                         "error": payload.get("error_message") or payload.get("error_code") or "approved action failed",
                         "error_code": payload.get("error_code"),
                         "approved": True,
                     }
+                    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+                    acknowledgement = data.get("acknowledgement") or payload.get("acknowledgement")
+                    if data.get("acknowledgement_required") or acknowledgement:
+                        failure["acknowledgement_required"] = True
+                        failure["acknowledgement"] = acknowledgement
+                        failure["next_action"] = payload.get("next_action") or "wait_for_acknowledgement"
+                    return failure
                 output = payload.get("output")
                 if isinstance(output, dict):
                     return output
@@ -1214,6 +1245,7 @@ Rules:
         steps = 0
         final_content = ""
         pending_approval = None
+        pending_acknowledgement = None
         last_usage = {}
         self._turn_refusal = None
 
@@ -1391,6 +1423,17 @@ Rules:
                             "next_action": result.get("next_action"),
                         },
                     )
+                elif isinstance(result, dict) and result.get("acknowledgement_required"):
+                    pending_acknowledgement = result.get("acknowledgement") or result
+                    emit(
+                        "acknowledgement_required",
+                        {
+                            "step": steps,
+                            "tool": tool_name,
+                            "acknowledgement": result.get("acknowledgement"),
+                            "next_action": result.get("next_action"),
+                        },
+                    )
                 try:
                     from .harness import harness as _harness
 
@@ -1443,7 +1486,7 @@ Rules:
                         },
                     )
                     break
-                if pending_approval is not None:
+                if pending_approval is not None or pending_acknowledgement is not None:
                     break
 
             if self._turn_refusal is not None:
@@ -1479,6 +1522,17 @@ Rules:
                         observations=observations,
                         all_tool_results=all_tool_results,
                     )
+                    if isinstance(approved_result, dict) and approved_result.get("acknowledgement_required"):
+                        pending_acknowledgement = approved_result.get("acknowledgement") or approved_result
+                        emit(
+                            "acknowledgement_required",
+                            {
+                                "step": steps,
+                                "tool": tool_name,
+                                "acknowledgement": approved_result.get("acknowledgement"),
+                                "next_action": approved_result.get("next_action"),
+                            },
+                        )
                     pending_approval = None
                 elif outcome.get("state") == "denied":
                     denied = {
@@ -1507,6 +1561,75 @@ Rules:
                         "Waiting for approval before continuing. "
                         + (f"Approval request: {req_id}. " if req_id else "")
                         + "Open the Safety tab or use `hermus perms pending` to approve, deny, or scope this action."
+                    )
+                    break
+
+            if pending_acknowledgement is not None:
+                ack = pending_acknowledgement
+                ack_id = ack.get("id") if isinstance(ack, dict) else None
+                wait_seconds = max(0, int(getattr(config, "approval_wait_seconds", 0) or 0))
+                outcome = self._await_acknowledgement(ack_id, wait_seconds, should_cancel=lambda: cancel.cancelled)
+                if outcome.get("state") == "accepted":
+                    # The phrase was accepted. Re-issue the exact call; the controller
+                    # spends the acceptance and the action runs inside this turn.
+                    result = self._execute_tool(tool_name, dict(tool_args))
+                    if isinstance(result, dict) and result.get("error_code") == "APPROVAL_REQUIRED":
+                        req = result.get("approval_request") or result
+                        outcome2 = self._await_approval(req.get("id"), wait_seconds, should_cancel=lambda: cancel.cancelled)
+                        if outcome2.get("state") == "approved":
+                            result = self._approved_tool_result(outcome2, tool_name, tool_args)
+                    emit(
+                        "acknowledgement_resolved",
+                        {"step": steps, "tool": tool_name, "acknowledgement_id": ack_id, "decision": "accepted"},
+                    )
+                    emit(
+                        "tool_result",
+                        {
+                            "step": steps,
+                            "tool": tool_name,
+                            "ms": 0,
+                            "error": _result_failed(result),
+                            "preview": _preview(result),
+                            "acknowledged": True,
+                        },
+                    )
+                    self._record_approved_observation(
+                        tool_name=tool_name,
+                        tool_args=tool_args,
+                        result=result,
+                        step=steps,
+                        tc=tc,
+                        observations=observations,
+                        all_tool_results=all_tool_results,
+                    )
+                    pending_acknowledgement = None
+                elif outcome.get("state") in ("declined", "expired", "used"):
+                    denied = {
+                        "error": "acknowledgement_declined",
+                        "reason": f"the acknowledgement was {outcome.get('state')}; the action did not run",
+                        "acknowledgement_id": ack_id,
+                    }
+                    emit(
+                        "acknowledgement_resolved",
+                        {"step": steps, "tool": tool_name, "acknowledgement_id": ack_id, "decision": outcome.get("state")},
+                    )
+                    self._record_approved_observation(
+                        tool_name=tool_name,
+                        tool_args=tool_args,
+                        result=denied,
+                        step=steps,
+                        tc=tc,
+                        observations=observations,
+                        all_tool_results=all_tool_results,
+                    )
+                    pending_acknowledgement = None
+                elif outcome.get("state") == "cancelled":
+                    raise CancelledRun("run cancelled while waiting for the acknowledgement")
+                else:
+                    final_content = (
+                        "Waiting for the named acknowledgement before continuing. "
+                        + (f"Acknowledgement request: {ack_id}. " if ack_id else "")
+                        + "It runs only after the person accepts the exact phrase."
                     )
                     break
 
@@ -1782,7 +1905,14 @@ Rules:
             "verification": verification,
             "refused": self._turn_refusal,
             "waiting_for_approval": pending_approval,
-            "status": "waiting_for_approval" if pending_approval else "done",
+            "waiting_for_acknowledgement": pending_acknowledgement,
+            "status": (
+                "waiting_for_approval"
+                if pending_approval
+                else "waiting_for_acknowledgement"
+                if pending_acknowledgement
+                else "done"
+            ),
             "events": None,
         }
 

@@ -7,6 +7,60 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-10 · No mission may report a success it has not seen
+
+The 8 Dec audit named the worst failure in the product: a mission that wrote nothing reported
+`100%` progress, `Behavioral: 100%`, and a completed state. Every layer had scored an empty set as a
+perfect pass:
+
+- `GenericVerifier` treated any non-empty model answer as verified output; `PythonVerifier` scored
+  `1.0` with no Python file to parse.
+- The critic's `review_code` returned `100` for "no source files submitted", and `verify_outcome`
+  counted the verifier's own `marker_scan: clean` record as executable proof.
+- `MissionEngine` then reported `Produced 0 verified deliverables` and set `progress_pct = 100` from
+  completed DAG nodes — steps attempted, not work produced.
+
+A deliverable is now defined by bytes: `readable_bytes()` returns zero for a missing path, a
+directory, an empty file, or a file that cannot be opened, and `verified_deliverables()` keeps only
+the paths that yield bytes right now. The mission success gate requires at least one such deliverable,
+a verifier that ran at least one real check (`checks_run > 0`), a passing domain verification, and an
+approving critic. Progress is `verified_progress(report)`: satisfied requirements over total, never
+DAG nodes. A failed mission's proof names the gaps (`no readable deliverable on disk`, `verification
+ran zero checks`, …) and claims nothing as verified.
+
+The critic no longer greenlights emptiness: an empty code review or security audit is
+`changes_requested`, and outcome verification accepts only a readable artifact, submitted deliverable
+content, or an independent check that ran and passed — no model prose and no marker scan.
+
+`tests/test_mission_verifier_honesty.py` reproduces the audit's exact symptom (a plan-only mission
+completing at 100% with zero deliverables) and now passes the honest contract: the same mission fails,
+reports 0 progress, and says why. Existing mission/restart/SWE tests that completed on synthetic prose
+now leave a real file behind, because the rule they were implicitly testing changed.
+
+The CI batch dealer deals sorted files round-robin, so this PR's new test file moved
+`test_sentinel_extras.py` from unit-1 to unit-2. There its
+`HarnessRunner(isolated=True, workers=3)` subprocesses inherited the batch's `data/memory.db` and
+corrupted it. `_run_worker_subprocess` now gives every isolated worker its own
+`HERMUS_HOME`/`HERMUS_DATA_DIR` under the task directory, so `isolated=True` isolates the home as
+well as the cwd.
+
+The desktop gate found that an approved card could fail before touching the screen: the model sent
+`application`/`file_path` while `open_application` required `name`/`path`. `computer_action` now maps
+the obvious target aliases (`application`/`app`/`program`/`target` → `name`, `file_path`/`file` →
+`path`, and the same shape for the other actions) once at the tool boundary. `missing_args` now names
+the required keys, the missing ones, and the keys received, so the repair loop has something to act on.
+
+The named acknowledgement now resumes the call it blocked. When a desktop action returns
+`acknowledgement_required`, the agent waits for the exact phrase, re-issues the same call with the same
+arguments, spends the acceptance, and returns the real result to the model; the gateway keeps the
+acknowledgement payload through its typed result envelope. A test drives a `computer_action type`
+through the card and the `TYPE CANNOT BE UNDONE` phrase and asserts the keystroke lands.
+
+The controller is rebuilt for every call, so the window `open_application` opened was lost before the
+next keystroke; the type then refused with "no input target declared". `computer_action` now remembers
+the opened or focused window and passes it as `expect` to the next keyboard action, and the live
+foreground still has to match it. A test opens a note and types after an accepted acknowledgement.
+
 ## 2026-12-10 · A first install spends its time once, and shows what it spends it on
 
 The HOME-338 trial measured a stranger's first install at 17m18s and pointed at the optional packages

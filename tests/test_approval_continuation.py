@@ -186,3 +186,134 @@ def test_agent_continues_after_an_approved_step_and_stops_at_a_denial(tmp_path, 
     assert "approval_resolved" in denied_events
     assert "denied" in str(denied.get("response")).lower()
     assert denied.get("status") == "done"
+
+
+class _FakeMouse:
+    name = "fake-mouse"
+
+    def available(self):
+        return {"available": True, "error": None}
+
+    def move(self, x, y):
+        return {"ok": True}
+
+    def click(self, x, y, button="left"):
+        return {"ok": True}
+
+
+class _FakeKeyboard:
+    name = "fake-keyboard"
+
+    def __init__(self):
+        self.typed: list[str] = []
+
+    def available(self):
+        return {"available": True, "error": None}
+
+    def type_text(self, text, interval=0.0):
+        self.typed.append(text)
+        return {"ok": True}
+
+    def press(self, key):
+        return {"ok": True}
+
+    def hotkey(self, *keys):
+        return {"ok": True}
+
+
+class _FakeWindows:
+    name = "fake-windows"
+
+    def available(self):
+        return {"available": True, "error": None}
+
+    def foreground(self):
+        return {"ok": True, "title": "note.txt - Notepad", "hwnd": 1, "pid": 1}
+
+    def open_application(self, name, path=None):
+        return {"ok": True}
+
+    def focus_window(self, name):
+        return {"ok": True}
+
+    def list_windows(self):
+        return {"ok": True, "windows": ["note.txt - Notepad"]}
+
+
+class _AckLLM:
+    provider = "fake"
+    model_name = "fake"
+    last_tools_disabled_reason = None
+
+    def __init__(self):
+        self.calls = 0
+
+    def chat(self, messages, tools=None, **kwargs):
+        self.calls += 1
+        if self.calls == 1:
+            return LLMResponse(
+                "",
+                tool_calls=[{"name": "computer_action", "arguments": {"action": "type", "args": {"text": "HERMUS gate 3"}}}],
+            )
+        return LLMResponse("Typed HERMUS gate 3; the acknowledgement was accepted and the keystroke landed.")
+
+
+def _accept_cards_and_acknowledgements(seen_approvals: set[str], seen_acknowledgements: set[str]):
+    from core.acknowledgement import get_acknowledgements
+
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        for request in permission_manager.approval_pending():
+            if request["id"] in seen_approvals:
+                continue
+            seen_approvals.add(request["id"])
+            permission_manager.approval_resolve(request["id"], "approve", notes="ack continuation test")
+            permission_manager.approval_retry(request["id"])
+        for ack in get_acknowledgements().pending():
+            if ack["id"] in seen_acknowledgements:
+                continue
+            seen_acknowledgements.add(ack["id"])
+            get_acknowledgements().accept(ack["id"], ack["phrase"], accepted_by="ack continuation test")
+        time.sleep(0.02)
+
+
+def test_an_accepted_acknowledgement_resumes_the_exact_type_call(tmp_path, monkeypatch):
+    """A type card, then its named acknowledgement, then the keystroke lands."""
+    import core.computer.tools as computer_tools
+    from core.computer.controller import ComputerActionController
+
+    monkeypatch.setattr(config, "ask_policy", "ask")
+    monkeypatch.setattr(config, "approval_wait_seconds", 10)
+    monkeypatch.setattr(config, "think_enabled", False)
+    monkeypatch.setattr(config, "router2_enabled", False)
+
+    keyboard = _FakeKeyboard()
+    windows = _FakeWindows()
+    controller = ComputerActionController(mouse=_FakeMouse(), keyboard=keyboard, window_manager=windows)
+    controller.expected_window = {"name": "note.txt - Notepad", "pid": 1}
+    monkeypatch.setattr(computer_tools, "ComputerActionController", lambda: controller)
+
+    seen_approvals: set[str] = set()
+    seen_acknowledgements: set[str] = set()
+    thread = threading.Thread(
+        target=_accept_cards_and_acknowledgements,
+        args=(seen_approvals, seen_acknowledgements),
+        daemon=True,
+    )
+    thread.start()
+
+    agent = HermusAgent(model="ollama/fake", mode="agent")
+    agent.llm = _AckLLM()
+    agent.max_steps = 8
+    events: list[str] = []
+    result = agent._chat_impl(
+        "Type HERMUS gate 3 into the note, and accept the named confirmation when it appears.",
+        on_event=lambda event_type, data=None: events.append(event_type),
+        stream=False,
+    )
+    thread.join(timeout=5)
+
+    assert keyboard.typed == ["HERMUS gate 3"]
+    assert "acknowledgement_required" in events
+    assert "acknowledgement_resolved" in events
+    assert result.get("status") == "done", result

@@ -11,12 +11,56 @@ import hashlib
 import json
 import os
 import zipfile
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from .workspace import workspace
+
+
+def readable_bytes(path: str | Path) -> int:
+    """Bytes this path yields as a regular, readable, non-empty file.
+
+    Zero for a missing path, a directory, an empty file or a file this process
+    cannot open. A deliverable exists only while its bytes can be read: a name
+    in a model's answer, or a path registered before the file was removed, is
+    not a deliverable.
+    """
+    try:
+        p = Path(path)
+        if not p.is_file():
+            return 0
+        size = p.stat().st_size
+        if size <= 0:
+            return 0
+        with open(p, "rb") as f:
+            if not f.read(1):
+                return 0
+        return int(size)
+    except (OSError, ValueError):
+        return 0
+
+
+def verified_deliverables(paths: Iterable[str | Path]) -> list[str]:
+    """Only the paths whose bytes are on disk and readable right now."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in paths:
+        if not raw:
+            continue
+        p = Path(raw)
+        try:
+            key = str(p.resolve())
+        except OSError:
+            key = str(p)
+        if key in seen:
+            continue
+        seen.add(key)
+        if readable_bytes(p) > 0:
+            out.append(str(p))
+    return out
 
 
 def _sha256(p: Path) -> str:

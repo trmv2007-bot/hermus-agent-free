@@ -116,6 +116,38 @@ def test_computer_action_missing_args_is_an_error():
     r = tool_registry.execute("computer_action", {"action": "click", "allow_dry_run": True})
     assert r.get("ok") is False
     assert r.get("error") == "missing_args"
+    assert r.get("required") == ["x", "y"]
+    assert r.get("missing") == ["x", "y"]
+    assert r.get("received") == []
+    assert "requires" in r["reason"] and "received" in r["reason"]
+
+
+def test_computer_action_accepts_natural_application_and_file_path(tmp_path, monkeypatch):
+    """The model's obvious words run the approved action; they do not fail as missing_args."""
+    import core.computer.tools as computer_tools
+    from core.computer.controller import ComputerActionController
+    from core.computer.keyboard import DryRunKeyboard
+    from core.computer.mouse import DryRunMouse
+    from core.computer.window_manager import DryRunWindowBackend
+    from core.tool_registry import tool_registry
+
+    ctl = ComputerActionController(mouse=DryRunMouse(), keyboard=DryRunKeyboard(), window_manager=DryRunWindowBackend())
+    monkeypatch.setattr(computer_tools, "ComputerActionController", lambda: ctl)
+    tool_registry.load(force=True)
+    note = str(tmp_path / "note.txt")
+    r = tool_registry.execute(
+        "computer_action",
+        {
+            "action": "open_application",
+            "args": {"application": "notepad", "file_path": note},
+            "allow_dry_run": True,
+        },
+    )
+    assert r.get("ok") is True, r
+    assert r.get("dry_run") is True
+    assert r.get("backend") == "dry_run"
+    assert r.get("args", {}).get("name") == "notepad"
+    assert str(r.get("args", {}).get("path") or "").endswith("note.txt")
 
 
 def test_controller_backend_capability_lists_backends():
@@ -162,3 +194,69 @@ def test_host_e2e_computer_real_control():
     tool_registry.load(force=True)
     r = tool_registry.execute("computer_action", {"action": "move_mouse", "args": {"x": 50, "y": 50}})
     assert r.get("ok") is True
+
+
+def test_open_application_remembers_the_window_for_the_next_type(monkeypatch, tmp_path):
+    """The controller is rebuilt per call; the opened window must survive to the keystroke."""
+    import core.computer.tools as computer_tools
+    from core.acknowledgement import get_acknowledgements
+    from core.computer.controller import ComputerActionController
+    from core.tool_registry import tool_registry
+
+    class Keyboard:
+        name = "fake-keyboard"
+
+        def __init__(self):
+            self.typed = []
+
+        def available(self):
+            return {"available": True, "error": None}
+
+        def type_text(self, text, interval=0.0):
+            self.typed.append(text)
+            return {"ok": True}
+
+    class Windows:
+        name = "fake-windows"
+
+        def available(self):
+            return {"available": True, "error": None}
+
+        def foreground(self):
+            return {"ok": True, "title": "note.txt - Notepad", "hwnd": 1, "pid": 1}
+
+        def open_application(self, name, path=None):
+            return {"ok": True}
+
+        def list_windows(self):
+            return {"ok": True, "windows": ["note.txt - Notepad"]}
+
+    class Mouse:
+        name = "fake-mouse"
+
+        def available(self):
+            return {"available": True, "error": None}
+
+    from core.permissions import permission_manager
+
+    monkeypatch.setattr(permission_manager, "check", lambda *a, **k: {"decision": "allow"})
+    keyboard = Keyboard()
+    monkeypatch.setattr(
+        computer_tools,
+        "ComputerActionController",
+        lambda: ComputerActionController(mouse=Mouse(), keyboard=keyboard, window_manager=Windows()),
+    )
+    tool_registry.load(force=True)
+    note = str(tmp_path / "note.txt")
+    opened = tool_registry.execute(
+        "computer_action",
+        {"action": "open_application", "args": {"name": "notepad", "path": note}},
+    )
+    assert opened.get("ok") is True, opened
+    first = tool_registry.execute("computer_action", {"action": "type", "args": {"text": "HERMUS gate 3"}})
+    assert first.get("acknowledgement_required") is True, first
+    ack = first["acknowledgement"]
+    assert get_acknowledgements().accept(ack["id"], ack["phrase"]).get("success") is True
+    second = tool_registry.execute("computer_action", {"action": "type", "args": {"text": "HERMUS gate 3"}})
+    assert second.get("ok") is True, second
+    assert keyboard.typed == ["HERMUS gate 3"]
