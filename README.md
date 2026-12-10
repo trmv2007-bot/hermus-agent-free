@@ -84,9 +84,9 @@ The room listens on `127.0.0.1` only, because a command nobody asked for a netwo
 listener from should not open one. `hermus gateway start` is the deliberate version
 that binds every interface, for webhooks and a fleet on your LAN.
 
-When the install already has a model that answers, the room opens directly and the
-line under the input names it — and, when that model is hosted, says in the same
-line that your words leave this machine. When nothing can answer yet, the first
+When the install already has a model that answers, the room opens directly; once it
+has answered, the line under the input names it — and, when that model is hosted,
+says in the same line that your words leave this machine. When nothing can answer yet, the first
 screen is three choices, each already selected — what should answer you, what it
 may do, what it is called — then it types a real question and streams the answer
 back as proof; Enter alone finishes each step. Either way, if something cannot
