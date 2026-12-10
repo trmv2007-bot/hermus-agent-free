@@ -35,6 +35,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import shutil
 import subprocess
 import sys
 import threading
@@ -565,17 +566,49 @@ class RpcClient:
         self.alive = False
         self.started_at = time.time()
         self.backend = ""
+        self._data_dir: Path | None = None
 
     # ------------------------------------------------------------------ spawn
-    def start(self) -> None:
+    def _worker_data_dir(self) -> Path:
+        """A data directory this worker owns, under the parent's data root.
+
+        A subprocess must not open the parent's SQLite files: SQLite before
+        3.51.3 (backports 3.50.7 and 3.44.6) can lose a committed transaction
+        when two connections on one WAL database write or checkpoint together,
+        and parallel subagents used to open the parent's memory.db and do
+        exactly that. The harness runner gives its workers their own home for
+        the same reason (``core.harness.runner``).
+        """
+        base = Path(os.environ.get("HERMUS_DATA_DIR") or config.data_dir)
+        path = base / "subagents" / f"d{self.depth}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def spawn_env(self) -> dict[str, str]:
+        """The environment one worker process is started with."""
         env = dict(os.environ)
         env["HERMUS_AGENT_DEPTH"] = str(self.depth)
         env["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent) + os.pathsep + env.get("PYTHONPATH", "")
         env["PYTHONIOENCODING"] = "utf-8"
+        self._data_dir = self._worker_data_dir()
+        env["HERMUS_DATA_DIR"] = str(self._data_dir)
         for k, v in self.extra_env.items():
             env[str(k)] = str(v)
-        if self.model:
-            env["HERMUS_MODEL"] = self.model
+        # A worker with a data directory of its own no longer reads the parent's
+        # saved model selection, so the effective model travels in the
+        # environment. An explicit --model or HERMUS_MODEL still wins.
+        chosen = self.model or env.get("HERMUS_MODEL") or str(getattr(config, "model", "") or "")
+        if chosen:
+            env["HERMUS_MODEL"] = chosen
+        return env
+
+    def _discard_data_dir(self) -> None:
+        if self._data_dir is not None:
+            shutil.rmtree(self._data_dir, ignore_errors=True)
+            self._data_dir = None
+
+    def start(self) -> None:
+        env = self.spawn_env()
         cmd = [
             sys.executable,
             "-m",
@@ -585,18 +618,22 @@ class RpcClient:
             "--max-steps",
             str(int(os.environ.get("HERMUS_CHILD_MAX_STEPS", "4"))),
         ]
-        self._proc = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
-            cmd,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            bufsize=1,
-            cwd=str(Path(__file__).resolve().parent.parent),
-            env=env,
-            start_new_session=(os.name == "posix"),
-        )
+        try:
+            self._proc = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
+                cmd,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                bufsize=1,
+                cwd=str(Path(__file__).resolve().parent.parent),
+                env=env,
+                start_new_session=(os.name == "posix"),
+            )
+        except Exception:
+            self._discard_data_dir()
+            raise
         self._reader = threading.Thread(target=self._read_loop, daemon=True)
         self._reader.start()
         self.alive = True
@@ -700,6 +737,7 @@ class RpcClient:
     def close(self, grace: float = 3.0) -> None:
         proc = self._proc
         if proc is None:
+            self._discard_data_dir()
             return
         try:
             self.notify("shutdown")
@@ -724,6 +762,9 @@ class RpcClient:
                 except Exception:
                     pass
         self.alive = False
+        # The worker has exited; its private data directory (and the SQLite
+        # files in it) belongs to this run only.
+        self._discard_data_dir()
 
     def drain_stderr(self, limit: int = 2000) -> str:
         proc = self._proc

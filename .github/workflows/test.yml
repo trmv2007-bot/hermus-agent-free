@@ -27,6 +27,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python -c "from core.sqlite_compat import describe; print('database runtime:', describe())"
           python scripts/ci_test_suite.py --batches 3 --db-guard --results-dir "$RUNNER_TEMP/hermus-ci-results"
       - name: Upload pytest results
         if: always()

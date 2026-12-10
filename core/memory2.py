@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import config
+from .sqlite_compat import journal_mode
 
 KINDS = ("working", "episodic", "semantic", "procedural", "project")
 
@@ -154,7 +155,7 @@ class MemoryStore:
         )
         conn.row_factory = sqlite3.Row
         try:
-            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute(f"PRAGMA journal_mode={journal_mode()};")
             conn.execute("PRAGMA synchronous=NORMAL;")
             conn.execute("PRAGMA busy_timeout=4000;")
             conn.execute("PRAGMA temp_store=MEMORY;")

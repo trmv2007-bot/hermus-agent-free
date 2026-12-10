@@ -7,6 +7,32 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-10 · A second process can no longer corrupt the memory database
+
+Unit-2 of the hosted suite failed with `Tree 3 page 3: unable to get the page. error code=522` in its
+`memory.db` after 2,543 passing tests. `522` is `SQLITE_IOERR_SHORT_READ`: a fresh reader found a
+schema whose `sessions` root page (page 3) lay past the end of the file. That is SQLite's WAL-reset
+bug — versions 3.7.0 through 3.51.2 can lose a committed transaction when two connections on one WAL
+database write or checkpoint at the same instant (fixed in 3.51.3, backported to 3.50.7 and 3.44.6).
+The batch had the trigger: the pytest process and four `core.delegation` workers held the same
+`data/memory.db`, because a worker inherited the parent's `HERMUS_DATA_DIR`.
+
+- `RpcClient.spawn_env()` now gives every delegation worker a private data directory under
+  `data/subagents/` and `close()` removes it, so a subprocess never opens the parent's SQLite files.
+  `extra_env` still wins when a caller deliberately shares a data directory.
+- `core/sqlite_compat.py` answers the journal-mode question from the linked SQLite version: WAL when
+  the runtime has the WAL-reset fix, the rollback journal (DELETE) when it does not. The session,
+  typed-memory and lessons stores ask it instead of hard-coding WAL, so on today's runtimes the
+  corrupting interleaving cannot exist, and WAL returns automatically on a fixed library.
+- Tests that spawn a child (`test_delegation`, `test_sentinel_extras`, `test_harness_product`) hand
+  it `HERMUS_HOME` *and* `HERMUS_DATA_DIR` through `tests/_child_env.py`.
+- `tests/test_sqlite_runtime_safety.py` pins the version boundaries, each store's chosen mode, and
+  three parallel processes committing every row.
+
+Measured on this PC (SQLite 3.50.4): the WAL workload with one writer, one checkpointer and one
+reader lost a committed row within 45 s; the same workload on the fallback journal mode lost none and
+finished `integrity_check = ok`.
+
 ## 2026-12-10 · No mission may report a success it has not seen
 
 The 8 Dec audit named the worst failure in the product: a mission that wrote nothing reported
