@@ -25,10 +25,14 @@ def test_mission_restart_continue_after_engine_recreated(tmp_path):
 
     # An executor that only succeeds once the mission has been "restarted".
     phase = {"restarted": False}
+    holder: dict[str, object] = {}
 
     def executor(node, ctx):
         if not phase["restarted"]:
             return {"success": False, "blocked": True, "blocker_reason": "simulated worker kill"}
+        scope = holder["engine"]._tls.scope
+        root = scope.mission_workspace_root(scope.mission_id)
+        (root / "resumed.md").write_text("# Resumed\n\nWork finished after restart.\n", encoding="utf-8")
         return {
             "success": True,
             "output": f"node={getattr(node, 'role', '?')} done",
@@ -37,6 +41,7 @@ def test_mission_restart_continue_after_engine_recreated(tmp_path):
 
     # --- worker #1: start + persist, then "die" (engine dropped) -------------
     eng1 = MissionEngine(executor=executor, storage_dir=store)
+    holder["engine"] = eng1
     r1 = eng1.start_mission("restart me", budget_steps=6, max_repairs=1)
     persisted = store / f"{r1.mission_id}.json"
     assert persisted.exists(), "mission must be persisted durably"
@@ -49,6 +54,7 @@ def test_mission_restart_continue_after_engine_recreated(tmp_path):
     # (In production the restarted worker re-registers its executor function;
     # the durability under test is that state is read from disk, not from RAM.)
     eng2 = MissionEngine(executor=executor, storage_dir=store)
+    holder["engine"] = eng2
     loaded = eng2.load_mission(r1.mission_id)
     assert loaded.mission_id == r1.mission_id
     assert loaded.state == MissionState.BLOCKED.value
@@ -59,6 +65,7 @@ def test_mission_restart_continue_after_engine_recreated(tmp_path):
     # The resumed run actually did work (not a fake completion).
     assert resumed.progress_pct == 100
     assert resumed.finished_at
+    assert resumed.artifacts
 
     # Survives on disk for the next process to read.
     eng3 = MissionEngine(storage_dir=store)
@@ -71,11 +78,18 @@ def test_restart_duplicate_execution_prevented(tmp_path):
     from core.mission import MissionEngine, MissionState
 
     store = tmp_path / "missions"
-    eng = MissionEngine(executor=lambda node, ctx: {"success": True, "output": "ok"}, storage_dir=store)
-    r = eng.start_mission("idempotent", budget_steps=3)
-    if r.state == MissionState.COMPLETED.value:
-        with pytest.raises(ValueError, match="completed"):
-            eng.resume_mission(r.mission_id)
+
+    def executor(node, ctx):
+        scope = eng._tls.scope
+        root = scope.mission_workspace_root(scope.mission_id)
+        (root / "idempotent.md").write_text("# Done\n\nOnce.\n", encoding="utf-8")
+        return {"success": True, "output": "ok"}
+
+    eng = MissionEngine(executor=executor, storage_dir=store)
+    r = eng.start_mission("idempotent", budget_steps=5)
+    assert r.state == MissionState.COMPLETED.value, r.state
+    with pytest.raises(ValueError, match="completed"):
+        eng.resume_mission(r.mission_id)
     # Loading is fine (read-only), re-execution is refused by the API.
     assert eng.load_mission(r.mission_id).state == MissionState.COMPLETED.value
 

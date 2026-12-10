@@ -13,8 +13,9 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from enum import Enum
-from pathlib import Path
 from typing import Any
+
+from .artifact_manager import readable_bytes
 
 
 class CriticVerdict(str, Enum):
@@ -83,11 +84,18 @@ class IndependentCritic:
         if not files_content:
             return CriticReport(
                 reviewer_role="code_reviewer",
-                verdict=CriticVerdict.APPROVED.value,
-                score=100,
-                findings=[],
-                repair_directives=[],
-                summary="Code review passed (no source files submitted for review).",
+                verdict=CriticVerdict.CHANGES_REQUESTED.value,
+                score=0,
+                findings=[
+                    Finding(
+                        severity=Severity.HIGH.value,
+                        category="completeness",
+                        description="Nothing was submitted for review",
+                        suggestion="Submit the deliverable files the task asked for.",
+                    )
+                ],
+                repair_directives=["Produce the deliverable files before asking for review"],
+                summary="Code review blocked: no source files were submitted, and an empty review is not a pass.",
             )
 
         for filename, content in files_content.items():
@@ -166,6 +174,23 @@ class IndependentCritic:
         findings: list[Finding] = []
         repair_directives: list[str] = []
 
+        if not files_content:
+            return CriticReport(
+                reviewer_role="security_auditor",
+                verdict=CriticVerdict.CHANGES_REQUESTED.value,
+                score=0,
+                findings=[
+                    Finding(
+                        severity=Severity.HIGH.value,
+                        category="completeness",
+                        description="Nothing was submitted for a security audit",
+                        suggestion="Submit the deliverable files so their contents can be audited.",
+                    )
+                ],
+                repair_directives=["Submit deliverable files for the security audit"],
+                summary="Security audit blocked: no files were submitted, and auditing nothing is not a pass.",
+            )
+
         dangerous_patterns = [
             (r"eval\s*\(", "Use of eval() introduces arbitrary code execution risks", Severity.HIGH.value),
             (r"exec\s*\(", "Use of exec() introduces arbitrary code execution risks", Severity.HIGH.value),
@@ -235,6 +260,7 @@ class IndependentCritic:
         artifacts: list[str],
         requirements: list[str] | None = None,
         verification_evidence: list[dict[str, Any]] | None = None,
+        submitted_files: dict[str, str] | None = None,
     ) -> CriticReport:
         findings: list[Finding] = []
         repair_directives: list[str] = []
@@ -242,27 +268,37 @@ class IndependentCritic:
         reqs = requirements or [task]
         satisfied_count = 0
 
-        test_passed = bool(
-            (
-                "passed in" in execution_log.lower()
-                or "100%" in execution_log
-                or "status: passed" in execution_log.lower()
-                or "tests passed" in execution_log.lower()
-            )
-            and "traceback" not in execution_log.lower()
-            and "syntaxerror" not in execution_log.lower()
+        # "Nothing went wrong" is not proof that something was produced. A
+        # requirement needs an artifact whose bytes can be read, deliverable
+        # content that was actually submitted for review, or an independent
+        # check that ran and passed. The model's own prose — including a claim
+        # that tests passed — never counts.
+        proof_checks = {
+            "test_suite",
+            "http_response",
+            "apk_container_valid",
+            "port_listening",
+            "json_valid",
+            "file_executable",
+            "html_document",
+            "package_json",
+            "deliverable_bytes",
+            # Structured evidence collected by core.thinking.receipt: a file
+            # read back, a command's exit status and output, or a fetched page.
+            "file",
+            "command",
+            "web",
+        }
+        positive_statuses = {"valid", "passed", "open", "clean", "true"}
+        independent_proof = any(
+            str(e.get("check")) in proof_checks and str(e.get("status") or "").strip().lower() in positive_statuses
+            for e in (verification_evidence or [])
+            if isinstance(e, dict)
         )
 
-        v_evidence = verification_evidence or []
-        verified_checks = {e.get("check"): e.get("status") for e in v_evidence if isinstance(e, dict)}
-
-        valid_artifacts = [a for a in artifacts if Path(a).exists() and Path(a).stat().st_size > 0]
-
-        has_executable_proof = bool(
-            test_passed
-            or valid_artifacts
-            or any(v in ("valid", "passed", "open", "clean", True) for v in verified_checks.values())
-        )
+        valid_artifacts = [a for a in artifacts if readable_bytes(a) > 0]
+        submitted = {name: text for name, text in (submitted_files or {}).items() if str(text or "").strip()}
+        has_executable_proof = bool(valid_artifacts or submitted or independent_proof)
 
         for req in reqs:
             if has_executable_proof:
@@ -306,7 +342,14 @@ class IndependentCritic:
         art_list = artifacts or []
         code_rep = self.review_code(task, files_content, requirements)
         sec_rep = self.audit_security(files_content)
-        out_rep = self.verify_outcome(task, execution_log, art_list, requirements, verification_evidence)
+        out_rep = self.verify_outcome(
+            task,
+            execution_log,
+            art_list,
+            requirements,
+            verification_evidence,
+            submitted_files=files_content,
+        )
 
         all_reports = [code_rep, sec_rep, out_rep]
         combined_score = int(sum(r.score for r in all_reports) / len(all_reports))

@@ -450,6 +450,24 @@ def _classify_registry_result(raw: Any) -> tuple[bool, Any, dict]:
             return False, raw, {"error": err, "error_code": "TOOL_NOT_FOUND", "error_message": errmsg, "retryable": False}
         if "denied" in err.lower() or "DENY" in err.upper():
             return False, raw, {"error": err, "error_code": "POLICY_DENIED", "error_message": errmsg, "retryable": False}
+        if raw.get("acknowledgement_required") or raw.get("acknowledgement"):
+            return (
+                False,
+                raw,
+                {
+                    "error": err,
+                    "error_code": "ACKNOWLEDGEMENT_REQUIRED",
+                    "error_message": errmsg,
+                    "retryable": True,
+                    "status": "blocked",
+                    "next_action": "wait_for_acknowledgement",
+                    "data": {
+                        "acknowledgement_required": True,
+                        "acknowledgement": raw.get("acknowledgement"),
+                        "safety": raw.get("safety"),
+                    },
+                },
+            )
         # Classify transient/timeout-style failures so retry policy can act.
         if "timeout" in err.lower() or "timed out" in err.lower() or "took too long" in err.lower():
             return False, raw, {"error": err, "error_code": "TOOL_TIMEOUT", "error_message": errmsg, "retryable": True}

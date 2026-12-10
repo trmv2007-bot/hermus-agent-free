@@ -222,7 +222,7 @@ def test_mission_progress_and_budget_extension(tmp_path):
 
 
 def test_mission_lifecycle_progress_persisted(tmp_path):
-    """A mission that ends blocked mid-DAG reports partial, non-zero progress."""
+    """A blocked mission with nothing verified reports no progress, not DAG steps."""
     engine = MissionEngine(storage_dir=tmp_path / "missions")
 
     def blocking_executor(node, ctx):
@@ -233,7 +233,9 @@ def test_mission_lifecycle_progress_persisted(tmp_path):
     engine._raw_executor = blocking_executor
     report = engine.start_mission("build the thing", domain="generic")
     assert report.state == MissionState.BLOCKED.value
-    assert 0 < report.progress_pct < 100, "partial DAG completion must show partial progress"
+    # Progress is measured in verified deliverables, never in stages attempted:
+    # no readable output exists yet, so the honest number is 0.
+    assert report.progress_pct == 0
     # The persisted JSON carries the same progress.
     stored = engine.get_mission(report.mission_id)
     assert stored.progress_pct == report.progress_pct

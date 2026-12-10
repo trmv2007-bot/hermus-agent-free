@@ -29,7 +29,11 @@ def test_mission_engine_autonomous_repair_replan_loop(tmp_path):
                 "output": "SyntaxError: invalid syntax at line 4",
                 "error": "SyntaxError in script",
             }
-        # Subsequent rounds succeed
+        # Subsequent rounds succeed and leave a real deliverable behind: a
+        # completed mission must have readable bytes on disk, not just prose.
+        scope = engine._tls.scope
+        target = scope.mission_workspace_root(scope.mission_id) / "parser.py"
+        target.write_text("def parse(value):\n    return value\n", encoding="utf-8")
         return {
             "success": True,
             "output": "Script executed cleanly with return code 0. 5 tests passed in 0.02s.",
