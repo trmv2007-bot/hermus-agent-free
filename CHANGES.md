@@ -44,6 +44,12 @@ corrupted it. `_run_worker_subprocess` now gives every isolated worker its own
 `HERMUS_HOME`/`HERMUS_DATA_DIR` under the task directory, so `isolated=True` isolates the home as
 well as the cwd.
 
+The desktop gate found that an approved card could fail before touching the screen: the model sent
+`application`/`file_path` while `open_application` required `name`/`path`. `computer_action` now maps
+the obvious target aliases (`application`/`app`/`program`/`target` → `name`, `file_path`/`file` →
+`path`, and the same shape for the other actions) once at the tool boundary. `missing_args` now names
+the required keys, the missing ones, and the keys received, so the repair loop has something to act on.
+
 ## 2026-12-05 · The complete suite runs in the two processes gate 7 needs
 
 `scripts/gate_suite.py` runs everything (`pytest -q --ignore=tests/test_voice_live.py`) and then the
