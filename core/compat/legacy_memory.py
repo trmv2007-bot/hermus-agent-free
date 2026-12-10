@@ -11,6 +11,7 @@ from typing import Any
 from core.log import get_logger
 
 from ..config import config
+from ..sqlite_compat import journal_mode
 
 logger = get_logger(__name__)
 
@@ -105,11 +106,11 @@ class Memory:
     def _init_db(self):
         conn = self._conn
         cur = conn.cursor()
-        # Optimized: WAL mode for better concurrency + faster writes
-        # (journal_mode persists in the DB file; the per-connection pragmas
-        # live in Memory._conn).
+        # WAL on a SQLite with the WAL-reset fix, the rollback journal on a
+        # runtime that predates it (see core.sqlite_compat). The mode persists
+        # in the DB file; the per-connection pragmas live in Memory._conn.
         try:
-            cur.execute("PRAGMA journal_mode=WAL;")
+            cur.execute(f"PRAGMA journal_mode={journal_mode()};")
             cur.execute("PRAGMA cache_size=-64000;")  # 64MB cache
         except sqlite3.Error:
             pass

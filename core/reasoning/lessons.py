@@ -20,6 +20,7 @@ from typing import Any
 
 from ..config import config
 from ..db_registry import using
+from ..sqlite_compat import journal_mode
 
 _CORRECTION_WORDS = (
     "wrong",
@@ -110,7 +111,7 @@ class LessonsStore:
     def _conn(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path))
         try:
-            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute(f"PRAGMA journal_mode={journal_mode()};")
         except Exception:
             pass
         return conn
@@ -126,7 +127,7 @@ class LessonsStore:
         """
         with using(self.db_path, owner="lessons") as conn:
             try:
-                conn.execute("PRAGMA journal_mode=WAL;")
+                conn.execute(f"PRAGMA journal_mode={journal_mode()};")
             except Exception:
                 pass
             try:

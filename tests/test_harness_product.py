@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from _child_env import child_env
+
 from core.events.bus import EventBus
 from core.harness.runner import HarnessRunner, RunOptions
 from core.harness.tasks import Suite, Task
@@ -164,7 +166,7 @@ def test_harness_api_routes(tmp_path, monkeypatch):
 # ------------------------------------------------------------- nightly eval schedule (CLI, hermetic-ish)
 
 
-def test_harness_schedule_cli_registers_and_removes():
+def test_harness_schedule_cli_registers_and_removes(tmp_path):
     import os
 
     # The child gets the host environment minus everything that would change
@@ -173,13 +175,14 @@ def test_harness_schedule_cli_registers_and_removes():
     # WinError 10106 before the first command runs. The isolation that matters
     # is here anyway — no ``.env``, this checkout on PYTHONPATH, and on a POSIX
     # host a deliberately bare PATH so nothing outside it is on the way.
-    env = {**os.environ, "HERMUS_NO_DOTENV": "1", "PYTHONPATH": str(REPO)}
+    env = child_env(
+        tmp_path / "cli-home",
+        HERMUS_NO_DOTENV="1",
+        PYTHONPATH=str(REPO),
+        PYTHONIOENCODING="utf-8",  # child writes UTF-8 to a pipe, not cp1252
+    )
     if os.name != "nt":
         env["PATH"] = "/usr/bin:/bin"
-
-    env.update({k: v for k, v in os.environ.items() if k.startswith("HERMUS_")})
-    env["HERMUS_NO_DOTENV"] = "1"
-    env["PYTHONIOENCODING"] = "utf-8"  # child writes UTF-8 to a pipe, not cp1252
     py = sys.executable  # CI has no .venv; use the running interpreter
     suite = "zz_sched_test"
     r = subprocess.run(
