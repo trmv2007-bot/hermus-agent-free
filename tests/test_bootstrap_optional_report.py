@@ -92,3 +92,49 @@ def test_an_all_good_optional_pass_is_one_quiet_line(capsys):
 
     assert "3 installed or already satisfied" in out
     assert len([line for line in out.splitlines() if "Optional packages" in line]) == 1
+
+
+def test_the_optional_set_is_one_pip_call_not_fifteen(monkeypatch):
+    """pip resolves the whole environment on every call, so fifteen calls is the cost."""
+    specs = ["groq>=0.4.0", "redis>=5.0.0", "scrapling[ai]>=0.3.10,<0.5"]
+    calls: list[list[str]] = []
+
+    monkeypatch.setattr(bootstrap, "_optional_specs", lambda path=None: list(specs))
+
+    def fake_run(cmd, **kwargs):
+        calls.append(list(cmd))
+        return subprocess.CompletedProcess(cmd, 0, "Successfully installed\n", "")
+
+    monkeypatch.setattr(bootstrap, "_run", fake_run)
+
+    result = bootstrap.install_optional(Path(sys.executable))
+
+    assert len(calls) == 1, f"expected one resolver pass for the whole file, got {len(calls)}"
+    assert "-r" in calls[0]
+    assert calls[0][-1] == str(ROOT / "requirements-optional.txt")
+    assert result["ok"] is True
+    assert result["installed"] == specs
+
+
+def test_a_failed_bulk_call_is_attributed_one_requirement_at_a_time(monkeypatch):
+    """One bad wheel must not cost the other packages their install."""
+    specs = ["groq>=0.4.0", "pyautogui>=0.9.54"]
+    calls: list[list[str]] = []
+
+    monkeypatch.setattr(bootstrap, "_optional_specs", lambda path=None: list(specs))
+
+    def fake_run(cmd, **kwargs):
+        calls.append(list(cmd))
+        if "-r" in cmd or cmd[-1].endswith("pyautogui>=0.9.54"):
+            return _pip_failed("ERROR: Could not build wheels for pyautogui")
+        return subprocess.CompletedProcess(cmd, 0, "Successfully installed groq\n", "")
+
+    monkeypatch.setattr(bootstrap, "_run", fake_run)
+    monkeypatch.setattr(bootstrap, "_module_ok", lambda name: False)
+
+    result = bootstrap.install_optional(Path(sys.executable))
+
+    assert calls[0][-1] == str(ROOT / "requirements-optional.txt"), "the bulk call goes first"
+    assert [call[-1] for call in calls[1:]] == specs, "a failed batch is retried per requirement"
+    assert result["installed"] == ["groq>=0.4.0"]
+    assert [failure["requirement"] for failure in result["failed"]] == ["pyautogui>=0.9.54"]

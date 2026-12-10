@@ -484,19 +484,53 @@ def install_required(interpreter: Path | None = None, *, repair: bool = False) -
 
 
 def install_optional(interpreter: Path | None = None) -> dict[str, Any]:
-    """Install optional requirements independently and report every failure.
+    """Install optional requirements in one resolver pass, then attribute failures.
 
-    A failure here is not a verdict on the capability: pip can fail on a wheel
-    that this machine cannot build while the module is already importable, and
-    the fallback for every optional package is the module itself. The capability
-    is only recorded as skipped once that probe has actually failed too, so a
-    green install never says "unavailable" about something that works.
+    pip resolves the whole environment on every call, and this file has fifteen
+    optional requirements: fifteen calls is minutes of pure resolution for the
+    same result. One call is the fast path. Its cost is attribution — one bad
+    wheel fails the batch — so a failed batch is retried one requirement at a
+    time and reported per package.
+
+    A failure is not a verdict on the capability: pip can fail on a wheel this
+    machine cannot build while the module is already importable, and the
+    fallback for every optional package is the module itself. A package is only
+    recorded as skipped once that probe has failed too, so a green install never
+    says "unavailable" about something that works.
     """
     py = interpreter or Path(sys.executable)
+    req = ROOT / "requirements-optional.txt"
+    specs = list(_optional_specs(req))
     failures: list[dict[str, Any]] = []
     installed: list[str] = []
     already: list[str] = []
-    for spec in _optional_specs():
+    if not specs:
+        return {
+            "ok": True,
+            "installed": [],
+            "already": [],
+            "failed": [],
+            "skipped": [],
+            "file": str(req),
+            "interpreter": str(py),
+        }
+    if req.is_file():
+        try:
+            bulk = _run([str(py), "-m", "pip", "install", "--disable-pip-version-check", "-r", str(req)], timeout=1800)
+        except (OSError, subprocess.SubprocessError) as exc:
+            bulk = None
+            failures.append({"requirement": str(req), "reason": f"{type(exc).__name__}: {exc}"})
+        if bulk is not None and bulk.returncode == 0:
+            return {
+                "ok": True,
+                "installed": specs,
+                "already": [],
+                "failed": [],
+                "skipped": [],
+                "file": str(req),
+                "interpreter": str(py),
+            }
+    for spec in specs:
         # A PEP 508 marker is passed as one argv element; pip evaluates it for
         # the selected interpreter/platform without shell quoting surprises.
         try:

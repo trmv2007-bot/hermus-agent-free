@@ -114,3 +114,51 @@ def test_a_multi_command_phase_stays_open(capsys):
     out = capsys.readouterr().out
     assert "▶ Optional packages" in out
     assert "done" not in out
+
+
+def test_the_optional_requirements_file_is_one_optional_phase():
+    """The optional install is one pip call now, and it is still the optional phase."""
+    assert live._phase_of(["py", "-m", "pip", "install", "-r", "requirements-optional.txt"]) == "optional"
+    assert live._phase_of(["py", "-m", "pip", "install", "-r", "/repo/requirements-optional.txt"]) == "optional"
+    assert live._optional_label(["py", "-m", "pip", "install", "-r", "requirements-optional.txt"]) == ""
+
+
+def test_a_bulk_optional_install_names_each_package_and_hides_the_resolver(monkeypatch, capsys):
+    """Fifteen requirements in one call: the packages are the progress, pip's output is not."""
+    lines = [
+        "Collecting groq>=0.4.0 (from -r requirements-optional.txt (line 8))\n",
+        "  Using cached groq-1.7.0-py3-none-any.whl (143 kB)\n",
+        "Collecting redis>=5.0.0 (from -r requirements-optional.txt (line 35))\n",
+        "ERROR: could not build wheel for pyautogui\n",
+    ]
+
+    class FakeStdout:
+        def __iter__(self):
+            return iter(lines)
+
+    class FakeProc:
+        stdout = FakeStdout()
+        returncode = 0
+
+        def wait(self, timeout=None):
+            return 0
+
+    monkeypatch.setattr(live.subprocess, "Popen", lambda *a, **k: FakeProc())
+    live._live_run(["py", "-m", "pip", "install", "-r", "requirements-optional.txt"])
+    out = capsys.readouterr().out
+    assert out.count("\u25b6 Optional packages") == 1, "one call is still one phase announcement"
+    assert "    \u00b7 groq" in out
+    assert "    \u00b7 redis" in out
+    assert "Using cached" not in out, "the resolver's own output is not progress"
+    assert "ERROR" not in out, "a failed bulk call is reported by the install report, not in red"
+
+
+def test_the_windows_installer_delegates_every_install_to_the_bootstrap():
+    """One install phase, one report: setup.ps1 must not run the resolver itself."""
+    script = (Path(__file__).resolve().parents[1] / "setup.ps1").read_text(encoding="utf-8")
+    pip_lines = [line for line in script.splitlines() if "pip" in line and " install" in line]
+    assert pip_lines, "the installer still upgrades pip before bootstrap creates the venv's packages"
+    assert all("--upgrade pip" in line for line in pip_lines), (
+        "setup.ps1 installs dependencies itself again; every dependency install belongs to bootstrap.py's phases: "
+        + " | ".join(pip_lines)
+    )
