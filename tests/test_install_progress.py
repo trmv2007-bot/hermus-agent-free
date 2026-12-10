@@ -70,6 +70,20 @@ def test_closing_twice_says_nothing(capsys):
     assert capsys.readouterr().out.count("done") == 1
 
 
+def test_each_optional_package_is_named_once_while_pip_stays_out_of_it(monkeypatch, capsys):
+    """Fifteen pip calls are minutes of silence; the package name is the progress."""
+    import subprocess
+
+    monkeypatch.setattr(live, "_original_run", lambda *a, **k: subprocess.CompletedProcess(a[0], 0, "pip noise", ""))
+    live._live_run(["py", "-m", "pip", "install", 'pyautogui>=0.9.54; platform_system=="Windows"'])
+    live._live_run(["py", "-m", "pip", "install", "redis>=5.0.0"])
+    out = capsys.readouterr().out
+    assert out.count("▶ Optional packages") == 1, "the phase is announced once, not per package"
+    assert "    · pyautogui" in out
+    assert "    · redis" in out
+    assert "pip noise" not in out, "pip's own output must not reach a green install"
+
+
 def test_the_browser_phase_closes_on_its_own_command(capsys):
     """The last install phase has one command, so it can close before the report."""
     live._open("browser")

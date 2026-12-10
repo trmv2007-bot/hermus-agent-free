@@ -65,6 +65,25 @@ def _is_install_command(cmd: Any) -> bool:
     return _phase_of(cmd) is not None
 
 
+def _optional_label(cmd: Any) -> str:
+    """The package a single optional install names, for one quiet progress line.
+
+    The optional phase runs one pip call per requirement, and on a loaded
+    machine that is minutes of silence. The package name is the one line that
+    says work is happening without printing pip's own output — which is where
+    the red ERROR used to come from.
+    """
+    if not isinstance(cmd, (list, tuple)) or not cmd:
+        return ""
+    spec = str(cmd[-1])
+    if spec.startswith("-"):
+        return ""
+    name = spec.split(";", 1)[0]
+    for stop in ("[", " ", ">", "<", "=", "!", "~"):
+        name = name.split(stop, 1)[0]
+    return name.strip()
+
+
 def _open(label: str) -> None:
     global _open_phase, _opened_at
     if _open_phase == label or label in _closed:
@@ -102,6 +121,9 @@ def _live_run(*popen_args: Any, **kwargs: Any) -> subprocess.CompletedProcess[st
     # so the phase is announced once and the output is captured instead.
     if phase == "optional":
         _open(phase)
+        name = _optional_label(cmd)
+        if name:
+            print(f"    · {name}", flush=True)
         return _original_run(*popen_args, **kwargs)
 
     cwd = kwargs.pop("cwd", None)

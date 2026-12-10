@@ -344,6 +344,12 @@ class TestOneScreen:
         try:
             room.ask("what can you do?")
             room.wait_for_answer(_room_model.ANSWER_TEXT, timeout_ms=25000)
+            # The footer is written when the turn settles, which is after the
+            # last token: wait for that, then measure what a person would read.
+            room.page.wait_for_function(
+                "() => (document.querySelector('#under').textContent || '').trim().length > 0",
+                timeout=15000,
+            )
             seen = room.page.evaluate(measure)
             assert seen["text"], "the footer says nothing about the model"
             assert "\u2026" not in seen["text"], f"the footer is truncated: {seen['text']!r}"
