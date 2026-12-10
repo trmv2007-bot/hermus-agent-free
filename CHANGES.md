@@ -7,6 +7,36 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-10 · No mission may report a success it has not seen
+
+The 8 Dec audit named the worst failure in the product: a mission that wrote nothing reported
+`100%` progress, `Behavioral: 100%`, and a completed state. Every layer had scored an empty set as a
+perfect pass:
+
+- `GenericVerifier` treated any non-empty model answer as verified output; `PythonVerifier` scored
+  `1.0` with no Python file to parse.
+- The critic's `review_code` returned `100` for "no source files submitted", and `verify_outcome`
+  counted the verifier's own `marker_scan: clean` record as executable proof.
+- `MissionEngine` then reported `Produced 0 verified deliverables` and set `progress_pct = 100` from
+  completed DAG nodes — steps attempted, not work produced.
+
+A deliverable is now defined by bytes: `readable_bytes()` returns zero for a missing path, a
+directory, an empty file, or a file that cannot be opened, and `verified_deliverables()` keeps only
+the paths that yield bytes right now. The mission success gate requires at least one such deliverable,
+a verifier that ran at least one real check (`checks_run > 0`), a passing domain verification, and an
+approving critic. Progress is `verified_progress(report)`: satisfied requirements over total, never
+DAG nodes. A failed mission's proof names the gaps (`no readable deliverable on disk`, `verification
+ran zero checks`, …) and claims nothing as verified.
+
+The critic no longer greenlights emptiness: an empty code review or security audit is
+`changes_requested`, and outcome verification accepts only a readable artifact, submitted deliverable
+content, or an independent check that ran and passed — no model prose and no marker scan.
+
+`tests/test_mission_verifier_honesty.py` reproduces the audit's exact symptom (a plan-only mission
+completing at 100% with zero deliverables) and now passes the honest contract: the same mission fails,
+reports 0 progress, and says why. Existing mission/restart/SWE tests that completed on synthetic prose
+now leave a real file behind, because the rule they were implicitly testing changed.
+
 ## 2026-12-05 · The complete suite runs in the two processes gate 7 needs
 
 `scripts/gate_suite.py` runs everything (`pytest -q --ignore=tests/test_voice_live.py`) and then the

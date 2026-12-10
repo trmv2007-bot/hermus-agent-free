@@ -59,7 +59,7 @@ from pathlib import Path
 from typing import Any
 
 from .agent_dag import AgentDAG, DAGNode, DAGNodeStatus
-from .artifact_manager import artifact_manager
+from .artifact_manager import artifact_manager, verified_deliverables
 from .atomic_io import atomic_write_json, file_lock
 from .critic import critic_manager
 from .mission_files import MissionFileScope
@@ -828,6 +828,18 @@ def classify_evidence(
     }
 
 
+def verified_progress(report: MissionReport) -> int:
+    """Completion measured from verified requirements, never steps attempted.
+
+    A requirement is marked satisfied only behind a readable deliverable (see
+    the mission success gate), so a run whose stages all "completed" but whose
+    output folder is empty reports 0, not 100.
+    """
+    total = max(1, len(report.requirements))
+    satisfied = sum(1 for requirement in report.requirements if requirement.satisfied)
+    return min(99, int(round(100 * satisfied / total)))
+
+
 def _scan_changed_files(since_ts: float, roots: list[Path] | None = None) -> list[str]:
     """Legacy timestamp scan: files under ``roots`` modified since ``since_ts``.
 
@@ -1279,15 +1291,6 @@ class MissionEngine:
         return make_agent_backed_executor()
 
     @staticmethod
-    def _compute_progress(dag: AgentDAG) -> int:
-        """Completion percentage over DAG nodes (0 when the graph is empty)."""
-        total = len(dag.nodes)
-        if total == 0:
-            return 0
-        completed = sum(1 for n in dag.nodes.values() if n.status == DAGNodeStatus.COMPLETED.value)
-        return int(100 * completed / total)
-
-    @staticmethod
     def _read_capped(path: Path, max_bytes: int = 64_000) -> str:
         """Read a text artifact capped at ``max_bytes`` so a huge build output
         cannot exhaust memory when assembling critic review context."""
@@ -1630,7 +1633,7 @@ class MissionEngine:
                 }
                 report.recoverable = True
                 report.finished_at = datetime.now().isoformat()
-                report.progress_pct = min(95, self._compute_progress(dag))
+                report.progress_pct = verified_progress(report)
                 report.final_proof = (
                     f"MISSION FAILED: {type(exc).__name__}: {str(exc)[:300]} (mission {mid} can be repaired and resumed)"
                 )
@@ -1683,6 +1686,8 @@ class MissionEngine:
         budget = report.budget
         mission_start_ts = datetime.fromisoformat(report.started_at).timestamp()
         prev_completed = -1
+        v_res = None
+        critic_res = None
         # mission-isolated file scope (baseline taken in start_mission)
         scope = self._mission_file_scope(report.mission_id)
 
@@ -1736,7 +1741,7 @@ class MissionEngine:
                 "mission_state",
                 {
                     "state": report.state,
-                    "progress_pct": self._compute_progress(dag),
+                    "progress_pct": verified_progress(report),
                     "steps_left": budget.steps_left(),
                     "budget": budget.to_dict(),
                 },
@@ -1751,7 +1756,7 @@ class MissionEngine:
             _spend(PHASE_EXECUTION, max(1, int(dag_round_res.get("completed", 1) or 1)))
             report.dag_state = dag.to_dict()
             report.subgoals = [SubGoal(id=nid, role=n.role, goal=n.goal, status=n.status) for nid, n in dag.nodes.items()]
-            report.progress_pct = self._compute_progress(dag)
+            report.progress_pct = verified_progress(report)
             self._save_mission(report)
 
             # Dynamic step budget (roadmap): when a round makes verified DAG
@@ -1828,13 +1833,28 @@ class MissionEngine:
             # workspace + the project root, minus every other mission's
             # directory) can be claimed as deliverables, and only when the
             # per-mission baseline says they appeared/changed during this run.
+            # The scope diff is also where deliverables the artifact manifest
+            # does not know by extension (.txt, .py, ...) are found: a
+            # deliverable is defined by readable bytes, not by a suffix list.
             scoped_changed = set(scope.changed_since_baseline())
-            report.artifacts = [
-                a.path
+            candidate_paths = [
+                str(getattr(a, "path", ""))
                 for a in artifacts
                 if (not getattr(a, "mission_id", None) or a.mission_id == report.mission_id)
                 and (str(getattr(a, "path", "")) in scoped_changed or scope.contains(str(getattr(a, "path", ""))))
             ]
+            candidate_paths.extend(scoped_changed)
+            report.artifacts = verified_deliverables(candidate_paths)
+            rejected = sorted({p for p in candidate_paths if p and p not in report.artifacts and Path(p).is_file()})
+            if rejected:
+                record_issue(
+                    "mission",
+                    "deliverable_not_readable",
+                    f"{len(rejected)} claimed artifact(s) have no readable bytes",
+                    mission_id=report.mission_id,
+                    retryable=True,
+                    fallback="only readable deliverable bytes are counted as evidence",
+                )
 
             # C. VERIFY (STRUCTURAL + BEHAVIORAL + CRITIC)
             report.state = MissionState.VERIFYING.value
@@ -1867,7 +1887,8 @@ class MissionEngine:
             files_content = {
                 Path(a).name: self._read_capped(Path(a))
                 for a in report.artifacts
-                if Path(a).suffix in (".py", ".js", ".ts", ".html", ".json") and Path(a).exists()
+                if Path(a).suffix.lower() in (".py", ".js", ".ts", ".html", ".json", ".md", ".txt", ".csv", ".yaml", ".yml")
+                and Path(a).exists()
             }
 
             try:
@@ -1907,21 +1928,28 @@ class MissionEngine:
                 },
             )
 
-            # Success condition
+            # Success condition. Verification must have run and produced an
+            # actual result, and the mission must have at least one deliverable
+            # whose bytes are on disk and readable right now. "All stages ran"
+            # is not completion: a plan is not an output, and a claimed path is
+            # not a file.
             all_dag_completed = all(n.status == DAGNodeStatus.COMPLETED.value for n in dag.nodes.values())
-            if all_dag_completed and v_res.verified and critic_res.get("approved"):
+            deliverables_ok = bool(report.artifacts)
+            verification_ran = bool(getattr(v_res, "checks_run", 0) > 0)
+            if all_dag_completed and v_res.verified and critic_res.get("approved") and deliverables_ok and verification_ran:
                 for req in report.requirements:
                     req.satisfied = True
-                    req.evidence = [str(e) for e in v_res.evidence]
+                    req.evidence = [str(e) for e in v_res.evidence] + list(report.artifacts[:10])
 
                 report.state = MissionState.COMPLETED.value
                 report.progress_pct = 100
                 report.finished_at = datetime.now().isoformat()
+                delivered = ", ".join(Path(p).name for p in report.artifacts[:5])
                 report.final_proof = (
                     f"Mission successfully verified with domain '{report.domain}' verifier "
                     f"(Structural: {int(v_res.structural_score * 100)}%, Behavioral: {int(v_res.behavioral_score * 100)}%, "
                     f"Critic Score: {critic_res['overall_score']}/100). "
-                    f"Produced {len(report.artifacts)} verified deliverables."
+                    f"Produced {len(report.artifacts)} readable deliverable(s): {delivered}."
                 )
                 self._save_mission(report)
                 _emit(
@@ -1966,9 +1994,9 @@ class MissionEngine:
         # ---- structured failure (never a silent downgrade to chat) ----------
         report.state = MissionState.FAILED.value
         report.finished_at = datetime.now().isoformat()
-        # Never report 100% for a failed mission: DAG stages may all have run,
-        # but the mission only "completes" when verification passes.
-        report.progress_pct = min(95, self._compute_progress(dag))
+        # Never report 100% for a failed mission, and never measure progress by
+        # stages attempted: only verified requirements count.
+        report.progress_pct = verified_progress(report)
         if budget.steps_left() <= 0:
             reason, stage = ("budget_exhausted", PHASE_EXECUTION)
         else:
@@ -1977,18 +2005,34 @@ class MissionEngine:
             budget.extensions_used < budget.max_extensions or budget.emergency_extensions < budget.max_emergency_extensions
         )
         report.recoverable = bool(can_extend)
+        gaps: list[str] = []
+        if not all(n.status == DAGNodeStatus.COMPLETED.value for n in dag.nodes.values()):
+            gaps.append("not every stage completed")
+        if v_res is None:
+            gaps.append("verification did not run")
+        else:
+            if getattr(v_res, "checks_run", 0) <= 0:
+                gaps.append("verification ran zero checks")
+            if not v_res.verified:
+                gaps.append("domain verification failed")
+        if not report.artifacts:
+            gaps.append("no readable deliverable on disk")
+        if critic_res is None or not critic_res.get("approved"):
+            gaps.append("critic panel did not approve")
+        gap_text = "; ".join(gaps) or "verification did not reach a success state"
         report.error = report.error or {
             "type": reason,
             "stage": stage,
             "message": (
                 f"Mission did not reach verifiable completion after "
                 f"{budget.consumed_steps} step(s) and {budget.repairs_used} repair "
-                f"attempt(s) ({reason})."
+                f"attempt(s) ({reason}): {gap_text}."
             ),
             "recoverable": can_extend,
         }
         report.final_proof = (
-            f"MISSION FAILED ({reason}): {report.error['message']} Mission {report.mission_id} can be extended and resumed."
+            f"MISSION FAILED ({reason}): {report.error['message']} "
+            f"Nothing is reported as verified. Mission {report.mission_id} can be extended and resumed."
         )
         self._save_mission(report)
         _emit(

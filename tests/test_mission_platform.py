@@ -124,11 +124,14 @@ def test_mission_engine_success_lifecycle(tmp_path):
     storage = tmp_path / "missions"
     storage.mkdir()
 
-    def mock_executor(goal, ctx):
+    def mock_executor(node, ctx):
+        scope = engine._tls.scope
+        root = scope.mission_workspace_root(scope.mission_id)
+        (root / "service.py").write_text("def health():\n    return {'ok': True}\n", encoding="utf-8")
         return {
             "success": True,
-            "output": f"Output for: {goal}",
-            "evidence": [{"step": goal, "status": "ok"}],
+            "output": f"Output for: {node.goal}",
+            "evidence": [{"step": node.goal, "status": "ok"}],
         }
 
     engine = MissionEngine(executor=mock_executor, storage_dir=storage)
@@ -146,6 +149,7 @@ def test_mission_engine_success_lifecycle(tmp_path):
     assert len(report.subgoals) == 3
     assert all(sg.status == DAGNodeStatus.COMPLETED.value for sg in report.subgoals)
     assert len(report.evidence) >= 3
+    assert report.artifacts
 
 
 def test_mission_engine_blocked_state_and_resume(tmp_path):
@@ -154,7 +158,7 @@ def test_mission_engine_blocked_state_and_resume(tmp_path):
 
     call_count = {"val": 0}
 
-    def mock_blocking_executor(goal, ctx):
+    def mock_blocking_executor(node, ctx):
         call_count["val"] += 1
         if call_count["val"] == 1:
             return {
@@ -163,7 +167,10 @@ def test_mission_engine_blocked_state_and_resume(tmp_path):
                 "blocker_reason": "Missing API secret token",
                 "blocker_instructions": "Provide HERMUS_API_KEY",
             }
-        return {"success": True, "output": f"Resumed output for: {goal}"}
+        scope = engine._tls.scope
+        root = scope.mission_workspace_root(scope.mission_id)
+        (root / "deployment.md").write_text("# Deployment\n\nAuthenticated and deployed.\n", encoding="utf-8")
+        return {"success": True, "output": f"Resumed output for: {node.goal}"}
 
     engine = MissionEngine(executor=mock_blocking_executor, storage_dir=storage)
     report = engine.start_mission(
@@ -180,6 +187,7 @@ def test_mission_engine_blocked_state_and_resume(tmp_path):
     resumed_report = engine.resume_mission(report.mission_id)
     assert resumed_report.state == MissionState.COMPLETED.value
     assert resumed_report.blocker_reason is None
+    assert resumed_report.artifacts
 
 
 def test_independent_critic_panel():

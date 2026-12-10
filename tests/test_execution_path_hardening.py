@@ -619,14 +619,18 @@ def test_blocked_mission_resumes_without_flags(tmp_path):
         calls["n"] += 1
         if calls["n"] == 1:
             return {"success": False, "blocked": True, "blocker_reason": "missing token"}
+        scope = engine._tls.scope
+        root = scope.mission_workspace_root(scope.mission_id)
+        (root / "deployment.md").write_text("# Deployment\n\nDeployed.\n", encoding="utf-8")
         return {"success": True, "output": "deployed"}
 
     engine = MissionEngine(executor=blocking, storage_dir=tmp_path / "missions")
-    report = engine.start_mission("deploy", budget_steps=4)
+    report = engine.start_mission("deploy", budget_steps=6)
     assert report.state == MissionState.BLOCKED.value
 
     resumed = engine.resume_mission(report.mission_id)
     assert resumed.state == MissionState.COMPLETED.value
+    assert resumed.artifacts
 
 
 def test_completed_and_cancelled_are_terminal(tmp_path):
