@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from pathlib import Path
 
 os.environ["HERMUS_NO_DOTENV"] = "1"
@@ -301,22 +302,41 @@ def _check_product_databases(item) -> None:
     module = sys.modules.get("core.memory")
     facade = getattr(module, "memory", None) if module is not None else None
     candidates = [getattr(getattr(facade, "_v1", None), "db_path", None)]
-    for path in candidates:
-        if not path:
-            continue
-        text = str(path)
+    data_dir = os.environ.get("HERMUS_DATA_DIR")
+    if data_dir:
+        candidates.append(str(Path(data_dir) / "memory.db"))
+    for text in dict.fromkeys(str(path) for path in candidates if path):
         if text in _DB_GUARD_REPORTED or not Path(text).exists():
             continue
-        try:
-            conn = sqlite3.connect(text, timeout=0.5)
+        result = "no result"
+        transient = (
+            "unable to get the page",
+            "error code=522",
+            "disk i/o error",
+            "database is locked",
+            "database table is locked",
+        )
+        # A WAL checkpoint can make one quick_check read short (SQLITE_IOERR_SHORT_READ).
+        # That is not a malformed database; retry the read, but never retry the malformed
+        # message itself, so real corruption still records on the first check.
+        for attempt in range(8):
             try:
-                row = conn.execute("PRAGMA quick_check(1)").fetchone()
-            finally:
-                conn.close()
-        except sqlite3.Error as exc:
-            result = f"error: {exc}"
-        else:
-            result = str(row[0]) if row else "no result"
+                conn = sqlite3.connect(text, timeout=0.5)
+                try:
+                    row = conn.execute("PRAGMA quick_check(1)").fetchone()
+                finally:
+                    conn.close()
+            except sqlite3.Error as exc:
+                result = f"error: {exc}"
+                if "malformed" in str(exc).lower() or "not a database" in str(exc).lower():
+                    break
+            else:
+                result = str(row[0]) if row else "no result"
+                if result == "ok":
+                    break
+            if not any(marker in result.lower() for marker in transient):
+                break
+            time.sleep(0.25)
         if result != "ok":
             _DB_GUARD_REPORTED.add(text)
             with open(_DB_GUARD_LOG, "a", encoding="utf-8") as stream:
