@@ -83,7 +83,7 @@ def state_payload() -> dict[str, Any]:
     state = onboarding.load()
     status = brain_mod.local_status()
     stored = (state.get("brain") or {}).get("model")
-    resolved = brain_mod.resolve_brain(preferred=stored, status=status)
+    resolved = brain_mod.resolve_brain(preferred=stored, status=status, chosen=bool((state.get("brain") or {}).get("chosen")))
     upgrade = brain_mod.upgrade_offer(recorded=stored, status=status)
     # The resolver plans what *should* answer; the ladder measured what did. A
     # dead pool is not a reason to keep naming it, so when the measured route is
@@ -145,6 +145,8 @@ def state_payload() -> dict[str, Any]:
         # What the person is owed beside the answer: that a keyless answer leaves
         # the machine, what would make it faster, and the walk that decided it.
         "privacy": resolved.get("privacy") or "",
+        # The same fact in a phrase that fits the room's one-line footer.
+        "privacy_tag": brain_mod.privacy_tag(str(resolved.get("provider") or "")),
         "speed": brain_mod.speed_hint(resolved),
         "ladder": resolved.get("ladder") or [],
         # What the first real request measured: which rung answered, how long it
@@ -274,7 +276,7 @@ async def set_brain(payload: dict[str, Any] | None = None):
 
     if choice == "stub":
         state = onboarding.load()
-        onboarding.record_brain(state, brain_mod.stub_brain("declined every free option"))
+        onboarding.record_brain(state, brain_mod.stub_brain("declined every free option"), chosen=True)
         state["declined_all"] = True
         onboarding.save(state)
         return {
@@ -301,7 +303,7 @@ async def set_brain(payload: dict[str, Any] | None = None):
             return JSONResponse({"ok": False, **stored}, status_code=500)
         chosen = brain_mod.free_brain(provider, model, env_key)
         state = onboarding.load()
-        onboarding.record_brain(state, chosen)
+        onboarding.record_brain(state, chosen, chosen=True)
         state.pop("declined_all", None)
         onboarding.save(state)
         return {
@@ -332,7 +334,7 @@ async def set_brain(payload: dict[str, Any] | None = None):
     fresh = brain_mod.local_status(force=True)
     resolved = brain_mod.resolve_brain(status=fresh)
     state = onboarding.load()
-    onboarding.record_brain(state, resolved)
+    onboarding.record_brain(state, resolved, chosen=resolved["kind"] == "local")
     state.pop("declined_all", None)
     onboarding.save(state)
     _warm_later(resolved["model"])
@@ -391,7 +393,7 @@ def _answer_stream(text: str):
     chosen = state.get("brain") or {}
     model = chosen.get("model")
     if model:
-        resolved = brain_mod.resolve_brain(preferred=model)
+        resolved = brain_mod.resolve_brain(preferred=model, chosen=bool(chosen.get("chosen")))
     else:
         # Nothing was ever chosen — a clean home, no key, nothing pulled. The
         # ladder answers anyway, and the choice is recorded so the next screen
@@ -601,7 +603,7 @@ def _prepare_worker() -> None:
             _warm_later(resolved["model"])
             _log(f"{resolved['name']} is already pulled")
             state = onboarding.load()
-            onboarding.record_brain(state, resolved)
+            onboarding.record_brain(state, resolved, chosen=True)
             onboarding.save(state)
             with _prepare_lock:
                 _prepare.update({"phase": "done", "done": True, "ok": True})
@@ -631,7 +633,7 @@ def _prepare_worker() -> None:
         resolved = brain_mod.resolve_brain()
         _warm_later(resolved["model"])
         state = onboarding.load()
-        onboarding.record_brain(state, resolved)
+        onboarding.record_brain(state, resolved, chosen=True)
         onboarding.save(state)
         _log(f"{model} is ready")
         with _prepare_lock:

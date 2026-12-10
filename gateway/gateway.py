@@ -49,6 +49,11 @@ from core.task_tracker import task_tracker
 from gateway import lifecycle as _lifecycle
 from gateway.channels import get_channel_status, set_agent_factory, start_all_channels
 
+#: This checkout's own root, and the opaque name the launcher compares to tell
+#: its room from another install's on the same port.
+ROOT = Path(__file__).resolve().parent.parent
+from gateway.ports import install_id  # noqa: E402
+
 # Realtime layer: async job queue + SSE/WebSocket streaming (see gateway/realtime.py)
 try:
     from core.run_events import run_bus as _run_bus
@@ -1465,6 +1470,10 @@ async def healthz():
             "status": "ok",
             "uptime": _lifecycle.uptime_seconds(),
             "pid": os.getpid(),
+            # Which install this room belongs to. The launcher uses it to tell
+            # its own room from another install's on the same port; it is a
+            # name, not a path, so a LAN reader learns nothing about the disk.
+            "install": install_id(ROOT),
         }
     )
 

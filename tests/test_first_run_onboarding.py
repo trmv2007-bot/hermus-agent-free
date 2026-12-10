@@ -156,8 +156,10 @@ def test_recording_a_new_brain_invalidates_the_previous_proof():
 def test_root_opens_the_room_when_a_keyless_tier_can_answer():
     """A clean machine with no key and nothing installed still opens the room.
 
-    This is the zero-setup promise: the keyless rung answers, so a wizard before
-    the first answer would be asking for a decision the product no longer needs.
+    This is the zero-setup promise, and it is a deliberate product decision: the
+    keyless rung answers, so a wizard before the first answer would be asking for
+    a decision the product no longer needs. The README says so, and the room names
+    what answered instead of asking.
     """
     _reset_state()
     original = _brain(NO_LOCAL)
@@ -168,6 +170,33 @@ def test_root_opens_the_room_when_a_keyless_tier_can_answer():
         brain.local_status = original
     assert r.status_code in (302, 307)
     assert r.headers["location"] == "/companion"
+
+
+def test_the_room_is_told_a_model_was_found_not_chosen(monkeypatch):
+    """An install that resolved a model never reports it as a decision nobody made."""
+    _reset_state()
+    # A measurement recorded by another test must not decide the sentence here.
+    monkeypatch.setattr(brain.ladder, "reason_for", lambda ref: "")
+    free_tier.reset_health()
+    state = onboarding.load()
+    onboarding.record_brain(
+        state,
+        {"kind": "pooled", "provider": "pooled", "name": "pooled-model", "model": "pooled/pooled-model", "source": "t"},
+    )
+    onboarding.save(state)
+    assert onboarding.load()["brain"]["chosen"] is False
+    original = brain.local_status
+    brain.local_status = lambda: NO_LOCAL
+    try:
+        payload = _client().get("/api/v1/onboarding/state").json()
+    finally:
+        brain.local_status = original
+    assert payload["resolved"]["source"] == "the model this install found"
+    # Whatever the probe measured is allowed to be the sentence; claiming a
+    # person made the choice is not.
+    assert "chosen by you" not in payload["ladder"][0]["why"]
+    # And the footer's short form is the fact the room shows: words leave.
+    assert "words leave this machine" in payload["privacy_tag"]
 
 
 def test_root_still_opens_first_run_when_nothing_can_answer():
@@ -328,7 +357,7 @@ def test_a_real_streamed_answer_is_what_completes_the_run():
     original_resolve = brain.resolve_brain
     original_gateway = gateway_module._gateway
     brain.local_status = lambda *a, **k: SERVING_OLLAMA
-    brain.resolve_brain = lambda preferred=None, status=None: dict(served)
+    brain.resolve_brain = lambda preferred=None, status=None, **kw: dict(served)
     gateway_module._gateway = gateway_module.ModelGateway(llm_builder=lambda **kw: FakeLLM())
     try:
         c = _client()
