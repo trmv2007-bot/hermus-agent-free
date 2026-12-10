@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -274,6 +275,14 @@ class AcknowledgementStore:
                     return
 
     # -- surfaces --------------------------------------------------------
+    def get(self, request_id: str) -> dict[str, Any] | None:
+        """One request by id, whatever its state."""
+        with self._lock:
+            for item in self._read():
+                if item.get("id") == request_id:
+                    return dict(item)
+        return None
+
     def pending(self) -> list[dict[str, Any]]:
         with self._lock:
             items = self._read()
@@ -304,6 +313,37 @@ class AcknowledgementStore:
             "ttl_seconds": self.ttl_seconds,
             "phrases": "the exact words shown on each pending request",
         }
+
+
+def await_acceptance(
+    store: AcknowledgementStore,
+    request_id: str,
+    timeout: float,
+    *,
+    poll: float = 0.1,
+    should_cancel: Any = None,
+) -> dict[str, Any]:
+    """Wait for one acknowledgement to be accepted, without spending it.
+
+    The caller that returns the ``acknowledgement_required`` result cannot wait
+    inside the tool call: the person's answer arrives through a different HTTP
+    request. The agent loop can, and does, so an accepted phrase resumes the
+    exact call it was blocking instead of ending the turn as a false wait.
+    """
+    deadline = time.monotonic() + max(0.0, float(timeout))
+    while True:
+        item = store.get(request_id)
+        if item is not None:
+            state = str(item.get("state") or "")
+            if state == ACCEPTED:
+                return {"state": "accepted", "acknowledgement": item}
+            if state in (DECLINED, EXPIRED, USED):
+                return {"state": state, "acknowledgement": item}
+        if should_cancel is not None and should_cancel():
+            return {"state": "cancelled"}
+        if time.monotonic() >= deadline:
+            return {"state": "timeout"}
+        time.sleep(max(0.01, min(0.5, poll)))
 
 
 _store: AcknowledgementStore | None = None
