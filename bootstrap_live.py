@@ -112,8 +112,18 @@ def _human_size(size: int) -> str:
     return f"{size} B"
 
 
-def _wheel_name(filename: str) -> str:
-    """`numpy-2.1.3-cp313-cp313-win_amd64.whl` reads as `numpy 2.1.3`."""
+#: PyPI spells one project several ways — `python-telegram-bot` on the index,
+#: `python_telegram_bot` in a wheel filename — and the person should read the
+#: spelling pip already printed for them.
+_WHEEL_SEPARATORS = str.maketrans({"_": "-", ".": "-"})
+
+
+def _name_key(name: str) -> str:
+    return name.translate(_WHEEL_SEPARATORS).casefold()
+
+
+def _wheel_pair(filename: str) -> tuple[str, str]:
+    """`numpy-2.1.3-cp313-cp313-win_amd64.whl` reads as `numpy`, `2.1.3`."""
     base = filename.split("#", 1)[0].rstrip("/").split("/")[-1]
     for suffix in (".whl", ".tar.gz", ".zip"):
         if base.endswith(suffix):
@@ -121,8 +131,13 @@ def _wheel_name(filename: str) -> str:
             break
     parts = base.split("-")
     if len(parts) >= 2 and parts[1][:1].isdigit():
-        return f"{parts[0]} {parts[1]}"
-    return parts[0] or filename
+        return parts[0], parts[1]
+    return parts[0] or filename, ""
+
+
+def _wheel_name(filename: str) -> str:
+    name, version = _wheel_pair(filename)
+    return f"{name} {version}" if version else name
 
 
 class _DownloadProgress:
@@ -137,17 +152,30 @@ class _DownloadProgress:
     def __init__(self) -> None:
         self.wheels = 0
         self.total = 0
+        self.spellings: dict[str, str] = {}
+
+    def collected(self, name: str) -> None:
+        self.spellings[_name_key(name)] = name
 
     def __call__(self, line: str) -> str | None:
         match = _DOWNLOADING.match(line)
         if not match:
+            return None
+        filename = match.group(1)
+        # pip fetches a wheel's PEP 658 metadata first; those bytes are the
+        # resolver reading, not the wait, and counting them would double every
+        # package and report a size nobody waits for.
+        if filename.endswith(".metadata"):
             return None
         size = _size_of(line)
         self.wheels += 1
         self.total += size
         amount = f" ({_human_size(size)})" if size else ""
         wheels = f"{self.wheels} wheel" + ("" if self.wheels == 1 else "s")
-        return f"    ↓ {_wheel_name(match.group(1))}{amount} · {wheels}, {_human_size(self.total)}"
+        name, version = _wheel_pair(filename)
+        name = self.spellings.get(_name_key(name), name)
+        version_text = f" {version}" if version else ""
+        return f"    ↓ {name}{version_text}{amount} · {wheels}, {_human_size(self.total)}"
 
 
 def _optional_keep() -> Any:
@@ -155,7 +183,11 @@ def _optional_keep() -> Any:
     progress = _DownloadProgress()
 
     def keep(line: str) -> str | None:
-        return _package_line(line) or progress(line)
+        collected = _package_line(line)
+        if collected:
+            progress.collected(collected.strip().removeprefix("·").strip())
+            return collected
+        return progress(line)
 
     return keep
 

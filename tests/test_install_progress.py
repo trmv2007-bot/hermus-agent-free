@@ -185,16 +185,23 @@ def test_a_download_names_the_wheel_and_how_much_has_arrived(monkeypatch, capsys
     """Ten silent minutes is where a stranger quits; the wheel is the progress."""
     lines = [
         "Collecting numpy>=2.0\n",
+        "  Downloading numpy-2.1.3-cp313-cp313-win_amd64.whl.metadata (5.2 kB)\n",
         "  Downloading numpy-2.1.3-cp313-cp313-win_amd64.whl (14.9 MB)\n",
-        "     \u2501\u2501\u2501 14.9/14.9 MB 5.2 MB/s eta 0:00:00\n",
+        "     \u2501 14.9/14.9 MB 5.2 MB/s eta 0:00:00\n",
         "  Using cached redis-8.2.0-py3-none-any.whl (732 kB)\n",
         "  Downloading groq-1.7.0-py3-none-any.whl (143 kB)\n",
+        "Collecting python-telegram-bot>=20.0\n",
+        "  Downloading python_telegram_bot-22.8-py3-none-any.whl (769 kB)\n",
     ]
     monkeypatch.setattr(live.subprocess, "Popen", lambda *a, **k: _FakeProc(lines))
     live._live_run(["py", "-m", "pip", "install", "-r", "requirements-optional.txt"])
     out = capsys.readouterr().out
     assert "    \u2193 numpy 2.1.3 (14.9 MB) \u00b7 1 wheel, 14.9 MB" in out
     assert "    \u2193 groq 1.7.0 (143 kB) \u00b7 2 wheels, 15.0 MB" in out
+    assert "    \u2193 python-telegram-bot 22.8 (769 kB) \u00b7 3 wheels, 15.8 MB" in out, (
+        "a wheel filename's spelling gives way to the name pip already collected"
+    )
+    assert ".metadata" not in out, "the resolver's metadata bytes are not the wait"
     assert "Using cached" not in out, "a cached wheel is not a wait"
     assert "eta 0:00:00" not in out, "the bar is noise, the line is the progress"
 
