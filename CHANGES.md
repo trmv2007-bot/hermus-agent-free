@@ -33,6 +33,20 @@ Measured on this PC (SQLite 3.50.4): the WAL workload with one writer, one check
 reader lost a committed row within 45 s; the same workload on the fallback journal mode lost none and
 finished `integrity_check = ok`.
 
+## 2026-12-10 · A second install leaves the first one's autostart alone
+
+Installing HERMUS from a second checkout repointed both logon launchers at the new folder without a
+word: the launcher path is stable (`%LOCALAPPDATA%\hermes\gateway-service`), the task name is stable,
+so a second install rewrote the file the first install's logon task runs. A room that was serving was
+not stopped, but the machine's logon behaviour had changed and nothing had said so.
+
+`autostart.install` now reads the checkout an existing launcher starts and, when it is a different
+one, leaves it exactly as it is and prints the two paths, how to ask for the move, and whether the
+other checkout still exists. `--adopt-autostart` (or `HERMUS_ADOPT_AUTOSTART=1`, and
+`setup.ps1 -AdoptAutostart`) is the request; nothing else moves a logon entry that belongs to another
+install. Two tests hold it: the second install rewrites nothing and registers nothing, and the flag
+makes it adopt the entry.
+
 ## 2026-12-10 · No mission may report a success it has not seen
 
 The 8 Dec audit named the worst failure in the product: a mission that wrote nothing reported

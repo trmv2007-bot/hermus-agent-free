@@ -834,6 +834,7 @@ def run(
     skip_browser: bool = False,
     skip_optional: bool = False,
     json_output: bool = False,
+    adopt_autostart: bool = False,
 ) -> int:
     """Install/repair with the project interpreter, then run live Doctor probes."""
     print("=" * 78, flush=True)
@@ -952,7 +953,7 @@ def run(
             from core import autostart
 
             if os.name == "nt":
-                for result in autostart.install_all(root=ROOT, python=vdir_python or sys.executable):
+                for result in autostart.install_all(root=ROOT, python=vdir_python or sys.executable, adopt=adopt_autostart):
                     for line in result.lines:
                         print("Autostart: " + line)
             else:
@@ -1231,6 +1232,11 @@ def main(argv: list[str] | None = None) -> int:
         "--skip-browser", action="store_true", help="do not download Chromium; verification still reports its state"
     )
     parser.add_argument("--skip-optional", action="store_true", help="do not install optional requirements")
+    parser.add_argument(
+        "--adopt-autostart",
+        action="store_true",
+        help="point an existing logon entry at this checkout; by default a second install leaves it where it is",
+    )
     parser.add_argument("--json", action="store_true", help="emit the deep installation report as JSON")
     args = parser.parse_args(argv)
     if args.command == "model":
@@ -1275,6 +1281,7 @@ def main(argv: list[str] | None = None) -> int:
         skip_browser=bool(args.skip_browser),
         skip_optional=bool(args.skip_optional),
         json_output=bool(args.json),
+        adopt_autostart=bool(args.adopt_autostart) or os.environ.get("HERMUS_ADOPT_AUTOSTART", "") in ("1", "true", "True"),
     )
 
 

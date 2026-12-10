@@ -551,3 +551,55 @@ def test_install_all_owns_the_room_and_the_sentinel(profile, root):
     assert [result.task_name for result in results] == ["Hermes_Gateway", "Hermes_Sentinel"]
     assert all(result.ok for result in results)
     assert sorted(p.name for p in autostart.launcher_dir().glob("*.vbs")) == ["Hermes_Gateway.vbs", "Hermes_Sentinel.vbs"]
+
+
+def _installed(monkeypatch, tmp_path, root, port, **kwargs):
+    """One install with a replaced PowerShell, probe and process list."""
+    runner = kwargs.pop("run", FakePowerShell())
+    return autostart.install(
+        kwargs.pop("entry", autostart.GATEWAY),
+        root=root,
+        python=Path(sys.executable),
+        port=port,
+        run=runner,
+        platform="nt",
+        probe=lambda *a, **k: {"ok": True, "detail": "ready", "pid": 4242},
+        find=lambda *a, **k: [],
+        stop=lambda *a, **k: [],
+        **kwargs,
+    ), runner
+
+
+def test_a_second_install_leaves_another_checkouts_logon_entry_alone(profile, root, tmp_path):
+    """A different checkout is somebody else's autostart: say so, do not move it."""
+    other = tmp_path / "other-checkout"
+    other.mkdir()
+    (other / "hermus.py").write_text("# other entry point\n", encoding="utf-8")
+    autostart.write_launcher(autostart.GATEWAY, other, Path(sys.executable), 8000)
+    path = autostart.launcher_path(autostart.GATEWAY)
+    before = path.read_bytes()
+
+    result, runner = _installed(None, tmp_path, root, 8123)
+
+    assert result.ok is True
+    assert path.read_bytes() == before, "the second install rewrote the launcher of another checkout"
+    assert runner.calls == [], "the second install registered a task it was told not to touch"
+    text = " ".join(result.lines)
+    assert str(other) in text, text
+    assert "--adopt-autostart" in text, "the person is not told how to ask for the repoint"
+
+
+def test_an_install_adopts_the_entry_when_it_is_asked_to(profile, root, tmp_path):
+    """The flag is the request: with it, the entry moves to this checkout."""
+    other = tmp_path / "other-checkout"
+    other.mkdir()
+    (other / "hermus.py").write_text("# other entry point\n", encoding="utf-8")
+    autostart.write_launcher(autostart.GATEWAY, other, Path(sys.executable), 8000)
+
+    result, runner = _installed(None, tmp_path, root, 8123, adopt=True)
+
+    assert result.ok is True
+    text = autostart.launcher_path(autostart.GATEWAY).read_text(encoding="utf-8")
+    assert str(root) in text
+    assert str(other) not in text
+    assert runner.calls, "nothing was registered for the adopting install"
