@@ -346,12 +346,32 @@
     return parts.join(" · ");
   }
 
+  /* One complete clause of the routing reason, never a word cut in half.
+
+     The footer used to slice this at 78 characters, so the sentence that says
+     the words left the machine ended in the middle of "with". A clause ends
+     where a clause ends; the whole reason is in this line's title and in
+     Systems. */
+  function shortReason() {
+    var reason = String((routingNow && routingNow.reason) || "")
+      .replace(/^difficulty \d+:\s*/, "")
+      .replace(/^difficulty \d+\s+/, "")
+      .trim();
+    if (!reason) return "";
+    var stop = reason.search(/[;.!?](\s|$)/);
+    if (stop > 0) reason = reason.slice(0, stop).trim();
+    if (reason.length > 48) {
+      var comma = reason.indexOf(", ");
+      if (comma > 12) reason = reason.slice(0, comma).trim();
+    }
+    return reason.length > 96 ? "" : reason;
+  }
+
   function routingLine() {
     if (!routingNow || !routingNow.model) return "";
-    /* Never a sentence cut in half: the full routing reason is in Systems and
-       in this line's title, and the footer carries the two facts a person
-       needs — what answered, and whether it left the machine. */
-    return footerLine(routingNow.model, privacyTag);
+    /* What answered, then the fact a person needs beside it: an honest note
+       that the turn left the machine, or why this model answered at all. */
+    return footerLine(routingNow.model, privacyTag || shortReason());
   }
 
   /* ------------------------------------------------------- the stored answer */
