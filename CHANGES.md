@@ -32,9 +32,10 @@ did. `file_read` and `file_search` are classified read-only (ALLOW), so a folder
 needs no shell and no permission; private folders keep the safety policy's yellow ASK.
 
 **The loop.** `/api/v1/onboarding/state` probed three local runtimes on the event loop:
-1.3–3.9 s per cold call, with `/readyz` 2.9 s behind it. It now runs in a worker thread
-with a 2 s cache; `/` resolves its redirect the same way; `personal_space.tick` moved off
-the loop. A warm turn now answers `/readyz` in a 3.9 ms median. The remaining single
+1.3–3.9 s per cold call, with `/readyz` 2.9 s behind it. It now builds the payload in a
+worker thread (the probes keep their own caches); `/` resolves its redirect the same way;
+`personal_space.tick` moved off the loop. A warm turn now answers `/readyz` in a 3.9 ms
+median. The remaining single
 spikes (201–229 ms) are synchronous per-event state writes on publisher threads
 (`presence.set_state` costs 5.9 ms and the sentinel writes its log on every event); the
 loop thread samples idle in `select` throughout, so it is filed as its own issue rather

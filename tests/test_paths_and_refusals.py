@@ -178,7 +178,6 @@ def test_onboarding_state_does_not_block_the_event_loop(monkeypatch):
         return {"ok": True}
 
     monkeypatch.setattr(routes_onboarding, "state_payload", slow_payload)
-    monkeypatch.setattr(routes_onboarding, "_state_cache", None)
 
     async def scenario():
         ticks = 0
