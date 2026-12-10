@@ -318,7 +318,6 @@ class TestOneScreen:
         finally:
             room.close()
 
-
     @pytest.mark.parametrize("width", [1440, 420])
     def test_the_privacy_footer_is_readable_in_full(self, browser, gateway, width, shots):
         """A sentence that says the words left the machine is not cut in half.
