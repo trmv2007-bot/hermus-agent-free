@@ -105,6 +105,10 @@ OPTIONAL_PIP_BY_IMPORT: dict[str, str] = {
     "telegram": "python-telegram-bot",
     "discord": "discord.py",
     "sqlite_vec": "sqlite-vec",
+    # The package is piper-tts; the module it installs is `piper`. Without this
+    # the optional pass would probe `piper_tts`, find nothing, and report a voice
+    # that is actually installed as skipped.
+    "piper": "piper-tts",
 }
 OPTIONAL_NO_PIP_HINT = {"omnivoice"}
 
