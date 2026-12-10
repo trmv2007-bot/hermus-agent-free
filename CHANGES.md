@@ -58,6 +58,20 @@ Measured on this PC (SQLite 3.50.4): the WAL workload with one writer, one check
 reader lost a committed row within 45 s; the same workload on the fallback journal mode lost none and
 finished `integrity_check = ok`.
 
+## 2026-12-10 · The model hint agrees with the model that answers
+
+The cold retrial read two adjacent lines as one contradiction: the Doctor row said the install was
+"answering with pooled-model from your pooled gateway", and the FIX line under it said "Start Ollama
+and pull the selected model, or configure a provider in .env / the Control Room" — as if nothing were
+answering. The first screen had the same fault: `Faster: install Ollama (free, no account) or paste a
+free-tier key to get a real answer`, printed under a line that had just said what was answering.
+
+`_model_hint` now follows the answer. A pooled install is told it is already answering through the
+pooled gateway and that Ollama is how to answer on this machine instead; a local, keyless or free-key
+install is told no provider has to be configured; only a stub — nothing answering — keeps the setup
+instruction. The speed hint says what installing Ollama actually buys once something answers: answers
+that never leave the machine, and no rate limit.
+
 ## 2026-12-10 · A second install leaves the first one's autostart alone
 
 Installing HERMUS from a second checkout repointed both logon launchers at the new folder without a

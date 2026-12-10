@@ -368,7 +368,10 @@ def speed_hint(brain: dict[str, Any]) -> str:
         )
     if brain.get("kind") == "freekey":
         return "install Ollama to answer on your machine, or stay on the free plan you already have"
-    return "install Ollama (free, no account) or paste a free-tier key to get a real answer"
+    return (
+        "install Ollama (free, no account) to answer on this machine with nothing leaving it, "
+        "or paste a free-tier key for a larger allowance"
+    )
 
 
 def stub_brain(reason: str) -> dict[str, Any]:

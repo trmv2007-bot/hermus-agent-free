@@ -659,3 +659,23 @@ def test_the_turns_routing_record_carries_the_model_rank_reason():
     assert record["model_reason"] == model_catalog.find("mistral/mistral-small-latest").why
     assert routing.FREE_HOSTED_DEFAULT_MODELS["mistral"] == model_catalog.default_model("mistral")
     assert set(routing.FREE_HOSTED_DEFAULT_MODELS) == set(routing.FREE_HOSTED_PROVIDERS)
+
+
+def test_a_pooled_install_is_not_told_to_configure_a_provider():
+    """The row says it is answering; the hint must not contradict it on the next line."""
+    from core.diagnostics import INSTALLED_UNVERIFIED, _model_hint
+
+    pooled = _model_hint({"kind": "pooled"}, INSTALLED_UNVERIFIED)
+    assert "answering" in pooled
+    assert "configure a provider" not in pooled, pooled
+
+    stub = _model_hint({"kind": "stub"}, INSTALLED_UNVERIFIED)
+    assert "Start Ollama" in stub, "a stub has no answer, so the setup hint is the right one"
+
+
+def test_the_speed_hint_does_not_call_a_working_answer_unreal():
+    from core import brain
+
+    hint = brain.speed_hint({"kind": "pooled"})
+    assert "real answer" not in hint, hint
+    assert "Ollama" in hint
