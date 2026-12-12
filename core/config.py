@@ -103,7 +103,7 @@ class Config(BaseSettings):
     # names a local model (``--model ollama/...``) still gets it, and setting
     # this to 1 puts the local rung back where it was.
     allow_local_models: EnvFlag = Field(default=False, validation_alias="HERMUS_ALLOW_LOCAL_MODELS")
-    ollama_base_url: str = "http://localhost:11434"
+    ollama_base_url: str = Field(default="http://localhost:11434", validation_alias="HERMUS_OLLAMA_BASE_URL")
     # Default model Ollama is asked for when the accelerator router picks it
     # (GPU reasoning / CPU-only boxes).
     ollama_default_model: str = Field(default="llama3.1:8b", validation_alias="HERMUS_OLLAMA_MODEL")
