@@ -762,6 +762,21 @@ def _verify_voice() -> dict[str, Any]:
         return _subsystem("Voice", OPTIONAL_UNAVAILABLE, f"optional voice capability unavailable: {type(exc).__name__}: {exc}")
 
 
+def _model_hint(brain: dict[str, Any], status: str) -> str:
+    """What to do about the model, in words the answer the install already gives can support.
+
+    A row that says "answering through your pooled gateway" and then tells the
+    person to configure a provider is a contradiction in two adjacent lines, and
+    the retrial read it as one.
+    """
+    kind = str(brain.get("kind") or "")
+    if status == INSTALLED_UNVERIFIED and kind == "pooled":
+        return "It is already answering through your pooled gateway; install Ollama to answer on this machine instead"
+    if status == INSTALLED_UNVERIFIED and kind in ("local", "keyless", "freekey"):
+        return "It is already answering; no provider has to be configured"
+    return "Start Ollama and pull the selected model, or configure a provider in .env / the Control Room"
+
+
 def _verify_model_provider() -> dict[str, Any]:
     try:
         from core.brain import pickup_line, resolve_brain
@@ -793,7 +808,7 @@ def _verify_model_provider() -> dict[str, Any]:
             "LLM/model providers",
             status,
             f"{detail} — {pickup_line(brain)} (source: {brain['source']})",
-            hint="Start Ollama and pull the selected model, or configure a provider in .env / the Control Room",
+            hint=_model_hint(brain, status),
             evidence={
                 "selected_model": str(config.model),
                 "resolved_brain": brain,
