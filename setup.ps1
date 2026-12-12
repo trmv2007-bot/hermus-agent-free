@@ -46,6 +46,4 @@ if(Test-Path $packageJson){if(-not(Has 'node')){Fail 'Node.js is required becaus
 if($VerifyOnly){Info 'Running canonical Doctor in verification-only mode';& $venvPy bootstrap_live.py --verify-only}else{Info 'Running canonical HERMUS bootstrap/Doctor with live download progress';$args=@();if($Repair){$args+='--repair'};if($SkipOptional){$args+='--skip-optional'};if($AdoptAutostart){$args+='--adopt-autostart'};& $venvPy bootstrap_live.py @args}
 if($LASTEXITCODE -ne 0){Fail 'HERMUS Doctor reported an incomplete installation. Fix the reported item and re-run setup.ps1.'}
 Good 'HERMUS fresh-machine setup completed.'
-Good "Runtime: $venvPy"
-Info 'What will answer you (one line, sourced from what is actually installed)'
-& $venvPy (Join-Path $Root 'bootstrap.py') model
+Info 'Hermus is ready. Open it with: .\hermus'

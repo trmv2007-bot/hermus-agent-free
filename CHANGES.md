@@ -32,6 +32,46 @@ framework, the CLI and shell, `TextHandler.json()`) are not on this product's pa
 `tests/test_dependency_audit.py` proves an unlisted advisory fails the job, and that the security
 workflow still runs the audit with no `continue-on-error` and no `|| true`.
 
+---
+
+## 2026-12-12 · First run is the room: no questionnaire, one line, one door
+
+The first run asked a person to choose a model, an autonomy profile and a name
+before their first answer, then printed a check-by-check install inventory and
+a model, source, privacy and speed line. The teacher scored the resulting
+simplicity at 4.0 three audits running and asked for fewer decisions, not more
+architecture. This removes the questions instead of moving them.
+
+- `/` always opens `/companion`. The three-choice welcome flow and its
+  `welcome.html`, `welcome.css` and `welcome.js` are gone; `/welcome` redirects
+  for an old bookmark. The room already says when nothing can answer, and
+  Systems is the one door to the model, permissions, diagnostics and repair.
+- `onboarding.ensure_defaults()` runs once at gateway startup: the name is
+  `Hermus`, and the policy is `ask` (the same decisions the approval card
+  enforces). A fresh install is protected before its first action without
+  asking a question, and a person's later profile change is not overwritten.
+- The installer prints `HERMUS SETUP: READY` and one line, not the 21-subsystem
+  inventory. `--verbose` and `hermus doctor` keep the detail; an incomplete
+  install still prints every failed check and its fix. The tail of `setup.ps1`
+  and `setup.sh` no longer calls `bootstrap.py model`, so the last thing a
+  person reads is one readiness line.
+- The installer records a model it found, or the keyless rung it measured, and
+  asks only the one question it cannot answer: whether to download and install
+  the free local model when nothing else can answer. The second key prompt is
+  gone; a credential is named in the one place Systems shows it.
+- The room's footer says one thing after a turn — `answered on this machine` or
+  `words leave this machine`. The model ref and the routing rationale remain
+  in the hover title and in Systems, not in the status line.
+
+Measured on this PC with a fresh clone and a fresh `HERMUS_HOME`: the no-model
+walk went from a four-screen wizard (three model choices, three providers, a key
+field, three profiles, a name, a first-message screen) to the room; the install
+ended on one line instead of 26; the working-room footer went from
+`ollama/room-test:1b · the local model's ceiling covers this` to `answered on
+this machine`. The full before/after table is in the thread's audit report.
+
+---
+
 ## 2026-12-10 · A second process can no longer corrupt the memory database
 
 Unit-2 of the hosted suite failed with `Tree 3 page 3: unable to get the page. error code=522` in its

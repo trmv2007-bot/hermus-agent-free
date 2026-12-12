@@ -365,6 +365,30 @@ def apply_profile(profile: str, *, source: str = "an unnamed caller") -> dict[st
     return {"profile": key, "tools": len(decisions), "policy": policy}
 
 
+def ensure_defaults(*, source: str = "gateway startup") -> dict[str, Any]:
+    """Give a fresh install the answers that have one obvious answer.
+
+    The first screen no longer asks for a name or an autonomy profile. Hermus is
+    the name, and "ask first" is the policy: both are written down and applied
+    once at startup, so the tool path is enforcing the safe default before the
+    first action. A person who later chooses a different profile changes the
+    same file the approval prompt reads, so this never overwrites a live choice.
+    """
+    state = load()
+    changed = False
+    if not str(state.get("name") or "").strip():
+        state["name"] = DEFAULT_NAME
+        changed = True
+    if not state.get("permissions_policy"):
+        applied = apply_profile(state.get("permissions") or DEFAULT_PROFILE, source=source)
+        state["permissions"] = applied["profile"]
+        state["permissions_policy"] = applied["policy"]
+        changed = True
+    if changed:
+        save(state)
+    return state
+
+
 def current_profile() -> str:
     """The profile in force, resolved from the policy that is enforced.
 

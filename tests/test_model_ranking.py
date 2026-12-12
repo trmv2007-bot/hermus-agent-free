@@ -495,13 +495,13 @@ def test_a_real_first_run_is_not_hijacked_by_a_pulled_model(monkeypatch, tmp_pat
     assert routes_onboarding.redirect_target() == "/companion"
 
 
-def test_an_install_with_nothing_to_answer_with_still_opens_the_first_screen(monkeypatch, tmp_path):
+def test_an_install_with_nothing_to_answer_with_still_opens_the_room(monkeypatch, tmp_path):
     from gateway import routes_onboarding
 
     state_file = tmp_path / "onboarding.json"
     monkeypatch.setattr(onboarding, "state_path", lambda: state_file)
     monkeypatch.setattr(brain, "local_status", lambda force=False: NO_LOCAL)
-    assert routes_onboarding.redirect_target() == "/welcome"
+    assert routes_onboarding.redirect_target() == "/companion"
 
 
 def test_a_model_the_key_is_rate_limiting_is_not_migrated_away(monkeypatch):

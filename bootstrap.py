@@ -771,8 +771,25 @@ def _report_order() -> list[tuple[str, str]]:
     ]
 
 
-def print_installation_report(report: dict[str, Any], *, optional_install: dict[str, Any] | None = None) -> None:
-    """Print the complete human-facing report and the only final readiness line."""
+def print_installation_report(
+    report: dict[str, Any],
+    *,
+    optional_install: dict[str, Any] | None = None,
+    verbose: bool = False,
+) -> None:
+    """Print the readiness line, and only the failures by default.
+
+    The inventory is for the curious: it is one command away (``hermus doctor``)
+    and it is not a first-run concept. A green install says so in one line. An
+    incomplete one still names every failed check and its fix, because that is
+    the only part a person has to act on.
+    """
+    overall = report.get("overall") or {}
+    ready = bool(overall.get("required"))
+    if not verbose and ready:
+        print("HERMUS SETUP: READY")
+        print("Run `hermus` to open it, or `hermus doctor` for the check-by-check detail.")
+        return
     print("=" * 78)
     print("HERMUS INSTALLATION / VERIFICATION SUMMARY")
     print("=" * 78)
@@ -789,40 +806,40 @@ def print_installation_report(report: dict[str, Any], *, optional_install: dict[
         if not item:
             continue
         printed.add(key)
-        print(f"{item['status']} {label}: {item.get('detail', '')}")
+        if verbose or not item.get("ok"):
+            print(f"{item['status']} {label}: {item.get('detail', '')}")
         if item.get("hint") and not item.get("ok"):
             print(f"    FIX: {item['hint']}")
     for key, item in subsystems.items():
         if key in printed:
             continue
-        print(f"{item.get('status', WARNING_STATUS)} {item.get('name', key)}: {item.get('detail', '')}")
+        if verbose or not item.get("ok"):
+            print(f"{item.get('status', WARNING_STATUS)} {item.get('name', key)}: {item.get('detail', '')}")
         if item.get("hint") and not item.get("ok"):
             print(f"    FIX: {item['hint']}")
     if optional_install:
         failed = optional_install.get("failed") or []
         skipped = optional_install.get("skipped") or []
         already = optional_install.get("already") or []
-        if failed:
+        if failed and verbose:
             print(f"{OPTIONAL_STATUS} Optional packages: {len(failed)} optional, skipped — not needed to run")
             for failure in failed:
                 name = _requirement_name(failure.get("requirement", ""))
                 reason = failure.get("reason") or failure.get("detail") or "pip failed"
                 print(f"    optional, skipped: {name} — {str(reason).splitlines()[0][:200]}")
-        elif skipped:
+        elif failed:
+            print(f"{OPTIONAL_STATUS} Optional packages: {len(failed)} skipped — not needed to run")
+        elif skipped and verbose:
             print(f"{OPTIONAL_STATUS} Optional packages: {', '.join(str(item) for item in skipped)}")
-        else:
+        elif verbose:
             total = len(optional_install.get("installed") or []) + len(already)
             print(f"{REQUIRED_STATUS} Optional packages: {total} installed or already satisfied")
     print("-" * 78)
-    overall = report.get("overall") or {}
     print(
         f"Doctor checks: {overall.get('passed', 0)}/{overall.get('total', 0)} passed; "
         f"required={'OK' if overall.get('required') else 'FAIL'}"
     )
-    if overall.get("required"):
-        print("HERMUS SETUP: READY")
-    else:
-        print("HERMUS SETUP: INCOMPLETE — FIX REQUIRED")
+    print("HERMUS SETUP: READY" if ready else "HERMUS SETUP: INCOMPLETE — FIX REQUIRED")
 
 
 # ``def run()`` is the no-option public bootstrap form; keyword options below
@@ -835,6 +852,7 @@ def run(
     skip_optional: bool = False,
     json_output: bool = False,
     adopt_autostart: bool = False,
+    verbose: bool = False,
 ) -> int:
     """Install/repair with the project interpreter, then run live Doctor probes."""
     print("=" * 78, flush=True)
@@ -854,6 +872,8 @@ def run(
         args = [str(vdir_python), str(Path(__file__).resolve()), "bootstrap", "--verify-only"]
         if json_output:
             args.append("--json")
+        if verbose:
+            args.append("--verbose")
         child = subprocess.run(args, cwd=ROOT, env=child_env, check=False)
         return int(child.returncode)
     if not verify_only:
@@ -879,6 +899,8 @@ def run(
                 args.append("--skip-optional")
             if json_output:
                 args.append("--json")
+            if verbose:
+                args.append("--verbose")
             child = subprocess.run(args, cwd=ROOT, env=child_env, check=False)
             return int(child.returncode)
         env_result = ensure_env_file()
@@ -932,7 +954,7 @@ def run(
         # Keep the readiness contract visible even for automation consuming JSON.
         print("HERMUS SETUP: READY" if report.get("overall", {}).get("required") else "HERMUS SETUP: INCOMPLETE — FIX REQUIRED")
     else:
-        print_installation_report(report, optional_install=optional_result)
+        print_installation_report(report, optional_install=optional_result, verbose=verbose)
     # The install report proved the environment. This answers the only question
     # a new person actually asks: what will answer me? Non-fatal by design.
     if not verify_only and not json_output:
@@ -1054,45 +1076,15 @@ def _pull_model(model: str) -> dict[str, Any]:
     return {"ok": True, "detail": f"{model} is ready"}
 
 
-def _store_free_key(provider: str, env_key: str, key: str) -> bool:
-    env_path = ROOT / ".env"
-    try:
-        lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
-    except OSError:
-        lines = []
-    out, replaced = [], False
-    for line in lines:
-        if line.strip().startswith(f"{env_key}="):
-            out.append(f"{env_key}={key}")
-            replaced = True
-        else:
-            out.append(line)
-    if not replaced:
-        out.append(f"{env_key}={key}")
-    try:
-        env_path.write_text("\n".join(out).rstrip() + "\n", encoding="utf-8")
-    except OSError as exc:
-        print(f"  could not write .env: {exc}")
-        return False
-    os.environ[env_key] = key
-    return True
-
-
-def _print_skipped(brain: dict[str, Any]) -> None:
-    """One line per rung the ladder passed over, in the install's own words."""
-    for step in brain.get("ladder") or []:
-        if step.get("state") != "skipped":
-            continue
-        ref = step.get("ref") or step.get("rung") or ""
-        print(f"  skipped: {ref}: {step.get('why') or 'not reachable'}")
-
-
 def first_run(*, interactive: bool | None = None) -> dict[str, Any]:
-    """Give the fresh install a brain that exists — one question, then honesty.
+    """Resolve what will answer, and ask nothing the product can decide.
 
-    Runs after the installation report. Never fails the install: whatever the
-    person chooses, the last thing printed says which model will answer and
-    where it came from, and the stub is named as the stub.
+    Runs after the installation report. A model that already exists is recorded
+    without a question, and the keyless rung answers when nothing local does.
+    Only a machine with no answer at all is asked whether to install the free
+    local model, because that is a 0.6 GB download and an install rather than a
+    preference. There is no second key prompt: a credential is added in the one
+    place the product names it, and the room opens either way.
     """
     from core import brain as brain_mod
     from core import onboarding
@@ -1101,41 +1093,24 @@ def first_run(*, interactive: bool | None = None) -> dict[str, Any]:
         interactive = sys.stdin.isatty() and os.getenv("HERMUS_FIRST_RUN", "1") not in ("0", "false", "False")
 
     state = onboarding.load()
-    if onboarding.is_complete(state):
-        print(f"Model: {brain_mod.pickup_line(brain_mod.resolve_brain())} — already set up.")
-        return {"ok": True, "skipped": "onboarding already complete"}
-
-    print("-" * 78)
-    print("FIRST RUN — what will answer you")
-    print("-" * 78)
+    recorded = (state.get("brain") or {}).get("model")
+    if recorded:
+        resolved = brain_mod.resolve_brain(preferred=recorded)
+        if resolved["kind"] != "stub":
+            return {"ok": True, "model": resolved["model"], "source": resolved["source"], "skipped": "a model is already recorded"}
 
     status = brain_mod.local_status()
-    if status["ollama"]["serving"] and status["ollama"]["models"]:
-        resolved = brain_mod.resolve_brain()
-        onboarding.save(onboarding.record_brain(state, resolved))
-        print(f"Model: {brain_mod.pickup_line(resolved)}")
-        print("Source:", resolved["source"])
-        return {"ok": True, "model": resolved["model"], "source": resolved["source"]}
-
-    if status["lmstudio"]["serving"] or status["nollama"]["serving"]:
+    if (status["ollama"]["serving"] and status["ollama"]["models"]) or status["lmstudio"]["serving"] or status["nollama"]["serving"]:
         resolved = brain_mod.resolve_brain(status=status)
         onboarding.save(onboarding.record_brain(state, resolved))
-        print(f"Model: {brain_mod.pickup_line(resolved)}")
-        print("Source:", resolved["source"])
         return {"ok": True, "model": resolved["model"], "source": resolved["source"]}
 
-    # Nothing on this machine answered, but the ladder may still have a rung that
-    # needs nothing from the person. Say what will answer first; installing
-    # Ollama becomes a speed-up instead of a prerequisite.
+    # Nothing on this machine answered, but the ladder may still have a rung
+    # that needs nothing from the person. Record it and say nothing: the room is
+    # the first screen, and the install report already said it is ready.
     keyless = brain_mod.resolve_brain(status=status)
     if keyless["kind"] == "keyless":
         onboarding.save(onboarding.record_brain(state, keyless))
-        print(f"Model: {brain_mod.pickup_line(keyless)}")
-        print("Source:", keyless["source"])
-        if keyless.get("privacy"):
-            print("Note:", keyless["privacy"])
-        print("Faster:", brain_mod.speed_hint(keyless))
-        _print_skipped(keyless)
         return {
             "ok": True,
             "model": keyless["model"],
@@ -1155,22 +1130,15 @@ def first_run(*, interactive: bool | None = None) -> dict[str, Any]:
             "LM Studio is installed but not serving, and Ollama is not here. "
             f"Install Ollama (free) and download {brain_mod.SMALLEST_LOCAL_MODEL}, or start LM Studio's local server instead"
         )
-    print(offer + "?")
-    print("  It stays on your computer and costs nothing. Skip it and the first answer will be a stub.")
 
     if not interactive:
-        # Nobody is at the keyboard, so nothing was declined: say what would
-        # answer right now and leave the choice to the first screen, instead of
-        # recording a stub the person never chose.
+        # Nobody is at the keyboard, so nothing was declined and nothing is
+        # installed behind their back. Name the one command that fixes it.
         resolved = brain_mod.resolve_brain(status=status)
-        print(f"Model: {brain_mod.pickup_line(resolved)}")
-        print("Source:", resolved["source"])
-        _print_skipped(resolved)
-        print(f"  Fix later with one command: {brain_mod.fix_command(resolved, status=status)}")
-        print("  Or answer the same question on the first screen when HERMUS opens.")
+        print(f"No model yet. The one command that fixes it: {brain_mod.fix_command(resolved, status=status)}")
         return {"ok": True, "model": resolved["model"], "source": resolved["source"], "unchosen": True}
 
-    if _ask("Install it now?", default=True, interactive=interactive):
+    if _ask(offer + "?", default=True, interactive=interactive):
         if not installed:
             result = _install_ollama()
             print("  " + result["detail"])
@@ -1178,43 +1146,16 @@ def first_run(*, interactive: bool | None = None) -> dict[str, Any]:
                 installed = False
         if not _ollama_up() and not _start_ollama():
             print("  Ollama did not start. Run 'ollama serve' yourself and re-run setup.")
-        if _ollama_up():
-            if _pull_model(brain_mod.SMALLEST_LOCAL_MODEL)["ok"]:
-                resolved = brain_mod.resolve_brain()
-                onboarding.save(onboarding.record_brain(state, resolved, chosen=True))
-                print(f"Model: {brain_mod.pickup_line(resolved)}")
-                print("Source:", resolved["source"])
-                return {"ok": True, "model": resolved["model"], "source": resolved["source"]}
+        if _ollama_up() and _pull_model(brain_mod.SMALLEST_LOCAL_MODEL)["ok"]:
+            resolved = brain_mod.resolve_brain()
+            onboarding.save(onboarding.record_brain(state, resolved, chosen=True))
+            return {"ok": True, "model": resolved["model"], "source": resolved["source"]}
 
-    print("")
-    print("Use a free-tier key instead? Groq, Mistral, OpenRouter and Gemini all have no-card free plans.")
-    if _ask("Paste a key now?", default=True, interactive=interactive):
-        for provider, env_key, model, url in brain_mod.FREE_TIER:
-            print(f"  {provider}: {url}")
-        try:
-            key = input("  paste the key (or press Enter to skip): ").strip()
-        except (EOFError, KeyboardInterrupt):
-            key = ""
-        if key:
-            provider = "groq"
-            env_key = next(k for p, k, _, _ in brain_mod.FREE_TIER if p == provider)
-            # The model comes from the same row, not from whatever the loop last
-            # visited: the previous version recorded a Gemini model under Groq.
-            model = next(m for p, _, m, _ in brain_mod.FREE_TIER if p == provider)
-            if _store_free_key(provider, env_key, key):
-                resolved = brain_mod.free_brain(provider, model, env_key)
-                onboarding.save(onboarding.record_brain(state, resolved, chosen=True))
-                print(f"Model: {brain_mod.pickup_line(resolved)}")
-                print("Source:", resolved["source"])
-                return {"ok": True, "model": resolved["model"], "source": resolved["source"]}
-
-    resolved = brain_mod.stub_brain("declined every free option during install")
+    resolved = brain_mod.stub_brain("no model was installed during setup")
     onboarding.record_brain(state, resolved, chosen=True)
     state["declined_all"] = True
     onboarding.save(state)
-    print("Model: answering with the offline stub — no model installed.")
-    print(f"  Fix later with one command: {brain_mod.fix_command(resolved)}")
-    print("  Or finish the first-run screen in the app: it will offer the same choices again.")
+    print(f"No model yet. The one command that fixes it: {brain_mod.fix_command(resolved)}")
     return {"ok": True, "model": resolved["model"], "source": resolved["source"], "stub": True}
 
 
@@ -1238,6 +1179,7 @@ def main(argv: list[str] | None = None) -> int:
         help="point an existing logon entry at this checkout; by default a second install leaves it where it is",
     )
     parser.add_argument("--json", action="store_true", help="emit the deep installation report as JSON")
+    parser.add_argument("--verbose", action="store_true", help="print the check-by-check install report instead of the readiness line")
     args = parser.parse_args(argv)
     if args.command == "model":
         from core import brain as brain_mod
@@ -1282,6 +1224,7 @@ def main(argv: list[str] | None = None) -> int:
         skip_optional=bool(args.skip_optional),
         json_output=bool(args.json),
         adopt_autostart=bool(args.adopt_autostart) or os.environ.get("HERMUS_ADOPT_AUTOSTART", "") in ("1", "true", "True"),
+        verbose=bool(args.verbose),
     )
 
 

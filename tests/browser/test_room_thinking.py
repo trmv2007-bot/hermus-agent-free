@@ -389,10 +389,12 @@ class TestThePlan:
 
             finished = room.surface()
             assert finished["receiptsInReplies"] == 0, "the evidence sentence is still inside the answer"
-            assert "ollama/" in finished["under"] and "·" in finished["under"], (
-                f"the routing reason is not beside the model badge: {finished['under']!r}"
+            assert finished["under"] == "answered on this machine", (
+                f"the footer must say one thing, not a model badge and a reason: {finished['under']!r}"
             )
-            assert finished["under"].split(" · ")[0].strip() == f"ollama/{_room_model.MODEL_NAME}"
+            assert _room_model.MODEL_NAME in finished["underTitle"], (
+                "the exact model is still one hover away, in the title"
+            )
             _assert_no_status_board(finished["text"], f"a verified turn at {width}px")
             room.page.screenshot(path=str(shots / f"plan-verified-{width}.png"))
 

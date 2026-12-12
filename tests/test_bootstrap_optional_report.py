@@ -75,7 +75,7 @@ def test_the_report_says_optional_skipped_and_never_prints_an_error_line(capsys)
         "failed": [{"requirement": "scrapling[ai]>=0.3.10,<0.5", "reason": "No matching distribution found for scrapling"}],
         "skipped": [],
     }
-    bootstrap.print_installation_report(_report(optional), optional_install=optional)
+    bootstrap.print_installation_report(_report(optional), optional_install=optional, verbose=True)
     out = capsys.readouterr().out
 
     assert "optional, skipped: scrapling" in out
@@ -87,11 +87,26 @@ def test_the_report_says_optional_skipped_and_never_prints_an_error_line(capsys)
 
 def test_an_all_good_optional_pass_is_one_quiet_line(capsys):
     optional = {"ok": True, "installed": ["a>=1", "b>=2"], "already": ["c>=3"], "failed": [], "skipped": []}
-    bootstrap.print_installation_report(_report(optional), optional_install=optional)
+    bootstrap.print_installation_report(_report(optional), optional_install=optional, verbose=True)
     out = capsys.readouterr().out
 
     assert "3 installed or already satisfied" in out
     assert len([line for line in out.splitlines() if "Optional packages" in line]) == 1
+
+
+def test_a_green_install_says_one_line_and_hides_the_inventory(capsys):
+    """The check-by-check report is for the curious, not the first screen."""
+    report = _report({"ok": True, "installed": [], "already": [], "failed": [], "skipped": []})
+    report["subsystems"] = {
+        "scrapling": {"status": "OK", "name": "Scrapling", "detail": "ready", "ok": True},
+        "gateway": {"status": "OK", "name": "Gateway", "detail": "ready", "ok": True},
+    }
+    bootstrap.print_installation_report(report)
+    out = capsys.readouterr().out
+    assert "HERMUS SETUP: READY" in out
+    assert "Scrapling" not in out and "Gateway" not in out
+    assert "hermus doctor" in out
+    assert len(out.strip().splitlines()) == 2
 
 
 def test_the_optional_set_is_one_pip_call_not_fifteen(monkeypatch):

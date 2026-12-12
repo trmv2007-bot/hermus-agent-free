@@ -74,25 +74,24 @@ loud rather than used quietly:
 - **`HERMUS_MODEL`**, if you set it yourself. A model you named is never
   second-guessed; it is probed, and if it cannot answer the room says so.
 
-The installer still offers to install a local model, because local is faster and
-private: one question, about 0.6 GB, no account. Say yes and the first answer
-comes from your own computer. Say no and the keyless tier answers while the
-install tells you, in one line, what makes it faster. Nothing is downloaded
-without that answer.
+The installer still offers to install a local model when nothing else can
+answer, because local is faster and private: one question, about 0.6 GB, no
+account. Say yes and the first answer comes from your own computer. Say no and
+the keyless tier answers; nothing else is asked. Nothing is downloaded without
+that answer, and the installer no longer asks for a key — a credential is added
+in the one place Systems names it.
 
 The room listens on `127.0.0.1` only, because a command nobody asked for a network
 listener from should not open one. `hermus gateway start` is the deliberate version
 that binds every interface, for webhooks and a fleet on your LAN.
 
-When the install already has a model that answers, the room opens directly; once it
-has answered, the line under the input names it — and, when that model is hosted,
-says in the same line that your words leave this machine. When nothing can answer yet, the first
-screen is three choices, each already selected — what should answer you, what it
-may do, what it is called — then it types a real question and streams the answer
-back as proof; Enter alone finishes each step. Either way, if something cannot
-answer, it says so once and gives you the command that fixes it. Nothing says you
-chose something you did not: a model the install resolved for itself is named as
-the model this install found.
+The room is the first screen. There is no setup questionnaire: the model is
+resolved by measurement — a local runtime when one is serving, the keyless free
+tier otherwise — the name is `Hermus`, and the policy is the safe one, ask before
+touching a file or running a command. When nothing can answer, the room says so
+once and Systems names the command that fixes it. Nothing says you chose
+something you did not: a model the install resolved for itself is named as the
+model this install found.
 
 ## Use it
 

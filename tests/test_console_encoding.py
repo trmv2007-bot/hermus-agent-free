@@ -52,7 +52,7 @@ def test_the_report_prints_on_a_cp1252_stream(monkeypatch):
     monkeypatch.setattr(sys, "stderr", _cp1252(io.BytesIO()))
 
     console_encoding.configure_console()
-    bootstrap.print_installation_report(_report())
+    bootstrap.print_installation_report(_report(), verbose=True)
     stream.flush()
 
     printed = buffer.getvalue().decode("utf-8", "replace")
@@ -76,7 +76,7 @@ def test_a_stream_that_refuses_utf8_still_finishes_the_report(monkeypatch):
     monkeypatch.setattr(sys, "stderr", _cp1252(io.BytesIO()))
 
     console_encoding.configure_console()
-    bootstrap.print_installation_report(_report())
+    bootstrap.print_installation_report(_report(), verbose=True)
     stream.flush()
 
     printed = buffer.getvalue().decode("cp1252")
