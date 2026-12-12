@@ -1,6 +1,6 @@
 # HERMUS Agent Free — fresh-machine Windows installer
 [CmdletBinding()]
-param([switch]$Repair,[switch]$VerifyOnly,[switch]$SkipSystem,[switch]$SkipOptional)
+param([switch]$Repair,[switch]$VerifyOnly,[switch]$SkipSystem,[switch]$SkipOptional,[switch]$AdoptAutostart)
 $ErrorActionPreference='Stop'
 $Root=Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $Root
@@ -43,7 +43,7 @@ if(-not $VerifyOnly){
 }
 $packageJson=Join-Path $Root 'package.json'
 if(Test-Path $packageJson){if(-not(Has 'node')){Fail 'Node.js is required because package.json is present.'};if(-not(Has 'npm')){Fail 'npm is required because package.json is present.'};Info 'Installing JavaScript dependencies (live npm output below)';if(Test-Path(Join-Path $Root 'package-lock.json')){& npm ci}else{& npm install};if($LASTEXITCODE -ne 0){Fail 'JavaScript dependency installation failed.'}}else{if(Has 'node'){Good 'Node.js detected; no JS package manifest requires it.'}else{Info 'Node.js/npm not required: no JS package manifest is present.'};if(Has 'bun'){Good "Optional Bun detected: $(& bun --version)"}else{Info 'Bun not required: no Bun manifest is present.'}}
-if($VerifyOnly){Info 'Running canonical Doctor in verification-only mode';& $venvPy bootstrap_live.py --verify-only}else{Info 'Running canonical HERMUS bootstrap/Doctor with live download progress';$args=@();if($Repair){$args+='--repair'};if($SkipOptional){$args+='--skip-optional'};& $venvPy bootstrap_live.py @args}
+if($VerifyOnly){Info 'Running canonical Doctor in verification-only mode';& $venvPy bootstrap_live.py --verify-only}else{Info 'Running canonical HERMUS bootstrap/Doctor with live download progress';$args=@();if($Repair){$args+='--repair'};if($SkipOptional){$args+='--skip-optional'};if($AdoptAutostart){$args+='--adopt-autostart'};& $venvPy bootstrap_live.py @args}
 if($LASTEXITCODE -ne 0){Fail 'HERMUS Doctor reported an incomplete installation. Fix the reported item and re-run setup.ps1.'}
 Good 'HERMUS fresh-machine setup completed.'
 Good "Runtime: $venvPy"

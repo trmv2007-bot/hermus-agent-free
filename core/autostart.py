@@ -134,6 +134,36 @@ def launcher_path(entry: Entry) -> Path:
     return launcher_dir() / entry.launcher_name
 
 
+#: The line a launcher records its checkout on.
+_CHECKOUT_PREFIX = "shell.CurrentDirectory = "
+
+
+def launcher_checkout(text: str) -> Path | None:
+    """The checkout an existing launcher starts, or None when it cannot be read."""
+    for line in text.splitlines():
+        if line.startswith(_CHECKOUT_PREFIX):
+            value = line[len(_CHECKOUT_PREFIX) :].strip()
+            return Path(value.strip('"').replace('""', '"'))
+    return None
+
+
+def launcher_text(previous: bytes) -> str:
+    """A launcher is written as ASCII, or UTF-16 when the profile path needs it."""
+    for encoding in ("utf-8", "utf-16"):
+        try:
+            return previous.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return previous.decode("utf-8", "replace")
+
+
+def _same_path(left: Path, right: Path) -> bool:
+    try:
+        return left.resolve() == right.resolve()
+    except OSError:
+        return left == right
+
+
 def entry_arguments(entry: Entry, port: int = DEFAULT_PORT) -> list[str]:
     return [part.format(port=port) for part in entry.command]
 
@@ -542,6 +572,7 @@ def install(
     stop: Any = None,
     sleep: Any = time.sleep,
     platform: str | None = None,
+    adopt: bool = False,
 ) -> InstallResult:
     """Create the launcher and the logon task, prove the process comes up, or undo it.
 
@@ -568,6 +599,24 @@ def install(
     # before is not this install's to end, even when its own probe fails.
     preexisting = set(find(needle))
     previous = path.read_bytes() if path.is_file() else None
+    # One logon entry exists per task name, so a second install from another
+    # checkout would silently move somebody's autostart onto itself. It says so
+    # and leaves it where it is; pointing it here is a request, not a side
+    # effect, and `--adopt-autostart` is how a person makes that request.
+    existing_checkout = launcher_checkout(launcher_text(previous)) if previous is not None else None
+    if previous is not None and not adopt and existing_checkout is not None and not _same_path(existing_checkout, root):
+        gone = "" if existing_checkout.exists() else " (that path no longer exists)"
+        return InstallResult(
+            ok=True,
+            task_name=entry.task_name,
+            launcher=path,
+            lines=[
+                f"task \\{entry.task_name}: left as it was - it starts {existing_checkout}{gone}, not this checkout",
+                f"  this install is at {root}; repointing the logon entry would move autostart off {existing_checkout}",
+                "  when that is what you want, re-run with --adopt-autostart",
+                f"launcher: {path}",
+            ],
+        )
     write_launcher(entry, root, python, port)
     backup = launcher_dir() / "backups" / f"{entry.task_name}-{time.strftime('%Y%m%dT%H%M%S')}.xml"
     backup.parent.mkdir(parents=True, exist_ok=True)
@@ -703,6 +752,7 @@ def install_all(
     stop: Any = None,
     sleep: Any = time.sleep,
     platform: str | None = None,
+    adopt: bool = False,
 ) -> list[InstallResult]:
     """Both entries a fresh install owns: the room, then the sentinel."""
     port = port or default_port()
@@ -719,6 +769,7 @@ def install_all(
             stop=stop,
             sleep=sleep,
             platform=platform,
+            adopt=adopt,
         )
         for entry in ENTRIES
     ]
