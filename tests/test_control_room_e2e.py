@@ -37,19 +37,29 @@ def test_root_is_the_room_and_the_questionnaire_is_a_redirect():
     """
     from core import onboarding
 
-    c = _client()
-    state = onboarding.load()
-    onboarding.save(onboarding.record_brain(state, {"kind": "stub", "model": "mock/mock", "source": "test"}))
-    r = c.get("/", follow_redirects=False)
-    assert r.status_code in (307, 302)
-    assert r.headers.get("location") == "/companion"
-    # HEAD is allowed on root (health checks / proxies).
-    assert c.head("/", follow_redirects=False).status_code in (307, 302)
-    welcome = c.get("/welcome", follow_redirects=False)
-    assert welcome.status_code in (307, 302)
-    assert welcome.headers.get("location") == "/companion"
-    assert c.get("/control").status_code == 200
-    assert c.get("/companion").status_code == 200
+    # A recorded brain must not change the first screen, but this state outlives
+    # the test in the shared home, so put the home back exactly as it was.
+    path = onboarding.state_path()
+    before = path.read_text(encoding="utf-8") if path.exists() else None
+    try:
+        c = _client()
+        state = onboarding.load()
+        onboarding.save(onboarding.record_brain(state, {"kind": "stub", "model": "mock/mock", "source": "test"}))
+        r = c.get("/", follow_redirects=False)
+        assert r.status_code in (307, 302)
+        assert r.headers.get("location") == "/companion"
+        # HEAD is allowed on root (health checks / proxies).
+        assert c.head("/", follow_redirects=False).status_code in (307, 302)
+        welcome = c.get("/welcome", follow_redirects=False)
+        assert welcome.status_code in (307, 302)
+        assert welcome.headers.get("location") == "/companion"
+        assert c.get("/control").status_code == 200
+        assert c.get("/companion").status_code == 200
+    finally:
+        if before is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_text(before, encoding="utf-8")
 
 
 def test_control_room_serves_from_real_backend_seeds():
