@@ -31,7 +31,11 @@ generic sentence before, while the counts still read "1735 passed, 0 failed" on
 run 48517262206, job 149050475803 — a native crash that only the process exit
 code kept honest.
 
-CANARY-SENTENCE
+**Proved by a throwaway canary:** a deliberately broken browser assertion made
+the required `test` check red, and a deliberate `SIGSEGV` in a unit batch was
+named with its batch, signal, duration and log while the step still exited
+nonzero. The canary branch and its draft PR were deleted after the run; the
+thread report records the run ids.
 
 ## 2026-12-12 · The dependency audit excuses four advisories, and nothing else
 
