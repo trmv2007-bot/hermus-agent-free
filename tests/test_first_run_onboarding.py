@@ -439,7 +439,6 @@ def test_the_installer_records_what_answers_and_never_invents_a_choice():
     assert "declined_all" not in state
 
 
-
 def test_the_installer_says_nothing_about_the_model_when_one_answers(capsys):
     """The room is the first screen; the install ends on readiness, not a lecture."""
     import bootstrap
@@ -491,13 +490,12 @@ def test_the_installer_names_one_command_and_no_question_when_nothing_answers(ca
     assert len(out.splitlines()) == 1
 
 
-
 def test_the_first_paint_says_one_thing_and_names_no_model():
     """The room opens on one sentence; the footer is for a fact, not a dashboard."""
     js = (ROOT / "gateway/static/companion.js").read_text(encoding="utf-8")
     assert 'p.textContent = name === "Hermus" ? "Ask me anything."' in js
-    load = js[js.index("window.addEventListener(\"DOMContentLoaded\"") :]
-    assert 'under(modelLabel)' in load  # only the honest degraded notice on load
+    load = js[js.index('window.addEventListener("DOMContentLoaded"') :]
+    assert "under(modelLabel)" in load  # only the honest degraded notice on load
     assert "no model yet — Systems explains what to install" in load
     assert "What should answer you?" not in js
 

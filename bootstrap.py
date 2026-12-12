@@ -854,10 +854,16 @@ def run(
     verbose: bool = False,
 ) -> int:
     """Install/repair with the project interpreter, then run live Doctor probes."""
-    print("=" * 78, flush=True)
-    print("HERMUS BOOTSTRAP — canonical environment and runtime verification", flush=True)
-    print("=" * 78, flush=True)
-    print(f"Host: {detect_platform()['family']} | launcher interpreter: {sys.executable}", flush=True)
+    # A first run is not a log stream. The Doctor's own gateway and the package
+    # installers log at INFO; that is two screens of provider names and model
+    # refs before a person has asked anything. Warnings and errors still print.
+    if not verbose:
+        os.environ.setdefault("HERMUS_LOG_LEVEL", "WARNING")
+    if verbose:
+        print("=" * 78, flush=True)
+        print("HERMUS BOOTSTRAP — canonical environment and runtime verification", flush=True)
+        print("=" * 78, flush=True)
+        print(f"Host: {detect_platform()['family']} | launcher interpreter: {sys.executable}", flush=True)
 
     install_failures: list[dict[str, Any]] = []
     optional_result: dict[str, Any] | None = None
@@ -1096,10 +1102,19 @@ def first_run(*, interactive: bool | None = None) -> dict[str, Any]:
     if recorded:
         resolved = brain_mod.resolve_brain(preferred=recorded)
         if resolved["kind"] != "stub":
-            return {"ok": True, "model": resolved["model"], "source": resolved["source"], "skipped": "a model is already recorded"}
+            return {
+                "ok": True,
+                "model": resolved["model"],
+                "source": resolved["source"],
+                "skipped": "a model is already recorded",
+            }
 
     status = brain_mod.local_status()
-    if (status["ollama"]["serving"] and status["ollama"]["models"]) or status["lmstudio"]["serving"] or status["nollama"]["serving"]:
+    if (
+        (status["ollama"]["serving"] and status["ollama"]["models"])
+        or status["lmstudio"]["serving"]
+        or status["nollama"]["serving"]
+    ):
         resolved = brain_mod.resolve_brain(status=status)
         onboarding.save(onboarding.record_brain(state, resolved))
         return {"ok": True, "model": resolved["model"], "source": resolved["source"]}
@@ -1178,7 +1193,9 @@ def main(argv: list[str] | None = None) -> int:
         help="point an existing logon entry at this checkout; by default a second install leaves it where it is",
     )
     parser.add_argument("--json", action="store_true", help="emit the deep installation report as JSON")
-    parser.add_argument("--verbose", action="store_true", help="print the check-by-check install report instead of the readiness line")
+    parser.add_argument(
+        "--verbose", action="store_true", help="print the check-by-check install report instead of the readiness line"
+    )
     args = parser.parse_args(argv)
     if args.command == "model":
         from core import brain as brain_mod

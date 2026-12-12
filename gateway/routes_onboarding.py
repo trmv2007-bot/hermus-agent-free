@@ -1,4 +1,4 @@
-"""First run: the three choices, the model that answers, and the proof it does.
+"""First run: the room, the model that answers, and the proof it does.
 
 Everything here is reachable without the control-plane token, exactly like
 ``/control`` and its assets: a person who has just installed HERMUS has no
@@ -6,11 +6,13 @@ token yet, and the first screen they are supposed to see cannot be behind one.
 
 The contract this router implements:
 
-* ``/`` sends a fresh install to ``/welcome`` and a finished one to ``/companion``.
-* ``/welcome`` asks three things, each with a default already selected, so
-  Enter alone finishes it.
-* The last step is a real round trip. A reply that came from the stub, or no
-  reply at all, leaves the run incomplete and says why — never a green tick.
+* ``/`` always sends a person to ``/companion``. There is no questionnaire.
+* ``/welcome`` is a redirect for an old bookmark, not a second first screen.
+* The name and the safe permission policy are applied at startup, and the
+  model is resolved by measurement. A model the install found is never named
+  as a decision nobody made.
+* The state machine still records whether a real answer came back; that record
+  is what the room and the installer tell the truth from.
 """
 
 from __future__ import annotations

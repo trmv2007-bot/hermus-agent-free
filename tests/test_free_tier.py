@@ -438,13 +438,13 @@ def test_onboarding_never_asks_for_a_key_while_a_keyless_rung_answers(monkeypatc
     assert routes_onboarding.redirect_target() == "/companion", "a keyless answer opens the room"
 
 
-def test_onboarding_only_opens_the_welcome_screen_when_nothing_can_answer(monkeypatch):
+def test_onboarding_still_opens_the_room_when_nothing_can_answer(monkeypatch):
     from gateway import routes_onboarding
 
     monkeypatch.setattr(brain, "local_status", lambda force=False: NO_LOCAL)
     free_tier.mark_down("ovh", "HTTP 404")
     free_tier.mark_down("pollinations", "HTTP 503")
-    assert routes_onboarding.redirect_target() == "/welcome"
+    assert routes_onboarding.redirect_target() == "/companion"
 
 
 def test_the_first_answer_resolves_its_own_model_when_none_was_chosen(monkeypatch, tmp_path):
