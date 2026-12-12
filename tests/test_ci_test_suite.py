@@ -48,6 +48,33 @@ def test_the_hosted_job_installs_and_requires_the_pinned_browser():
     assert "--require-browser" in workflow
 
 
+def test_the_browser_batch_does_not_inherit_the_unit_jobs_hermus_environment(tmp_path):
+    inherited = {
+        "PATH": "/bin",
+        "HERMUS_SANDBOX": "local",
+        "HERMUS_SANDBOX_NETWORK": "false",
+        "HERMUS_ASK_POLICY": "allow",
+        "HERMUS_POOLED_API_KEY": "a-developers-key",
+        "HERMUS_MODEL": "pooled/pooled-model",
+    }
+    guard = tmp_path / "browser.db-guard.log"
+
+    browser = runner.batch_environment("browser", tmp_path / "home", guard, db_guard=True, inherited=inherited)
+    unit = runner.batch_environment("unit-1", tmp_path / "home", guard, db_guard=True, inherited=inherited)
+
+    assert "HERMUS_SANDBOX" not in browser
+    assert "HERMUS_SANDBOX_NETWORK" not in browser
+    assert "HERMUS_ASK_POLICY" not in browser
+    assert "HERMUS_POOLED_API_KEY" not in browser
+    assert "HERMUS_MODEL" not in browser
+    assert browser["HERMUS_HOME"] == str(tmp_path / "home")
+    assert browser["HERMUS_DATA_DIR"] == str(tmp_path / "home" / "data")
+    assert browser["HERMUS_DB_GUARD"] == "1"
+    assert unit["HERMUS_SANDBOX"] == "local"
+    assert unit["HERMUS_MODEL"] == "pooled/pooled-model"
+    assert "HERMUS_POOLED_API_KEY" in unit
+
+
 def test_a_nonzero_batch_without_a_failing_case_is_named_with_its_log():
     result = runner.BatchResult(
         name="unit-1",

@@ -161,6 +161,9 @@ def gateway(local_model, tmp_path_factory):
             "HERMUS_DATA_DIR": str(data),
             "HERMUS_MODEL": f"ollama/{_room_model.MODEL_NAME}",
             "HERMUS_OLLAMA_BASE_URL": _room_model.BASE,
+            # The stub is the room's model; allow the local rung to pick it
+            # even when the named pin is momentarily unresponsive.
+            "HERMUS_ALLOW_LOCAL_MODELS": "1",
             # The stub speaks the OpenAI-compatible SSE shape, not Ollama's
             # native one. Without this the product takes its native call (a
             # single JSON body) and "streaming" is a local re-chunking, which

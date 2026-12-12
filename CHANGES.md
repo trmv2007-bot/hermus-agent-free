@@ -31,11 +31,17 @@ generic sentence before, while the counts still read "1735 passed, 0 failed" on
 run 48517262206, job 149050475803 — a native crash that only the process exit
 code kept honest.
 
-**Proved by a throwaway canary:** a deliberately broken browser assertion made
-the required `test` check red, and a deliberate `SIGSEGV` in a unit batch was
-named with its batch, signal, duration and log while the step still exited
-nonzero. The canary branch and its draft PR were deleted after the run; the
-thread report records the run ids.
+**Proved by a throwaway canary** (run `48939824425`, job `150521797239`,
+conclusion **failure**): the browser batch executed 49 of 49 tests and failed on
+the deliberate assertion, and `unit-2` was named with `exit status -11
+(SIGSEGV)`, its duration and `unit-2.log` while the step still exited nonzero.
+The canary also exposed why this module had never passed on a runner: the
+browser batch inherited the unit job's `HERMUS_SANDBOX`/`HERMUS_ASK_POLICY` and a
+developer's pooled key, so a gateway could answer from another endpoint and the
+same tree passed on one machine and failed on GitHub. The browser batch now
+starts from a scrubbed `HERMUS_*` environment; its fixtures supply the home,
+model and local stub they intend to use. The canary branch and its draft PR were
+deleted after the run.
 
 ## 2026-12-12 · The dependency audit excuses four advisories, and nothing else
 

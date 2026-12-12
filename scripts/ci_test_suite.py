@@ -248,6 +248,44 @@ def exit_status(returncode: int) -> str:
     return f"exit status {returncode} ({name})"
 
 
+def batch_environment(
+    name: str,
+    home: Path,
+    guard_log: Path,
+    *,
+    db_guard: bool,
+    inherited: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """The exact environment one batch's pytest gets.
+
+    A browser test starts real gateways. The unit job's sandbox/model policy and
+    a developer's pooled key are not part of the room it tests: a gateway that
+    inherits them can answer from another endpoint and make the same tree pass
+    on one machine and fail on the runner. The browser fixtures set the home,
+    model and local endpoint they intend to use; nothing else from the caller's
+    ``HERMUS_*`` environment belongs in that decision. Unit batches keep the
+    job's values because some of them are the thing under test.
+    """
+    env = dict(os.environ if inherited is None else inherited)
+    if name == "browser":
+        env = {key: value for key, value in env.items() if not key.startswith("HERMUS_")}
+    # Both variables are set in the same command, on purpose: a home without a
+    # data dir falls back to the checkout's data/ and cross-contaminates runs.
+    env["HERMUS_HOME"] = str(home)
+    env["HERMUS_DATA_DIR"] = str(home / "data")
+    env["HERMUS_NO_DOTENV"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUNBUFFERED"] = "1"
+    env.pop("HERMUS_ALLOW_REAL_HOME", None)
+    if db_guard:
+        env["HERMUS_DB_GUARD"] = "1"
+        env["HERMUS_DB_GUARD_LOG"] = str(guard_log)
+    else:
+        env.pop("HERMUS_DB_GUARD", None)
+        env.pop("HERMUS_DB_GUARD_LOG", None)
+    return env
+
+
 def run_batch(
     name: str,
     paths: list[str],
@@ -261,22 +299,8 @@ def run_batch(
     home = Path(tempfile.mkdtemp(prefix=f"hermus-ci-{name}-"))
     log_path = results / f"{name}.log"
     xml_path = results / f"{name}.xml"
-    env = dict(os.environ)
-    # Both variables are set in the same command, on purpose: a home without a
-    # data dir falls back to the checkout's data/ and cross-contaminates runs.
-    env["HERMUS_HOME"] = str(home)
-    env["HERMUS_DATA_DIR"] = str(home / "data")
-    env["HERMUS_NO_DOTENV"] = "1"
-    env["PYTHONIOENCODING"] = "utf-8"
-    env["PYTHONUNBUFFERED"] = "1"
-    env.pop("HERMUS_ALLOW_REAL_HOME", None)
     guard_log = results / f"{name}.db-guard.log"
-    if db_guard:
-        env["HERMUS_DB_GUARD"] = "1"
-        env["HERMUS_DB_GUARD_LOG"] = str(guard_log)
-    else:
-        env.pop("HERMUS_DB_GUARD", None)
-        env.pop("HERMUS_DB_GUARD_LOG", None)
+    env = batch_environment(name, home, guard_log, db_guard=db_guard)
     command = [
         sys.executable,
         "-m",
