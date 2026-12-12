@@ -468,3 +468,13 @@ class TestNothingToShow:
             room.page.screenshot(path=str(shots / f"no-thinking-{width}.png"))
         finally:
             room.close()
+
+
+def test_ci_canary_the_browser_suite_really_ran(browser, gateway):
+    """Throwaway canary: only runs if the hosted job launched a real browser."""
+    page = browser.new_page(viewport={"width": 1440, "height": 1000})
+    try:
+        page.goto(gateway["base"], wait_until="domcontentloaded")
+        assert page.title() == "this title is deliberately wrong"
+    finally:
+        page.close()
