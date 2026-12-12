@@ -7,6 +7,32 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-12 · CI runs the browser suite, and a native crash is not green
+
+`tests/browser` reached the hosted `test` job only as 48 skips. The job installed
+the Playwright package but no Chromium, so every browser fixture called
+`pytest.skip("chromium unavailable: ...")` and `main` stayed green while the
+room's 1440/420 contract was broken (the footer regression that only a local
+two-process gate caught). The required job now installs Chromium for Playwright
+1.63.0 — the same pin in `requirements-dev.txt` — behind an `actions/cache`
+keyed by that version, and proves a page loads in the browser before the suite
+starts. The runner's browser batch is `--require-browser`: no browser batch, an
+empty JUnit report, every test skipped, or any skip that names a missing
+Playwright/Chromium fails the run. The browser batch keeps its own
+`HERMUS_HOME`/`HERMUS_DATA_DIR`, log and XML; its deadline is 900s, each unit
+batch's is 900s, and the job is capped at 30 minutes. The summary reports how
+many browser tests executed, how many skipped, their duration and timeout, and
+Chromium's version.
+
+A batch that exits nonzero without a failing test case is now a named failure in
+the summary: batch name, exit status (`SIGSEGV` when a signal killed pytest),
+duration, and the log file inside the `pytest-results` artifact. It was a
+generic sentence before, while the counts still read "1735 passed, 0 failed" on
+run 48517262206, job 149050475803 — a native crash that only the process exit
+code kept honest.
+
+CANARY-SENTENCE
+
 ## 2026-12-12 · The dependency audit excuses four advisories, and nothing else
 
 `pip-audit -r requirements.txt` turned `main` and every open pull request red on 2026-12-12: `orjson`

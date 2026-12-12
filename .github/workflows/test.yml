@@ -8,7 +8,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       # No HERMUS_HOME here on purpose. The test runner creates a fresh
       # HERMUS_HOME and HERMUS_DATA_DIR for every batch, inside the job; one
@@ -16,6 +16,9 @@ jobs:
       HERMUS_SANDBOX: local
       HERMUS_SANDBOX_NETWORK: "false"
       HERMUS_ASK_POLICY: allow
+      # requirements-dev.txt pins the same Python Playwright. The cache key and
+      # the browser download both follow this one number.
+      PLAYWRIGHT_VERSION: "1.63.0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -23,12 +26,41 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements-dev.txt
       - run: python -m compileall -q core gateway tools hermus_cli scheduler
+      - name: Restore Playwright browser cache
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ms-playwright-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}
+      - name: Install Playwright Chromium
+        run: python -m playwright install --with-deps chromium
+      - name: Prove Chromium launches
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          from importlib.metadata import version
+
+          from playwright.sync_api import sync_playwright
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              page = browser.new_page()
+              page.set_content("<title>browser runtime ok</title>")
+              print(f"Playwright {version('playwright')}: Chromium {browser.version} launched")
+              if os.environ.get("GITHUB_STEP_SUMMARY"):
+                  with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+                      handle.write(f"- Browser runtime: Playwright {version('playwright')} launched Chromium {browser.version}\n")
+              browser.close()
+          PY
       - name: Test suite (isolated batches, pytest's status is the step's)
         shell: bash
         run: |
           set -euo pipefail
           python -c "from core.sqlite_compat import describe; print('database runtime:', describe())"
-          python scripts/ci_test_suite.py --batches 3 --db-guard --results-dir "$RUNNER_TEMP/hermus-ci-results"
+          python scripts/ci_test_suite.py --batches 3 --db-guard --results-dir "$RUNNER_TEMP/hermus-ci-results" \
+            --require-browser --browser-timeout 900 --batch-timeout 900
       - name: Upload pytest results
         if: always()
         uses: actions/upload-artifact@v4
