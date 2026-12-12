@@ -44,9 +44,8 @@ def room_url(port: int) -> str:
 def room_link(port: int) -> str:
     """The address to open: the root, with the gateway token when one is configured.
 
-    The root is the address that decides where a person belongs — the welcome flow
-    while nothing can answer, the room once something can — and it keeps its query
-    through the redirect, so the token still arrives. The token is percent-encoded:
+    The root always leads to the room, and it keeps its query through the
+    redirect, so the token still arrives. The token is percent-encoded:
     a key may hold `+`, `&` or `#`, and the browser's query parser would read those
     as a space, a separator or a fragment and send a value that cannot match.
     """

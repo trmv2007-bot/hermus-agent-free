@@ -761,7 +761,7 @@ app.include_router(_self_router, dependencies=_gate_control)
 
 @app.api_route("/", methods=["GET", "HEAD"])
 async def root(request: Request):
-    """The first screen: the welcome flow until setup is real, then the companion.
+    """The first screen is the room; the root only carries the door and its token.
 
     The developer console keeps its own address (``/control``) and everything it
     can do stays one quiet control away from the companion.

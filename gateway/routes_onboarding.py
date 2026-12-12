@@ -39,7 +39,7 @@ ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 
 # Background preparation (start Ollama, pull the smallest model) reports here so
-# the welcome screen can show progress without blocking on a 640 MB download.
+# the prepare endpoint can show progress without blocking on a 640 MB download.
 _prepare_lock = threading.Lock()
 _prepare: dict[str, Any] = {"phase": "idle", "detail": "", "done": False, "ok": False, "log": []}
 

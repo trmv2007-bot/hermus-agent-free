@@ -139,7 +139,7 @@ def test_the_companion_listens_on_this_machine_only(monkeypatch):
 
 
 def test_a_gated_gateway_opens_a_room_that_can_answer(monkeypatch):
-    """The root, not the room: it is what sends a fresh install to the welcome flow."""
+    """The root, not the room: it is what carries a token into the room."""
     monkeypatch.setenv("HERMUS_GATEWAY_TOKEN", "s3cret")
     assert start_cmd.room_link(8000) == "http://127.0.0.1:8000/?token=s3cret"
     monkeypatch.delenv("HERMUS_GATEWAY_TOKEN")

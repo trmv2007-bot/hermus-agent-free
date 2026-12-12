@@ -3,8 +3,8 @@
 The onboarding state machine is deliberately strict about one thing: a run is
 only complete when a real round trip against the resolved model succeeded. A
 declined install, an offline machine and a broken key all leave the run
-incomplete with a stated reason, because a "welcome" that lands on a stub is
-exactly the false success this screen exists to prevent.
+incomplete with a stated reason, because a first screen that lands on a stub is
+exactly the false success this state machine exists to prevent.
 """
 
 from __future__ import annotations
