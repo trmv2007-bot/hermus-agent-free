@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hermus microphone self-test</title>
+<style>
+  :root {
+    --bg: #0b0d10;
+    --panel: #12161b;
+    --line: #1e242b;
+    --ink: #e7edf3;
+    --quiet: #8b98a5;
+    --accent: #7ec8e3;
+    --ok: #7fce9b;
+    --bad: #e08b8b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); }
+  body {
+    font: 15px/1.55 -apple-system, "Segoe UI", system-ui, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 48px 20px;
+  }
+  main { width: min(720px, 100%); }
+  h1 { font-size: 21px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 6px; }
+  .sub { color: var(--quiet); margin: 0 0 28px; }
+  section { border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; margin-bottom: 16px; background: var(--panel); }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--quiet); font-weight: 600; margin: 0 0 10px; }
+  p { margin: 0 0 10px; }
+  p:last-child { margin-bottom: 0; }
+  ul { margin: 8px 0 0; padding-left: 18px; color: var(--quiet); }
+  li { margin-bottom: 6px; }
+  .phrase { font-size: 19px; letter-spacing: 0.01em; color: var(--accent); font-weight: 500; }
+  button {
+    font: inherit; font-weight: 600; color: #0b0d10; background: var(--accent);
+    border: 0; border-radius: 8px; padding: 10px 18px; cursor: pointer;
+  }
+  button[disabled] { opacity: 0.5; cursor: default; }
+  .meter { height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 12px; }
+  .meter > div { height: 100%; width: 0; background: var(--accent); transition: width 60ms linear; }
+  ol { list-style: none; margin: 0; padding: 0; }
+  ol li { display: flex; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); align-items: baseline; color: var(--ink); }
+  ol li:first-child { border-top: 0; }
+  .mark { width: 30px; flex: none; font-weight: 600; }
+  .mark.yes { color: var(--ok); }
+  .mark.no { color: var(--bad); }
+  .what { width: 150px; flex: none; color: var(--quiet); }
+  .how { flex: 1; }
+  #verdict { font-weight: 600; margin-top: 14px; }
+  .hint { color: var(--quiet); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Microphone self-test</h1>
+  <p class="sub">Three seconds through the same path the room uses: the browser's own capture, Hermus's transcriber, and the reply voice.</p>
+
+  <section id="inventoryCard">
+    <h2>This machine</h2>
+    <p id="inventorySentence">Reading the recording devices…</p>
+    <div id="inventoryFixes"></div>
+  </section>
+
+  <section>
+    <h2>Say this when the bar moves</h2>
+    <p class="phrase" id="phrase">&nbsp;</p>
+    <p class="hint">Hold the words; the recording is exactly three seconds.</p>
+    <div class="meter"><div id="meter"></div></div>
+  </section>
+
+  <section>
+    <h2>Run</h2>
+    <p id="state">Ready.</p>
+    <button id="start" type="button">Start the self-test</button>
+  </section>
+
+  <section id="resultsCard" hidden>
+    <h2>Results</h2>
+    <ol id="checks"></ol>
+    <p id="verdict"></p>
+    <p class="hint">Playback of your own recording was on this page; the reply you heard came from Hermus's own voice backend.</p>
+  </section>
+</main>
+<script>
+(function () {
+  "use strict";
+  var SECONDS = 3.0;
+  var params = new URLSearchParams(location.search);
+  var auto = params.get("auto") === "1";
+  var phrase = params.get("phrase") || "";
+  var state = document.getElementById("state");
+  var startBtn = document.getElementById("start");
+  var meter = document.getElementById("meter");
+  var inventory = null;
+
+  window.__selftest = { done: false, running: false, payload: null };
+
+  function setState(text) { state.textContent = text; }
+
+  function showInventory(body) {
+    inventory = body.inventory || null;
+    if (!inventory) return;
+    document.getElementById("phrase").textContent = "“" + body.phrase + "”";
+    phrase = body.phrase;
+    document.getElementById("inventorySentence").textContent = inventory.sentence;
+    var host = document.getElementById("inventoryFixes");
+    host.innerHTML = "";
+    (inventory.fixes || []).slice(0, 4).forEach(function (fix) {
+      var p = document.createElement("p");
+      p.className = "hint";
+      p.textContent = fix;
+      host.appendChild(p);
+    });
+  }
+
+  function loadInventory() {
+    return fetch("/inventory", { cache: "no-store" })
+      .then(function (r) { return r.json(); })
+      .then(showInventory)
+      .catch(function (err) {
+        document.getElementById("inventorySentence").textContent =
+          "The device list could not be read (" + err.message + "); the browser check below still runs.";
+      });
+  }
+
+  function dbfs(value) {
+    if (!(value > 0)) return null;
+    return 20 * Math.log10(value);
+  }
+
+  function wavFromSamples(samples, rate) {
+    var buffer = new ArrayBuffer(44 + samples.length * 2);
+    var view = new DataView(buffer);
+    var write = function (offset, text) {
+      for (var i = 0; i < text.length; i += 1) view.setUint8(offset + i, text.charCodeAt(i));
+    };
+    write(0, "RIFF");
+    view.setUint32(4, 36 + samples.length * 2, true);
+    write(8, "WAVE");
+    write(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, rate, true);
+    view.setUint32(28, rate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    write(36, "data");
+    view.setUint32(40, samples.length * 2, true);
+    var offset = 44;
+    for (var i = 0; i < samples.length; i += 1) {
+      var clamped = Math.max(-1, Math.min(1, samples[i]));
+      view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+      offset += 2;
+    }
+    return new Blob([view], { type: "audio/wav" });
+  }
+
+  function postJSON(path, body) {
+    return fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body || {})
+    }).then(function (r) { return r.json(); });
+  }
+
+  function consent() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !(window.AudioContext || window.webkitAudioContext)) {
+      return Promise.reject({ name: "NotSupportedError", message: "this browser has no microphone API" });
+    }
+    return navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 }
+    });
+  }
+
+  function record(stream) {
+    return new Promise(function (resolve, reject) {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      var ctx = new Ctx();
+      var source = ctx.createMediaStreamSource(stream);
+      var node = ctx.createScriptProcessor(4096, 1, 1);
+      var silent = ctx.createGain();
+      silent.gain.value = 0;
+      var chunks = [];
+      var total = 0;
+      var peak = 0;
+      var sumSquares = 0;
+      var finished = false;
+      var rate = ctx.sampleRate;
+      var wanted = Math.round(rate * SECONDS);
+      var label = (stream.getAudioTracks()[0] && stream.getAudioTracks()[0].label) || "default input";
+
+      function teardown() {
+        try { node.disconnect(); } catch (e) {}
+        try { silent.disconnect(); } catch (e) {}
+        try { source.disconnect(); } catch (e) {}
+        try { ctx.close(); } catch (e) {}
+      }
+
+      node.onaudioprocess = function (event) {
+        if (finished) return;
+        var input = event.inputBuffer.getChannelData(0);
+        var copy = new Float32Array(input.length);
+        copy.set(input);
+        chunks.push(copy);
+        for (var i = 0; i < copy.length; i += 1) {
+          var value = Math.abs(copy[i]);
+          if (value > peak) peak = value;
+          sumSquares += copy[i] * copy[i];
+        }
+        total += copy.length;
+        meter.style.width = Math.min(100, (peak || 0) * 100) + "%";
+        if (total >= wanted) {
+          finished = true;
+          var joined = new Float32Array(total);
+          var offset = 0;
+          chunks.forEach(function (chunk) { joined.set(chunk, offset); offset += chunk.length; });
+          teardown();
+          stream.getTracks().forEach(function (track) { track.stop(); });
+          resolve({
+            samples: joined,
+            rate: rate,
+            seconds: total / rate,
+            peak: peak,
+            rms: Math.sqrt(sumSquares / total),
+            label: label
+          });
+        }
+      };
+
+      source.connect(node);
+      node.connect(silent);
+      silent.connect(ctx.destination);
+      if (ctx.state === "suspended" && ctx.resume) ctx.resume();
+      setTimeout(function () {
+        if (finished) return;
+        finished = true;
+        teardown();
+        stream.getTracks().forEach(function (track) { track.stop(); });
+        reject({ name: "CaptureTimeout", message: "the browser stopped delivering audio frames" });
+      }, (SECONDS + 5) * 1000);
+    });
+  }
+
+  function playClosure(blob) {
+    return new Promise(function (resolve) {
+      var audio = new Audio(URL.createObjectURL(blob));
+      audio.onended = function () { resolve(true); };
+      audio.onerror = function () { resolve(false); };
+      audio.play().catch(function () { resolve(false); });
+      setTimeout(function () { resolve(false); }, 15000);
+    });
+  }
+
+  function speakWithBrowserVoice(text) {
+    return new Promise(function (resolve) {
+      if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+        resolve({ spoke: false, backend: "browser", error: "this browser has no speech synthesis" });
+        return;
+      }
+      var utterance = new SpeechSynthesisUtterance(text);
+      var done = false;
+      var finish = function (ok, error) {
+        if (done) return;
+        done = true;
+        resolve({ spoke: ok, backend: "browser speech synthesis", peak_dbfs: null, error: error || "" });
+      };
+      utterance.onend = function () { finish(true, ""); };
+      utterance.onerror = function (event) { finish(false, "the browser voice failed: " + (event.error || event.type)); };
+      setTimeout(function () { finish(false, "the browser voice never finished speaking"); }, 30000);
+      window.speechSynthesis.speak(utterance);
+    });
+  }
+
+  function measureAndPlay(url) {
+    return new Promise(function (resolve) {
+      var audio = new Audio(url);
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      var ctx = new Ctx();
+      var analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      var peak = 0;
+      var finished = false;
+      var finish = function (ok, error) {
+        if (finished) return;
+        finished = true;
+        try { ctx.close(); } catch (e) {}
+        resolve({ spoke: ok, backend: "local speech backend", peak_dbfs: dbfs(peak), error: error || "" });
+      };
+      try {
+        var source = ctx.createMediaElementSource(audio);
+        source.connect(analyser);
+        analyser.connect(ctx.destination);
+      } catch (e) {
+        // Without a routed graph the clip still plays; it just cannot be measured.
+        analyser = null;
+      }
+      var buffer = analyser ? new Uint8Array(analyser.fftSize) : null;
+      var poll = function () {
+        if (finished) return;
+        if (analyser) {
+          analyser.getByteTimeDomainData(buffer);
+          for (var i = 0; i < buffer.length; i += 1) {
+            var value = Math.abs((buffer[i] - 128) / 128);
+            if (value > peak) peak = value;
+          }
+        }
+        requestAnimationFrame(poll);
+      };
+      requestAnimationFrame(poll);
+      audio.onended = function () { finish(peak > 0.01, peak > 0.01 ? "" : "the clip played but no audio reached the graph"); };
+      audio.onerror = function () { finish(false, "the reply clip could not be decoded"); };
+      if (ctx.state === "suspended" && ctx.resume) ctx.resume();
+      audio.play().catch(function (err) { finish(false, "the reply clip could not play: " + err.message); });
+      setTimeout(function () { finish(peak > 0.01, "the reply clip did not finish"); }, 30000);
+    });
+  }
+
+  function speakReply() {
+    var text = "Hermus can speak.";
+    return postJSON("/speak", { text: text }).then(function (body) {
+      if (body && body.ok && body.audio_url) {
+        return measureAndPlay(body.audio_url).then(function (result) {
+          result.backend = "local " + (body.backend || "speech") + " backend";
+          return result;
+        });
+      }
+      return speakWithBrowserVoice(text).then(function (result) {
+        result.error = result.spoke ? "" : (result.error || "no local speech backend and no browser voice");
+        if (!result.spoke && body && body.error) result.error = body.error;
+        return result;
+      });
+    }).catch(function (err) {
+      return speakWithBrowserVoice(text).then(function (result) {
+        if (!result.spoke) result.error = err.message || result.error;
+        return result;
+      });
+    });
+  }
+
+  function render(payload, checks) {
+    var host = document.getElementById("checks");
+    host.innerHTML = "";
+    checks.forEach(function (check) {
+      var li = document.createElement("li");
+      var mark = document.createElement("span");
+      mark.className = "mark " + (check.ok ? "yes" : "no");
+      mark.textContent = check.ok ? "yes" : "NO";
+      var what = document.createElement("span");
+      what.className = "what";
+      what.textContent = check.label;
+      var how = document.createElement("span");
+      how.className = "how";
+      how.textContent = check.detail;
+      li.appendChild(mark);
+      li.appendChild(what);
+      li.appendChild(how);
+      host.appendChild(li);
+    });
+    var failed = checks.filter(function (check) { return !check.ok; }).length;
+    document.getElementById("verdict").textContent = failed
+      ? failed + " of 4 failed — " + checks.filter(function (c) { return !c.ok; })[0].label + ": " +
+        checks.filter(function (c) { return !c.ok; })[0].detail
+      : "All four answers are yes.";
+    document.getElementById("resultsCard").hidden = false;
+  }
+
+  function runOnce() {
+    if (window.__selftest.running) return;
+    window.__selftest.running = true;
+    startBtn.disabled = true;
+    var payload = {
+      phrase: phrase,
+      device: { opened: false, label: "", sample_rate: 0, seconds: 0, error: "", message: "" },
+      audio: { peak_dbfs: null, rms_dbfs: null },
+      transcript: { text: "", backend: "", error: "" },
+      reply: { spoke: false, backend: "", peak_dbfs: null, error: "" }
+    };
+    setState("Opening the microphone…");
+    consent().then(function (stream) {
+      payload.device.opened = true;
+      setState("Recording three seconds — say the phrase now.");
+      return record(stream).then(function (capture) {
+        payload.device.label = capture.label;
+        payload.device.sample_rate = capture.rate;
+        payload.device.seconds = capture.seconds;
+        payload.audio.peak_dbfs = dbfs(capture.peak);
+        payload.audio.rms_dbfs = dbfs(capture.rms);
+        setState("Playing it back…");
+        var blob = wavFromSamples(capture.samples, capture.rate);
+        return playClosure(blob).then(function () {
+          setState("Transcribing…");
+          return fetch("/transcribe", {
+            method: "POST",
+            headers: { "Content-Type": "audio/wav" },
+            body: blob
+          }).then(function (r) { return r.json(); }).then(function (body) {
+            payload.transcript.text = (body && body.text) || "";
+            payload.transcript.backend = (body && body.backend) || "";
+            payload.transcript.error = (body && body.ok) ? "" : ((body && (body.error || body.setup)) || "the transcriber failed");
+          }).catch(function (err) {
+            payload.transcript.error = err.message;
+          });
+        });
+      });
+    }).catch(function (err) {
+      payload.device.opened = false;
+      payload.device.error = (err && err.name) || "Error";
+      payload.device.message = (err && err.message) || String(err);
+      setState("The microphone did not open.");
+    }).then(function () {
+      setState("Asking the reply voice…");
+      return speakReply().then(function (reply) {
+        payload.reply = reply;
+      });
+    }).then(function () {
+      return postJSON("/result", payload).catch(function () { return null; });
+    }).then(function (body) {
+      window.__selftest.payload = payload;
+      window.__selftest.done = true;
+      window.__selftest.running = false;
+      setState("Finished.");
+      if (body && body.checks) {
+        render(payload, body.checks);
+        window.__selftest.checks = body.checks;
+      } else {
+        setState("Finished — the terminal has the four results.");
+      }
+    }).catch(function (err) {
+      window.__selftest.done = true;
+      window.__selftest.error = err.message;
+      setState("The self-test stopped: " + err.message);
+    });
+  }
+
+  startBtn.addEventListener("click", runOnce);
+  loadInventory().then(function () {
+    if (auto) {
+      setTimeout(runOnce, 250);
+    } else {
+      setState("Ready — press start, then say the phrase.");
+    }
+  });
+}());
+</script>
+</body>
+</html>

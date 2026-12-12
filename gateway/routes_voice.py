@@ -229,6 +229,20 @@ def _run_inline(payload: dict) -> dict:
 # --------------------------------------------------------------------------- #
 # endpoints
 # --------------------------------------------------------------------------- #
+def _microphone_status() -> dict:
+    """The recording devices a browser could open, or the reason none exists."""
+    try:
+        from core.mic_devices import capture_inventory
+
+        return capture_inventory().brief()
+    except Exception as exc:  # noqa: BLE001 - a voice status must never fail over a device probe
+        return {
+            "supported": False,
+            "sentence": f"the microphone inventory failed: {type(exc).__name__}: {str(exc)[:120]}",
+            "fixes": [],
+        }
+
+
 @router.get("/voice/status")
 async def voice_status():
     """What voice-first mode will actually do on this install."""
@@ -267,6 +281,9 @@ async def voice_status():
             "barge_in": bool(config.voice_barge_in),
         },
         "queue_ready": bool(getattr(_job_queue, "enabled", False) and getattr(_job_queue, "_started", False)),
+        # Hands-free is only as real as the microphone the browser can open; the
+        # room says so before a person presses arm, not after a silent failure.
+        "microphone": _microphone_status(),
         "presence": get_presence().current(),
         "tts": tts,
         "stt": stt,

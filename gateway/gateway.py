@@ -377,6 +377,15 @@ async def lifespan(app: FastAPI):
         console_state.start()
     except Exception as e:
         logger.warning(f"[Gateway] console state warm-up unavailable: {e}")
+    # What a browser can open for a microphone, said once and early: the room
+    # otherwise meets "no microphone" only as a raw getUserMedia error at the
+    # moment a person tries to talk to it.
+    try:
+        from core.mic_devices import startup_line
+
+        startup_line(logger)
+    except Exception as e:
+        logger.warning(f"[Gateway] microphone inventory skipped: {type(e).__name__}: {e}")
     agent_pool_started = False
     try:
         from core.agents import init_pool

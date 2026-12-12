@@ -15,12 +15,12 @@ import argparse
 from core.config import config
 from core.log import setup_logging
 
-from . import _help, g_agents, g_memory, g_models, g_runtime, g_safety, g_self, g_undo, g_workspace, start
+from . import _help, g_agents, g_memory, g_mic, g_models, g_runtime, g_safety, g_self, g_undo, g_workspace, start
 from ._common import CLIContext
 from ._spec import Command, CommandModule
 
 #: Ordered group modules. Order only affects ``--help`` listing.
-_GROUPS = (g_runtime, g_agents, g_memory, g_models, g_safety, g_undo, g_workspace, g_self)
+_GROUPS = (g_runtime, g_agents, g_memory, g_models, g_safety, g_undo, g_workspace, g_self, g_mic)
 
 SPECS: tuple[Command, ...] = tuple(command for group in _GROUPS for command in group.COMMANDS)
 
@@ -108,7 +108,11 @@ def main() -> None:
     if args.command is None:
         start.run(args, ctx)
         return
-    COMMANDS[args.command].run(args, ctx)
+    code = COMMANDS[args.command].run(args, ctx)
+    # A command that answers with an exit code is a check, not a report: a
+    # self-test that fails has to fail the process, or `&&` cannot gate on it.
+    if isinstance(code, int) and code:
+        raise SystemExit(code)
 
 
 __all__ = ["COMMANDS", "SPECS", "build_parser", "main"]

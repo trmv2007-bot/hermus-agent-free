@@ -550,3 +550,58 @@ test('attachMic wires the audio-thread tap into the capture it hands the loop', 
     else delete globalThis.navigator;
   }
 });
+
+// --- a microphone that cannot open says why, in words ---------------------
+
+test('micFailure turns the browser error names into sentences with the fix', () => {
+  const notFound = client.micFailure({ name: 'NotFoundError', message: 'Requested device not found' });
+  assert.equal(notFound.name, 'NotFoundError');
+  assert.equal(notFound.browserMessage, 'Requested device not found');
+  assert.match(notFound.message, /No microphone the browser can open/);
+  assert.match(notFound.message, /Sound settings/);
+  assert.match(notFound.message, /hermus mic selftest/);
+
+  const denied = client.micFailure({ name: 'NotAllowedError', message: 'Permission denied' });
+  assert.match(denied.message, /not allowed to use the microphone/);
+  assert.match(denied.message, /chrome:\/\/settings\/content\/microphone/);
+
+  const busy = client.micFailure({ name: 'NotReadableError', message: 'device busy' });
+  assert.match(busy.message, /another app/);
+
+  const odd = client.micFailure({ name: 'WeirdError', message: 'something odd' });
+  assert.match(odd.message, /WeirdError: something odd/);
+  assert.match(odd.message, /hermus mic selftest/);
+});
+
+test('attachMic rejects with that sentence instead of the raw browser error', async () => {
+  const savedWindow = global.window;
+  global.window = { AudioContext: class {} };
+  const navDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {
+    value: {
+      mediaDevices: {
+        getUserMedia: async () => {
+          const err = new Error('Requested device not found');
+          err.name = 'NotFoundError';
+          throw err;
+        },
+      },
+    },
+    configurable: true,
+    writable: true,
+  });
+  try {
+    await assert.rejects(
+      () => client.attachMic({ feed() {} }, {}),
+      (err) => {
+        assert.equal(err.name, 'NotFoundError');
+        assert.match(err.message, /No microphone the browser can open/);
+        return true;
+      },
+    );
+  } finally {
+    global.window = savedWindow;
+    if (navDesc) Object.defineProperty(globalThis, 'navigator', navDesc);
+    else delete globalThis.navigator;
+  }
+});

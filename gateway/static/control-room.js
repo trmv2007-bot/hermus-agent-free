@@ -1397,6 +1397,16 @@ async function refreshVoiceStatus(){
     const arm = $("#hfArm");
     if (arm) arm.disabled = !hf.enabled;
     if (!hf.enabled) hfMic("disabled");
+    // What a browser can open on this machine, said before a person arms a path
+    // that cannot work: the OS list knows, and the room used to stay silent.
+    const mic = j.microphone || null;
+    if (mic && hf.enabled && Array.isArray(mic.openable) && !mic.openable.length) {
+      vlog("mic", mic.sentence || "no microphone the browser can open");
+      const fix = (mic.fixes || [])[0];
+      if (fix) vlog("fix", fix);
+      hfMic("no mic", "err");
+      if (arm) arm.title = (mic.sentence || "") + " " + (fix || "");
+    }
   } catch(e){ vlog("voice", "status failed: " + e.message); }
 }
 
@@ -1406,6 +1416,25 @@ let _hfStream = null;
 let _hfRunId = null;
 
 function hfMic(label, cls){ const el = $("#hfMic"); if (el) { el.textContent = label; el.className = "tag " + (cls || ""); } }
+
+// A failed microphone is named at the point of use, with the fix from the same
+// device inventory the startup line reads — never a raw browser error, and never
+// a recorder that sits "listening" to nothing.
+function explainMic(err){
+  const message = (err && err.message) || "the microphone could not open";
+  vlog("mic", message);
+  const name = (err && err.name) || "";
+  const browserMessage = (err && err.browserMessage) || "";
+  const query = "?refresh=1&error_name=" + encodeURIComponent(name)
+    + "&error_message=" + encodeURIComponent(browserMessage)
+    + "&origin=" + encodeURIComponent(location.origin || "");
+  fetch("/mic/devices" + query).then((r) => r.json()).then((j) => {
+    if (!j) return;
+    if (j.failure && j.failure !== message) vlog("mic", j.failure);
+    const fix = (j.fixes || [])[0];
+    if (fix) vlog("fix", fix);
+  }).catch(() => {});
+}
 function hfLevel(v){ const el = $("#hfLevel"); if (el) el.value = Math.min(1, (v || 0) * 8); }
 
 async function armHandsFree(){
@@ -1464,7 +1493,7 @@ async function armHandsFree(){
   });
 
   try { mic = await HC.attachMic(loop); }
-  catch(e){ vlog("mic", "microphone unavailable: " + e.message); hfMic("denied", "err"); return; }
+  catch(e){ hfMic("no mic", "err"); explainMic(e); return; }
   _hfStream = mic.stream;
   _hf = { loop, mic };
   loop.start();
@@ -1497,9 +1526,23 @@ async function startTalk(){
   if (!window.HermusClient) { vlog("voice", "client script not loaded"); return; }
   const HC = window.HermusClient;
   HC.stopSpeaking();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    vlog("mic", "this browser has no microphone API");
+    return;
+  }
   try {
     _rec = HC.startRecording();
-  } catch(e){ vlog("voice", "mic unavailable: " + e.message); return; }
+  } catch(e){ explainMic(e); return; }
+  // The open request is asynchronous: without this the mic button would sit in
+  // "listening" over a device that never opened, which is the silent failure.
+  const rec = _rec;
+  rec.promise.catch((e) => {
+    if (_rec !== rec) return;
+    _rec = null;
+    $("#voiceMic").disabled = false; $("#voiceStop").disabled = true;
+    vstate("idle", "err");
+    explainMic(e);
+  });
   vstate("listening", "warn");
   $("#voiceMic").disabled = true; $("#voiceStop").disabled = false;
   vlog("mic", "listening…");
