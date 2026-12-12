@@ -129,6 +129,23 @@ def test_env_lookup_is_case_sensitive(monkeypatch):
     assert Config().model == "mock/mock"
 
 
+def test_ollama_base_url_reads_the_uppercase_env_name(monkeypatch):
+    """The local endpoint is a documented ``HERMUS_`` setting on every OS.
+
+    Every other settings field names its environment variable explicitly. This
+    one relied on pydantic's derived name, which is the lower-case field name
+    when the settings model is case-sensitive. Windows hides that (its
+    environment is case-insensitive), so a Linux runner ignored
+    ``HERMUS_OLLAMA_BASE_URL`` and called the default localhost:11434 instead.
+    """
+    from core.config import Config
+
+    assert Config.model_fields["ollama_base_url"].validation_alias == "HERMUS_OLLAMA_BASE_URL"
+
+    monkeypatch.setenv("HERMUS_OLLAMA_BASE_URL", "http://127.0.0.1:12345")
+    assert Config().ollama_base_url == "http://127.0.0.1:12345"
+
+
 def test_invalid_values_raise_validation_error(monkeypatch):
     import pydantic
 

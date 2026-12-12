@@ -2,6 +2,10 @@
 # Production/runtime installs use requirements.txt only.
 -r requirements.txt
 
+# tests/browser drives the Python Playwright. Pin it so the downloaded Chromium
+# build is the same on a laptop and in CI, and so the browser cache has a stable
+# key. The workflow's PLAYWRIGHT_VERSION must stay equal to this pin.
+playwright==1.63.0
 ruff>=0.14.0
 mypy>=1.0.0
 pytest-cov>=5.0.0

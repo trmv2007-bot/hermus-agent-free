@@ -7,6 +7,47 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-12 · CI runs the browser suite, and a native crash is not green
+
+`tests/browser` reached the hosted `test` job only as 48 skips. The job installed
+the Playwright package but no Chromium, so every browser fixture called
+`pytest.skip("chromium unavailable: ...")` and `main` stayed green while the
+room's 1440/420 contract was broken (the footer regression that only a local
+two-process gate caught). The required job now installs Chromium for Playwright
+1.63.0 — the same pin in `requirements-dev.txt` — behind an `actions/cache`
+keyed by that version, and proves a page loads in the browser before the suite
+starts. The runner's browser batch is `--require-browser`: no browser batch, an
+empty JUnit report, every test skipped, or any skip that names a missing
+Playwright/Chromium fails the run. The browser batch keeps its own
+`HERMUS_HOME`/`HERMUS_DATA_DIR`, log and XML; its deadline is 900s, each unit
+batch's is 900s, and the job is capped at 30 minutes. The summary reports how
+many browser tests executed, how many skipped, their duration and timeout, and
+Chromium's version.
+
+A batch that exits nonzero without a failing test case is now a named failure in
+the summary: batch name, exit status (`SIGSEGV` when a signal killed pytest),
+duration, and the log file inside the `pytest-results` artifact. It was a
+generic sentence before, while the counts still read "1735 passed, 0 failed" on
+run 48517262206, job 149050475803 — a native crash that only the process exit
+code kept honest.
+
+**Proved by a throwaway canary** (run `48939824425`, job `150521797239`,
+conclusion **failure**): the browser batch executed 49 of 49 tests and failed on
+the deliberate assertion, and `unit-2` was named with `exit status -11
+(SIGSEGV)`, its duration and `unit-2.log` while the step still exited nonzero.
+The canary also exposed why this module had never passed on a runner. The
+browser batch inherited the unit job's `HERMUS_SANDBOX`/`HERMUS_ASK_POLICY` and a
+developer's pooled key, so a gateway could answer from another endpoint; the
+browser batch now starts from a scrubbed `HERMUS_*` environment and its fixtures
+supply the home, model and local stub they intend to use. The root cause was in
+the product: `Config.ollama_base_url` was the only settings field without an
+explicit `validation_alias`, so pydantic-settings looked for
+`HERMUS_ollama_base_url` on a case-sensitive OS. Windows hid it (its environment
+is case-insensitive), so the suite passed on this PC and every runner called
+`http://localhost:11434` instead of the stub the fixture had set. The field now
+names `HERMUS_OLLAMA_BASE_URL`, and `tests/test_config.py` pins the alias. The
+canary branch and its draft PR were deleted after the run.
+
 ## 2026-12-12 · The dependency audit excuses four advisories, and nothing else
 
 `pip-audit -r requirements.txt` turned `main` and every open pull request red on 2026-12-12: `orjson`
