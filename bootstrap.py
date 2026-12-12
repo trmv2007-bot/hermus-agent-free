@@ -788,7 +788,6 @@ def print_installation_report(
     ready = bool(overall.get("required"))
     if not verbose and ready:
         print("HERMUS SETUP: READY")
-        print("Run `hermus` to open it, or `hermus doctor` for the check-by-check detail.")
         return
     print("=" * 78)
     print("HERMUS INSTALLATION / VERIFICATION SUMMARY")

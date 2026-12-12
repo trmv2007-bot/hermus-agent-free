@@ -105,8 +105,7 @@ def test_a_green_install_says_one_line_and_hides_the_inventory(capsys):
     out = capsys.readouterr().out
     assert "HERMUS SETUP: READY" in out
     assert "Scrapling" not in out and "Gateway" not in out
-    assert "hermus doctor" in out
-    assert len(out.strip().splitlines()) == 2
+    assert out.strip() == "HERMUS SETUP: READY"
 
 
 def test_the_optional_set_is_one_pip_call_not_fifteen(monkeypatch):
