@@ -7,6 +7,31 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-12 · The dependency audit excuses four advisories, and nothing else
+
+`pip-audit -r requirements.txt` turned `main` and every open pull request red on 2026-12-12: `orjson`
+3.13.0 against four advisories (`PYSEC-2026-4403` through `PYSEC-2026-4406`), none with a fixed
+version. The package is transitive — `requirements.txt` → `scrapling[fetchers]` → `scrapling` →
+`orjson>=3.11.8` — and the identical `requirements.txt` printed `No known vulnerabilities found` on
+2026-12-10. The advisory database moved; the tree did not.
+
+The answer is not `|| true`. `scripts/dependency_audit.py` runs the same audit and prints every excused
+advisory with its reason, evidence and dates; `.github/audit-exceptions.json` names four ids for one
+package version, the day it was written and a review date. An advisory is excused only when the id (or
+a published alias), the package **and** the installed version all match and the review date has not
+passed, so a fifth advisory, the same id on another package, or a newer `orjson` fails the job. An
+expired entry stops excusing anything; an unreadable exception file fails closed.
+
+Why it does not apply here, measured rather than assumed: HERMUS never imports `orjson`. A real static
+fetch through its own backend (`core/web/scrapling_backend.py:131`) makes 4 `orjson.loads` calls, all
+inside browserforge parsing its own packaged header data, and **0** `orjson.dumps` calls. Response bytes
+never reach orjson — the backend reads `.body`, `.headers`, `.url`, `.status` and parses JSON with the
+stdlib. Scrapling's other `orjson` call sites (element relocation behind `auto_match`, the spider
+framework, the CLI and shell, `TextHandler.json()`) are not on this product's path.
+
+`tests/test_dependency_audit.py` proves an unlisted advisory fails the job, and that the security
+workflow still runs the audit with no `continue-on-error` and no `|| true`.
+
 ## 2026-12-10 · A second process can no longer corrupt the memory database
 
 Unit-2 of the hosted suite failed with `Tree 3 page 3: unable to get the page. error code=522` in its

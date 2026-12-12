@@ -1,0 +1,41 @@
+{
+  "note": "Advisories the dependency audit is allowed to pass over, one package version each, with the date they were written and a review date. Read by scripts/dependency_audit.py in the security job. An advisory is excused only when the id, the package AND the version all match an entry below and review_by has not passed; anything else fails the job. No fixed release exists for these four today: orjson 3.13.0 is the newest on PyPI and every version Scrapling accepts (orjson>=3.11.8) carries at least three of them. Delete an entry the moment a fixed orjson is published.",
+  "exceptions": [
+    {
+      "id": "PYSEC-2026-4403",
+      "package": "orjson",
+      "version": "3.13.0",
+      "written": "2026-12-12",
+      "review_by": "2027-03-12",
+      "reason": "orjson.loads() caches object keys by a 64-bit hash and reuses a colliding cached key without comparing the strings, so a colliding key can put a value in the wrong field (up to hiding or overwriting an authorization field). Fetched bytes never reach orjson.loads() in this product.",
+      "evidence": "Measured on this PC, 2026-12-12: one real static fetch through HERMUS's own backend (core/web/scrapling_backend.py:131 fetch_static) makes 4 orjson.loads calls, all inside browserforge parsing its own packaged data while generating browser headers (bayesian_network.py:296, headers/generator.py:440 and :449). None of them parses a response body: HERMUS reads .body/.headers/.url/.history/.status/.reason and parses JSON with the stdlib (scrapling_backend.py:341). Scrapling's other loads call sites are not on this path - TextHandler.json() (never called by HERMUS), core/storage.py element relocation behind parser auto_match (unused), spiders/* and cli/shell.py (unused)."
+    },
+    {
+      "id": "PYSEC-2026-4404",
+      "package": "orjson",
+      "version": "3.13.0",
+      "written": "2026-12-12",
+      "review_by": "2027-03-12",
+      "reason": "orjson.dumps() writes numbers past the end of the output buffer when a list or tuple mixes strings and numbers in the default compact format: heap overflow, crash, exposure of another request's data, and possibly code execution. Nothing in this product calls orjson.dumps().",
+      "evidence": "Measured on this PC, 2026-12-12: the same real fetch through HERMUS's backend made 0 orjson.dumps calls. Scrapling 0.4.15's dumps call sites are AttributesHandler.json_string (unused), core/storage.py:124 SQLiteStorageSystem.save for element relocation behind auto_match (unused), and spiders/cache.py and spiders/result.py (unused). core/web/scrapling_backend.py only deserialises captured XHR bodies, with the stdlib."
+    },
+    {
+      "id": "PYSEC-2026-4405",
+      "package": "orjson",
+      "version": "3.13.0",
+      "written": "2026-12-12",
+      "review_by": "2027-03-12",
+      "reason": "orjson.loads() reads the address and length of a C-contiguous memoryview without checking whether the view has been released, so a caller that passes a freed view reads freed memory. The precondition is a caller passing a released memoryview, which nothing here does.",
+      "evidence": "HERMUS passes nothing to orjson. The 4 loads calls a real fetch makes pass bytes from browserforge's own packaged data (see PYSEC-2026-4403); Scrapling's own call site passes str (TextHandler.json() calls loads(str(self))) and core/storage.py loads a sqlite TEXT column. No memoryview is constructed anywhere in the fetch path (core/web/scrapling_backend.py)."
+    },
+    {
+      "id": "PYSEC-2026-4406",
+      "package": "orjson",
+      "version": "3.13.0",
+      "written": "2026-12-12",
+      "review_by": "2027-03-12",
+      "reason": "orjson.dumps() can write the closing bracket past the end of the output buffer when nested arrays exhaust the reserved space (3.10.6 through 3.13.0), corrupting the heap. Nothing in this product calls orjson.dumps().",
+      "evidence": "Same as PYSEC-2026-4404: 0 orjson.dumps calls in a real fetch, and the only dumps call sites in Scrapling 0.4.15 are the element-relocation store, AttributesHandler.json_string and the spider framework, none of which this product uses."
+    }
+  ]
+}

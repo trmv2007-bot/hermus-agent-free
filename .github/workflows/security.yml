@@ -23,7 +23,11 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - name: Compile Python sources
         run: python -m compileall -q core gateway tools tests
+      # Same audit as before (`pip-audit -r requirements.txt`), run through the
+      # wrapper that can excuse a named advisory for one package version until a
+      # review date, and nothing else. Every advisory it does not excuse still
+      # fails this step; a new one is a red job, not a comment.
       - name: Dependency audit
-        run: pip install pip-audit && pip-audit -r requirements.txt
+        run: pip install pip-audit && python scripts/dependency_audit.py
       - name: Secret pattern scan
         run: python scripts/secret_scan.py
