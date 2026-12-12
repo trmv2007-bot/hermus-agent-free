@@ -1,4 +1,4 @@
-"""First run: the three choices, the model that answers, and the proof it does.
+"""First run: the room, the model that answers, and the proof it does.
 
 Everything here is reachable without the control-plane token, exactly like
 ``/control`` and its assets: a person who has just installed HERMUS has no
@@ -6,11 +6,13 @@ token yet, and the first screen they are supposed to see cannot be behind one.
 
 The contract this router implements:
 
-* ``/`` sends a fresh install to ``/welcome`` and a finished one to ``/companion``.
-* ``/welcome`` asks three things, each with a default already selected, so
-  Enter alone finishes it.
-* The last step is a real round trip. A reply that came from the stub, or no
-  reply at all, leaves the run incomplete and says why — never a green tick.
+* ``/`` always sends a person to ``/companion``. There is no questionnaire.
+* ``/welcome`` is a redirect for an old bookmark, not a second first screen.
+* The name and the safe permission policy are applied at startup, and the
+  model is resolved by measurement. A model the install found is never named
+  as a decision nobody made.
+* The state machine still records whether a real answer came back; that record
+  is what the room and the installer tell the truth from.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter
-from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 
 from core import brain as brain_mod
 from core import free_tier, ladder, model_catalog, onboarding
@@ -37,7 +39,7 @@ ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 
 # Background preparation (start Ollama, pull the smallest model) reports here so
-# the welcome screen can show progress without blocking on a 640 MB download.
+# the prepare endpoint can show progress without blocking on a 640 MB download.
 _prepare_lock = threading.Lock()
 _prepare: dict[str, Any] = {"phase": "idle", "detail": "", "done": False, "ok": False, "log": []}
 
@@ -57,26 +59,15 @@ def _asset(name: str, media_type: str) -> Response:
 
 
 def redirect_target() -> str:
-    """Where ``/`` goes: the companion whenever the product can answer.
+    """Where ``/`` goes: the room, always.
 
-    Three ways an install is usable, and all of them open the room: first run
-    finished; a model just migrated to a stronger one; or a model is reachable
-    while the recorded state lost track of it (an upgrade, a restored workspace, a
-    state file that went missing). The welcome screen is for an install that has
-    nothing to answer with — never for one that works and is merely waiting on a
-    first proven reply.
+    There is no setup questionnaire to send a person through first. The room
+    already says what is missing when nothing can answer, and Systems is the one
+    door to the model, permissions and diagnostics. A wizard was a second place
+    to make the same decisions, so it is gone rather than folded one screen
+    deeper.
     """
-    state = onboarding.load()
-    if onboarding.is_usable(state):
-        return "/companion"
-    # A run that has no model recorded still opens the room when the ladder
-    # resolves something: the keyless rung means a clean machine can answer, and
-    # sending it to a wizard first would be asking for a decision the product no
-    # longer needs.
-    resolved = brain_mod.resolve_brain(preferred=(state.get("brain") or {}).get("model"))
-    if resolved["kind"] != "stub":
-        return "/companion"
-    return "/welcome"
+    return "/companion"
 
 
 def state_payload() -> dict[str, Any]:
@@ -183,24 +174,15 @@ def state_payload() -> dict[str, Any]:
 # -- pages ------------------------------------------------------------------
 
 
-@router.get("/welcome", response_class=HTMLResponse)
+@router.get("/welcome")
 async def welcome_page():
-    return _html("welcome.html")
+    """An old bookmark to the questionnaire lands in the room instead."""
+    return RedirectResponse("/companion", status_code=307)
 
 
 @router.get("/companion", response_class=HTMLResponse)
 async def companion_page():
     return _html("companion.html")
-
-
-@router.get("/static/welcome.css")
-async def welcome_css():
-    return _asset("welcome.css", "text/css; charset=utf-8")
-
-
-@router.get("/static/welcome.js")
-async def welcome_js():
-    return _asset("welcome.js", "application/javascript; charset=utf-8")
 
 
 @router.get("/static/companion.css")

@@ -32,20 +32,20 @@ documents, and running it twice is safe.
 
 You do not need a local model or a key for a first answer. With neither, Hermus
 answers through a free endpoint that needs no account — Pollinations first,
-OVHcloud AI Endpoints beneath it — and says which one answered and that your words
-went there. It also prints the one line that makes it faster.
+OVHcloud AI Endpoints beneath it — and the room says once, under that answer,
+that your words left the machine.
 
-The installer still offers a model on your own computer, because local is faster
-and nothing leaves the machine:
+The installer offers a model on your own computer only when nothing else can
+answer, because local is faster and nothing leaves the machine:
 
 ```
 No model was found on this machine. Install Ollama (free, no account) and
 download llama3.2:1b?  [Y/n]
 ```
 
-Say yes: about 0.6 GB, once, no account, no cost. Say no and the keyless tier keeps
-answering; paste a free-tier key (Groq, Mistral, OpenRouter or Gemini — all free,
-no card) if you want a much larger allowance.
+Say yes: about 0.6 GB, once, no account, no cost. Say no and the keyless tier
+keeps answering. It does not ask for a key; if you want a larger allowance, the
+Model row in Systems names the exact variable to add.
 
 ## 3. Open it
 
@@ -67,16 +67,11 @@ not running it starts on `127.0.0.1` only; then it opens the room at
 **http://127.0.0.1:8000/**. A gated gateway (`HERMUS_GATEWAY_TOKEN`) gets the token
 in the address it opens, so the room works on the first try.
 
-The first time, three choices appear with an answer already selected, so you can
-press Enter three times:
-
-- **What should answer you** — the model on your machine, a free key, or nothing.
-- **What may it do** — Watch only, Ask first, or Act freely.
-- **What should it be called** — `Hermus` unless you have a better idea.
-
-The last step types a real question to the model you chose and streams the answer
-back. That is the proof it works. If nothing can answer, it says so once and gives
-you the command that fixes it. It does not pretend.
+There is no first-run questionnaire. Hermus records the model it resolved by
+measurement, keeps the name `Hermus`, and applies the safe policy: it asks before
+touching a file or running a command. The room opens on your first useful answer.
+If nothing can answer, it says so once and Systems names the command that fixes
+it. It does not pretend.
 
 ## 4. Use it
 
@@ -116,9 +111,9 @@ sends your words to that provider, and never in the default setup.
 `C:\Users\<you>\.hermus`). Deleting that folder resets it completely, and nothing
 outside it is touched.
 
-**How do I change the model or its permissions later?** Open
-http://127.0.0.1:8000/welcome. The choice is written into permission overrides you
-can edit by hand.
+**How do I change the model or its permissions later?** Open **Systems** in the
+room. The Model row names what answered and the one command that changes it; the
+permission policy is the same one the approval card enforces.
 
 **Nothing answers.** Run `hermus understand` — it prints what can answer here and
 what it cannot. `hermus doctor` prints the full diagnosis if that is not enough.
@@ -166,8 +161,8 @@ README's build-status table cites the test behind every row.
 
 | Address | What it is |
 |---|---|
-| `/` | The welcome flow while nothing can answer, the companion once it can |
-| `/welcome` | The three first-run choices and the model proof |
+| `/` | The room: character, one input line, Systems |
+| `/welcome` | An old bookmark; redirects to the room |
 | `/companion` | The room: character, one input line, Systems |
 | `/control` | The developer console: probe panels, engine detail, the doctor |
 | `/docs` | OpenAPI |

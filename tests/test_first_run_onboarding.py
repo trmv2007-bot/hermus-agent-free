@@ -2,8 +2,9 @@
 
 These tests pin the contract the onboarding work is judged by:
 
-* a fresh install redirects to ``/welcome``, a proven one to ``/companion``
-* completing the flow writes state, and a failed model check never does
+* every install redirects to ``/companion``; there is no setup questionnaire
+* the safe profile and name are applied at startup without a question
+* completing the state machine writes state, and a failed model check never does
 * model resolution names its source
 * the mock UI is unreachable without ``HERMUS_MOCK_UI=1``
 * no static string claims a check the code does not run
@@ -199,8 +200,8 @@ def test_the_room_is_told_a_model_was_found_not_chosen(monkeypatch):
     assert "words leave this machine" in payload["privacy_tag"]
 
 
-def test_root_still_opens_first_run_when_nothing_can_answer():
-    """The welcome screen is for an install with no rung left, never for a working one."""
+def test_root_still_opens_the_room_when_nothing_can_answer():
+    """No model is not a reason for a questionnaire; the room says what is missing."""
     _reset_state()
     original = _brain(NO_LOCAL)
     try:
@@ -209,7 +210,46 @@ def test_root_still_opens_first_run_when_nothing_can_answer():
     finally:
         brain.local_status = original
     assert r.status_code in (302, 307)
-    assert r.headers["location"] == "/welcome"
+    assert r.headers["location"] == "/companion"
+
+
+def test_welcome_bookmark_lands_in_the_room():
+    """The old setup URL survives as a redirect, not as a second first screen."""
+    r = _client().get("/welcome", follow_redirects=False)
+    assert r.status_code in (302, 307)
+    assert r.headers["location"] == "/companion"
+
+
+def test_the_safe_profile_is_applied_without_asking():
+    """A fresh install has a policy before the first action, and no question asked."""
+    _reset_state()
+    from core.permissions import permission_manager
+
+    onboarding.ensure_defaults()
+    state = onboarding.load()
+    assert state["name"] == onboarding.DEFAULT_NAME
+    assert state["permissions"] == "ask"
+    assert state["permissions_policy"]["profile"] == "ask"
+    assert permission_manager.overrides["profile"] == "ask"
+    assert onboarding.current_profile() == "ask"
+    assert onboarding.decisions_for("ask")["write_file"] == "ask"
+
+
+def test_ensure_defaults_does_not_overwrite_a_person_s_choice():
+    _reset_state()
+    state = onboarding.load()
+    state["name"] = "Ada"
+    onboarding.save(state)
+    onboarding.ensure_defaults()
+    assert onboarding.load()["name"] == "Ada"
+    applied = onboarding.apply_profile("watch", source="test")
+    state = onboarding.load()
+    state["permissions"] = applied["profile"]
+    state["permissions_policy"] = applied["policy"]
+    onboarding.save(state)
+    onboarding.ensure_defaults()
+    assert onboarding.load()["permissions"] == "watch"
+    assert onboarding.current_profile() == "watch"
 
 
 def test_root_redirects_to_the_companion_once_proven():
@@ -224,25 +264,15 @@ def test_root_redirects_to_the_companion_once_proven():
     assert r.headers["location"] == "/companion"
 
 
-def test_welcome_and_companion_are_served_without_a_control_token():
+def test_the_room_is_served_without_a_control_token_and_the_questionnaire_is_gone():
     c = _client()
-    welcome = c.get("/welcome")
-    assert welcome.status_code == 200
-    assert "text/html" in welcome.headers["content-type"]
-    assert "What should answer you?" in welcome.text
     assert c.get("/companion").status_code == 200
-    for asset in ("/static/welcome.css", "/static/welcome.js", "/static/companion.js"):
-        assert c.get(asset).status_code == 200, asset
-
-
-def test_welcome_offers_every_choice_with_one_already_selected():
-    html = (ROOT / "gateway/static/welcome.html").read_text(encoding="utf-8")
-    assert html.count('aria-checked="true"') >= 2  # brain default + permission default
-    for choice in ('data-choice="local"', 'data-choice="freekey"', 'data-choice="stub"'):
-        assert choice in html
-    for profile in ('data-profile="watch"', 'data-profile="ask"', 'data-profile="act"'):
-        assert profile in html
-    assert 'value="Hermus"' in html
+    assert c.get("/static/companion.js").status_code == 200
+    # The three-choice wizard is not reachable, and its assets are not shipped.
+    for asset in ("/static/welcome.css", "/static/welcome.js"):
+        assert c.get(asset).status_code == 404, asset
+    assert not (ROOT / "gateway/static/welcome.html").exists()
+    assert "What should answer you?" not in (ROOT / "gateway/static/companion.html").read_text(encoding="utf-8")
 
 
 def test_companion_screen_keeps_the_panels_behind_one_control():
@@ -409,28 +439,71 @@ def test_the_installer_records_what_answers_and_never_invents_a_choice():
     assert "declined_all" not in state
 
 
-def test_one_failure_statement_is_written_per_attempt():
-    """`error` carries the fix, `done` carries only the reason: no second write."""
-    js = (ROOT / "gateway/static/welcome.js").read_text(encoding="utf-8")
-    assert "if (answered || failed) return;" in js
+def test_the_installer_says_nothing_about_the_model_when_one_answers(capsys):
+    """The room is the first screen; the install ends on readiness, not a lecture."""
+    import bootstrap
+
+    _reset_state()
+    keyless = {
+        "kind": "keyless",
+        "provider": model_catalog.KEYLESS_PROVIDERS[0],
+        "name": "small",
+        "model": f"{model_catalog.KEYLESS_PROVIDERS[0]}/small",
+        "source": "test",
+        "privacy": "your words leave this machine",
+    }
+    original_status, original_resolve = brain.local_status, brain.resolve_brain
+    brain.local_status = lambda *a, **k: NO_LOCAL
+    brain.resolve_brain = lambda *a, **k: dict(keyless)
+    try:
+        with _no_named_model():
+            bootstrap.first_run(interactive=False)
+    finally:
+        brain.local_status, brain.resolve_brain = original_status, original_resolve
+    assert capsys.readouterr().out.strip() == ""
+
+
+def test_the_installer_names_one_command_and_no_question_when_nothing_answers(capsys):
+    """No model is one fix line, not a key prompt and a provider menu."""
+    import bootstrap
+
+    _reset_state()
+    stub = {
+        "kind": "stub",
+        "provider": "mock",
+        "name": "stub",
+        "model": "mock/stub",
+        "source": "offline",
+        "privacy": "",
+    }
+    original_status, original_resolve = brain.local_status, brain.resolve_brain
+    brain.local_status = lambda *a, **k: NO_LOCAL
+    brain.resolve_brain = lambda *a, **k: dict(stub)
+    try:
+        with _no_named_model():
+            bootstrap.first_run(interactive=False)
+    finally:
+        brain.local_status, brain.resolve_brain = original_status, original_resolve
+    out = capsys.readouterr().out.strip()
+    assert out.startswith("No model yet. The one command that fixes it:")
+    assert "key" not in out.lower()
+    assert len(out.splitlines()) == 1
+
+
+def test_the_first_paint_says_one_thing_and_names_no_model():
+    """The room opens on one sentence; the footer is for a fact, not a dashboard."""
+    js = (ROOT / "gateway/static/companion.js").read_text(encoding="utf-8")
+    assert 'p.textContent = name === "Hermus" ? "Ask me anything."' in js
+    load = js[js.index('window.addEventListener("DOMContentLoaded"') :]
+    assert "under(modelLabel)" in load  # only the honest degraded notice on load
+    assert "no model yet — Systems explains what to install" in load
+    assert "What should answer you?" not in js
 
 
 def test_the_companion_refuses_to_ask_a_model_that_is_not_there():
     js = (ROOT / "gateway/static/companion.js").read_text(encoding="utf-8")
     assert "I cannot answer" in js
     assert js.index('modelInfo.kind === "stub"') < js.index('fetch("/stream/command"')
-
-
-def test_the_welcome_screen_announces_the_download_before_it_starts():
-    """Continue on a machine with no serving model shows the step, then starts it."""
-    js = (ROOT / "gateway/static/welcome.js").read_text(encoding="utf-8")
-    assert "function localReady()" in js
-    # the prepare field is revealed before the download is requested
-    show_at = js.index('show($("#prepare-field"), true);')
-    post_at = js.index('post("/api/v1/onboarding/prepare")')
-    assert show_at < post_at
-    # an install that has not happened offers a re-check, not a dead button
-    assert '"Check again"' in js
 
 
 def test_name_and_permissions_are_written_and_restored():
@@ -583,15 +656,14 @@ def test_finish_refuses_an_incomplete_run_with_the_reason():
     assert r.json()["reason"]
 
 
-def test_every_asset_the_two_screens_reference_is_actually_served():
+def test_every_asset_the_room_references_is_actually_served():
     """A stylesheet that 404s is invisible in review and obvious on screen."""
     c = _client()
-    for page in ("welcome.html", "companion.html"):
-        html = (ROOT / "gateway/static" / page).read_text(encoding="utf-8")
-        refs = re.findall(r'(?:href|src)="(/static/[^"]+)"', html)
-        assert refs, page
-        for ref in refs:
-            assert c.get(ref).status_code == 200, f"{page} references {ref}"
+    html = (ROOT / "gateway/static/companion.html").read_text(encoding="utf-8")
+    refs = re.findall(r'(?:href|src)="(/static/[^"]+)"', html)
+    assert refs
+    for ref in refs:
+        assert c.get(ref).status_code == 200, f"companion.html references {ref}"
 
 
 def test_hello_without_a_model_still_answers_from_the_keyless_rung():

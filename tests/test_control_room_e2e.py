@@ -27,37 +27,39 @@ def _client():
 # ---------------------------------------------------------------------------
 # Routing: root + the ONE production control room
 # ---------------------------------------------------------------------------
-def test_root_redirects_to_the_first_screen():
-    """Root is the entrance, and the entrance depends on whether setup is real.
+def test_root_is_the_room_and_the_questionnaire_is_a_redirect():
+    """Root no longer branches on setup: the room is the first screen.
 
-    A fresh install has no model and no choices recorded, so ``/`` must open the
-    welcome flow. Once a real answer has been recorded, ``/`` opens the
-    companion. ``/control`` keeps its own address either way.
+    A fresh install used to be sent to a three-choice welcome flow. The room
+    already says what is missing, and Systems is the one door to the model and
+    permissions, so every install goes to the same place. The old URL still
+    redirects for a bookmark. ``/control`` keeps its own address.
     """
     from core import onboarding
 
-    c = _client()
-    state = onboarding.load()
-    onboarding.save(onboarding.record_brain(state, {"kind": "stub", "model": "mock/mock", "source": "test"}))
-    r = c.get("/", follow_redirects=False)
-    assert r.status_code in (307, 302)
-    assert r.headers.get("location") == "/welcome"
-    # HEAD is allowed on root (health checks / proxies).
-    assert c.head("/", follow_redirects=False).status_code in (307, 302)
-    assert c.get("/welcome").status_code == 200
-    assert c.get("/control").status_code == 200
-
-    done = onboarding.load()
-    onboarding.record_brain(
-        done, {"kind": "local", "provider": "ollama", "name": "test:1b", "model": "ollama/test:1b", "source": "test"}
-    )
-    done["permissions"] = "ask"
-    done["name"] = "Hermus"
-    done["check"] = {"ok": True, "model": "test:1b", "reason": "", "at": None, "ms": 1}
-    onboarding.save(done)
-    r = c.get("/", follow_redirects=False)
-    assert r.headers.get("location") == "/companion"
-    assert c.get("/companion").status_code == 200
+    # A recorded brain must not change the first screen, but this state outlives
+    # the test in the shared home, so put the home back exactly as it was.
+    path = onboarding.state_path()
+    before = path.read_text(encoding="utf-8") if path.exists() else None
+    try:
+        c = _client()
+        state = onboarding.load()
+        onboarding.save(onboarding.record_brain(state, {"kind": "stub", "model": "mock/mock", "source": "test"}))
+        r = c.get("/", follow_redirects=False)
+        assert r.status_code in (307, 302)
+        assert r.headers.get("location") == "/companion"
+        # HEAD is allowed on root (health checks / proxies).
+        assert c.head("/", follow_redirects=False).status_code in (307, 302)
+        welcome = c.get("/welcome", follow_redirects=False)
+        assert welcome.status_code in (307, 302)
+        assert welcome.headers.get("location") == "/companion"
+        assert c.get("/control").status_code == 200
+        assert c.get("/companion").status_code == 200
+    finally:
+        if before is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_text(before, encoding="utf-8")
 
 
 def test_control_room_serves_from_real_backend_seeds():

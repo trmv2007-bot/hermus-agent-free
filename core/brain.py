@@ -1099,7 +1099,7 @@ def apply_resolved_default(*, status: dict[str, Any] | None = None) -> dict[str,
     }
     # Record the choice when there is something to record against: a model the
     # person already had, or a workspace that has been used before. A genuine
-    # first run keeps its welcome screen, which is where the model gets chosen.
+    # first run records nothing here; the startup measurement decides what answers.
     # Only a real move is recorded: adopting the model already recorded is not
     # an upgrade, and writing one would tell the person their model changed.
     if offer.get("needed") and (stored or onboarding.install_has_history()):

@@ -358,6 +358,16 @@ async def lifespan(app: FastAPI):
             logger.info(f"[Gateway] model unchanged: {picked.get('model')} ({picked.get('reason', '')})")
     except Exception as e:
         logger.warning(f"[Gateway] model resolution skipped: {type(e).__name__}: {e}")
+    # The first screen asks nothing. Hermus is the name, and the safe policy is
+    # "ask before touching anything"; both are applied here so the tool path is
+    # already enforcing them when the room opens, and a person who wants
+    # something else changes it in Systems rather than answering a questionnaire.
+    try:
+        from core import onboarding
+
+        onboarding.ensure_defaults()
+    except Exception as e:
+        logger.warning(f"[Gateway] default profile unavailable: {type(e).__name__}: {e}")
     # Warm the first screen's state bundle in the background before anything
     # else starts: every section a page load reads is then already built, so no
     # person-facing request ever triggers a one-time initialisation.
@@ -751,7 +761,7 @@ app.include_router(_self_router, dependencies=_gate_control)
 
 @app.api_route("/", methods=["GET", "HEAD"])
 async def root(request: Request):
-    """The first screen: the welcome flow until setup is real, then the companion.
+    """The first screen is the room; the root only carries the door and its token.
 
     The developer console keeps its own address (``/control``) and everything it
     can do stays one quiet control away from the companion.

@@ -139,7 +139,7 @@ def test_the_companion_listens_on_this_machine_only(monkeypatch):
 
 
 def test_a_gated_gateway_opens_a_room_that_can_answer(monkeypatch):
-    """The root, not the room: it is what sends a fresh install to the welcome flow."""
+    """The root, not the room: it is what carries a token into the room."""
     monkeypatch.setenv("HERMUS_GATEWAY_TOKEN", "s3cret")
     assert start_cmd.room_link(8000) == "http://127.0.0.1:8000/?token=s3cret"
     monkeypatch.delenv("HERMUS_GATEWAY_TOKEN")
@@ -187,16 +187,16 @@ def test_both_launchers_install_before_they_run_anything():
     assert "setup.ps1" in windows, "the Windows launcher installs nothing"
 
 
-def test_the_welcome_flow_keeps_the_launcher_token():
-    """A gated install that starts at the welcome screen must arrive authenticated.
+def test_the_room_keeps_the_launcher_token_across_the_root_redirect():
+    """A gated install that starts at the root must arrive authenticated.
 
-    The launcher opens the root with the token; the root sends a machine with no
-    usable model to /welcome, and from there the room is a separate navigation. If
-    that hop drops the token, the first turn of the first session is a 401.
+    The launcher opens the root with the token; the root redirects to the room,
+    and the room stores the token the address carried. There is no separate
+    welcome navigation to lose it in any more.
     """
     root = Path(__file__).resolve().parents[1]
-    client = (root / "gateway" / "static" / "welcome.js").read_text(encoding="utf-8")
-    assert 'localStorage.setItem("hermus_gateway_token"' in client, "the welcome flow stores no token"
-    assert 'localStorage.getItem("hermus_gateway_token")' in client, "the welcome flow reads no token"
-    assert client.count("carryToken(") >= 3, "a navigation still hands over a bare URL"
-    assert 'window.location.href = "http://' not in client
+    client = (root / "gateway" / "static" / "companion.js").read_text(encoding="utf-8")
+    assert 'localStorage.setItem("hermus_gateway_token"' in client, "the room stores no token"
+    assert 'localStorage.getItem("hermus_gateway_token")' in client, "the room reads no token"
+    gateway_source = (root / "gateway" / "gateway.py").read_text(encoding="utf-8")
+    assert 'query = f"?{request.url.query}"' in gateway_source, "the root redirect drops the query string"

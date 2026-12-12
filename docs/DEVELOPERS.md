@@ -140,8 +140,8 @@ real user home, because a suite once deleted a person's setup record.
 
 | Address | What it is |
 |---|---|
-| `/` | The welcome flow while nothing can answer, the companion once it can |
-| `/welcome` | The three first-run choices and the model proof |
+| `/` | The room: character, one input line, Systems |
+| `/welcome` | An old bookmark; redirects to the room |
 | `/companion` | The room: character, one input line, Systems |
 | `/control` | The developer console: the probe panels, engine detail, the doctor |
 | `/docs` | OpenAPI |
