@@ -7,6 +7,29 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-13 · The avatar points at what it is talking about
+
+The character never reacted to an answer: a chat turn left it `idle` from the
+question to the reply. Now, when the room answers and the answer names a window
+that is open on the desktop, the character leaves its dock, settles next to that
+window with a ring on it, says one sentence naming it, holds while the answer is
+read, and walks home.
+
+- **One class of reference, resolved without reading the screen:** the answer's
+  words matched against the titles and process names of the windows Windows will
+  enumerate (`presence_app/references.py`). Longest term wins; a tie is refused,
+  not guessed.
+- **No movement when it cannot name it.** "Two plus two is four" leaves the
+  character in its dock, and the record says `no window named` — a wrong point is
+  worse than no point.
+- **The indicator never touches the pointer.** It draws only in the overlay that
+  is already click-through, takes no focus, and runs on a daemon thread after the
+  answer has been sent, so it can never delay or fail a turn.
+- **A hold leg keeps it there.** Without it the travel leg's TTL expired and the
+  character snapped back mid-sentence while its ring was still on the window.
+
+`HERMUS_PRESENCE_TALK=0` turns the whole behaviour off.
+
 ## 2026-12-13 · The avatar becomes the pointer, and comes back
 
 The floating character used to point at what the controller was about to click.

@@ -106,6 +106,34 @@ measured rather than guessed). A failed action puts the character in `error`.
   acting, so the arrow visibly lands *before* the click. Default `0`: the overlay
   never delays a real action.
 
+## Pointing at what it is talking about
+
+When a room turn ends, the character can show you the thing the answer is about.
+One class of reference is resolved today, and it needs no screen reading: **a
+window that is open on the desktop and that the answer names.**
+
+- Names come from the accessibility window list: the process stem
+  (`notepad`, `chrome`) and the segments of the title (`notes.txt`,
+`Visual Studio Code`). A term shorter than four characters never matches.
+- The longest matching term wins. If two different windows tie, nothing is
+  pointed at: a wrong point is worse than no point.
+- On a match the character travels to the window's bottom-right corner (nearest
+  its dock, so it never crosses the thing it is pointing at), the ring frames the
+  window, one sentence names it — `This is the "notes.txt - Notepad" window you and
+  I are talking about.` — and it walks home after 2.6 s.
+- On no match it does not move at all, and the log records why
+  (`no window named`, `more than one window matches`).
+
+It never takes the pointer, never takes focus and never blocks the answer: the
+indicator runs on a daemon thread after the turn is already returned.
+`HERMUS_PRESENCE_TALK=0` disables it.
+
+Known limit, stated rather than papered over: this is a *window* class of
+reference. It cannot point at a paragraph inside a page or a control inside an
+app, because it never reads the screen — doing that honestly needs a screenshot
+plus vision (or the accessibility tree of the target app), which is a separate
+slice.
+
 ## The pointer takeover: the avatar as the cursor
 
 `hermus presence cursor click X Y` · `hermus presence cursor drag X1 Y1 X2 Y2` ·
