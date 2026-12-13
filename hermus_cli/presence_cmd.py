@@ -52,6 +52,20 @@ def configure_overlay_subcommands(presence_sub) -> None:
     point.add_argument("--ttl-ms", type=int, default=0)
     point.add_argument("--space", choices=["physical", "dip"], default="physical")
 
+    cursor = presence_sub.add_parser("cursor", help="Let the character become the pointer and act")
+    cursor_sub = cursor.add_subparsers(dest="cursor_action")
+    c_click = cursor_sub.add_parser("click", help="Click a screen point")
+    c_click.add_argument("x", type=float)
+    c_click.add_argument("y", type=float)
+    c_click.add_argument("--label", default="")
+    c_drag = cursor_sub.add_parser("drag", help="Drag from one screen point to another")
+    c_drag.add_argument("x", type=float)
+    c_drag.add_argument("y", type=float)
+    c_drag.add_argument("to_x", type=float)
+    c_drag.add_argument("to_y", type=float)
+    c_drag.add_argument("--label", default="")
+    cursor_sub.add_parser("status", help="Report whether this machine can hand the pointer over")
+
     say = presence_sub.add_parser("say", help="Show a subtitle (two lines max)")
     say.add_argument("text", nargs="+")
     say.add_argument("--ttl-ms", type=int, default=0)
@@ -207,6 +221,36 @@ def _cmd_say(args) -> int:
     return 0
 
 
+def _cmd_cursor(args) -> int:
+    """Hand the pointer to the character for one action, then read the report."""
+    from core import presence_cursor
+
+    action = getattr(args, "cursor_action", None)
+    if not action:
+        print("Usage: hermus presence cursor {click|drag|status}")
+        return 2
+    if action == "status":
+        print(json.dumps(presence_cursor.capability(), indent=2))
+        return 0
+    # The engine must run where the bridge lives, which is the gateway process:
+    # the renderer reads its state from there, not from this CLI.
+    client = _client()
+    if action == "click":
+        payload = client.takeover("click", args.x, args.y, label=args.label)
+    else:
+        payload = client.takeover("drag", args.x, args.y, to_x=args.to_x, to_y=args.to_y, label=args.label)
+    if not payload.get("ok") and payload.get("error"):
+        print(f"Refused: {payload['error']}")
+        return 1
+    print(payload.get("sentence") or payload)
+    if payload.get("changes"):
+        print("Changed:")
+        for change in payload["changes"]:
+            print(f"  - {change}")
+    print(json.dumps({k: payload[k] for k in ("outcome", "steps", "elapsed_ms", "pointer_returned") if k in payload}, indent=2))
+    return 0 if payload["outcome"] == "done" else 1
+
+
 def _cmd_overlay(_args) -> int:
     client = _client()
     print(json.dumps(client.snapshot(), indent=2))
@@ -234,6 +278,7 @@ _HANDLERS = {
     "overlay": _cmd_overlay,
     "hide": _cmd_hide,
     "show": _cmd_show,
+    "cursor": _cmd_cursor,
 }
 
 

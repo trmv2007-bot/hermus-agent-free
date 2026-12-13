@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +38,38 @@ from presence_app.geometry import PresencePayloadError
 logger = get_logger(__name__)
 
 router = APIRouter(tags=["presence-overlay"])
+
+
+# ------------------------------------------------------------- frame timing
+_FRAME_LOCK = __import__("threading").Lock()
+_FRAME_LAST: dict[str, Any] = {}
+
+
+def record_frames(payload: dict[str, Any]) -> dict[str, Any]:
+    """Keep only the most recent cursor leg's timing; bounded, never unbounded."""
+    try:
+        frames = int(payload.get("frames") or 0)
+        worst = float(payload.get("worst_gap_ms") or 0.0)
+        elapsed = float(payload.get("elapsed_ms") or 0.0)
+    except (TypeError, ValueError) as exc:
+        raise PresencePayloadError(f"frame stats must be numbers: {exc}") from exc
+    entry = {
+        "leg": str(payload.get("leg") or "")[:16],
+        "frames": max(0, min(100_000, frames)),
+        "worst_gap_ms": round(max(0.0, min(10_000.0, worst)), 2),
+        "elapsed_ms": round(max(0.0, min(120_000.0, elapsed)), 1),
+        "at": time.time(),
+    }
+    with _FRAME_LOCK:
+        _FRAME_LAST.clear()
+        _FRAME_LAST.update(entry)
+    return {"ok": True, "last": dict(entry)}
+
+
+def last_frames() -> dict[str, Any] | None:
+    with _FRAME_LOCK:
+        return dict(_FRAME_LAST) or None
+
 
 STATIC_DIR = Path(__file__).parent / "static" / "presence"
 _STREAM_TICK_SECONDS = 0.2
@@ -175,6 +208,80 @@ async def presence_point(payload: dict[str, Any] | None = None):
         )
     except PresencePayloadError as exc:
         return _bad(str(exc))
+
+
+@router.post("/api/presence/cursor")
+async def presence_cursor(payload: dict[str, Any] | None = None):
+    """The character becomes the pointer: ``{mode, from, to, duration_ms?, radius?}``.
+
+    ``mode`` is ``take`` (leave the dock and land on the target), ``home`` (walk
+    back) or ``off``. The renderer animates one leg locally from these two
+    endpoints; nothing here streams positions.
+    """
+    if payload is not None and not isinstance(payload, dict):
+        return _bad("payload must be an object")
+    try:
+        return get_presence_bridge().cursor(payload or {})
+    except PresencePayloadError as exc:
+        return _bad(str(exc))
+
+
+@router.post("/api/presence/takeover")
+async def presence_takeover(payload: dict[str, Any] | None = None):
+    """Let the character become the pointer and do one thing.
+
+    ``{action, x, y, to_x?, to_y?, label?}``. Runs in a worker thread because it
+    deliberately takes about a second of wall clock (the reach is meant to be
+    seen) and must never block the room's event loop.
+    """
+    from starlette.concurrency import run_in_threadpool
+
+    payload = payload or {}
+    if not isinstance(payload, dict):
+        return _bad("payload must be an object")
+    action = str(payload.get("action") or "click")
+    if action not in ("click", "double_click", "right_click", "drag"):
+        return _bad(f"unknown action {action!r}")
+    try:
+        x = float(payload.get("x"))
+        y = float(payload.get("y"))
+        to_x = float(payload["to_x"]) if payload.get("to_x") is not None else None
+        to_y = float(payload["to_y"]) if payload.get("to_y") is not None else None
+    except (TypeError, ValueError) as exc:
+        return _bad(f"x/y must be numbers: {exc}")
+    if action == "drag" and (to_x is None or to_y is None):
+        return _bad("a drag needs to_x and to_y")
+    from core import presence_cursor
+
+    result = await run_in_threadpool(
+        presence_cursor.takeover,
+        action,
+        (x, y),
+        drag_to=(to_x, to_y) if to_x is not None and to_y is not None else None,
+        label=str(payload.get("label") or ""),
+        bridge_dep=get_presence_bridge(),
+    )
+    return result.as_dict()
+
+
+@router.post("/api/presence/frames")
+async def presence_frames(payload: dict[str, Any] | None = None):
+    """Renderer frame timing for one cursor leg, so a stutter is a number.
+
+    Stored, not streamed: the report reads the last leg's worst frame gap.
+    """
+    payload = payload or {}
+    if not isinstance(payload, dict):
+        return _bad("payload must be an object")
+    try:
+        return record_frames(payload)
+    except PresencePayloadError as exc:
+        return _bad(str(exc))
+
+
+@router.get("/api/presence/frames")
+async def presence_frames_read():
+    return {"ok": True, "last": last_frames()}
 
 
 @router.post("/api/presence/say")

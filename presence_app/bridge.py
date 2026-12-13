@@ -23,6 +23,7 @@ from collections import deque
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from .cursor import travel
 from .geometry import (
     MAX_LABEL_CHARS,
     MAX_SAY_CHARS,
@@ -49,6 +50,19 @@ def _now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S%z")
 
 
+def _cursor_point(value: Any, field_name: str) -> tuple[float, float]:
+    """One ``[x, y]`` of the cursor payload, validated like every other rect."""
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        raise PresencePayloadError(f"cursor {field_name} must be [x, y]")
+    try:
+        x, y = float(value[0]), float(value[1])
+    except (TypeError, ValueError) as exc:
+        raise PresencePayloadError(f"cursor {field_name} must be numbers") from exc
+    if x != x or y != y or abs(x) > 1e6 or abs(y) > 1e6:
+        raise PresencePayloadError(f"cursor {field_name} is not a finite point")
+    return (x, y)
+
+
 class PresenceBridge:
     """Thread-safe floating-presence state with TTLs and versioned snapshots."""
 
@@ -61,6 +75,7 @@ class PresenceBridge:
         self._rationale = ""
         self._visible = True
         self._point: dict[str, Any] | None = None
+        self._cursor: dict[str, Any] | None = None
         self._say: dict[str, Any] | None = None
         self._input_idle_ms: int | None = None
         self._displays: list[dict[str, Any]] = []
@@ -84,6 +99,9 @@ class PresenceBridge:
             changed = True
         if self._say and now >= float(self._say.get("expires_at", 0)):
             self._say = None
+            changed = True
+        if self._cursor and now >= float(self._cursor.get("expires_at", 0)):
+            self._cursor = None
             changed = True
         if self._state_ttl_ms and self._state != DECAY_STATE and now - self._state_since >= self._state_ttl_ms / 1000.0:
             self._state = DECAY_STATE
@@ -114,6 +132,7 @@ class PresenceBridge:
                 "rationale": self._rationale,
                 "visible": self._visible,
                 "point": dict(self._point) if self._point else None,
+                "cursor": dict(self._cursor) if self._cursor else None,
                 "say": dict(self._say) if self._say else None,
                 "input_idle_ms": self._input_idle_ms,
                 "displays": [dict(d) for d in self._displays],
@@ -206,6 +225,60 @@ class PresenceBridge:
                 self._state_since = now
                 self._state = "acting"
                 self._record("acting", "point")
+            self._touch()
+            return self.snapshot()
+
+    def cursor(self, payload: Any) -> dict[str, Any]:
+        """The character becomes the pointer: travel, come home, or stand down.
+
+        One entry, replaced whole, exactly like ``point``: the renderer animates
+        a leg locally (a 5 Hz frame cannot carry a 60 fps reach), so it needs the
+        two endpoints and a duration, never a stream of positions.
+        """
+        if payload is None or (isinstance(payload, dict) and str(payload.get("mode") or "").lower() in ("off", "none", "")):
+            with self._lock:
+                self._cursor = None
+                self._touch()
+                return self.snapshot()
+        if not isinstance(payload, dict):
+            raise PresencePayloadError("cursor payload must be an object")
+        mode = str(payload.get("mode") or "take").lower()
+        if mode not in ("take", "home", "hold"):
+            raise PresencePayloadError(f"unknown cursor mode {mode!r}")
+        start = _cursor_point(payload.get("from"), "from")
+        end = _cursor_point(payload.get("to"), "to")
+        duration = payload.get("duration_ms", 420)
+        radius = payload.get("radius", 16)
+        try:
+            duration_ms = max(80, min(2_000, int(float(duration))))
+            radius_px = max(6.0, min(64.0, float(radius)))
+        except (TypeError, ValueError) as exc:
+            raise PresencePayloadError(f"bad cursor duration/radius: {exc}") from exc
+        ttl = payload.get("ttl_ms", duration_ms + 400)
+        try:
+            ttl_ms = max(120, min(MAX_TTL_MS, int(float(ttl))))
+        except (TypeError, ValueError) as exc:
+            raise PresencePayloadError(f"bad cursor ttl: {exc}") from exc
+        now = self._clock()
+        arc = travel(start, end, duration_ms)
+        entry = {
+            "id": uuid.uuid4().hex[:12],
+            "mode": mode,
+            "from": [round(start[0], 2), round(start[1], 2)],
+            "to": [round(end[0], 2), round(end[1], 2)],
+            "c1": [round(arc.c1[0], 2), round(arc.c1[1], 2)],
+            "c2": [round(arc.c2[0], 2), round(arc.c2[1], 2)],
+            "duration_ms": duration_ms,
+            "radius": round(radius_px, 2),
+            "easing": "inout-cubic",
+            "label": str(payload.get("label") or "")[:MAX_LABEL_CHARS],
+            "started_at": round(now, 3),
+            "expires_at": round(now + ttl_ms / 1000.0, 3),
+            "ttl_ms": ttl_ms,
+        }
+        with self._lock:
+            self._cursor = entry
+            self._visible = True
             self._touch()
             return self.snapshot()
 

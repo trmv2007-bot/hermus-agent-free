@@ -69,6 +69,7 @@
     weights: { idle: 1 },
     visible: true,
     point: null,
+    cursor: null,
     say: null,
     inputIdleMs: null,
     displays: [],
@@ -83,6 +84,10 @@
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const lerp = (a, b, t) => a + (b - a) * t;
   const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
+  // Must match presence_app/cursor.py:ease_in_out_cubic exactly: the engine
+  // walks the real pointer along the same curve, so a different easing would
+  // leave the character trailing its own hotspot.
+  const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   const TAU = Math.PI * 2;
 
   function mixPalette(weights) {
@@ -692,6 +697,72 @@
     }
   }
 
+  // ------------------------------------------------------------- cursor leg
+  // While the character is the pointer it is drawn at the pointer's place, not
+  // at the dock. One leg arrives per action (a 5 Hz snapshot cannot animate a
+  // 60 fps reach), with its control points already worked out by Python, so the
+  // curve has exactly one author.
+  let cursorLeg = null;
+
+  function startLeg(entry) {
+    const from = Array.isArray(entry.from) ? entry.from : [0, 0];
+    const to = Array.isArray(entry.to) ? entry.to : from;
+    cursorLeg = {
+      id: entry.id,
+      mode: entry.mode || "take",
+      from,
+      to,
+      c1: Array.isArray(entry.c1) ? entry.c1 : from,
+      c2: Array.isArray(entry.c2) ? entry.c2 : to,
+      radius: Number(entry.radius) || 16,
+      duration: Math.max(1, Number(entry.duration_ms) || 420),
+      t0: performance.now(),
+      last: performance.now(),
+      frames: 0,
+      worst: 0,
+      reported: false,
+      pos: { x: from[0], y: from[1] },
+      done: false,
+    };
+  }
+
+  function legAt(now) {
+    if (!cursorLeg) return null;
+    const raw = clamp((now - cursorLeg.t0) / cursorLeg.duration, 0, 1);
+    const e = easeInOutCubic(raw);
+    const mt = 1 - e;
+    const a = mt * mt * mt;
+    const b = 3 * mt * mt * e;
+    const c = 3 * mt * e * e;
+    const d = e * e * e;
+    cursorLeg.pos = {
+      x: a * cursorLeg.from[0] + b * cursorLeg.c1[0] + c * cursorLeg.c2[0] + d * cursorLeg.to[0],
+      y: a * cursorLeg.from[1] + b * cursorLeg.c1[1] + c * cursorLeg.c2[1] + d * cursorLeg.to[1],
+    };
+    if (raw >= 1) cursorLeg.done = true;
+    return cursorLeg;
+  }
+
+  function reportLeg() {
+    if (!cursorLeg || cursorLeg.reported || STATIC) return;
+    cursorLeg.reported = true;
+    const body = {
+      leg: cursorLeg.mode,
+      frames: cursorLeg.frames,
+      worst_gap_ms: Math.round(cursorLeg.worst * 10) / 10,
+      elapsed_ms: Math.round(performance.now() - cursorLeg.t0),
+    };
+    try {
+      fetch(`${location.origin}/api/presence/frames${tokenQuery}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }).catch(() => {});
+    } catch (err) {
+      /* a stutter metric may never break the render loop */
+    }
+  }
+
   function draw(t, force) {
     const now = performance.now();
     const dt = lastFrame ? Math.min(0.05, (now - lastFrame) / 1000) : 0.016;
@@ -712,9 +783,13 @@
 
     const drift = state.name === "sleeping" ? Math.sin(t * 0.6) * 1.4 : 0;
     const bob = Math.sin(t * 0.5) * 1.1;
-    const anchor = { x: char.x, y: char.y + drift + bob };
-    const savedChar = { x: char.x, y: char.y };
-    char = { ...char, x: anchor.x, y: anchor.y };
+    const leg = STATIC ? null : legAt(now);
+    const savedChar = { x: char.x, y: char.y, r: char.r };
+    if (leg) {
+      char = { x: leg.pos.x, y: leg.pos.y, r: leg.radius };
+    } else {
+      char = { ...char, x: char.x, y: char.y + drift + bob };
+    }
 
     drawAura(t, mood, pal);
     drawRings(t, mood, pal);
@@ -725,7 +800,7 @@
     if (choreo.rect) drawPoint(t, now, pal);
 
     updateBubble(now);
-    char = { ...char, x: savedChar.x, y: savedChar.y };
+    char = { ...char, x: savedChar.x, y: savedChar.y, r: savedChar.r };
   }
 
   function choreoCenterX() {
@@ -737,8 +812,17 @@
   }
 
   function frame() {
-    const t = performance.now() / 1000;
-    draw(t, false);
+    const now = performance.now();
+    if (cursorLeg && !cursorLeg.reported) {
+      const gap = now - cursorLeg.last;
+      cursorLeg.last = now;
+      if (gap > 0 && gap < 500) {
+        cursorLeg.frames += 1;
+        cursorLeg.worst = Math.max(cursorLeg.worst, gap);
+      }
+      if (cursorLeg.done && now - cursorLeg.t0 > cursorLeg.duration + 120) reportLeg();
+    }
+    draw(now / 1000, false);
     requestAnimationFrame(frame);
   }
 
@@ -758,6 +842,12 @@
     state.say = snapshot.say || null;
     if (typeof snapshot.input_idle_ms === "number") state.inputIdleMs = snapshot.input_idle_ms;
     const now = performance.now();
+    state.cursor = snapshot.cursor || null;
+    if (state.cursor) {
+      if (!cursorLeg || cursorLeg.id !== state.cursor.id) startLeg(state.cursor);
+    } else {
+      cursorLeg = null;
+    }
     state.point = snapshot.point || null;
     setPoint(snapshot.point, now);
     if (shell) {
@@ -825,6 +915,7 @@
       state.inputIdleMs = typeof idleMs === "number" ? idleMs * 1000 : idleMs;
     });
     window.addEventListener("mousemove", (event) => {
+      if (cursorLeg) return; // the character is the pointer: the click must pass through
       const near = Math.hypot(event.clientX - char.x, event.clientY - char.y) < char.r * 1.35;
       if (near !== interactive) {
         interactive = near;
