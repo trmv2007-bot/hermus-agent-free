@@ -1286,11 +1286,11 @@ class UndoJournal:
             if store == "curated":
                 row = memory.row_state("curated", key=key)
                 label = f"the memory keyed {key!r}"
-                live = _content_sha((row or {}).get("value")) if row else ""
+                live = _memory_row_sha(row, store) if row else ""
             else:
                 row = memory.row_by_id(store, row_id) if row_id else None
                 label = f"memory {row_id}"
-                live = _content_sha((row or {}).get("content")) if row else ""
+                live = _memory_row_sha(row, store) if row else ""
         except Exception as exc:  # noqa: BLE001 - an unreadable store is a refusal
             return {"op": "forget_memory", "ok": False, "error": f"could not read {store} memory: {exc}"}
         if row is None:
@@ -1339,11 +1339,11 @@ class UndoJournal:
         try:
             if store == "curated":
                 live_row = memory.row_state("curated", key=key)
-                live = _content_sha((live_row or {}).get("value")) if live_row else ""
+                live = _memory_row_sha(live_row, store) if live_row else ""
                 label = f"the memory keyed {key!r}"
             else:
                 live_row = memory.row_by_id(store, row_id) if row_id else None
-                live = _content_sha((live_row or {}).get("content")) if live_row else ""
+                live = _memory_row_sha(live_row, store) if live_row else ""
                 label = f"memory {row_id}"
         except Exception as exc:  # noqa: BLE001 - an unreadable store is a refusal
             return {"op": "restore_memory", "ok": False, "error": f"could not read {store} memory: {exc}"}
@@ -1937,6 +1937,26 @@ def _content_sha(value: Any) -> str:
     return hashlib.sha256(str(value or "").encode("utf-8")).hexdigest()
 
 
+_MEMORY_FIELDS = {
+    "curated": ("key", "value", "importance", "metadata"),
+    "typed": ("kind", "content", "project", "importance", "success", "metadata"),
+}
+
+
+def _memory_row_sha(row: dict[str, Any] | None, store: str) -> str:
+    """The fields a memory undo would write, not only the text.
+
+    Content alone was not enough: a typed row whose importance or metadata
+    changed after the call still has the same text, so an undo keyed on content
+    forgot a row the person had since edited. Volatile bookkeeping (last access,
+    access count) is excluded — a recall is not an edit.
+    """
+    if not row:
+        return ""
+    fields = {name: row.get(name) for name in _MEMORY_FIELDS.get(store, _MEMORY_FIELDS["typed"])}
+    return hashlib.sha256(json.dumps(fields, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+
 def memory_state_snapshot(tool: str, args: dict[str, Any]) -> dict[str, Any] | None:
     """The memory row this call would create or bump, as it is right now.
 
@@ -2525,7 +2545,27 @@ def begin_tool(journal: UndoJournal, tool: str, args: dict[str, Any], *, cwd: Pa
                 reversible=False,
                 reason=f"{target} could not be captured before the change (missing, unreadable or above the journaling cap)",
             )
-        return journal.begin(tool=tool, kind="file_state", description=description, targets=[str(target)], steps=[step])
+        steps = [step]
+        targets = [str(target)]
+        if tool in RECORDING_TOOLS:
+            # The encoder writes a sibling scratch file and renames it onto the
+            # target only when the whole recording is written. Journaling that
+            # sibling too is what lets recovery remove the half a kill left, and
+            # keeps the target's bytes out of the window where the two disagree.
+            scratch = target.with_name(f"{target.stem}.part{target.suffix}")
+            scratch_step = file_state_step(journal, scratch)
+            if scratch_step is None:
+                return journal.begin(
+                    tool=tool,
+                    kind="file_state",
+                    description=description,
+                    targets=[str(target), str(scratch)],
+                    reversible=False,
+                    reason=f"the recording's scratch file {scratch} could not be captured before the change",
+                )
+            steps.append(scratch_step)
+            targets.append(str(scratch))
+        return journal.begin(tool=tool, kind="file_state", description=description, targets=targets, steps=steps)
 
     steps, targets, reasons = _file_steps(journal, tool, args)
     if reasons:
@@ -2618,23 +2658,23 @@ def _finish_memory_row(journal: UndoJournal, entry: UndoEntry, result: Any, *, o
             live = memory.row_state("curated", key=key)
             if live is None:
                 return journal.finalize(entry, ok=ok, note=note, steps=[], effect=False)
-            digest = _content_sha(live.get("value"))
+            digest = _memory_row_sha(live, store)
             if prior is None:
                 step = {"op": "forget_memory", "store": store, "key": key, "expected_sha": digest}
             else:
                 step = {"op": "restore_memory", "store": store, "row": prior, "expected_sha": digest}
-            changed = prior is None or _content_sha(prior.get("value")) != digest
+            changed = prior is None or _memory_row_sha(prior, store) != digest
             return journal.finalize(entry, ok=ok, note=note, steps=[step], effect=changed)
         kind = str(snapshot.get("kind") or "")
         live = memory.row_state("typed", kind=kind, content=str(snapshot.get("content") or ""), project=snapshot.get("project"))
         if live is None:
             return journal.finalize(entry, ok=ok, note=note, steps=[], effect=False)
-        digest = _content_sha(live.get("content"))
+        digest = _memory_row_sha(live, store)
         if prior is None:
             step = {"op": "forget_memory", "store": store, "row_id": int(live.get("id") or 0), "expected_sha": digest}
         else:
             step = {"op": "restore_memory", "store": store, "row": prior, "expected_sha": digest}
-        changed = prior is None or _content_sha(prior.get("content")) != digest
+        changed = prior is None or _memory_row_sha(prior, store) != digest
         return journal.finalize(entry, ok=ok, note=note, steps=[step], effect=changed)
     except Exception as exc:  # noqa: BLE001 - the action happened; say the inverse is unknown
         entry.reversible = False

@@ -30,7 +30,6 @@ from core.undo import UndoJournal, begin_tool, finish_setting, finish_tool, jour
 CANNOT = {
     "speech_clone_prompt_create": "the OmniVoice clone service is not installed on this machine",
     "avatar_synthesize_audio": "the HeyGem avatar service is not installed on this machine",
-    "screen_record_save": "no screen-capture backend is available to produce a recording",
 }
 
 # Desktop rows live in COMPUTER_ACTIONS, not INVENTORY, and each already has its
@@ -86,6 +85,7 @@ for _name in ("rollback_checkpoint", "rollback_restore"):
 for _name in ("pentest_create_run", "pentest_add_finding"):
     CASES[_name] = ("pentest", _name)
 CASES["speech_synthesize"] = ("speech", "speech_synthesize")
+CASES["screen_record_save"] = ("recording", "screen_record_save")
 CASES["public_api_refresh"] = ("catalog", "public_api_refresh")
 
 
@@ -302,6 +302,38 @@ def _dashboard_case(journal, tool: str, ctx, tmp_path) -> None:
     assert _sha(layout.path) == before, f"{tool} did not leave the layout as it found it"
 
 
+def _recording_case(journal, tool: str, ctx, tmp_path) -> None:
+    """A real encoded recording through the shipped save, then the shipped undo.
+
+    The frames are synthetic (a CI machine has no desktop to capture), but the
+    encoder, the atomic rename, the recording policy and the journal step are
+    the product's own.
+    """
+    import time
+
+    from PIL import Image
+
+    from core.computer import recording_policy
+    from core.computer.recorder import ScreenRecorder
+
+    root = tmp_path / "recordings"
+    root.mkdir()
+    ctx["monkeypatch"].setattr(recording_policy, "root", root.resolve())
+    recorder = ScreenRecorder(fps=2)
+    recorder._append(recorder._make_record(Image.new("RGB", (64, 48), (10, 20, 30)), time.time(), 0.0))
+    import core.integrations as integrations
+
+    ctx["monkeypatch"].setattr(integrations, "_screen_recorder", lambda: recorder)
+    before = {p.name for p in root.iterdir()}
+    entry = begin_tool(journal, tool, {"path": "recording.mp4"})
+    result = ctx["registry"].executors[tool](path="recording.mp4")
+    finish_tool(journal, entry, result)
+    assert result.get("success") is True, result
+    assert (root / "recording.mp4").exists()
+    assert journal.undo(entry.id)["success"] is True
+    assert {p.name for p in root.iterdir()} == before
+
+
 def _speech_case(journal, tool: str, ctx, tmp_path) -> None:
     engine = ctx["speech"]
     entry = begin_tool(journal, tool, {"text": "spoken"})
@@ -386,6 +418,7 @@ _RUNNERS = {
     "mission": _mission_case,
     "dashboard": _dashboard_case,
     "speech": _speech_case,
+    "recording": _recording_case,
     "watcher": _watcher_case,
     "checkpoint": _checkpoint_case,
     "pentest": _pentest_case,
