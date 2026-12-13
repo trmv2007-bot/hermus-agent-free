@@ -7,6 +7,41 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-12 · Reversibility is evidenced by the bytes, not the journal status
+
+Gate 4's acceptance matrix lives in `tests/test_reversibility_acceptance.py`: one
+row per external action (recording save, file write, delete, move, settings,
+memory row, recall index, checkpoint, desktop typing, delegation) and one column
+per shape (success, rejection, partial failure, process/application crash). Every
+cell performs the action, then reads the changed thing back — file hashes, the
+parsed settings document, a SQLite row count, the checkpoint directory — after
+the undo or after a *new* process runs `recover()`. The journal's own state is
+recorded as context and never accepted as proof.
+
+`screen_record_save` is no longer excused as unexercisable. This PC captures
+(`ImageGrab`, 1920×1080) and has FFmpeg, so the row is exercised with real
+encoded files, and `tests/test_undo_every_reversible_row.py` now performs it
+instead of listing it under `CANNOT`. The save itself became crash-safe: FFmpeg
+writes `name.part.mp4` and the target is only replaced by `os.replace` when the
+encode is whole. The journal captures the scratch sibling as well as the target,
+so a kill mid-write leaves the prior target byte-identical and recovery removes
+the half-written scratch; a kill after the write but before the seal removes the
+complete file and journals its bytes first. The write path's old behaviour
+truncated the person's existing file the moment FFmpeg started; a killed encode
+could leave that torn file at the name the person was told about.
+
+The matrix also found a memory-undo hole: a typed row was verified by its text
+alone, so a row whose importance or metadata changed after the action was
+forgotten anyway. The journal now digests every field the undo would write.
+Where a crash genuinely leaves the product unable to prove ownership — an
+unsealed typed-memory or index insert — default recovery names the row and
+leaves it (`partial_named`), and the matrix shows forced recovery as the
+separate, explicit step. That limit is recorded in the report, not papered over.
+
+`tests/_acceptance_child.py` supplies the killed writer and the restart process;
+every crash cell kills a real process tree and reads state from a process that
+did not perform the action.
+
 ## 2026-12-12 · CI runs the browser suite, and a native crash is not green
 
 `tests/browser` reached the hosted `test` job only as 48 skips. The job installed

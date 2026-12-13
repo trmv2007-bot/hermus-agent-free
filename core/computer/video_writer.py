@@ -61,6 +61,17 @@ class VideoWriter:
             pass
         return None
 
+    @property
+    def partial_path(self) -> Path:
+        """The scratch file FFmpeg writes, renamed onto the target only when whole.
+
+        A kill during the encode leaves this file half-written and the target
+        byte-for-byte as it was; a journal that watched only the target would
+        otherwise see a torn recording at the name the person was told about.
+        The suffix is kept last so FFmpeg still picks the muxer from the name.
+        """
+        return self.output_path.with_name(f"{self.output_path.stem}.part{self.output_path.suffix}")
+
     @classmethod
     def available(cls) -> dict[str, Any]:
         binary = cls.find_ffmpeg()
@@ -93,7 +104,7 @@ class VideoWriter:
             "-vf",
             "scale=trunc(iw/2)*2:trunc(ih/2)*2",
             *codec,
-            str(self.output_path),
+            str(self.partial_path),
         ]
 
     def start(self) -> dict[str, Any]:
@@ -107,12 +118,12 @@ class VideoWriter:
                 "error": "FFmpeg unavailable; install imageio-ffmpeg or ffmpeg",
             }
         self.output_path.parent.mkdir(parents=True, exist_ok=True)
-        # Create with private permissions before FFmpeg truncates it; opening an
-        # existing file preserves this mode instead of exposing screen content
-        # under the process umask while recording is active.
-        self.output_path.touch(mode=0o600, exist_ok=True)
+        # Scratch file, never the person's target: FFmpeg truncates this one, and
+        # the target is only replaced once the encode has finished. Private
+        # permissions keep screen content out of the process umask meanwhile.
+        self.partial_path.touch(mode=0o600, exist_ok=True)
         try:
-            self.output_path.chmod(0o600)
+            self.partial_path.chmod(0o600)
         except OSError:
             pass
         try:
@@ -216,8 +227,23 @@ class VideoWriter:
                 self._stderr_file = None
         if return_code not in (None, 0) and not self._error:
             self._error = (stderr.decode("utf-8", errors="replace") or f"FFmpeg exited {return_code}")[-1000:]
+        partial = self.partial_path
+        partial_bytes = partial.stat().st_size if partial.exists() else 0
+        success = not self._error and return_code == 0 and partial_bytes > 0
+        if success:
+            try:
+                os.replace(partial, self.output_path)
+            except OSError as exc:
+                # The target is untouched and the scratch file is still whole, so
+                # the caller gets a failure it can report rather than a half file.
+                self._error = f"could not move the finished recording into place: {exc}"
+                success = False
+        if not success:
+            try:
+                partial.unlink(missing_ok=True)
+            except OSError:
+                pass
         exists = self.output_path.exists() and self.output_path.stat().st_size > 0
-        success = not self._error and return_code == 0 and exists
         return {
             "success": success,
             "path": str(self.output_path),
