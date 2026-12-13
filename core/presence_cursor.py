@@ -400,9 +400,7 @@ class Interrupt:
                     actual = self._backend.position()
                 except Exception:  # noqa: BLE001
                     actual = expected
-                drifted = (
-                    abs(actual[0] - expected[0]) > self._tolerance or abs(actual[1] - expected[1]) > self._tolerance
-                )
+                drifted = abs(actual[0] - expected[0]) > self._tolerance or abs(actual[1] - expected[1]) > self._tolerance
                 # One vote is the millisecond SendInput takes to land; two in a
                 # row is a hand on the mouse.
                 self._drift_votes = self._drift_votes + 1 if drifted else 0
@@ -742,11 +740,7 @@ def takeover(
         )
 
     _return_home(backend_, bridge, start, home, radius, from_point=to)
-    base = (
-        policy.drag_sentence(observation, changes)
-        if action == "drag"
-        else policy.click_sentence(observation, action)
-    )
+    base = policy.drag_sentence(observation, changes) if action == "drag" else policy.click_sentence(observation, action)
     if not changes:
         changes = [_no_visible_change(observation, action)]
     report = policy.ActionReport(

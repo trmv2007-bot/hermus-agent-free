@@ -59,7 +59,9 @@ class PresenceClient:
 
     # ---------------------------------------------------------------- endpoints
 
-    def takeover(self, action: str, x: float, y: float, *, to_x: float | None = None, to_y: float | None = None, label: str = "") -> dict[str, Any]:
+    def takeover(
+        self, action: str, x: float, y: float, *, to_x: float | None = None, to_y: float | None = None, label: str = ""
+    ) -> dict[str, Any]:
         """Hand the pointer to the character for one action; returns the report."""
         payload: dict[str, Any] = {"action": action, "x": x, "y": y, "label": label}
         if to_x is not None and to_y is not None:
@@ -70,7 +72,6 @@ class PresenceClient:
     def cursor(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Draw one cursor leg (used by the engine when it runs out of process)."""
         return self._request("POST", "/api/presence/cursor", payload)
-
 
     def health(self) -> dict[str, Any]:
         return self._request("GET", "/api/presence/health")
