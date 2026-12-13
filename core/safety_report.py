@@ -1,6 +1,6 @@
 """Autonomy Safety Report generation.
 
-This module turns Hermus' safety control-plane state into a human-readable report:
+This module turns Cato' safety control-plane state into a human-readable report:
 pending approvals, active grants, blocked missions, recent policy/safety events,
 capability discoveries, and emergency-stop state/history. It is read/reporting
 only; generating a report never grants or activates a power.
@@ -83,7 +83,7 @@ class SafetyReport:
     def to_markdown(self) -> str:
         s = self.summary()
         lines: list[str] = [
-            "# Hermus Autonomy Safety Report",
+            "# Cato Autonomy Safety Report",
             "",
             f"Generated: {self.generated_at}",
             "",

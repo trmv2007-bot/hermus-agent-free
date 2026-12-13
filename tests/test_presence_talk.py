@@ -56,8 +56,8 @@ def test_short_words_never_name_a_window():
 def test_system_and_our_own_windows_are_never_targets():
     ref, _ = references.resolve("Program Manager is where it lives", [window("Program Manager", "explorer.exe")])
     assert ref is None
-    overlay = window("HERMUS · presence", "electron.exe", (0, 0, 1920, 1080))
-    ref, _ = references.resolve("HERMUS presence", [overlay])
+    overlay = window("CATO · presence", "electron.exe", (0, 0, 1920, 1080))
+    ref, _ = references.resolve("CATO presence", [overlay])
     assert ref is None
 
 
@@ -151,7 +151,7 @@ def test_an_ambiguous_answer_does_not_move_either():
 
 
 def test_the_kill_switch_does_nothing_at_all(monkeypatch):
-    monkeypatch.setenv("HERMUS_PRESENCE_TALK", "0")
+    monkeypatch.setenv("CATO_PRESENCE_TALK", "0")
     bridge = FakeBridge()
     record = presence_talk.indicate("Notepad is open.", bridge=bridge, windows=[NOTEPAD])
     assert record["pointed"] is False

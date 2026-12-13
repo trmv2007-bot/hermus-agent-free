@@ -11,7 +11,7 @@ description: Give your AI agent eyes to see entire internet - Read & search Twit
 
 Agent Reach is a capability layer, not another tool. It does selection, installation, health check, routing - not underlying reading itself. Reading by Agent directly calling upstream tools, no wrapper.
 
-Original pain points it solves (same as Hermus Free):
+Original pain points it solves (same as Cato Free):
 - YouTube tutorial what does it say -> Can't get subtitles
 - Search Twitter about product -> Twitter API paid
 - Reddit bug -> 403 blocked, server IP banned
@@ -79,7 +79,7 @@ Agent Reach is capability layer, not another tool - does selection/install/healt
 
 When you give new Agent environment, you spend time finding tools, installing deps, config - Twitter what to read? Reddit how to login? XiaoHongShu CLI stopped what's replacement? Each time re-step. Agent Reach does: current most stable access method, we choose, install, health-check for you - access method will iterate, you don't worry.
 
-Hermus Free already has this philosophy: free stack, no paywall, SQLite FTS5, auto skills. Now with Agent Reach tools, Agent can see entire internet free.
+Cato Free already has this philosophy: free stack, no paywall, SQLite FTS5, auto skills. Now with Agent Reach tools, Agent can see entire internet free.
 
 ## Quick Start - No Config Needed
 

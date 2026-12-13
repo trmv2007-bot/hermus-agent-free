@@ -45,7 +45,7 @@ async def keys_list():
             "total_llm_keys": total_llm,
             "total_custom_apis": len(custom_apis),
             "rates": multi_key_manager.rate_status(),
-            "note": "Add any OpenAI-compatible key via dashboard Keys pane or hermus multikey add. Local only.",
+            "note": "Add any OpenAI-compatible key via dashboard Keys pane or cato multikey add. Local only.",
         }
     except Exception as e:
         return {"error": str(e)}

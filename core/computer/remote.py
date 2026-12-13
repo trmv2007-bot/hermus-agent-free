@@ -62,7 +62,7 @@ class RemoteApprovalGate:
 
     Defaults to *disabled* so existing autonomous behaviour is unchanged; the
     gateway enables it (e.g. when a remote client is attached or when
-    ``HERMUS_REMOTE_APPROVAL=1``) and it then gates every action at or above
+    ``CATO_REMOTE_APPROVAL=1``) and it then gates every action at or above
     ``required_risk``.
     """
 

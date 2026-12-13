@@ -167,8 +167,8 @@ test('the wake word must open the utterance, not merely appear in it', () => {
 });
 
 test('a multi-word wake word is matched word by word', () => {
-  assert.ok(matchesWakeWord('hey hermus open the file', 'hey hermus'));
-  assert.equal(matchesWakeWord('hey there open the file', 'hey hermus'), false);
+  assert.ok(matchesWakeWord('hey cato open the file', 'hey cato'));
+  assert.equal(matchesWakeWord('hey there open the file', 'hey cato'), false);
 });
 
 test('stripWakeWord hands the model the instruction, not the greeting', () => {
@@ -559,7 +559,7 @@ test('micFailure turns the browser error names into sentences with the fix', () 
   assert.equal(notFound.browserMessage, 'Requested device not found');
   assert.match(notFound.message, /No microphone the browser can open/);
   assert.match(notFound.message, /Sound settings/);
-  assert.match(notFound.message, /hermus mic selftest/);
+  assert.match(notFound.message, /cato mic selftest/);
 
   const denied = client.micFailure({ name: 'NotAllowedError', message: 'Permission denied' });
   assert.match(denied.message, /not allowed to use the microphone/);
@@ -570,7 +570,7 @@ test('micFailure turns the browser error names into sentences with the fix', () 
 
   const odd = client.micFailure({ name: 'WeirdError', message: 'something odd' });
   assert.match(odd.message, /WeirdError: something odd/);
-  assert.match(odd.message, /hermus mic selftest/);
+  assert.match(odd.message, /cato mic selftest/);
 });
 
 test('attachMic rejects with that sentence instead of the raw browser error', async () => {

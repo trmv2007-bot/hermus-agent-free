@@ -21,8 +21,8 @@ from typing import Any
 
 
 def _log_path() -> str:
-    return os.environ.get("HERMUS_ANDROID_AUDIT", "") or str(
-        Path(os.environ.get("HERMUS_DATA_DIR", tempfile.gettempdir())) / "hermus_android_audit.jsonl"
+    return os.environ.get("CATO_ANDROID_AUDIT", "") or str(
+        Path(os.environ.get("CATO_DATA_DIR", tempfile.gettempdir())) / "cato_android_audit.jsonl"
     )
 
 

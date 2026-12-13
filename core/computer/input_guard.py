@@ -16,7 +16,7 @@ constructing a real backend there, or calling one directly, raises
 Two further locks sit on top of the declaration so a declaration can never be
 accidental:
 
-* ``HERMUS_REAL_INPUT=off`` in the environment refuses real input outright.
+* ``CATO_REAL_INPUT=off`` in the environment refuses real input outright.
 * a process with a running pytest in it never counts as interactive, so an
   in-process test can call the product entry point without gaining the mouse.
 """
@@ -27,7 +27,7 @@ import os
 import sys
 import threading
 
-ENV_FLAG = "HERMUS_REAL_INPUT"
+ENV_FLAG = "CATO_REAL_INPUT"
 _OFF_VALUES = frozenset({"0", "off", "false", "no", "disabled"})
 #: The one value that lets a deliberate, hand-run host test opt in.
 _ON_VALUES = frozenset({"1", "on", "true", "yes"})
@@ -52,11 +52,11 @@ def _test_runner_present() -> bool:
     return bool(os.environ.get("PYTEST_CURRENT_TEST")) or "pytest" in sys.modules
 
 
-def declare_interactive(source: str = "hermus", *, allow_in_tests: bool = False) -> bool:
+def declare_interactive(source: str = "cato", *, allow_in_tests: bool = False) -> bool:
     """Declare this process the interactive product. Returns whether it took.
 
     ``allow_in_tests`` exists for the one deliberate, hand-run host test
-    (``HERMUS_REAL_INPUT=on pytest -k host_e2e``); it still needs the environment
+    (``CATO_REAL_INPUT=on pytest -k host_e2e``); it still needs the environment
     flag to say "on" out loud, so no test can gain the mouse by accident.
     """
     global _declared_by
@@ -68,7 +68,7 @@ def declare_interactive(source: str = "hermus", *, allow_in_tests: bool = False)
         if str(os.environ.get(ENV_FLAG, "")).strip().lower() not in _ON_VALUES:
             return False
     with _lock:
-        _declared_by = str(source or "hermus")
+        _declared_by = str(source or "cato")
     return True
 
 

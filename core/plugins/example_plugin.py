@@ -1,4 +1,4 @@
-"""Example Hermus plugin: a calendar "safeguard" tool + event echo.
+"""Example Cato plugin: a calendar "safeguard" tool + event echo.
 
 Demonstrates the Phase D plugin API: it registers a tool (callable through the
 gateway's ``/plugins/invoke`` endpoint) and subscribes to computer-agent events
@@ -11,7 +11,7 @@ PLUGIN = {
     "name": "Example Safeguard",
     "version": "1.0.0",
     "description": "Example plugin: a demo 'safeguard' tool and an event echo hook.",
-    "author": "Hermus",
+    "author": "Cato",
 }
 
 

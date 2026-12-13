@@ -1,4 +1,4 @@
-"""Simulation Environment — test Hermus's computer agent without a real display.
+"""Simulation Environment — test Cato's computer agent without a real display.
 
 The simulation provides:
 - A virtual "screen" with named elements at known positions

@@ -68,7 +68,7 @@
     if (path === '/devices') return json({desktop:{status:'online'},browser:{status:'ready'},android:{status:'ready'}});
     if (path === '/workshop/snapshot') return json({current:'mock-project',projects:[{name:'mock-project'}],tree:[
       {name:'README.md',path:'README.md',type:'file',size:420},{name:'src',path:'src',type:'directory'},{name:'app.js',path:'src/app.js',type:'file',size:860}]});
-    if (path === '/workshop/file') return json({editable:true,size:420,content:'// HERMUS visual mock\\n\\nexport const ready = true;\\n'});
+    if (path === '/workshop/file') return json({editable:true,size:420,content:'// CATO visual mock\\n\\nexport const ready = true;\\n'});
     if (path === '/context') return json({summary:{state:'idle'},attention:[],project:'mock-project',memory:[{content:'Mock memory'}],goals:[{title:'Build the Nexus'}]});
     if (path === '/api/v1/console/manifest') return json(manifest);
     if (path.startsWith('/api/v1/console/panels')) return json({panels:manifest.panels.map(p=>({...p,status:'ready'}))});

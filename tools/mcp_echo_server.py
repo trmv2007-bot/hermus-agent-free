@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Minimal MCP echo server (stdio JSON-RPC) for testing Hermus MCP client.
-No external deps. Enable via: hermus mcp add --name echo --command python3 --arg tools/mcp_echo_server.py
+Minimal MCP echo server (stdio JSON-RPC) for testing Cato MCP client.
+No external deps. Enable via: cato mcp add --name echo --command python3 --arg tools/mcp_echo_server.py
 """
 
 import json
@@ -59,7 +59,7 @@ def main():
                     "result": {
                         "protocolVersion": "2024-11-05",
                         "capabilities": {"tools": {}},
-                        "serverInfo": {"name": "hermus-echo", "version": "1.0"},
+                        "serverInfo": {"name": "cato-echo", "version": "1.0"},
                     },
                 }
             )

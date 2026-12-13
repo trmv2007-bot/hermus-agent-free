@@ -1,6 +1,6 @@
 """The documented demo: make the character speak and point at three rects.
 
-``hermus presence demo`` runs this. It talks to the overlay through the same
+``cato presence demo`` runs this. It talks to the overlay through the same
 public API a person would use — nothing here reaches into the bridge — so if the
 demo works, the API works.
 

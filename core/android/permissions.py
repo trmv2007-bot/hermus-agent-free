@@ -14,14 +14,14 @@ import os
 import tempfile
 from pathlib import Path
 
-from ..errors import HermusError
+from ..errors import CatoError
 
 #: Op classes that require consent. A broader "meta" grant can cover all of them.
 OP_CLASSES = ("screen_capture", "ui_control", "launch_app", "device_info", "notification")
 _ALLOWED_OPS = {"connect", "get_screen", "get_ui_tree", "tap", "type", "back", "launch_app", "observe", "current_app"}
 
 
-class PermissionDenied(HermusError, RuntimeError):  # noqa: N818 - public exception name, kept for API stability
+class PermissionDenied(CatoError, RuntimeError):  # noqa: N818 - public exception name, kept for API stability
     """Raised when an op is not consented to / not allowlisted."""
 
     code = "android_permission_denied"
@@ -38,8 +38,8 @@ class AndroidPermissionManager:
     """Single writer for Android consent + allowed-ops; persisted to disk."""
 
     def __init__(self, path: str | None = None):
-        default_dir = os.environ.get("HERMUS_DATA_DIR", tempfile.gettempdir())
-        self.path = path or str(Path(default_dir) / "hermus_android_permissions.json")
+        default_dir = os.environ.get("CATO_DATA_DIR", tempfile.gettempdir())
+        self.path = path or str(Path(default_dir) / "cato_android_permissions.json")
         self._lock = __import__("threading").RLock()
         self._consent: dict[str, bool] = {}
         # The allowlist is a set of *op names* (connect/get_screen/...). Default =

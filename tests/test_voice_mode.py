@@ -370,7 +370,7 @@ def test_voice_endpoints_refuse_when_disabled(voice_client, monkeypatch):
     assert voice_client.post("/voice/say", json={"text": "hi"}).status_code == 503
     r = voice_client.post("/voice/command", content=b"audio", headers={"Content-Type": "audio/webm"})
     assert r.status_code == 503
-    assert "HERMUS_VOICE_ENABLED" in r.json()["error"]
+    assert "CATO_VOICE_ENABLED" in r.json()["error"]
 
 
 def test_voice_ack_endpoint_speaks_one_phrase(voice_client):
@@ -481,7 +481,7 @@ def test_wake_aliases_are_read_from_the_environment_at_import_time():
     import sys
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    env = dict(os.environ, HERMUS_VOICE_WAKE_ALIASES=" jervis , ,jarviss ,", PYTHONIOENCODING="utf-8")
+    env = dict(os.environ, CATO_VOICE_WAKE_ALIASES=" jervis , ,jarviss ,", PYTHONIOENCODING="utf-8")
     out = subprocess.run(
         [sys.executable, "-c", "from core.config import config; print(config.voice_wake_aliases)"],
         cwd=root,

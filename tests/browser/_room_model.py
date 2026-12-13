@@ -1,6 +1,6 @@
 """A local, OpenAI-compatible model for the room's browser tests.
 
-Hermus talks to Ollama through the same ``/v1/chat/completions`` shape every
+Cato talks to Ollama through the same ``/v1/chat/completions`` shape every
 other provider speaks, so a tiny HTTP server on a port this suite owns is enough
 to exercise the real streaming path end to end — no Ollama install, no network, no
 key, nothing billed, and nothing that a real service or a sibling test run can

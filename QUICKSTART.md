@@ -1,4 +1,4 @@
-# Hermus — quickstart
+# Cato — quickstart
 
 A free companion that runs on your own computer. This page is enough to install it,
 open it, and get a real answer. The developer path is at the bottom.
@@ -14,7 +14,7 @@ everything a person never needs.
 **Windows 10/11** — open PowerShell and paste this:
 
 ```powershell
-$p = Join-Path $env:TEMP "hermus-install.ps1"
+$p = Join-Path $env:TEMP "cato-install.ps1"
 Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/trmv2007-bot/hermus-agent-free/main/install.ps1" -OutFile $p
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p
 ```
@@ -30,7 +30,7 @@ documents, and running it twice is safe.
 
 ## 2. It answers before it asks you anything
 
-You do not need a local model or a key for a first answer. With neither, Hermus
+You do not need a local model or a key for a first answer. With neither, Cato
 answers through a free endpoint that needs no account — Pollinations first,
 OVHcloud AI Endpoints beneath it — and the room says once, under that answer,
 that your words left the machine.
@@ -49,26 +49,26 @@ Model row in Systems names the exact variable to add.
 
 ## 3. Open it
 
-The installer puts Hermus in its own folder and does not add it to `PATH`, so start
+The installer puts Cato in its own folder and does not add it to `PATH`, so start
 from there:
 
 ```bash
-cd ~/hermus-agent-free && ./hermus
+cd ~/hermus-agent-free && ./cato
 ```
 
 Windows, in PowerShell:
 
 ```powershell
-cd $env:USERPROFILE\hermus-agent-free; .\hermus
+cd $env:USERPROFILE\hermus-agent-free; .\cato
 ```
 
-That is the whole command. If Hermus is not installed it installs first; if it is
+That is the whole command. If Cato is not installed it installs first; if it is
 not running it starts on `127.0.0.1` only; then it opens the room at
-**http://127.0.0.1:8000/**. A gated gateway (`HERMUS_GATEWAY_TOKEN`) gets the token
+**http://127.0.0.1:8000/**. A gated gateway (`CATO_GATEWAY_TOKEN`) gets the token
 in the address it opens, so the room works on the first try.
 
-There is no first-run questionnaire. Hermus records the model it resolved by
-measurement, keeps the name `Hermus`, and applies the safe policy: it asks before
+There is no first-run questionnaire. Cato records the model it resolved by
+measurement, keeps the name `Cato`, and applies the safe policy: it asks before
 touching a file or running a command. The room opens on your first useful answer.
 If nothing can answer, it says so once and Systems names the command that fixes
 it. It does not pretend.
@@ -84,18 +84,18 @@ model, voice, computer, memory — and names the single command that fixes anyth
 missing. Nothing in it is needed to use the product. Everything else the console
 can do is behind Diagnostics inside it, and opens only when you ask.
 
-<img src="docs/assets/hermus-systems.png" alt="Systems: four sentences about model, voice, computer and memory, with Diagnostics folded away" width="820">
+<img src="docs/assets/cato-systems.png" alt="Systems: four sentences about model, voice, computer and memory, with Diagnostics folded away" width="820">
 
 ### The three commands
 
 ```bash
-./hermus              # install it if needed, start it, and open the room
-./hermus undo         # undo the last thing it changed
-./hermus understand   # what it can and cannot do on this machine
+./cato              # install it if needed, start it, and open the room
+./cato undo         # undo the last thing it changed
+./cato understand   # what it can and cannot do on this machine
 ```
 
-Nothing else on the command line is needed to use Hermus. The terminal chat is
-still there as `./hermus tui`, for working without a browser.
+Nothing else on the command line is needed to use Cato. The terminal chat is
+still there as `./cato tui`, for working without a browser.
 
 ---
 
@@ -107,19 +107,19 @@ plans with no card. There is no paid tier in this build.
 **Does my data leave my computer?** Not with a local model. Only a free-tier key
 sends your words to that provider, and never in the default setup.
 
-**Where are my files?** Hermus keeps everything in `~/.hermus` (Windows:
-`C:\Users\<you>\.hermus`). Deleting that folder resets it completely, and nothing
+**Where are my files?** Cato keeps everything in `~/.cato` (Windows:
+`C:\Users\<you>\.cato`). Deleting that folder resets it completely, and nothing
 outside it is touched.
 
 **How do I change the model or its permissions later?** Open **Systems** in the
 room. The Model row names what answered and the one command that changes it; the
 permission policy is the same one the approval card enforces.
 
-**Nothing answers.** Run `hermus understand` — it prints what can answer here and
-what it cannot. `hermus doctor` prints the full diagnosis if that is not enough.
+**Nothing answers.** Run `cato understand` — it prints what can answer here and
+what it cannot. `cato doctor` prints the full diagnosis if that is not enough.
 
-**I changed something I did not mean to.** `hermus undo` puts the last journaled
-change back; `hermus undo --list` shows the last few.
+**I changed something I did not mean to.** `cato undo` puts the last journaled
+change back; `cato undo --list` shows the last few.
 
 ---
 
@@ -175,6 +175,6 @@ never break import, startup or a test. `requirements-optional.txt` lists them.
 
 ## Environment
 
-Every field is overridable with a `HERMUS_` prefix (`HERMUS_MODEL`,
-`HERMUS_HOME`, `HERMUS_GATEWAY_PORT`, …). `HERMUS_MOCK_UI=1` enables the console's
+Every field is overridable with a `CATO_` prefix (`CATO_MODEL`,
+`CATO_HOME`, `CATO_GATEWAY_PORT`, …). `CATO_MOCK_UI=1` enables the console's
 mock fixture layer, which is a design tool and is disabled otherwise.

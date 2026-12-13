@@ -1,6 +1,6 @@
 """Harness runner — execute a task suite against an agent and record everything.
 
-This is the outer layer that turns the HERMUS agent loop into a *harness*:
+This is the outer layer that turns the CATO agent loop into a *harness*:
 
 1. resolve a suite (builtin name or JSON path),
 2. for every task, build an isolated workspace under
@@ -14,7 +14,7 @@ This is the outer layer that turns the HERMUS agent loop into a *harness*:
 
 The agent under test is pluggable: pass ``agent_factory`` (the test suite uses
 it to inject scripted agents). The default factory builds a real
-:class:`core.agent.HermusAgent`, so ``hermus harness run smoke`` measures the
+:class:`core.agent.CatoAgent`, so ``cato harness run smoke`` measures the
 actual agent — with ``--model mock/mock`` it runs fully offline.
 """
 
@@ -48,10 +48,10 @@ def _safe_id(s: str) -> str:
 
 
 def default_agent_factory(task: Task, workspace: Path, *, model: str | None, max_steps: int) -> Any:
-    """Build the real HERMUS agent for one task run. Imported lazily — heavy."""
-    from ..agent import HermusAgent
+    """Build the real CATO agent for one task run. Imported lazily — heavy."""
+    from ..agent import CatoAgent
 
-    return HermusAgent(model=model, mode="agent", max_steps=max_steps)
+    return CatoAgent(model=model, mode="agent", max_steps=max_steps)
 
 
 @dataclass
@@ -575,8 +575,8 @@ class HarnessRunner:
         worker_home = task_dir / "home"
         (worker_home / "data").mkdir(parents=True, exist_ok=True)
         worker_env = dict(os.environ)
-        worker_env["HERMUS_HOME"] = str(worker_home)
-        worker_env["HERMUS_DATA_DIR"] = str(worker_home / "data")
+        worker_env["CATO_HOME"] = str(worker_home)
+        worker_env["CATO_DATA_DIR"] = str(worker_home / "data")
         cmd = [
             _sys.executable,
             "-m",

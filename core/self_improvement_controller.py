@@ -1,4 +1,4 @@
-"""Governed self-improvement control plane for HERMUS.
+"""Governed self-improvement control plane for CATO.
 
 Turns reflection into bounded lessons, skill candidates and auditable change
 proposals. It can prepare and evaluate changes automatically, but protected

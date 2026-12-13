@@ -179,11 +179,11 @@ def test_counsel_tool_registered():
 
 
 def test_agent_routes_to_council():
-    from core.agent import HermusAgent
+    from core.agent import CatoAgent
 
     old_min = config.counsel_min_difficulty
     config.counsel_min_difficulty = 3  # lower threshold so the mock test hits the council path
-    agent = HermusAgent(model="mock/mock", mode="agent")
+    agent = CatoAgent(model="mock/mock", mode="agent")
     # Long complex message -> council path (mock), returns a response
     result = agent.chat(
         "Research the best free password manager, then outline a 3-step migration plan and list the top security risks in detail for a complete analysis."

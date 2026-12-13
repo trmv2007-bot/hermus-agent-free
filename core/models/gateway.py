@@ -22,7 +22,7 @@ import time
 from typing import Any
 
 from ..contracts import Capability, FailureClass, ModelGatewayResult, ModelRequirement, ModelSelection
-from ..errors import HermusError
+from ..errors import CatoError
 
 #: HTTP status per model failure class (for the gateway envelope).
 _STATUS_BY_FAILURE_CLASS = {
@@ -41,7 +41,7 @@ _STATUS_BY_FAILURE_CLASS = {
 }
 
 
-class ModelGatewayError(HermusError):
+class ModelGatewayError(CatoError):
     """A typed model-gateway error carrying a canonical ``failure_class``.
 
     ``error_code`` is one of the structured codes the spec requires:
@@ -49,7 +49,7 @@ class ModelGatewayError(HermusError):
     ``model_unavailable``, ``timeout``, ``capability_mismatch``. Callers read
     ``failure_class``/``error_code`` to decide recovery instead of parsing text.
 
-    Re-based onto :class:`HermusError` so the gateway renders these with the
+    Re-based onto :class:`CatoError` so the gateway renders these with the
     canonical envelope (``code`` mirrors the legacy ``error_code``).
     """
 

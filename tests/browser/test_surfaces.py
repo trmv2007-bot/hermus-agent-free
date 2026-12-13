@@ -86,7 +86,7 @@ def gateway(tmp_path_factory):
     except Exception as exc:  # noqa: BLE001 - no browser binary
         pytest.skip(f"chromium unavailable: {str(exc).splitlines()[0][:160]}")
 
-    scratch = tmp_path_factory.mktemp("hermus-surfaces")
+    scratch = tmp_path_factory.mktemp("cato-surfaces")
     home = temp_home(tmp_path_factory, scratch / "home")
     data = temp_home(tmp_path_factory, scratch / "data")
     home.mkdir(parents=True, exist_ok=True)
@@ -94,7 +94,7 @@ def gateway(tmp_path_factory):
         json.dumps(
             {
                 "version": 1,
-                "name": "Hermus",
+                "name": "Cato",
                 "permissions": "ask",
                 "brain": {
                     "kind": "local",
@@ -113,18 +113,18 @@ def gateway(tmp_path_factory):
     env = dict(os.environ)
     env.update(
         {
-            "HERMUS_HOME": str(home),
-            "HERMUS_DATA_DIR": str(data),
-            "HERMUS_MODEL": "ollama/surfaces-test:1b",
-            "HERMUS_PROFILE": "fairy",
-            "HERMUS_NO_DOTENV": "1",
+            "CATO_HOME": str(home),
+            "CATO_DATA_DIR": str(data),
+            "CATO_MODEL": "ollama/surfaces-test:1b",
+            "CATO_PROFILE": "fairy",
+            "CATO_NO_DOTENV": "1",
             "PYTHONPATH": str(ROOT),
         }
     )
-    for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GROQ_API_KEY", "GOOGLE_API_KEY", "HERMUS_GATEWAY_TOKEN"):
+    for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GROQ_API_KEY", "GOOGLE_API_KEY", "CATO_GATEWAY_TOKEN"):
         env.pop(key, None)
     proc = subprocess.Popen(
-        [sys.executable, str(ROOT / "hermus.py"), "gateway", "start", "--port", str(port)],
+        [sys.executable, str(ROOT / "cato.py"), "gateway", "start", "--port", str(port)],
         cwd=str(ROOT),
         env=env,
         stdout=subprocess.DEVNULL,
@@ -270,7 +270,7 @@ class TestSystemsIsAnAnswer:
                     r,
                     {
                         "complete": True,
-                        "name": "Hermus",
+                        "name": "Cato",
                         "resolved": {"kind": "stub", "name": "stub", "reachable": False},
                         "fix": "ollama pull llama3.2:1b",
                     },
@@ -307,7 +307,7 @@ class TestSystemsIsAnAnswer:
             }
             assert rows["Model"]["fix"] == "ollama pull llama3.2:1b"
             assert rows["Voice"]["fix"] == "pip install faster-whisper"
-            assert rows["Memory"]["fix"] == "hermus mem2 reindex"
+            assert rows["Memory"]["fix"] == "cato mem2 reindex"
             assert "Off:" in rows["Voice"]["value"]
             _assert_no_status_board(_sheet_text(page), "Systems with nothing installed")
         finally:

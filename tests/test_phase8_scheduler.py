@@ -5,7 +5,7 @@ from scheduler.cron import CronManager, _one_shot
 
 
 def test_scheduler_parses_common_recurring_patterns():
-    manager = CronManager("/tmp/hermus-phase8-parse.json", timezone="Asia/Kolkata", start=False)
+    manager = CronManager("/tmp/cato-phase8-parse.json", timezone="Asia/Kolkata", start=False)
     assert manager.parse("every weekday at 9am")["cron"] == "0 9 * * 0-4"
     assert manager.parse("every 2 hours")["cron"] == "0 */2 * * *"
     assert manager.parse("every monday at 18:30")["cron"] == "30 18 * * 0"

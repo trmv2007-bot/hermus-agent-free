@@ -17,9 +17,9 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).parent.parent))
 
-_TMP = tempfile.mkdtemp(prefix="hermus_forge_")
-os.environ["HERMUS_HOME"] = _TMP
-os.environ.setdefault("HERMUS_EMBED_BACKEND", "hash")
+_TMP = tempfile.mkdtemp(prefix="cato_forge_")
+os.environ["CATO_HOME"] = _TMP
+os.environ.setdefault("CATO_EMBED_BACKEND", "hash")
 
 from core.config import config  # noqa: E402
 

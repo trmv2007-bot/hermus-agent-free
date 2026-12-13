@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
-ROOT="$(cd "$(dirname "$0")" && pwd)"
-exec "$ROOT/bin/hermus" "$@"
+# Temporary shim: the command is called `cato` now. Removed in a later release.
+echo "The name changed: hermus is now cato. This alias is temporary - use `cato`." >&2
+exec "$(cd "$(dirname "$0")" && pwd)/cato" "$@"

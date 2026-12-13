@@ -110,7 +110,7 @@ def _key_id(provider: str, key: str) -> str:
 
 
 def probe_enabled() -> bool:
-    return os.environ.get("HERMUS_MODEL_PROBE", "1") not in ("0", "false", "False")
+    return os.environ.get("CATO_MODEL_PROBE", "1") not in ("0", "false", "False")
 
 
 def reset_cache() -> None:

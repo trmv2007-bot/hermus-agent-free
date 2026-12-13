@@ -1,13 +1,13 @@
-"""HERMUS presence overlay — the floating companion's brain.
+"""CATO presence overlay — the floating companion's brain.
 
-The desktop face of HERMUS: a holographic character that lives on the person's
+The desktop face of CATO: a holographic character that lives on the person's
 screen, breathes while idle, and physically points at what the agent is about to
 touch. Everything here is process-local and dependency-free so that
 
 * the gateway can serve it (``gateway/routes_presence_overlay.py``),
 * the computer-use controller can emit into it without a network hop
   (``core/presence_pointer.py``), and
-* the CLI can drive it (``hermus presence …``).
+* the CLI can drive it (``cato presence …``).
 
 The renderer itself is a plain web page (``gateway/static/presence/``) hosted by
 a thin always-on-top shell (``presence_app/shell/``) — no framework, no build

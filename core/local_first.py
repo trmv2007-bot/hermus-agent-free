@@ -1,12 +1,12 @@
 """
-Local-First Provider System for HERMUS
+Local-First Provider System for CATO
 
 PRIORITY ORDER:
 1. Local models (Ollama, NoLlama, LM Studio) - NO API KEYS NEEDED
 2. Free API services (only if user provides keys) - OPTIONAL
 3. Paid services (disabled by default) - USER MUST ENABLE
 
-This ensures HERMUS works 100% offline with zero configuration.
+This ensures CATO works 100% offline with zero configuration.
 """
 
 from __future__ import annotations
@@ -389,7 +389,7 @@ class LocalFirstProvider:
                 priority_list.append(provider_id)
 
         # 3. PAID PROVIDERS (only if explicitly enabled)
-        if os.environ.get("HERMUS_ENABLE_PAID_PROVIDERS", "").lower() in ("1", "true", "yes"):
+        if os.environ.get("CATO_ENABLE_PAID_PROVIDERS", "").lower() in ("1", "true", "yes"):
             # Add paid providers here if needed
             pass
 

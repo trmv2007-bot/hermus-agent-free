@@ -6,7 +6,7 @@ Three measured hangs on this machine drove these (2026-11-27):
   ``CouncilSession.proposals`` waited on ``as_completed`` with no deadline, so
   ``run()`` never returned;
 * the inline ``POST /command`` awaited the whole turn with no deadline at all;
-* ``HermusAgent._backend_available`` called Ollama "available" whenever the
+* ``CatoAgent._backend_available`` called Ollama "available" whenever the
   server answered, even for a model that was never pulled, so a mission spent
   minutes walking 404s instead of reporting the honest blocker.
 
@@ -236,13 +236,13 @@ def test_backend_unavailable_when_the_model_was_never_pulled(monkeypatch):
     monkeypatch.setattr(config, "ollama_base_url", "http://ollama.test")
 
     agent = _Agent()
-    assert agent_mod.HermusAgent._backend_available(agent) is False
+    assert agent_mod.CatoAgent._backend_available(agent) is False
     # The refusal says which model is missing and how to fix it.
     assert "llama3.1:8b" in agent._backend_detail
     assert "ollama pull llama3.1:8b" in agent._backend_detail
 
     _LLM.model_name = "lfm2.5:8b"
-    assert agent_mod.HermusAgent._backend_available(_Agent()) is True
+    assert agent_mod.CatoAgent._backend_available(_Agent()) is True
 
 
 def test_a_hosted_key_keeps_the_backend_usable_without_the_local_model(monkeypatch):
@@ -270,7 +270,7 @@ def test_a_hosted_key_keeps_the_backend_usable_without_the_local_model(monkeypat
     monkeypatch.setattr(multi_key.multi_key_manager, "get_all_entries", lambda: [{"provider": "groq", "key": "gsk_test"}])
     monkeypatch.setattr(agent_mod, "discover_runtime_bundles", lambda **kw: [], raising=False)
 
-    assert agent_mod.HermusAgent._backend_available(_Agent()) is True
+    assert agent_mod.CatoAgent._backend_available(_Agent()) is True
 
 
 def test_namespaced_model_names_survive_the_provider_split():

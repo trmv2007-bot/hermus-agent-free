@@ -45,7 +45,7 @@ def _clean_ladder(monkeypatch):
     for env_key in model_catalog.FREE_KEYS.values():
         monkeypatch.delenv(env_key, raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    monkeypatch.delenv("HERMUS_MODEL", raising=False)
+    monkeypatch.delenv("CATO_MODEL", raising=False)
     from core.cache import llm_cache
 
     llm_cache.clear()
@@ -302,7 +302,7 @@ def test_the_install_output_names_the_measured_provider(monkeypatch, tmp_path, c
 def test_a_refused_key_does_not_migrate_the_recorded_model(monkeypatch):
     """401 is a credential fact, not a retirement: the recorded model stays."""
     monkeypatch.setenv("MISTRAL_API_KEY", "dead-key")
-    monkeypatch.setenv("HERMUS_MODEL_PROBE", "1")
+    monkeypatch.setenv("CATO_MODEL_PROBE", "1")
     key_sources.reset_cache()
 
     def send(request, timeout):
@@ -319,7 +319,7 @@ def test_a_refused_key_does_not_migrate_the_recorded_model(monkeypatch):
 
 def test_a_rate_limited_recorded_model_is_not_migrated_either(monkeypatch):
     monkeypatch.setenv("MISTRAL_API_KEY", "live-key")
-    monkeypatch.setenv("HERMUS_MODEL_PROBE", "1")
+    monkeypatch.setenv("CATO_MODEL_PROBE", "1")
     key_sources.reset_cache()
 
     def send(request, timeout):

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Consolidation inventories (Hermus §19): import graph, routes, tools, providers, UI action seams."""
+"""Consolidation inventories (Cato §19): import graph, routes, tools, providers, UI action seams."""
 
 import ast
 import json

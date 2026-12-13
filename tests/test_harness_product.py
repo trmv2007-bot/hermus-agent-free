@@ -177,7 +177,7 @@ def test_harness_schedule_cli_registers_and_removes(tmp_path):
     # host a deliberately bare PATH so nothing outside it is on the way.
     env = child_env(
         tmp_path / "cli-home",
-        HERMUS_NO_DOTENV="1",
+        CATO_NO_DOTENV="1",
         PYTHONPATH=str(REPO),
         PYTHONIOENCODING="utf-8",  # child writes UTF-8 to a pipe, not cp1252
     )
@@ -186,7 +186,7 @@ def test_harness_schedule_cli_registers_and_removes(tmp_path):
     py = sys.executable  # CI has no .venv; use the running interpreter
     suite = "zz_sched_test"
     r = subprocess.run(
-        [py, str(REPO / "hermus.py"), "harness", "schedule", "--suite", suite, "--at", "4:00 am"],
+        [py, str(REPO / "cato.py"), "harness", "schedule", "--suite", suite, "--at", "4:00 am"],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -211,7 +211,7 @@ def test_harness_schedule_cli_registers_and_removes(tmp_path):
     )
     assert check.returncode == 0
     r2 = subprocess.run(
-        [py, str(REPO / "hermus.py"), "harness", "schedule", "--suite", suite, "--remove"],
+        [py, str(REPO / "cato.py"), "harness", "schedule", "--suite", suite, "--remove"],
         capture_output=True,
         text=True,
         encoding="utf-8",

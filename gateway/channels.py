@@ -127,7 +127,7 @@ def handle_telegram_update(update: dict, agent_factory: Callable = None) -> dict
     # Slash commands handled lightly
     if text.strip() in ("/start", "/help"):
         reply = (
-            "☤ Hermus Agent Free\n"
+            "☤ Cato\n"
             "Send any message and I'll help.\n"
             "Commands: /new /status /help\n"
             "Voice memos are transcribed locally with Whisper when available."
@@ -172,7 +172,7 @@ def handle_telegram_update(update: dict, agent_factory: Callable = None) -> dict
             "response_preview": reply[:200],
         }
     except Exception as e:
-        err = f"Hermus error: {e}"
+        err = f"Cato error: {e}"
         _channel_status["telegram"]["last_error"] = err
         try:
             telegram_send_message(chat_id, err[:1000])

@@ -1,15 +1,15 @@
-# Phase 17 — Distributed HERMUS
+# Phase 17 — Distributed CATO
 
 Status: **Complete**
 
-Phase 17 adds the distributed coordination foundation for HERMUS: an explicit
-registry of authorized HERMUS nodes, heartbeat/freshness tracking, capability
+Phase 17 adds the distributed coordination foundation for CATO: an explicit
+registry of authorized CATO nodes, heartbeat/freshness tracking, capability
 routing, durable assignments and gateway visibility.
 
 ## Architecture
 
 ```
-                 HERMUS control plane
+                 CATO control plane
                         |
              DistributedCoordinator
                  /          \

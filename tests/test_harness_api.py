@@ -90,7 +90,7 @@ def test_swarm_runs_through_the_canonical_queue(monkeypatch, tmp_path):
 def test_swarm_never_constructs_an_agent():
     """Gate: a second execution path would bypass the JobQueue lifecycle."""
     source = Path("core/harness/swarm.py").read_text(encoding="utf-8")
-    assert "HermusAgent" not in source
+    assert "CatoAgent" not in source
     assert "subagents.subagent" in source
 
 

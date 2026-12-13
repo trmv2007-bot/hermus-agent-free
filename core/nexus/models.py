@@ -1,7 +1,7 @@
-"""Stable product-level contracts used by the HERMUS Nexus interface.
+"""Stable product-level contracts used by the CATO Nexus interface.
 
 These are deliberately small and serialization-friendly. They describe what
-HERMUS is doing, not how an individual subsystem happens to implement it.
+CATO is doing, not how an individual subsystem happens to implement it.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ def now_iso() -> str:
 
 @dataclass(frozen=True)
 class NexusCommand:
-    """A user intent entering HERMUS through any channel."""
+    """A user intent entering CATO through any channel."""
 
     text: str
     user_id: str = "default"
@@ -88,7 +88,7 @@ class NexusEvent:
     timestamp: str = field(default_factory=now_iso)
     mission_id: str | None = None
     run_id: str | None = None
-    source: str = "hermus"
+    source: str = "cato"
     data: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:

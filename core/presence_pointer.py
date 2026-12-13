@@ -1,6 +1,6 @@
-"""The computer-use seam: make the floating character point before HERMUS acts.
+"""The computer-use seam: make the floating character point before CATO acts.
 
-Every desktop action in HERMUS flows through
+Every desktop action in CATO flows through
 :meth:`core.computer.controller.ComputerActionController._perform`, which is the
 one place that knows an action is *about* to land and where. This module turns
 that moment into a presence point, and holds three hard rules:
@@ -9,7 +9,7 @@ that moment into a presence point, and holds three hard rules:
   thread; an exception here would fail a real action for a cosmetic reason, so
   everything is caught and logged once at debug level.
 * **Never block by default.** The call is a dict write into the in-process
-  bridge: tens of microseconds headless. A *lead* time (``HERMUS_PRESENCE_LEAD_MS``,
+  bridge: tens of microseconds headless. A *lead* time (``CATO_PRESENCE_LEAD_MS``,
   default 0) is available for anyone who wants the arrow to land before the
   click — that is an explicit, opt-in latency cost, never a surprise one.
 * **Never lie about the target.** A click has a coordinate, so the point is the
@@ -17,7 +17,7 @@ that moment into a presence point, and holds three hard rules:
   that cannot be measured, nothing is pointed at, because a guessed rectangle is
   worse than no rectangle.
 
-Set ``HERMUS_PRESENCE_POINTER=0`` to unhook the controller entirely.
+Set ``CATO_PRESENCE_POINTER=0`` to unhook the controller entirely.
 """
 
 from __future__ import annotations
@@ -56,13 +56,13 @@ TYPING_HOLD_MS = 700
 
 def enabled() -> bool:
     """Global kill switch, honoured on every call (env may change at runtime)."""
-    return str(os.getenv("HERMUS_PRESENCE_POINTER", "1")).strip().lower() not in ("0", "false", "off", "no")
+    return str(os.getenv("CATO_PRESENCE_POINTER", "1")).strip().lower() not in ("0", "false", "off", "no")
 
 
 def lead_ms() -> int:
     """Optional wait before a pointed action, so the arrow beats the click."""
     try:
-        value = int(float(os.getenv("HERMUS_PRESENCE_LEAD_MS", "0")))
+        value = int(float(os.getenv("CATO_PRESENCE_LEAD_MS", "0")))
     except (TypeError, ValueError):
         return 0
     return max(0, min(2_000, value))

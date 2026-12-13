@@ -1,7 +1,7 @@
 """Legacy compatibility adapter for the old Nexus service name.
 
 Nexus is no longer a backend architecture. The canonical interaction model is
-``core.hermus_engine``. This adapter exists only so older imports continue to
+``core.cato_engine``. This adapter exists only so older imports continue to
 work while callers migrate to the engine.
 """
 
@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from core.hermus_engine import Intent, engine
+from core.cato_engine import Intent, engine
 
 
 class NexusService:
-    """Compatibility adapter; delegates all execution to ``HermusEngine``."""
+    """Compatibility adapter; delegates all execution to ``CatoEngine``."""
 
     @property
     def _missions(self) -> dict[str, Any]:

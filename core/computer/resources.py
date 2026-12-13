@@ -2,7 +2,7 @@
 
 Phase D performance layer.  A stdlib-first sampler reports CPU, memory and disk
 usage for the current process plus the in-memory footprint of the event bus and
-cache, so the dashboard and remote clients can watch whether Hermus is healthy
+cache, so the dashboard and remote clients can watch whether Cato is healthy
 (or spinning in a repair loop) without pulling in heavy profiling tools.
 ``psutil`` is used when available; otherwise POSIX ``resource``/``os`` fallbacks
 keep the module importable and testable anywhere.

@@ -57,9 +57,9 @@ def test_web_search_free():
 
 
 def test_agent_mock():
-    from core.agent import HermusAgent
+    from core.agent import CatoAgent
 
-    agent = HermusAgent(model="mock/mock", session_id="test_mock")
+    agent = CatoAgent(model="mock/mock", session_id="test_mock")
     result = agent.chat("Hello, what can you do?")
     assert result["response"]
     print(f"✅ Agent mock: {result['response'][:200]}")

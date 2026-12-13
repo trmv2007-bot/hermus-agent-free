@@ -2,7 +2,7 @@
 
 The analyzer first uses :class:`EventDetector` to reduce a recording to a few
 important transitions.  It then sends a baseline image and before/after
-composites to an injected vision model (or Hermus's local Ollama vision tool)
+composites to an injected vision model (or Cato's local Ollama vision tool)
 and returns an agent-readable :class:`Timeline`.
 """
 
@@ -451,7 +451,7 @@ class VideoAnalyzer:
             return {"success": False, "error": "FFmpeg unavailable; cannot read video", "frames": []}
         fps = max(0.1, min(float(sample_fps), 10.0))
         max_frames = max(1, int(float(max_seconds) * fps))
-        with tempfile.TemporaryDirectory(prefix="hermus-video-") as directory:
+        with tempfile.TemporaryDirectory(prefix="cato-video-") as directory:
             pattern = str(Path(directory) / "frame-%06d.jpg")
             command = [
                 ffmpeg,

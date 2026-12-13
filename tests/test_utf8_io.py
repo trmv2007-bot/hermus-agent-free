@@ -22,7 +22,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 
-PACKAGES = ("core", "gateway", "hermus_cli", "tools", "scheduler", "subagents")
+PACKAGES = ("core", "gateway", "cato_cli", "tools", "scheduler", "subagents")
 
 TEXT_PATH_METHODS = {"read_text", "write_text"}
 OPEN_ATTRS = {"open", "fdopen"}
@@ -40,7 +40,7 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     ("core/document_ingest.py", "Image.open"): "PIL decodes an in-memory BytesIO buffer",
     ("core/mission.py", "MissionFileScope.open"): "classmethod building a scope, not a stream",
     # Not a stream either: this hands a URL to the platform's browser launcher.
-    ("hermus_cli/start.py", "webbrowser.open"): "launches the browser with a URL; no text is read or written",
+    ("cato_cli/start.py", "webbrowser.open"): "launches the browser with a URL; no text is read or written",
     ("core/mic_selftest.py", "webbrowser.open"): "launches the self-test page in the browser; no text is read or written",
     # An HTTP request, not a filesystem open: the opener returns a response whose body
     # is decoded by the caller (core/model_measurement.py, landed on main with #105).

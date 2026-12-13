@@ -1,7 +1,7 @@
 """Host detection and launch plumbing for the native presence shell.
 
 The shell is a thin Electron window: transparent, frameless, always-on-top and
-click-through everywhere except the character itself. It is *optional* — HERMUS
+click-through everywhere except the character itself. It is *optional* — CATO
 behaves exactly as it does today without it, and the renderer page works in any
 browser tab on its own.
 
@@ -104,9 +104,9 @@ def shell_status() -> ShellStatus:
     if not supported:
         reason = f"native shell is not built for {system}"
     elif electron is None and npm is None:
-        reason = "needs Node.js/npm to install the Electron runtime (hermus presence install)"
+        reason = "needs Node.js/npm to install the Electron runtime (cato presence install)"
     elif electron is None:
-        reason = "Electron runtime not installed yet (hermus presence install)"
+        reason = "Electron runtime not installed yet (cato presence install)"
     return ShellStatus(
         platform=system,
         supported=supported,
@@ -133,13 +133,13 @@ def install_runtime(timeout: float = 900.0) -> dict[str, Any]:
     if not npm:
         return {
             "ok": False,
-            "error": "npm not found; install Node.js 20+ (free) and re-run `hermus presence install`",
+            "error": "npm not found; install Node.js 20+ (free) and re-run `cato presence install`",
         }
     target = runtime_dir()
     package_json = target / "package.json"
     if not package_json.exists():
         package_json.write_text(
-            json.dumps({"name": "hermus-presence-runtime", "private": True, "version": "0.0.0"}, indent=2),
+            json.dumps({"name": "cato-presence-runtime", "private": True, "version": "0.0.0"}, indent=2),
             encoding="utf-8",
         )
     cmd = [npm, "install", f"electron@{ELECTRON_VERSION}", "--no-audit", "--no-fund", "--prefix", str(target)]
@@ -222,9 +222,9 @@ def launch_shell(url: str, token: str | None = None, extra_env: dict[str, str] |
     if electron is None:
         return {"ok": False, "error": shell_status().reason or "Electron runtime not installed"}
     env = dict(os.environ)
-    env["HERMUS_PRESENCE_URL"] = url
+    env["CATO_PRESENCE_URL"] = url
     if token:
-        env["HERMUS_PRESENCE_TOKEN"] = token
+        env["CATO_PRESENCE_TOKEN"] = token
     env.setdefault("ELECTRON_DISABLE_SECURITY_WARNINGS", "1")
     if extra_env:
         env.update(extra_env)
@@ -291,10 +291,10 @@ def stop_gateway() -> dict[str, Any]:
 
 
 def spawn_gateway(port: int) -> dict[str, Any]:
-    """Start ``hermus gateway start`` detached, remembering the pid we created."""
+    """Start ``cato gateway start`` detached, remembering the pid we created."""
     repo_root = config.base_dir
     env = dict(os.environ)
-    env.setdefault("HERMUS_PRESENCE_ONLY", "1")
+    env.setdefault("CATO_PRESENCE_ONLY", "1")
     cmd = [sys.executable, "-m", "gateway.gateway", "start", "--port", str(port)]
     try:
         kwargs: dict[str, Any] = {

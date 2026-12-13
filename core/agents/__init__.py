@@ -1,5 +1,5 @@
 """
-HERMUS Agent System - Persistent, Communicating AI Agents
+CATO Agent System - Persistent, Communicating AI Agents
 
 This module provides:
 - Agent Pool: Manage multiple persistent agents

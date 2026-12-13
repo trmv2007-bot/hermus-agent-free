@@ -5,7 +5,7 @@ Consolidation contract, enforced three ways:
 1. **Static gate** — no file builds a prompt and hands it to a model unless the
    same function governs it (``governed_turn`` / ``governed_call`` /
    ``prepare_turn`` / ``_govern``), or it is the transport that governance calls,
-   or it calls ``HermusAgent.chat`` (which governs its own turn). A new
+   or it calls ``CatoAgent.chat`` (which governs its own turn). A new
    ungoverned call site fails this test.
 2. **Fake-work gate** — :mod:`core.agents` may not simulate work: no canned
    ``"Completed: ..."``, no ``asyncio.sleep`` standing in for a task, no
@@ -72,7 +72,7 @@ def _code_lines(source: str, label: str = "") -> list[tuple[int, str]]:
 
 
 def _py_files():
-    for base in ("core", "gateway", "tools", "hermus_cli"):
+    for base in ("core", "gateway", "tools", "cato_cli"):
         for path in (ROOT / base).rglob("*.py"):
             if "__pycache__" in path.parts:
                 continue
@@ -127,7 +127,7 @@ def _ungoverned_calls(source: str, label: str) -> tuple[list[tuple[int, str]], i
             continue
         text = (ast.get_source_segment(source, node) or "").lstrip()
         if text.startswith(("agent.chat(", "self.chat(")):
-            continue  # HermusAgent.chat governs its own turn inside the engine
+            continue  # CatoAgent.chat governs its own turn inside the engine
         checked += 1
         inner = [f for f in funcs if f.lineno <= node.lineno <= f.end_lineno]
         inner.sort(key=lambda f: f.end_lineno - f.lineno)
@@ -189,7 +189,7 @@ def test_the_gate_actually_fails_on_an_ungoverned_turn():
 
     assert _offenders_of(ungoverned) == [6], "the gate missed a bare model turn"
     assert _offenders_of(governed) == [], "the gate flags a governed turn"
-    assert _offenders_of("def run(a):\n    return agent.chat(a)\n") == [], "HermusAgent.chat is governed by the engine"
+    assert _offenders_of("def run(a):\n    return agent.chat(a)\n") == [], "CatoAgent.chat is governed by the engine"
 
 
 def test_pooled_agents_never_fake_work():

@@ -1,4 +1,4 @@
-"""Executive Brain for Hermus.
+"""Executive Brain for Cato.
 
 The Executive Brain is a small, deterministic control-plane layer that sits
 above the existing mission runtime. It keeps durable executive state (active
@@ -109,12 +109,12 @@ class ExecutiveBrain:
 
     The brain is deliberately safe to instantiate from any entry point. The
     database path may be supplied explicitly for tests or set with
-    ``HERMUS_EXECUTIVE_DB``. No tool execution occurs in this class.
+    ``CATO_EXECUTIVE_DB``. No tool execution occurs in this class.
     """
 
     def __init__(self, db_path: str | Path | None = None) -> None:
-        configured = db_path or os.getenv("HERMUS_EXECUTIVE_DB")
-        self.db_path = Path(configured or (Path.home() / ".hermus" / "executive.sqlite3"))
+        configured = db_path or os.getenv("CATO_EXECUTIVE_DB")
+        self.db_path = Path(configured or (Path.home() / ".cato" / "executive.sqlite3"))
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._init_db()

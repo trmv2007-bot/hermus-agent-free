@@ -5,7 +5,7 @@ The person who runs this PC asked for his own OpenAI-compatible gateway at
 and for local models not to be used. Both halves are pinned here:
 
 * the rung exists, is first, and names its endpoint and model;
-* the key is read from ``HERMUS_POOLED_API_KEY`` — environment or the checkout's
+* the key is read from ``CATO_POOLED_API_KEY`` — environment or the checkout's
   gitignored ``.env`` — and is never printed;
 * local models are skipped with a reason, and come back with one environment
   variable;
@@ -48,9 +48,9 @@ def _isolated_environment(monkeypatch, tmp_path):
     for env_key in model_catalog.FREE_KEYS.values():
         monkeypatch.delenv(env_key, raising=False)
     monkeypatch.delenv(POOLED_ENV_KEY, raising=False)
-    monkeypatch.delenv("HERMUS_POOLED_BASE_URL", raising=False)
-    monkeypatch.delenv("HERMUS_MODEL", raising=False)
-    monkeypatch.delenv("HERMUS_ALLOW_LOCAL_MODELS", raising=False)
+    monkeypatch.delenv("CATO_POOLED_BASE_URL", raising=False)
+    monkeypatch.delenv("CATO_MODEL", raising=False)
+    monkeypatch.delenv("CATO_ALLOW_LOCAL_MODELS", raising=False)
     monkeypatch.setattr(key_sources, "store_keys", lambda provider: [])
     monkeypatch.setattr(key_sources, "home_env_path", lambda: tmp_path / "no-home-env")
     monkeypatch.setattr(key_sources, "checkout_env_path", lambda: tmp_path / "no-checkout-env")
@@ -106,7 +106,7 @@ def test_the_pooled_provider_is_an_openai_compatible_local_gateway():
 
 
 def test_the_endpoint_can_be_moved_without_editing_code(monkeypatch):
-    monkeypatch.setenv("HERMUS_POOLED_BASE_URL", "http://127.0.0.1:9911/v1/")
+    monkeypatch.setenv("CATO_POOLED_BASE_URL", "http://127.0.0.1:9911/v1/")
     assert get_provider(POOLED_PROVIDER)["base_url"] == "http://127.0.0.1:9911/v1"
 
 
@@ -153,7 +153,7 @@ def test_local_models_are_kept_and_set_aside(monkeypatch):
     assert resolved["kind"] != "local"
     local_steps = [step for step in resolved["ladder"] if step["rung"] == "local"]
     assert local_steps and local_steps[0]["state"] == "skipped"
-    assert "HERMUS_ALLOW_LOCAL_MODELS" in local_steps[0]["why"]
+    assert "CATO_ALLOW_LOCAL_MODELS" in local_steps[0]["why"]
 
 
 def test_one_variable_brings_the_local_rung_back(monkeypatch):
@@ -182,7 +182,7 @@ def test_the_key_is_read_from_the_gitignored_dotenv(monkeypatch, tmp_path):
     env_file = tmp_path / ".env"
     env_file.write_text(f'{POOLED_ENV_KEY}="{FAKE_KEY}"\nOTHER=ignored\n', encoding="utf-8")
     monkeypatch.setattr(key_sources, "checkout_env_path", lambda: env_file)
-    monkeypatch.delenv("HERMUS_NO_DOTENV", raising=False)
+    monkeypatch.delenv("CATO_NO_DOTENV", raising=False)
     key_sources.reset_cache()
     value, where = brain.pooled_credential()
     assert value == FAKE_KEY
@@ -264,7 +264,7 @@ def test_a_dead_gateway_is_never_replaced_by_a_local_model(monkeypatch):
 
 
 def test_the_cli_surface_names_the_model_the_endpoint_and_a_redacted_key(pooled_key, capsys):
-    from hermus_cli import g_models
+    from cato_cli import g_models
 
     report = g_models.model_report()
     assert report["model"] == "pooled/pooled-model"

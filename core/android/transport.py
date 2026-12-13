@@ -31,7 +31,7 @@ import uuid
 from typing import Any
 from xml.etree import ElementTree as ET
 
-from ..errors import HermusError
+from ..errors import CatoError
 from .secure import sign, verify
 
 #: PNG magic signature — validated so a corrupted/empty screencap is never
@@ -39,7 +39,7 @@ from .secure import sign, verify
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
-class AndroidUnavailable(HermusError, RuntimeError):  # noqa: N818 - public exception name, kept for API stability
+class AndroidUnavailable(CatoError, RuntimeError):  # noqa: N818 - public exception name, kept for API stability
     """Raised when Android control cannot be performed (no adb, no device, no permission)."""
 
     code = "android_unavailable"
@@ -116,7 +116,7 @@ class AdbAndroidTransport(AndroidTransport):
         if not shutil.which(self.adb) and self._runner is self._default_runner:
             raise AndroidUnavailable(
                 f"adb binary not found on PATH (searched '{self.adb}'); install the "
-                "Android SDK platform-tools or set HERMUS_ANDROID_ADB",
+                "Android SDK platform-tools or set CATO_ANDROID_ADB",
                 category="tool",
             )
         cmd = [self.adb]
@@ -147,7 +147,7 @@ class AdbAndroidTransport(AndroidTransport):
         if not shutil.which(self.adb) and self._runner is self._default_runner:
             raise AndroidUnavailable(
                 f"adb binary not found on PATH (searched '{self.adb}'); install the "
-                "Android SDK platform-tools or set HERMUS_ANDROID_ADB",
+                "Android SDK platform-tools or set CATO_ANDROID_ADB",
                 category="tool",
             )
         cmd = [self.adb]
@@ -451,17 +451,17 @@ def build_default_transport(*, serial: str | None = None) -> AndroidTransport | 
     """Provision the configured Android transport, or None when none can be constructed.
 
     Resolution order (all config-driven, no caller-chosen transports):
-      1. ``HERMUS_ANDROID_TRANSPORT=bridge`` with a configured bridge URL+secret
+      1. ``CATO_ANDROID_TRANSPORT=bridge`` with a configured bridge URL+secret
          -> :class:`BridgeAndroidTransport`.
-      2. ``adb`` present on PATH (or ``HERMUS_ANDROID_ADB``) -> :class:`AdbAndroidTransport`.
+      2. ``adb`` present on PATH (or ``CATO_ANDROID_ADB``) -> :class:`AdbAndroidTransport`.
 
     Returns ``None`` when nothing is available so the caller reports
     ``android_control_unavailable`` truthfully — it never fabricates a transport.
     """
-    mode = _env("HERMUS_ANDROID_TRANSPORT", "adb").strip().lower()
+    mode = _env("CATO_ANDROID_TRANSPORT", "adb").strip().lower()
     if mode == "bridge":
-        base_url = _env("HERMUS_ANDROID_BRIDGE_URL", "").strip()
-        secret_b64 = _env("HERMUS_ANDROID_SECRET", "").strip()
+        base_url = _env("CATO_ANDROID_BRIDGE_URL", "").strip()
+        secret_b64 = _env("CATO_ANDROID_SECRET", "").strip()
         if base_url and secret_b64:
             from .secure import _unb64
 
@@ -472,7 +472,7 @@ def build_default_transport(*, serial: str | None = None) -> AndroidTransport | 
             if secret:
                 return BridgeAndroidTransport(base_url=base_url, secret=secret)
         # Fall through to adb if the bridge is not fully configured; adb may still work.
-    adb = _env("HERMUS_ANDROID_ADB", "").strip() or shutil.which("adb")
+    adb = _env("CATO_ANDROID_ADB", "").strip() or shutil.which("adb")
     if not adb:
         return None
     return AdbAndroidTransport(adb=adb, serial=serial)
@@ -498,15 +498,15 @@ def detect_capability(*, serial: str | None = None, transport: AndroidTransport 
         except Exception as exc:  # noqa: BLE001 - capability reports, never raises
             return {"available": False, "transport": type(transport).__name__, "device": None, "reason": f"unexpected: {exc}"}
 
-    adb = _env("HERMUS_ANDROID_ADB", "").strip() or shutil.which("adb")
-    bridge_configured = bool(_env("HERMUS_ANDROID_BRIDGE_URL", "").strip() and _env("HERMUS_ANDROID_SECRET", "").strip())
+    adb = _env("CATO_ANDROID_ADB", "").strip() or shutil.which("adb")
+    bridge_configured = bool(_env("CATO_ANDROID_BRIDGE_URL", "").strip() and _env("CATO_ANDROID_SECRET", "").strip())
     if not adb and not bridge_configured:
         return {
             "available": False,
             "transport": "adb",
             "adb": None,
             "device": None,
-            "reason": "adb binary not found; install Android platform-tools or set HERMUS_ANDROID_ADB"
+            "reason": "adb binary not found; install Android platform-tools or set CATO_ANDROID_ADB"
             if not bridge_configured
             else "bridge not fully configured",
         }

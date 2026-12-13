@@ -53,7 +53,7 @@ OK_BODY = json.dumps({"choices": [{"message": {"content": "hi"}}]})
 def _local_rung_available(monkeypatch):
     """This module pins the ladder's local -> keyless order, so local is on here.
 
-    Local models are set aside unless ``HERMUS_ALLOW_LOCAL_MODELS`` is on since
+    Local models are set aside unless ``CATO_ALLOW_LOCAL_MODELS`` is on since
     the pooled gateway became the default; the assertions below are about what
     the local rung does when it is allowed, and are unchanged. The set-aside
     default is pinned in ``tests/test_pooled_first.py``.
@@ -68,8 +68,8 @@ def _clean_environment(monkeypatch):
     """No key, no stored model, no remembered health, and no live probe."""
     for env_key in model_catalog.FREE_KEYS.values():
         monkeypatch.delenv(env_key, raising=False)
-    monkeypatch.delenv("HERMUS_POOLED_API_KEY", raising=False)
-    monkeypatch.delenv("HERMUS_MODEL", raising=False)
+    monkeypatch.delenv("CATO_POOLED_API_KEY", raising=False)
+    monkeypatch.delenv("CATO_MODEL", raising=False)
     monkeypatch.setattr(key_sources, "store_keys", lambda provider: [])
     monkeypatch.setattr(key_sources, "home_env_path", lambda: __import__("pathlib").Path("no-such-home-env-file"))
     monkeypatch.setattr(key_sources, "checkout_env_path", lambda: __import__("pathlib").Path("no-such-checkout-env-file"))

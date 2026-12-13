@@ -1,6 +1,6 @@
 # Phase 7 — Proactive Automation
 
-HERMUS now has an explicit event-driven automation boundary.
+CATO now has an explicit event-driven automation boundary.
 
 ## What it adds
 

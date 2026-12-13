@@ -7,16 +7,16 @@ the heavier result models.
 
 from __future__ import annotations
 
-from ..errors import HermusError
+from ..errors import CatoError
 from .models import FailureClass
 
 
-class WebAcquisitionError(HermusError):
+class WebAcquisitionError(CatoError):
     """Typed failure raised inside the web subsystem.
 
     Carries a machine-readable ``failure_class`` so the router and the retry
     policy can act without string-matching error messages. Re-based onto
-    :class:`HermusError` so the gateway renders these with the canonical
+    :class:`CatoError` so the gateway renders these with the canonical
     envelope (``code`` mirrors the legacy ``error_code``).
     """
 
@@ -45,7 +45,7 @@ class WebAcquisitionError(HermusError):
 
 
 class SecurityBlockedError(WebAcquisitionError):
-    """A request was refused by Hermus security policy — never retry it."""
+    """A request was refused by Cato security policy — never retry it."""
 
     def __init__(self, message: str, *, error_code: str = "WEB_SECURITY_BLOCKED"):
         super().__init__(

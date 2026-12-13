@@ -1,6 +1,6 @@
 """Capability readiness and activation gates.
 
-The Capability Ledger records powers Hermus has discovered or lacks. This module
+The Capability Ledger records powers Cato has discovered or lacks. This module
 tracks readiness for those powers and enforces a final activation gate: a
 capability may be documented, proposed, implemented or configured, but it is not
 usable until an approved activation request exists.
@@ -124,7 +124,7 @@ class CapabilityRegistry:
             proposal = proposal_result.get("proposal") or {}
             rec.category = proposal.get("category") or rec.category
             rec.proposal_path = proposal_result.get("path") or rec.proposal_path
-            rec.planning_command = f"hermus mission start 'Implement capability: {name}' --allow-planning-blocked"
+            rec.planning_command = f"cato mission start 'Implement capability: {name}' --allow-planning-blocked"
             rec.status = "proposed"
             rec.updated_at = datetime.now(timezone.utc).isoformat()
             self._replace(rec)

@@ -7,7 +7,7 @@ shape (``command/stdout/stderr/returncode/success``) and adds ``sandbox``
 details so the agent and dashboard can see what was actually enforced.
 
 Escape hatches (all audited to ``logs/sandbox.jsonl``):
-  * ``HERMUS_SANDBOX=off``  → plain subprocess (trusted local use only)
+  * ``CATO_SANDBOX=off``  → plain subprocess (trusted local use only)
   * ``sandbox="local"``     → force the hardened local path for this call
   * ``allow_dangerous=True``→ skip the dangerous-pattern screen
 """

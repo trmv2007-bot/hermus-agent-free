@@ -7,7 +7,7 @@ Two transcription backends, in order:
 2. **faster-whisper on the CPU** as the default fallback.
 
 Handy-inspired integrations added here — without importing its desktop app
-architecture — are deliberately scoped to what fits Hermus cleanly:
+architecture — are deliberately scoped to what fits Cato cleanly:
 
 * discover compatible local STT model files/directories in conventional paths;
 * normalize transcripts before returning them;
@@ -158,7 +158,7 @@ def transcribe_audio(
     if not p.exists():
         return {"success": False, "error": f"Audio file not found: {audio_path}"}
 
-    backend = str(os.getenv("HERMUS_STT_BACKEND", "auto") or "auto").strip().lower()
+    backend = str(os.getenv("CATO_STT_BACKEND", "auto") or "auto").strip().lower()
     engine_error = None
     if backend in ("auto", "nollama", "local"):
         engine = local_engine_transcribe(str(p), language)
@@ -289,7 +289,7 @@ def local_engine_status() -> dict:
 
 def _default_handy_model_dirs() -> list[str]:
     dirs = []
-    env_dirs = str(getattr(config, "handy_model_dirs", "") or os.getenv("HERMUS_HANDY_MODELS_DIRS", "")).strip()
+    env_dirs = str(getattr(config, "handy_model_dirs", "") or os.getenv("CATO_HANDY_MODELS_DIRS", "")).strip()
     if env_dirs:
         parts = env_dirs.replace("\n", os.pathsep).replace(",", os.pathsep).split(os.pathsep)
         for part in parts:

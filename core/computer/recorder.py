@@ -277,7 +277,7 @@ class ScreenRecorder:
             self._capture_errors = 0
             self._last_video = None
             self._markers = []
-            self._thread = threading.Thread(target=self._loop, daemon=True, name="hermus-screen-recorder")
+            self._thread = threading.Thread(target=self._loop, daemon=True, name="cato-screen-recorder")
             self._thread.start()
         return {
             "success": True,

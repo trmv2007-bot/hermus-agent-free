@@ -2,14 +2,14 @@
 
 Status: Complete
 
-HERMUS now has a read-only world-awareness reconciliation layer above the existing WorldModel and connector system.
+CATO now has a read-only world-awareness reconciliation layer above the existing WorldModel and connector system.
 
 ## What changed
 
 - Reconciles enabled observation connectors into the canonical WorldModel.
 - Adds host/runtime process observations when psutil is available.
 - Adds Git workspace commit, branch and dirty-status observations.
-- Observes the existing HERMUS browser session without launching a browser or opening a new network session.
+- Observes the existing CATO browser session without launching a browser or opening a new network session.
 - Tracks observation freshness and age.
 - Computes a bounded observation digest for change detection.
 - Emits reconciliation and observation-error events.
@@ -34,7 +34,7 @@ Plan → Mission Runtime → ToolGateway → Safety/Approval → Execute → Ver
 
 ## Safety and privacy
 
-World awareness only records observations that the configured connector is permitted to read. Obvious credential-shaped fields are redacted by the WorldModel before persistence. Browser observation only inspects an already-running HERMUS browser page; it never launches a browser as a side effect of awareness.
+World awareness only records observations that the configured connector is permitted to read. Obvious credential-shaped fields are redacted by the WorldModel before persistence. Browser observation only inspects an already-running CATO browser page; it never launches a browser as a side effect of awareness.
 
 ## Regression coverage
 

@@ -1,4 +1,4 @@
-"""Long-horizon mission planning for HERMUS.
+"""Long-horizon mission planning for CATO.
 
 Builds a resumable dependency graph and checkpoint contract above MissionEngine.
 It plans; MissionEngine remains the only execution lifecycle.

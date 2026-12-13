@@ -62,5 +62,6 @@ checkpoints/
 artifacts/
 missions/
 .hermus/
+.cato/
 
 skills/success_ledger.json

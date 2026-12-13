@@ -1,4 +1,4 @@
-"""safety commands — the Hermus CLI's safety group.
+"""safety commands — the Cato CLI's safety group.
 
 Part of the grouped CLI: one module per capability group instead of one
 module per command. Each command keeps its own ``configure``/``run`` pair,

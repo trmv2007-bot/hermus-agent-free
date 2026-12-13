@@ -276,7 +276,7 @@ def github_read(repo: str, path: str = "") -> dict:
             url = f"https://api.github.com/repos/{repo}/contents/{path}"
         else:
             url = f"https://api.github.com/repos/{repo}"
-        resp = requests.get(url, timeout=10, headers={"User-Agent": "Hermus Free"})
+        resp = requests.get(url, timeout=10, headers={"User-Agent": "Cato Free"})
         if resp.status_code == 200:
             return {"success": True, "repo": repo, "data": resp.json(), "method": "github_api_free_no_key_public"}
         else:
@@ -290,7 +290,7 @@ def github_search(query: str, max_results: int = 5) -> dict:
     """GitHub search free"""
     try:
         url = f"https://api.github.com/search/repositories?q={requests.utils.quote(query)}&per_page={max_results}"
-        resp = requests.get(url, timeout=10, headers={"User-Agent": "Hermus Free"})
+        resp = requests.get(url, timeout=10, headers={"User-Agent": "Cato Free"})
         if resp.status_code == 200:
             data = resp.json()
             repos = [
@@ -378,7 +378,7 @@ def reddit_read(subreddit: str, post_id: str = None) -> dict:
         else:
             url = f"https://old.reddit.com/r/{subreddit}/.json"
 
-        resp = requests.get(url, timeout=10, headers={"User-Agent": "Mozilla/5.0 (Hermus Free)"})
+        resp = requests.get(url, timeout=10, headers={"User-Agent": "Mozilla/5.0 (Cato Free)"})
         if resp.status_code == 200:
             data = resp.json()
             return {"success": True, "subreddit": subreddit, "data": str(data)[:10000], "method": "old_reddit_json_free"}

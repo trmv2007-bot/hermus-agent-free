@@ -203,9 +203,9 @@ def test_plan_list_show_resume():
 
 
 def test_agent_returns_strategy_and_plan():
-    from core.agent import HermusAgent
+    from core.agent import CatoAgent
 
-    agent = HermusAgent(model="mock/mock", mode="agent")
+    agent = CatoAgent(model="mock/mock", mode="agent")
     r = agent.chat("Explain in detail why python async is faster for io bound tasks with examples.")
     assert r.get("response")
     assert "strategy" in r

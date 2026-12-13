@@ -37,8 +37,8 @@ TOKEN_PATTERNS = (
 
 ASSIGNMENT_PATTERN = re.compile(r"(api[_-]?key|secret|password|token)\s*[:=]\s*[\"'][A-Za-z0-9_./+=-]{20,}[\"']")
 
-SCAN_EVERYWHERE = ("core", "gateway", "tools", "tests", "hermus_cli", "scheduler", "android_companion")
-SCAN_PRODUCTION = ("core", "gateway", "tools", "hermus_cli", "scheduler", "android_companion")
+SCAN_EVERYWHERE = ("core", "gateway", "tools", "tests", "cato_cli", "scheduler", "android_companion")
+SCAN_PRODUCTION = ("core", "gateway", "tools", "cato_cli", "scheduler", "android_companion")
 
 SKIP_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv", ".mypy_cache", ".ruff_cache", ".pytest_cache", "data"}
 

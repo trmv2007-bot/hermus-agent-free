@@ -1,4 +1,4 @@
-"""Custom API Feature - Free - Add any API as tool for Hermus Agent"""
+"""Custom API Feature - Free - Add any API as tool for Cato Agent"""
 
 import json
 import re

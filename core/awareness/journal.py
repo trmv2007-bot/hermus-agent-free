@@ -1,6 +1,6 @@
 """A 24-hour rolling summary of desktop activity the person can delete.
 
-The journal exists so HERMUS can answer "how has my day gone" and so a
+The journal exists so CATO can answer "how has my day gone" and so a
 long-sitting or low-battery suggestion is based on evidence rather than a guess.
 It keeps three things and nothing else: which application had focus, how long the
 person was active, and which suggestions were offered or refused. Titles, window
@@ -31,7 +31,7 @@ class AwarenessJournal:
     """Append-only, self-pruning, deletable activity summary."""
 
     def __init__(self, path: str | Path | None = None, *, clock=time.time, retention_hours: float = RETENTION_HOURS):
-        configured = path or os.getenv("HERMUS_AWARENESS_JOURNAL") or DEFAULT_PATH
+        configured = path or os.getenv("CATO_AWARENESS_JOURNAL") or DEFAULT_PATH
         self.path = Path(configured)
         self.clock = clock
         self.retention_seconds = float(retention_hours) * 3600.0

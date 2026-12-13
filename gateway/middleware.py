@@ -57,14 +57,14 @@ def new_request_id() -> str:
 def client_ip(scope: dict[str, Any]) -> str:
     """Best-effort client IP.
 
-    ``X-Forwarded-For`` is only honoured when ``HERMUS_TRUST_PROXY=1``: behind
+    ``X-Forwarded-For`` is only honoured when ``CATO_TRUST_PROXY=1``: behind
     a reverse proxy the direct peer is the proxy itself, but trusting a
     client-controlled header without an explicit opt-in lets anyone spoof
     their way past a per-IP limit.
     """
     client = scope.get("client")
     direct = client[0] if isinstance(client, (tuple, list)) and client else "unknown"
-    if os.environ.get("HERMUS_TRUST_PROXY", "").strip().lower() not in ("1", "true", "yes", "on"):
+    if os.environ.get("CATO_TRUST_PROXY", "").strip().lower() not in ("1", "true", "yes", "on"):
         return direct
     headers = scope.get("headers") or []
     for name, value in headers:
@@ -277,7 +277,7 @@ def reset_rate_limits() -> None:
 class RateLimitMiddleware:
     """Per-client sliding-window limiter (opt-in, 429 + ``Retry-After``).
 
-    Disabled unless ``HERMUS_RATE_LIMIT_PER_MINUTE`` is set to a positive
+    Disabled unless ``CATO_RATE_LIMIT_PER_MINUTE`` is set to a positive
     number, so existing single-user installs are unaffected.
     """
 
@@ -302,7 +302,7 @@ class RateLimitMiddleware:
     # -- configuration ----------------------------------------------------
     @classmethod
     def limit_from_env(cls) -> int:
-        raw = os.environ.get("HERMUS_RATE_LIMIT_PER_MINUTE", "").strip()
+        raw = os.environ.get("CATO_RATE_LIMIT_PER_MINUTE", "").strip()
         try:
             return max(0, int(raw))
         except (TypeError, ValueError):
@@ -310,7 +310,7 @@ class RateLimitMiddleware:
 
     @classmethod
     def exempt_paths(cls) -> tuple[str, ...]:
-        raw = os.environ.get("HERMUS_RATE_LIMIT_EXEMPT", "").strip()
+        raw = os.environ.get("CATO_RATE_LIMIT_EXEMPT", "").strip()
         if raw:
             return tuple(p.strip() for p in raw.split(",") if p.strip())
         return cls.DEFAULT_EXEMPT
@@ -336,7 +336,7 @@ class RateLimitMiddleware:
         key = client_ip(scope)
         token = ""
         for name, value in scope.get("headers") or []:
-            if name == b"x-hermus-token":
+            if name == b"x-cato-token":
                 token = value.decode("latin-1")
                 break
         if token:

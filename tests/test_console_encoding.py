@@ -57,7 +57,7 @@ def test_the_report_prints_on_a_cp1252_stream(monkeypatch):
 
     printed = buffer.getvalue().decode("utf-8", "replace")
     assert diagnostics.INSTALLED_VERIFIED in printed
-    assert "HERMUS SETUP: READY" in printed
+    assert "CATO SETUP: READY" in printed
 
 
 class _AlreadyWritten(io.TextIOWrapper):
@@ -81,7 +81,7 @@ def test_a_stream_that_refuses_utf8_still_finishes_the_report(monkeypatch):
 
     printed = buffer.getvalue().decode("cp1252")
     assert "INSTALLED + VERIFIED" in printed
-    assert "HERMUS SETUP: READY" in printed
+    assert "CATO SETUP: READY" in printed
 
 
 def test_a_stream_that_cannot_reconfigure_is_left_alone(monkeypatch):

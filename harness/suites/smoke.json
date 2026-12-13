@@ -1,13 +1,13 @@
 {
   "name": "smoke",
-  "description": "Offline-friendly smoke suite for the harness itself. Response/tool checks pass with `--model mock/mock`; file-writing tasks need a real model. Run: hermus harness run smoke --model mock/mock",
+  "description": "Offline-friendly smoke suite for the harness itself. Response/tool checks pass with `--model mock/mock`; file-writing tasks need a real model. Run: cato harness run smoke --model mock/mock",
   "tasks": [
     {
       "id": "echo_marker",
       "category": "response",
-      "prompt": "Reply with exactly this marker and nothing else: HERMUS-HARNESS-OK",
+      "prompt": "Reply with exactly this marker and nothing else: CATO-HARNESS-OK",
       "checks": [
-        {"type": "substring", "value": "HERMUS-HARNESS-OK"}
+        {"type": "substring", "value": "CATO-HARNESS-OK"}
       ]
     },
     {

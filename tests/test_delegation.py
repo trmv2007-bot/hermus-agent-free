@@ -19,11 +19,11 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).parent.parent))
 
-_TMP = tempfile.mkdtemp(prefix="hermus_dlg_")
-os.environ["HERMUS_HOME"] = _TMP
-os.environ["HERMUS_MODEL"] = "mock/mock"
-os.environ.setdefault("HERMUS_EMBED_BACKEND", "hash")
-os.environ["HERMUS_AGENT_DEPTH"] = "0"
+_TMP = tempfile.mkdtemp(prefix="cato_dlg_")
+os.environ["CATO_HOME"] = _TMP
+os.environ["CATO_MODEL"] = "mock/mock"
+os.environ.setdefault("CATO_EMBED_BACKEND", "hash")
+os.environ["CATO_AGENT_DEPTH"] = "0"
 
 from _child_env import child_env  # noqa: E402
 
@@ -213,7 +213,7 @@ def test_worker_self_test_answers_ping():
         text=True,
         encoding="utf-8",
         timeout=180,
-        env=child_env(_TMP, HERMUS_MODEL="mock/mock", PYTHONIOENCODING="utf-8"),
+        env=child_env(_TMP, CATO_MODEL="mock/mock", PYTHONIOENCODING="utf-8"),
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     frame = json.loads(proc.stdout.strip().splitlines()[-1])
@@ -232,26 +232,26 @@ def test_a_worker_gets_its_own_data_dir(tmp_path, monkeypatch):
 
     parent_data = tmp_path / "parent-data"
     parent_data.mkdir()
-    monkeypatch.setenv("HERMUS_DATA_DIR", str(parent_data))
+    monkeypatch.setenv("CATO_DATA_DIR", str(parent_data))
     client = RpcClient(depth=1)
     try:
         env = client.spawn_env()
-        worker_data = Path(env["HERMUS_DATA_DIR"])
+        worker_data = Path(env["CATO_DATA_DIR"])
         assert worker_data != parent_data
         assert parent_data in worker_data.parents
         assert worker_data.is_dir()
         # The worker no longer reads the parent's saved selection, so the
         # effective model travels with the environment.
-        assert env.get("HERMUS_MODEL") == config.model
+        assert env.get("CATO_MODEL") == config.model
     finally:
         client.close()
     assert not worker_data.exists(), "the worker's private data directory is cleaned on close"
 
     shared = tmp_path / "shared"
     shared.mkdir()
-    overriding = RpcClient(depth=1, extra_env={"HERMUS_DATA_DIR": str(shared)})
+    overriding = RpcClient(depth=1, extra_env={"CATO_DATA_DIR": str(shared)})
     try:
-        assert overriding.spawn_env()["HERMUS_DATA_DIR"] == str(shared)
+        assert overriding.spawn_env()["CATO_DATA_DIR"] == str(shared)
     finally:
         overriding.close()
     assert shared.exists(), "an explicit override belongs to the caller, not the client"
@@ -275,7 +275,7 @@ def test_unknown_method_and_bad_frame_are_answered_not_fatal():
         text=True,
         encoding="utf-8",
         timeout=180,
-        env=child_env(_TMP, HERMUS_MODEL="mock/mock"),
+        env=child_env(_TMP, CATO_MODEL="mock/mock"),
     )
     assert proc.returncode == 0, proc.stderr[-800:]
     lines = [json.loads(x) for x in proc.stdout.strip().splitlines()]
@@ -349,14 +349,14 @@ def test_decomposition_path_plans_then_runs():
 
 def test_depth_budget_stops_recursive_fanout():
     """A child at the depth limit must refuse, so trees cannot recurse forever."""
-    os.environ["HERMUS_AGENT_DEPTH"] = "2"
+    os.environ["CATO_AGENT_DEPTH"] = "2"
     try:
         d = Delegation(timeout=30, max_depth=2)
         out = d.fanout(["anything"], goal="nested")
         assert out["ok"] is False and out["status"] == "refused"
         assert "depth" in out["error"]
     finally:
-        os.environ["HERMUS_AGENT_DEPTH"] = "0"
+        os.environ["CATO_AGENT_DEPTH"] = "0"
     assert Delegation(timeout=30, max_depth=2).can_delegate() is True
 
 

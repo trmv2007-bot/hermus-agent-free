@@ -1,8 +1,8 @@
-# HERMUS: JARVIS × FAIRY Environment Direction
+# CATO: JARVIS × FAIRY Environment Direction
 
 ## Research-driven design
 
-HERMUS should feel like one personal operating environment, not a collection of admin panels.
+CATO should feel like one personal operating environment, not a collection of admin panels.
 
 JARVIS is the reference for an integrated operating layer: system/device awareness, natural-language control, continuous situational information, and autonomous operation around a user. Marvel's own material describes Iron Man's technology as integrating environmental information, telecommunications, and AI capable of piloting the armor to safety. ([Marvel: Iron Man technology](https://www.marvel.com/characters/iron-man-tony-stark/in-comics))
 
@@ -42,11 +42,11 @@ This is the FAIRY behavior to emulate: collect, filter, prioritize, and surface 
 
 The model selector must never be a hardcoded list of model names.
 
-HERMUS now uses this chain:
+CATO now uses this chain:
 
 provider credentials/runtime -> live model discovery -> capability negotiation -> selectable catalog -> persisted role preference -> ModelGateway
 
-OpenAI documents GET /v1/models as the API for listing currently available models; HERMUS follows the same discovery-first principle across its compatible providers.
+OpenAI documents GET /v1/models as the API for listing currently available models; CATO follows the same discovery-first principle across its compatible providers.
 
 The UI shows only:
 
@@ -72,7 +72,7 @@ Provider credentials are never returned by the model catalog and are never place
 
 ### 6. Selection must affect runtime
 
-Changing a model in the dashboard is useful only when future conversations actually use that choice. HERMUS therefore keeps ordinary web sessions unpinned and lets the canonical ModelGateway resolve the selected deployment.
+Changing a model in the dashboard is useful only when future conversations actually use that choice. CATO therefore keeps ordinary web sessions unpinned and lets the canonical ModelGateway resolve the selected deployment.
 
 ### 7. Better operator tooling
 
@@ -91,7 +91,7 @@ The next high-value environment additions are:
 
 This mirrors patterns used by mature model gateways: model catalogs, connection testing, model pickers, routing groups, and side-by-side comparison.
 
-## Current HERMUS implementation
+## Current CATO implementation
 
 The repository now contains:
 
@@ -106,7 +106,7 @@ The repository now contains:
 
 ## Non-goals
 
-HERMUS should not:
+CATO should not:
 
 - expose provider secrets to the browser
 - invent models that the configured provider does not actually expose
@@ -114,4 +114,4 @@ HERMUS should not:
 - let model selection bypass safety controls
 - assume one provider or one model family is permanently installed
 
-> HERMUS chooses from what the environment can actually use, while the user remains in control of what it is allowed to do.
+> CATO chooses from what the environment can actually use, while the user remains in control of what it is allowed to do.

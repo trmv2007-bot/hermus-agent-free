@@ -28,7 +28,7 @@ Both historical reports are retained verbatim below.
 # Final Report — OmniVoice / HeyGem / handy integration
 
 ## Goal
-Integrate the strongest useful capabilities from the studied repos into Hermus
+Integrate the strongest useful capabilities from the studied repos into Cato
 without copying full repos, duplicating ownership, or introducing parallel
 subsystems.
 
@@ -137,7 +137,7 @@ Updated or added coverage in:
 - `tests/test_voice_routing.py`
 - `tests/test_control_room_e2e.py`
 - `tests/test_canonical_contracts.py`
-- `tests/test_hermus_doctor.py`
+- `tests/test_cato_doctor.py`
 
 New/expanded coverage verifies:
 - OmniVoice prompt creation and reuse remain inside the canonical speech owner
@@ -160,7 +160,7 @@ Fixed by switching these internal test-runner invocations to `sys.executable -m 
 - `core/verifier_registry.py`
 
 This was not specific to OmniVoice/HeyGem/handy, but it was required to make
-Hermus's verification path reliable in the tested environment.
+Cato's verification path reliable in the tested environment.
 
 ## Verification performed
 
@@ -224,7 +224,7 @@ Updated `THIRD_PARTY_NOTICES.md` to record:
 
 ## Part B — clean-slate/final-consolidation: Final Completion Report (§46–48)
 
-# HERMUS — Final Completion Report (§46–48)
+# CATO — Final Completion Report (§46–48)
 
 Branch: `clean-slate/final-consolidation`
 Head SHA: **`6fe446d`** (pushed & verified on `origin/clean-slate/final-consolidation`)
@@ -296,7 +296,7 @@ Deletions across the consolidation branch (via `git log --diff-filter=D`):
 | `gateway/dashboard_computer.html` | competing UI surface | `gateway/control.html` | — | same |
 | `gateway/jarvis_dashboard.html` | competing UI surface | `gateway/control.html` | — | same |
 | `gateway/remote.html` | competing UI surface | `gateway/control.html` | — | same |
-| `gateway/static/hermus-client.js` | client-only dashboard state (violates snapshot+replay) | self-contained `control.html` (backend reconstruct) | none | `test_control_room_e2e.py` |
+| `gateway/static/cato-client.js` | client-only dashboard state (violates snapshot+replay) | self-contained `control.html` (backend reconstruct) | none | `test_control_room_e2e.py` |
 | `gateway/static/jarvis-control.js` | client-only dashboard state | self-contained `control.html` | none | same |
 | `gateway/static/living-deck.js` | client-only dashboard state | self-contained `control.html` | none | same |
 
@@ -350,7 +350,7 @@ internet tools, background execution.
   recovery). The delegation engine (`core.delegation`) is now only the *worker implementation*
   that a queued `subagent.delegate` Job invokes; its subprocess/`ThreadPoolExecutor` children
   are the transport adapter, and every worker runs through the single engine
-  (`run_subagent_task` → `HermusAgent` → ModelGateway/ToolGateway/MemoryFacade) emitting
+  (`run_subagent_task` → `CatoAgent` → ModelGateway/ToolGateway/MemoryFacade) emitting
   `job.lifecycle` events on the canonical EventBus. **Remaining:** the *source* of the
   correlation IDs (mission_id/run_id) is set by the queue context when an agent delegates from
   inside a queued turn (via `current_job_context()`), but a mission DAG node agent does not yet
@@ -424,10 +424,10 @@ tests (Android + computer) which are correctly gated on device/display availabil
 Reference implementation in native Android (Kotlin/Gradle). It does **not** bypass Android
 security: it uses the documented, permission-gated APIs only.
 - `bridge/Protocol.kt` — HMAC-SHA256 signed request/response envelope, op set, device id.
-- `bridge/BridgeServer.kt` + `HermusBridgeService.kt` — loopback-only control socket on
+- `bridge/BridgeServer.kt` + `CatoBridgeService.kt` — loopback-only control socket on
   `127.0.0.1:8080`, authenticated (invalid MACs rejected before dispatch), request/response
   ids, heartbeat/reconnect-aware design, audit metadata.
-- `accessibility/HermusAccessibilityService.kt` + `DeviceController.kt` — semantic UI
+- `accessibility/CatoAccessibilityService.kt` + `DeviceController.kt` — semantic UI
   hierarchy dump (text/label/bounds/focus/enabled/selected) + tap/swipe/type via
   `GestureDescription` + `ACTION_SET_TEXT`; launch app, home, foreground package.
 - `serve/ScreenCapture.kt` — MediaProjection → PNG Base64 screenshot (system-consented).
@@ -516,7 +516,7 @@ NOT VERIFIED** and are based on evidence actually produced here.
    adb install app/build/outputs/apk/debug/app-debug.apk
    adb reverse tcp:8080 tcp:8080
    # On device: enable the accessibility service, grant screen capture, start the bridge.
-   # On host:    HERMUS_ANDROID_SECRET=$(python -c "from core.android.secure import new_pairing_secret as n; print(n())")
+   # On host:    CATO_ANDROID_SECRET=$(python -c "from core.android.secure import new_pairing_secret as n; print(n())")
    #             configure the BridgeAndroidTransport base_url=http://127.0.0.1:8080 + same secret
    # then run  tests/test_android_subsystem.py::test_host_e2e_android_control_real_device
    ```
@@ -559,8 +559,8 @@ resolving the launcher activity via `cmd package resolve-activity --brief`, and
 
 **§7 Default transport — singleton was `AndroidTool(transport=None)`.** `get_android_tool()`
 never provisioned a transport. Fixed: added `build_default_transport()` (config/env-driven:
-ADB from `HERMUS_ANDROID_ADB`/PATH, or companion bridge from `HERMUS_ANDROID_BRIDGE_URL`
-+ `HERMUS_ANDROID_SECRET`), and the singleton now provisions through it — connected to a
+ADB from `CATO_ANDROID_ADB`/PATH, or companion bridge from `CATO_ANDROID_BRIDGE_URL`
++ `CATO_ANDROID_SECRET`), and the singleton now provisions through it — connected to a
 real transport when available; `capability()` stays truthful.
 
 **§13 Bridge security — documented but not enforced.** `BridgeAndroidTransport` claimed "HTTPS
@@ -706,7 +706,7 @@ Whole production tree for delegation / job-lifecycle / subagent execution:
    `subagent.delegate` handler existed, but the tools/route did not use it — so
    delegated work ran outside the canonical lease/heartbeat/retry/persist lifecycle.
 2. **Not one sub-agent worker.** The RPC worker, the in-process fallback and the
-   queue handler each built their own `HermusAgent`; the worker code was duplicated.
+   queue handler each built their own `CatoAgent`; the worker code was duplicated.
 3. **Synthesis/planning LLM calls used the module `free_llm` (a directly-constructed
    `FreeLLM`),** bypassing `ModelGateway`.
 4. **JobQueue did not mirror lifecycle onto the canonical EventBus** (only RunBus),
@@ -717,7 +717,7 @@ Whole production tree for delegation / job-lifecycle / subagent execution:
 1. Delegation is entered only through a `subagent.delegate` Job on the JobQueue
    (tools, facade and `POST /delegate` use `submit_and_wait`); the queue owns the
    lifecycle; `core.delegation` is only the worker implementation.
-2. One engine `core.delegation.run_subagent_task` → `HermusAgent`; the RPC worker and
+2. One engine `core.delegation.run_subagent_task` → `CatoAgent`; the RPC worker and
    the in-process fallback both call it.
 3. Synthesis/planning route through `get_model_gateway().chat(...)`.
 4. JobQueue and delegation publish `job.lifecycle` / `delegation.activity` envelopes
@@ -729,9 +729,9 @@ Whole production tree for delegation / job-lifecycle / subagent execution:
 ### D. Canonical ownership map
 | Responsibility | Canonical owner | Production callers | Bypasses | Fixed? | Test proving it |
 |---|---|---|---|---|---|
-| Model selection/completion | `core.models.ModelGateway` | `HermusAgent`, delegation synthesis/planning | none (gates forbid direct provider/FreeLLM outside subsystem) | — | `test_one_model_boundary_no_direct_provider_sdk`, connectivity |
+| Model selection/completion | `core.models.ModelGateway` | `CatoAgent`, delegation synthesis/planning | none (gates forbid direct provider/FreeLLM outside subsystem) | — | `test_one_model_boundary_no_direct_provider_sdk`, connectivity |
 | Tool execution | `core.tools.ToolGateway` | `core.agent`, delegation worker `call_tool` | none (gates forbid `tool_registry.execute`) | — | `test_no_tool_gateway_bypass_in_production`, connectivity |
-| Memory | `core.memory.MemoryFacade` (`memory = get_memory()`) | `HermusAgent`, delegation worker `recall` | none (no app-level `memory2`) | — | `test_no_app_level_memory2_direct_access`, connectivity |
+| Memory | `core.memory.MemoryFacade` (`memory = get_memory()`) | `CatoAgent`, delegation worker `recall` | none (no app-level `memory2`) | — | `test_no_app_level_memory2_direct_access`, connectivity |
 | Event authority | `core.events.EventBus` | JobQueue lifecycle, delegation handler/worker | none (no legacy bus instantiation outside owner) | — | `test_jobqueue_lifecycle_mirrors_onto_canonical_event_bus`, connectivity |
 | Job lifecycle | `gateway.queue.JobQueue` | agent_manager, realtime, subagent facade | **→ was: delegation tools bypassed the queue** | YES | `test_delegation_entered_only_through_canonical_queue`, connectivity |
 | Subagent worker engine | `core.delegation.run_subagent_task` | RPC worker, in-process fallback, queue handler | **→ was: duplicated worker impls** | YES | connectivity |
@@ -740,7 +740,7 @@ Whole production tree for delegation / job-lifecycle / subagent execution:
 ### E. Connectivity proof (what the test actually ran)
 `tests/test_delegation_connectivity.py` submits a real `subagent.delegate` Job,
 the queue runs the delegation handler in a worker thread, the sub-agent runs through
-`HermusAgent`, and the test proves (by instrumenting the real canonical objects) that
+`CatoAgent`, and the test proves (by instrumenting the real canonical objects) that
 `ModelGateway.llm`, `ToolGateway.execute` and `MemoryFacade.recall_context` were each
 called, that `job.created/queued/started/completed` arrived on the EventBus, and that
 `mission_id`/`run_id` supplied on the Job reached the child `DelegationNode` and the

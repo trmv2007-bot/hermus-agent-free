@@ -1,4 +1,4 @@
-"""Small dependency-free observability primitives for HERMUS.
+"""Small dependency-free observability primitives for CATO.
 
 The registry is intentionally local and bounded: it gives the Control Room and
 health endpoints stable counters without requiring a Prometheus deployment.

@@ -134,12 +134,12 @@ def test_lifecycle_crash_is_recorded_then_reported(monkeypatch, tmp_path):
     assert agent.calls == []
     # the crashed mission was recorded, so it has a resume handle
     assert str(out.get("mission_id") or "").startswith("msn_")
-    assert out["failure"]["resume_command"].startswith("hermus mission resume ")
+    assert out["failure"]["resume_command"].startswith("cato mission resume ")
     assert out["failure"]["resumable"] is True
 
 
 def test_mission_crash_fallback_is_opt_in_only(monkeypatch, tmp_path):
-    """With HERMUS_MISSION_FALLBACK_TO_CHAT=1 the downgrade is labelled as such."""
+    """With CATO_MISSION_FALLBACK_TO_CHAT=1 the downgrade is labelled as such."""
     import core.runtime as runtime
     from core import mission as mission_mod
     from core.config import config
@@ -212,7 +212,7 @@ def test_failed_mission_result_carries_diagnostics(tmp_path):
     assert out["status"] == "failed"
     assert out["progress_pct"] <= 95
     assert out["failure"]["reason"]
-    assert out["failure"]["resume_command"].startswith("hermus mission resume ")
+    assert out["failure"]["resume_command"].startswith("cato mission resume ")
 
 
 # ===========================================================================
@@ -700,7 +700,7 @@ def test_single_control_room_is_queue_first_and_failure_aware():
     client = TestClient(app)
     assert client.get("/control").status_code == 200
     assert client.get("/dashboard", follow_redirects=False).status_code == 404
-    assert client.get("/dashboard-assets/hermus-client.js").status_code == 404
+    assert client.get("/dashboard-assets/cato-client.js").status_code == 404
 
 
 # ===========================================================================
@@ -730,7 +730,7 @@ def test_ci_is_deliberate_and_matches_the_readme_badge():
 # 12. model capability negotiation
 # ===========================================================================
 def test_capability_report_answers_every_question(monkeypatch):
-    monkeypatch.setenv("HERMUS_CAPABILITY_PROBE", "0")
+    monkeypatch.setenv("CATO_CAPABILITY_PROBE", "0")
     from core.model_capabilities import CAPABILITIES, negotiate
 
     rep = negotiate("ollama/llama3.1:8b")
@@ -744,8 +744,8 @@ def test_capability_report_answers_every_question(monkeypatch):
 
 
 def test_capability_gate_recommends_a_model_when_tools_are_missing(monkeypatch):
-    monkeypatch.setenv("HERMUS_CAPABILITY_PROBE", "0")
-    monkeypatch.setenv("HERMUS_AUTO_SELECT_MODEL", "1")
+    monkeypatch.setenv("CATO_CAPABILITY_PROBE", "0")
+    monkeypatch.setenv("CATO_AUTO_SELECT_MODEL", "1")
     from core.model_capabilities import mission_capability_gate, select_compatible_model
 
     gate = mission_capability_gate("mock/mock")
@@ -757,7 +757,7 @@ def test_capability_gate_recommends_a_model_when_tools_are_missing(monkeypatch):
 
 
 def test_capability_endpoint_and_mission_resume_api(client, monkeypatch):
-    monkeypatch.setenv("HERMUS_CAPABILITY_PROBE", "0")
+    monkeypatch.setenv("CATO_CAPABILITY_PROBE", "0")
     r = client.get("/models/capabilities")
     assert r.status_code == 200, r.text
     body = r.json()

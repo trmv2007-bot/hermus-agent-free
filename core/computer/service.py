@@ -1,4 +1,4 @@
-"""Small background service used by ``hermus screen record`` commands.
+"""Small background service used by ``cato screen record`` commands.
 
 A CLI process cannot keep an in-memory recorder alive after it exits.  This
 controller launches one detached local process, persists only status/paths to a

@@ -1,6 +1,6 @@
 # Sentinel — the always-alert core (FAIRY half of JARVIS × FAIRY)
 
-HERMUS already had a **passive** always-on layer: the ambient loop polls every
+CATO already had a **passive** always-on layer: the ambient loop polls every
 15–30s, observes the world, and emits `attention.raised` events
 (`core/ambient_loop.py`). The **sentinel** (`core/sentinel.py`) is the missing
 *instant* layer: it subscribes to the canonical EventBus and reacts **inline in
@@ -36,7 +36,7 @@ automatic action.
 
 `score = base_weight(event.type) + severity bonus + failed-status bonus
 (+0.2 if the event text overlaps your current focus/goals from personal
-context)`, capped at 1.0. Thresholds (env-tunable via `HERMUS_SENTINEL_*`):
+context)`, capped at 1.0. Thresholds (env-tunable via `CATO_SENTINEL_*`):
 
 | score | decision | side effect |
 |---|---|---|
@@ -49,24 +49,24 @@ context)`, capped at 1.0. Thresholds (env-tunable via `HERMUS_SENTINEL_*`):
 ## Run it
 
 ```bash
-hermus sentinel run                      # daemon: inline on the event bus, forever
-hermus sentinel run --model groq/...     # LLM triage with any configured model (auto | role | provider/model | mock/mock)
-hermus sentinel run --once               # replay the last 100 events once and exit
-hermus sentinel run --dry-run            # decide + record, never enqueue/notify
-hermus sentinel test '{"type":"incident","command":"circuit_open","status":"failed","args":{"severity":"critical"}}'
-hermus sentinel status                   # thresholds, bus cursor, recent decisions
-hermus sentinel install                  # create the autostart entry and prove it runs (systemd / Termux / cron / logon task)
-hermus sentinel alerts                   # tail data/sentinel/alerts.jsonl (local push-alert log)
-hermus sentinel consolidate --deep       # one-shot learning pass (deep = recurring failures -> LessonsStore)
-hermus sentinel nightshift               # cron: every day at 3:00 am -> hermus sentinel consolidate --deep
-hermus sentinel rules                    # rule proposals + existing proactive rules
-hermus sentinel approve <proposal_id>    # approve a proposal -> durable enabled proactive rule
+cato sentinel run                      # daemon: inline on the event bus, forever
+cato sentinel run --model groq/...     # LLM triage with any configured model (auto | role | provider/model | mock/mock)
+cato sentinel run --once               # replay the last 100 events once and exit
+cato sentinel run --dry-run            # decide + record, never enqueue/notify
+cato sentinel test '{"type":"incident","command":"circuit_open","status":"failed","args":{"severity":"critical"}}'
+cato sentinel status                   # thresholds, bus cursor, recent decisions
+cato sentinel install                  # create the autostart entry and prove it runs (systemd / Termux / cron / logon task)
+cato sentinel alerts                   # tail data/sentinel/alerts.jsonl (local push-alert log)
+cato sentinel consolidate --deep       # one-shot learning pass (deep = recurring failures -> LessonsStore)
+cato sentinel nightshift               # cron: every day at 3:00 am -> cato sentinel consolidate --deep
+cato sentinel rules                    # rule proposals + existing proactive rules
+cato sentinel approve <proposal_id>    # approve a proposal -> durable enabled proactive rule
 ```
 
 Decisions are appended to `data/sentinel/decisions.jsonl`.
 
 Gateway extras: `GET /api/healthz` (bus/sentinel/cron/watchdog/queue rollup)
-and, with `HERMUS_PRESENCE_PROACTIVE_CHECKINS=1`, every sentinel alert queues
+and, with `CATO_PRESENCE_PROACTIVE_CHECKINS=1`, every sentinel alert queues
 one cooldown-limited read-only check-in job (`runtime.turn`, `read_only: true`).
 `make selfcheck` runs the sentinel/watchdog/ambient suites offline with
 `--strict`.
@@ -79,8 +79,8 @@ and write `sentinel_decisions.jsonl` / `enqueued.jsonl` / `alerts.jsonl` into th
 task workspace — so checks verify the always-on behavior itself:
 
 ```bash
-hermus harness run sentinel --model mock/mock     # 6/6 offline
-hermus harness tasks sentinel
+cato harness run sentinel --model mock/mock     # 6/6 offline
+cato harness tasks sentinel
 ```
 
 `harness/suites/sentinel.json` covers: critical incident → alert+enqueue,
@@ -89,13 +89,13 @@ de-escalate, LLM triage consulted, multi-event stream ordering.
 
 ## Learning & the night shift
 
-After `HERMUS_SENTINEL_RULE_PROPOSE_AFTER` (default 3) acted-on repeats of the
+After `CATO_SENTINEL_RULE_PROPOSE_AFTER` (default 3) acted-on repeats of the
 same `type|command` pattern, the sentinel writes a proposal to
 `data/sentinel/proposed_rules.json` and emits `sentinel.rule_proposed` —
-nothing auto-enables until you run `hermus sentinel approve <id>`, which
+nothing auto-enables until you run `cato sentinel approve <id>`, which
 creates a durable, enabled rule in `ProactiveAutomation`.
-`hermus sentinel consolidate --deep` (registered as the nightly cron by
-`hermus sentinel nightshift`) distills recent events into memory and turns
+`cato sentinel consolidate --deep` (registered as the nightly cron by
+`cato sentinel nightshift`) distills recent events into memory and turns
 recurring failures into `LessonsStore` lessons. Full picture: `docs/ALWAYS_ON.md`.
 
 ## Python API

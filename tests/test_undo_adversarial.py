@@ -133,9 +133,9 @@ def run_child_and_kill(journal_root: Path, workdir: Path, mode: str, tmp_path: P
         stderr=subprocess.PIPE,
         env={
             **os.environ,
-            "HERMUS_NO_DOTENV": "1",
-            "HERMUS_HOME": str(home),
-            "HERMUS_DATA_DIR": str(home / "data"),
+            "CATO_NO_DOTENV": "1",
+            "CATO_HOME": str(home),
+            "CATO_DATA_DIR": str(home / "data"),
         },
     )
     deadline = time.time() + 120
@@ -526,7 +526,7 @@ def test_recovery_never_deletes_a_file_that_is_not_the_interrupted_action_s(tmp_
         [sys.executable, str(CHILD), str(journal_root), str(work), str(marker), "write_new"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        env={**os.environ, "HERMUS_NO_DOTENV": "1", "HERMUS_HOME": str(home), "HERMUS_DATA_DIR": str(home / "data")},
+        env={**os.environ, "CATO_NO_DOTENV": "1", "CATO_HOME": str(home), "CATO_DATA_DIR": str(home / "data")},
     )
     deadline = time.time() + 120
     try:

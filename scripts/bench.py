@@ -18,8 +18,8 @@ gateway  Cost of the Phase 4 cross-cutting middleware (request context, rate
          through the same harness so the difference is the middleware, not
          the framework. Reported as p50/p95 and the per-request delta.
 
-cli      Cold-start cost of the CLI after the hermus_cli/ split: real
-         subprocess time for `hermus --help` plus in-process import +
+cli      Cold-start cost of the CLI after the cato_cli/ split: real
+         subprocess time for `cato --help` plus in-process import +
          build_parser(). These are budgets, not races — the point is that
          splitting one 2776-line file into 46 modules did not make startup
          measurably slower.
@@ -42,14 +42,14 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-os_env = {"HERMUS_NO_DOTENV": "1"}
+os_env = {"CATO_NO_DOTENV": "1"}
 
 
 def _env():
     import os
 
     env = dict(os.environ)
-    env["HERMUS_NO_DOTENV"] = "1"
+    env["CATO_NO_DOTENV"] = "1"
     return env
 
 
@@ -200,9 +200,9 @@ def bench_gateway(requests_n: int = 300) -> dict:
     # cost but it would otherwise dominate a per-middleware comparison.
     import logging
 
-    hermus_log = logging.getLogger("hermus")
-    saved_level = hermus_log.level
-    hermus_log.setLevel(logging.ERROR)
+    cato_log = logging.getLogger("cato")
+    saved_level = cato_log.level
+    cato_log.setLevel(logging.ERROR)
     try:
         stacks = {
             "plain": build(),
@@ -218,7 +218,7 @@ def bench_gateway(requests_n: int = 300) -> dict:
         }
         measured = {name: measure(app) for name, app in stacks.items()}
     finally:
-        hermus_log.setLevel(saved_level)
+        cato_log.setLevel(saved_level)
 
     base = _pct(measured["plain"], 50)
     full = _pct(measured["+error_envelope (full stack)"], 50)
@@ -242,29 +242,29 @@ def bench_gateway(requests_n: int = 300) -> dict:
 # 3. CLI cold start
 # ---------------------------------------------------------------------------
 def bench_cli(runs: int = 5) -> dict:
-    """Real subprocess `hermus --help` plus in-process import + build_parser."""
+    """Real subprocess `cato --help` plus in-process import + build_parser."""
     import os
 
     times = []
     env = dict(os.environ)
-    env["HERMUS_NO_DOTENV"] = "1"
+    env["CATO_NO_DOTENV"] = "1"
     for _ in range(runs):
         t0 = time.perf_counter()
         proc = subprocess.run(
-            [sys.executable, "hermus.py", "--help"],
+            [sys.executable, "cato.py", "--help"],
             cwd=str(ROOT),
             env=env,
             capture_output=True,
             text=True,
         )
         times.append((time.perf_counter() - t0) * 1000)
-    assert proc.returncode == 0, "hermus --help must exit 0"
+    assert proc.returncode == 0, "cato --help must exit 0"
 
     # In-process cost of assembling the parser (the part the split touched).
     import importlib
 
     t0 = time.perf_counter()
-    module = importlib.import_module("hermus_cli")
+    module = importlib.import_module("cato_cli")
     import_s = time.perf_counter() - t0
     t0 = time.perf_counter()
     module.build_parser()
@@ -274,7 +274,7 @@ def bench_cli(runs: int = 5) -> dict:
         "runs": runs,
         "help_subprocess_p50_ms": round(_pct(times, 50), 1),
         "help_subprocess_min_ms": round(min(times), 1),
-        "import_hermus_cli_s": round(import_s, 4),
+        "import_cato_cli_s": round(import_s, 4),
         "build_parser_s": round(parser_s, 4),
         "command_count": len(module.COMMANDS),
     }

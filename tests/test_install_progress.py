@@ -33,7 +33,7 @@ def test_each_install_command_belongs_to_one_phase():
     assert live._phase_of(["py", "-m", "pip", "install", "-r", "requirements.txt"]) == "packages"
     assert live._phase_of(["py", "-m", "pip", "install", "pyautogui>=0.9.54"]) == "optional"
     assert live._phase_of(["py", "-m", "playwright", "install", "chromium"]) == "browser"
-    assert live._phase_of(["py", "hermus.py", "gateway", "start"]) is None
+    assert live._phase_of(["py", "cato.py", "gateway", "start"]) is None
 
 
 def test_a_package_named_scrapling_is_a_package_not_the_browser_runtime():

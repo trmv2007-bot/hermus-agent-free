@@ -1,13 +1,13 @@
-"""Hermus presence: a small, durable continuity layer for the agent.
+"""Cato presence: a small, durable continuity layer for the agent.
 
 Presence is deliberately different from the model, memory and world state:
 
-* **identity** is the stable, user-editable description of who Hermus is;
+* **identity** is the stable, user-editable description of who Cato is;
 * **presence** is the current operational state (idle, thinking, working, ...);
-* **goals** are the user's ongoing commitments that Hermus can safely follow up;
+* **goals** are the user's ongoing commitments that Cato can safely follow up;
 * **moments** are short local-only continuity notes, not a second chat history.
 
-The module gives Hermus a visible sense of continuity without pretending that an
+The module gives Cato a visible sense of continuity without pretending that an
 LLM is conscious. It is safe by default: the heartbeat updates status and emits
 check-in suggestions, but it never starts model calls or performs actions on its
 own. Any proactive work must still go through the normal queue, permissions and
@@ -130,7 +130,7 @@ class PresenceManager:
         return {
             "schema_version": 1,
             "identity": {
-                "name": "Hermus",
+                "name": "Cato",
                 "role": "a local-first AI partner for coding, research and automation",
                 "tone": "warm, concise, honest and proactive only within approved boundaries",
                 "values": ["honesty", "continuity", "curiosity", "user control"],
@@ -242,7 +242,7 @@ class PresenceManager:
                         }
                     )
         except (OSError, ValueError, TypeError):
-            # Presence is helpful state, never a reason for Hermus not to boot.
+            # Presence is helpful state, never a reason for Cato not to boot.
             return
 
     def _save_locked(self) -> None:
@@ -278,7 +278,7 @@ class PresenceManager:
                 source="presence",
                 type=f"presence.{event_kind}",
                 command=f"presence.{event_kind}",
-                target=identity.get("name") or "Hermus",
+                target=identity.get("name") or "Cato",
                 args_redacted=data,
                 status=str(state.get("state") or "idle"),
             )
@@ -756,8 +756,8 @@ class PresenceManager:
         goals = [g for g in snap.get("goals", []) if g.get("status") == "active"][:5]
         moments = list(reversed(snap.get("moments") or []))[:4]
         lines = [
-            "Hermus identity and continuity (local operational state):",
-            f"- Name: {identity.get('name') or 'Hermus'}",
+            "Cato identity and continuity (local operational state):",
+            f"- Name: {identity.get('name') or 'Cato'}",
             f"- Role: {identity.get('role') or 'AI partner'}",
             f"- Tone: {identity.get('tone') or 'warm and honest'}",
             f"- Values: {', '.join(identity.get('values') or [])}",

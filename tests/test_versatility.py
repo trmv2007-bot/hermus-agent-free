@@ -37,8 +37,8 @@ def test_tool_registry_execute_shell():
     from core.tool_registry import tool_registry
 
     tool_registry.load(force=True)
-    result = tool_registry.execute("shell_execute", {"command": "echo hermus_ok", "timeout": 5})
-    assert "hermus_ok" in (result.get("stdout") or result.get("result") or str(result))
+    result = tool_registry.execute("shell_execute", {"command": "echo cato_ok", "timeout": 5})
+    assert "cato_ok" in (result.get("stdout") or result.get("result") or str(result))
 
 
 def test_embeddings_hash_fallback_and_search():
@@ -50,7 +50,7 @@ def test_embeddings_hash_fallback_and_search():
         store._backend = "hash"
         store._dim = 256
         r1 = store.add_text(
-            "Hermus agent uses Ollama and DuckDuckGo for free tools",
+            "Cato agent uses Ollama and DuckDuckGo for free tools",
             source="test",
             metadata={"k": 1},
         )
@@ -63,9 +63,9 @@ def test_embeddings_hash_fallback_and_search():
         assert r2["success"]
         hits = store.search("free Ollama agent tools", limit=2)
         assert hits["count"] >= 1
-        # Top hit should be the hermus text
+        # Top hit should be the cato text
         top = hits["results"][0]["content"]
-        assert "Hermus" in top or "Ollama" in top
+        assert "Cato" in top or "Ollama" in top
 
 
 def test_embeddings_ingest_directory():
@@ -114,9 +114,9 @@ def test_mcp_echo_server_end_to_end():
             assert any("echo" in d["function"]["name"] for d in defs)
             # Find echo tool executor
             echo_name = [n for n in execs if n.endswith("_echo")][0]
-            out = execs[echo_name](message="hello hermus")
+            out = execs[echo_name](message="hello cato")
             assert out.get("success"), out
-            assert "hello hermus" in (out.get("content") or "")
+            assert "hello cato" in (out.get("content") or "")
             add_name = [n for n in execs if n.endswith("_add")][0]
             out2 = execs[add_name](a=2, b=3)
             assert "5" in (out2.get("content") or "")
@@ -155,10 +155,10 @@ def test_skill_use_passes_task_context(monkeypatch):
 
 def test_multi_step_agent_with_mock():
     """Mock LLM that requests a tool then finishes — verifies multi-step loop."""
-    from core.agent import HermusAgent
+    from core.agent import CatoAgent
     from core.llm import LLMResponse
 
-    agent = HermusAgent(model="mock/mock", max_steps=5)
+    agent = CatoAgent(model="mock/mock", max_steps=5)
     calls = {"n": 0}
 
     def fake_chat(messages, tools=None):
@@ -234,7 +234,7 @@ def test_handle_telegram_update_with_factory():
         update = {
             "message": {
                 "message_id": 10,
-                "text": "hello hermus",
+                "text": "hello cato",
                 "chat": {"id": 42},
                 "from": {"id": 99},
             }
@@ -242,7 +242,7 @@ def test_handle_telegram_update_with_factory():
         result = handle_telegram_update(update, agent_factory=lambda p, u: DummyAgent())
         assert result.get("ok") is True
         assert sent["chat_id"] == 42
-        assert "echo:hello hermus" in sent["text"]
+        assert "echo:hello cato" in sent["text"]
     finally:
         ch.telegram_send_message = old_send
         ch.telegram_send_chat_action = old_action

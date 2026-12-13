@@ -12,13 +12,13 @@ import sys
 import time
 from pathlib import Path
 
-os.environ["HERMUS_NO_DOTENV"] = "1"
+os.environ["CATO_NO_DOTENV"] = "1"
 
 # Model availability is probed by real requests in production (see
 # core/model_health.py). A test must never reach a provider, so probing is off
 # for the whole suite; the tests that exercise it inject a fake transport and
 # switch it back on themselves.
-os.environ["HERMUS_MODEL_PROBE"] = "0"
+os.environ["CATO_MODEL_PROBE"] = "0"
 
 import tempfile  # noqa: E402
 
@@ -29,10 +29,10 @@ from _real_home_guard import refuse_real_home  # noqa: E402
 # refuses a session whose home resolves into it; this hands a bare `pytest` a
 # temporary home as well, so the safe case needs no discipline from whoever runs
 # it while the unsafe one is still refused in `pytest_sessionstart`.
-if os.environ.get("HERMUS_ALLOW_REAL_HOME") != "1":
-    if not os.environ.get("HERMUS_HOME"):
-        os.environ["HERMUS_HOME"] = tempfile.mkdtemp(prefix="hermus-test-home-")
-    os.environ.setdefault("HERMUS_DATA_DIR", str(Path(os.environ["HERMUS_HOME"]) / "data"))
+if os.environ.get("CATO_ALLOW_REAL_HOME") != "1":
+    if not os.environ.get("CATO_HOME"):
+        os.environ["CATO_HOME"] = tempfile.mkdtemp(prefix="cato-test-home-")
+    os.environ.setdefault("CATO_DATA_DIR", str(Path(os.environ["CATO_HOME"]) / "data"))
 
 
 from core.computer.task_control import get_task_control  # noqa: E402
@@ -41,15 +41,15 @@ from core.computer.task_control import get_task_control  # noqa: E402
 def pytest_sessionstart(session: pytest.Session) -> None:
     """Refuse a session that would write into the person's own home.
 
-    The suite destroyed a real ``~/.hermus/onboarding.json`` on 2026-11-23,
+    The suite destroyed a real ``~/.cato/onboarding.json`` on 2026-11-23,
     because nothing here checked where the home resolved to. This does: an
-    unset ``HERMUS_HOME`` means the product's own ``~/.hermus``, which is not a
+    unset ``CATO_HOME`` means the product's own ``~/.cato``, which is not a
     place a test may run, so the session stops before any test does.
     """
-    refuse_real_home(os.environ.get("HERMUS_HOME") or str(Path.home() / ".hermus"), "HERMUS_HOME")
-    data_dir = os.environ.get("HERMUS_DATA_DIR")
+    refuse_real_home(os.environ.get("CATO_HOME") or str(Path.home() / ".cato"), "CATO_HOME")
+    data_dir = os.environ.get("CATO_DATA_DIR")
     if data_dir:
-        refuse_real_home(data_dir, "HERMUS_DATA_DIR")
+        refuse_real_home(data_dir, "CATO_DATA_DIR")
 
 
 @pytest.fixture()
@@ -180,13 +180,13 @@ def _isolated_key_store(tmp_path_factory: pytest.TempPathFactory):
 @pytest.fixture(scope="session", autouse=True)
 def _redirect_capability_ledger(_ledger_tmp_path):
     """Redirect capability-ledger writes to a temporary test file."""
-    previous = os.environ.get("HERMUS_CAPABILITY_LEDGER_PATH")
-    os.environ["HERMUS_CAPABILITY_LEDGER_PATH"] = str(_ledger_tmp_path)
+    previous = os.environ.get("CATO_CAPABILITY_LEDGER_PATH")
+    os.environ["CATO_CAPABILITY_LEDGER_PATH"] = str(_ledger_tmp_path)
     yield
     if previous is None:
-        os.environ.pop("HERMUS_CAPABILITY_LEDGER_PATH", None)
+        os.environ.pop("CATO_CAPABILITY_LEDGER_PATH", None)
     else:
-        os.environ["HERMUS_CAPABILITY_LEDGER_PATH"] = previous
+        os.environ["CATO_CAPABILITY_LEDGER_PATH"] = previous
 
 
 #: Exit status of a session that actually finished; None means it never did
@@ -224,7 +224,7 @@ def pytest_unconfigure(config: pytest.Config) -> None:
 
 def pytest_collection_modifyitems(config, items):
     """Retire the obsolete local-only CI assertion after hosted CI was added."""
-    reason = "obsolete: HERMUS now intentionally runs the committed hosted CI workflow"
+    reason = "obsolete: CATO now intentionally runs the committed hosted CI workflow"
     marker = pytest.mark.skip(reason=reason)
     for item in items:
         if item.name == "test_ci_is_local_not_hosted":
@@ -237,12 +237,12 @@ def pytest_collection_modifyitems(config, items):
 #: not fail or stop the test — a stack says whether the product deadlocked or a
 #: helper forgot a timeout, and that is the whole question. ``0`` disables it.
 #:
-#: The dump goes to ``HERMUS_TEST_STALL_DUMP`` when it is set, because pytest's
+#: The dump goes to ``CATO_TEST_STALL_DUMP`` when it is set, because pytest's
 #: capture takes fd 2 for the whole session and a test that never returns never
 #: releases it: a dump written to stderr from a stalled test is thrown away with
 #: the test. With the variable unset it still goes to stderr, which is enough
 #: when pytest is run with ``-s``.
-STALL_SECONDS = float(os.environ.get("HERMUS_TEST_STALL_SECONDS", "300"))
+STALL_SECONDS = float(os.environ.get("CATO_TEST_STALL_SECONDS", "300"))
 
 _stall_timer = None
 
@@ -260,7 +260,7 @@ def pytest_runtest_setup(item):
         return
 
     def dump() -> None:
-        where = os.environ.get("HERMUS_TEST_STALL_DUMP") or ""
+        where = os.environ.get("CATO_TEST_STALL_DUMP") or ""
         stream = sys.__stderr__
         opened = None
         if where:
@@ -282,15 +282,15 @@ def pytest_runtest_setup(item):
     _stall_timer.start()
 
 
-_DB_GUARD = os.environ.get("HERMUS_DB_GUARD") == "1"
-_DB_GUARD_LOG = os.environ.get("HERMUS_DB_GUARD_LOG") or ""
+_DB_GUARD = os.environ.get("CATO_DB_GUARD") == "1"
+_DB_GUARD_LOG = os.environ.get("CATO_DB_GUARD_LOG") or ""
 _DB_GUARD_REPORTED: set[str] = set()
 
 
 def _check_product_databases(item) -> None:
     """Record the first test after which a product SQLite database is corrupt.
 
-    Off unless HERMUS_DB_GUARD=1. The CI runner turns it on so a malformed
+    Off unless CATO_DB_GUARD=1. The CI runner turns it on so a malformed
     database names the test that left it, instead of surfacing many tests later
     as `database disk image is malformed`. The check opens the file with its own
     connection and asks SQLite for a quick integrity check; it never writes.
@@ -302,7 +302,7 @@ def _check_product_databases(item) -> None:
     module = sys.modules.get("core.memory")
     facade = getattr(module, "memory", None) if module is not None else None
     candidates = [getattr(getattr(facade, "_v1", None), "db_path", None)]
-    data_dir = os.environ.get("HERMUS_DATA_DIR")
+    data_dir = os.environ.get("CATO_DATA_DIR")
     if data_dir:
         candidates.append(str(Path(data_dir) / "memory.db"))
     for text in dict.fromkeys(str(path) for path in candidates if path):

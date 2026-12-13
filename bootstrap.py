@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hermus bootstrap, repair and verification entry point.
+"""Cato bootstrap, repair and verification entry point.
 
 ``setup.sh`` is the small platform wrapper.  This module is the canonical
 Python/runtime orchestrator used by setup, the CLI bootstrap command and the
@@ -8,7 +8,7 @@ health endpoint.  It deliberately separates:
 * package presence from an operational verification;
 * required dependencies from optional integrations;
 * the interpreter used to install packages from the interpreter used to run
-  Hermus; and
+  Cato; and
 * safe repair of ``.venv`` from deletion of user data (the latter never occurs).
 
 No model weights, credentials, databases, memory, projects or recordings are
@@ -326,7 +326,7 @@ def _create_venv(vdir: Path, base_python: Path | None, *, upgrade: bool = False)
     command = [str(interpreter), "-m", "venv"]
     if upgrade:
         command.append("--upgrade")
-    command.extend(["--prompt", "hermus", str(vdir)])
+    command.extend(["--prompt", "cato", str(vdir)])
     try:
         result = _run(command, timeout=600)
     except (OSError, subprocess.SubprocessError) as exc:
@@ -580,7 +580,7 @@ def install_browser_runtime(interpreter: Path | None = None, *, repair: bool = F
     result: dict[str, Any] = {"playwright": None, "scrapling": None}
     try:
         playwright_args = [str(py), "-m", "playwright", "install"]
-        use_with_deps = platform.system() == "Linux" and os.environ.get("HERMUS_PLAYWRIGHT_WITH_DEPS", "") not in (
+        use_with_deps = platform.system() == "Linux" and os.environ.get("CATO_PLAYWRIGHT_WITH_DEPS", "") not in (
             "",
             "0",
             "false",
@@ -655,7 +655,7 @@ def ensure_data_layout() -> dict[str, Any]:
             result["failed"].append({"path": relative, "error": str(exc)})
     # Existing launchers are part of the project; make them executable without
     # rewriting their content or replacing user data.
-    for relative in ("hermus", "hermus-gateway", "bin/hermus", "bin/hermus-gateway", "activate.sh"):
+    for relative in ("cato", "cato-gateway", "bin/cato", "bin/cato-gateway", "activate.sh"):
         path = ROOT / relative
         if not path.is_file():
             continue
@@ -779,7 +779,7 @@ def print_installation_report(
 ) -> None:
     """Print the readiness line, and only the failures by default.
 
-    The inventory is for the curious: it is one command away (``hermus doctor``)
+    The inventory is for the curious: it is one command away (``cato doctor``)
     and it is not a first-run concept. A green install says so in one line. An
     incomplete one still names every failed check and its fix, because that is
     the only part a person has to act on.
@@ -787,10 +787,10 @@ def print_installation_report(
     overall = report.get("overall") or {}
     ready = bool(overall.get("required"))
     if not verbose and ready:
-        print("HERMUS SETUP: READY")
+        print("CATO SETUP: READY")
         return
     print("=" * 78)
-    print("HERMUS INSTALLATION / VERIFICATION SUMMARY")
+    print("CATO INSTALLATION / VERIFICATION SUMMARY")
     print("=" * 78)
     platform_info = report.get("platform") or {}
     if isinstance(platform_info, dict):
@@ -838,11 +838,11 @@ def print_installation_report(
         f"Doctor checks: {overall.get('passed', 0)}/{overall.get('total', 0)} passed; "
         f"required={'OK' if overall.get('required') else 'FAIL'}"
     )
-    print("HERMUS SETUP: READY" if ready else "HERMUS SETUP: INCOMPLETE — FIX REQUIRED")
+    print("CATO SETUP: READY" if ready else "CATO SETUP: INCOMPLETE — FIX REQUIRED")
 
 
 # ``def run()`` is the no-option public bootstrap form; keyword options below
-# extend it for setup.sh and hermus bootstrap without changing that contract.
+# extend it for setup.sh and cato bootstrap without changing that contract.
 def run(
     *,
     verify_only: bool = False,
@@ -858,10 +858,10 @@ def run(
     # installers log at INFO; that is two screens of provider names and model
     # refs before a person has asked anything. Warnings and errors still print.
     if not verbose:
-        os.environ.setdefault("HERMUS_LOG_LEVEL", "WARNING")
+        os.environ.setdefault("CATO_LOG_LEVEL", "WARNING")
     if verbose:
         print("=" * 78, flush=True)
-        print("HERMUS BOOTSTRAP — canonical environment and runtime verification", flush=True)
+        print("CATO BOOTSTRAP — canonical environment and runtime verification", flush=True)
         print("=" * 78, flush=True)
         print(f"Host: {detect_platform()['family']} | launcher interpreter: {sys.executable}", flush=True)
 
@@ -871,9 +871,9 @@ def run(
 
     vdir_python = _python_path()
     vdir_usable = bool(vdir_python and _venv_interpreter_healthy(vdir_python)[0])
-    if verify_only and vdir_usable and not _running_in_project_venv() and not os.environ.get("HERMUS_BOOTSTRAP_IN_VENV"):
+    if verify_only and vdir_usable and not _running_in_project_venv() and not os.environ.get("CATO_BOOTSTRAP_IN_VENV"):
         child_env = os.environ.copy()
-        child_env["HERMUS_BOOTSTRAP_IN_VENV"] = "1"
+        child_env["CATO_BOOTSTRAP_IN_VENV"] = "1"
         args = [str(vdir_python), str(Path(__file__).resolve()), "bootstrap", "--verify-only"]
         if json_output:
             args.append("--json")
@@ -892,9 +892,9 @@ def run(
         # If called with the host interpreter (e.g. `python bootstrap.py`),
         # re-exec now. All installation and all deep probes must use the same
         # interpreter the launchers will use.
-        if vdir_usable and not _running_in_project_venv() and not os.environ.get("HERMUS_BOOTSTRAP_IN_VENV"):
+        if vdir_usable and not _running_in_project_venv() and not os.environ.get("CATO_BOOTSTRAP_IN_VENV"):
             child_env = os.environ.copy()
-            child_env["HERMUS_BOOTSTRAP_IN_VENV"] = "1"
+            child_env["CATO_BOOTSTRAP_IN_VENV"] = "1"
             args = [str(vdir_python), str(Path(__file__).resolve()), "bootstrap"]
             if repair:
                 args.append("--repair")
@@ -927,11 +927,11 @@ def run(
                         install_failures = [f for f in install_failures if f.get("phase") != "requirements.txt"]
                     else:
                         install_failures.append({"phase": "requirements.txt repair", "detail": retry.get("detail", "pip failed")})
-            if not skip_optional and os.getenv("HERMUS_INSTALL_OPTIONALS", "1") not in ("0", "false", "False"):
+            if not skip_optional and os.getenv("CATO_INSTALL_OPTIONALS", "1") not in ("0", "false", "False"):
                 optional_result = install_optional(vdir_python)
             else:
                 optional_result = {"ok": True, "installed": [], "failed": [], "skipped": ["optional requirements disabled"]}
-            if not skip_browser and os.getenv("HERMUS_INSTALL_BROWSER", "1") not in ("0", "false", "False"):
+            if not skip_browser and os.getenv("CATO_INSTALL_BROWSER", "1") not in ("0", "false", "False"):
                 browser_result = install_browser_runtime(vdir_python, repair=repair)
                 # Existing verified browser state is authoritative. A failed
                 # installer command is not itself fatal when live Doctor proves
@@ -957,7 +957,7 @@ def run(
     if json_output:
         print(json.dumps(report, indent=2, default=str))
         # Keep the readiness contract visible even for automation consuming JSON.
-        print("HERMUS SETUP: READY" if report.get("overall", {}).get("required") else "HERMUS SETUP: INCOMPLETE — FIX REQUIRED")
+        print("CATO SETUP: READY" if report.get("overall", {}).get("required") else "CATO SETUP: INCOMPLETE — FIX REQUIRED")
     else:
         print_installation_report(report, optional_install=optional_result, verbose=verbose)
     # The install report proved the environment. This answers the only question
@@ -970,12 +970,12 @@ def run(
     # Best-effort autostart: a fresh, healthy machine comes up by itself at logon.
     # On Windows this creates the entries and proves them instead of printing a
     # command to run later, and undoes an entry that does not answer rather than
-    # leaving a task that fails at every logon. Elsewhere `hermus sentinel install`
+    # leaving a task that fails at every logon. Elsewhere `cato sentinel install`
     # still owns the platform's own shape (systemd unit, Termux boot script, cron
     # line) and is called for it, so the services other platforms already wrote stay
     # written. Never fatal, never prints READY, skipped in verify-only mode (which
     # must not change the machine).
-    if not verify_only and not os.environ.get("HERMUS_SKIP_AUTOSTART") and report.get("overall", {}).get("required"):
+    if not verify_only and not os.environ.get("CATO_SKIP_AUTOSTART") and report.get("overall", {}).get("required"):
         try:
             from core import autostart
 
@@ -985,7 +985,7 @@ def run(
                         print("Autostart: " + line)
             else:
                 _r = subprocess.run(
-                    [vdir_python or sys.executable, str(ROOT / "hermus.py"), "sentinel", "install"],
+                    [vdir_python or sys.executable, str(ROOT / "cato.py"), "sentinel", "install"],
                     capture_output=True,
                     text=True,
                     timeout=90,
@@ -1095,7 +1095,7 @@ def first_run(*, interactive: bool | None = None) -> dict[str, Any]:
     from core import onboarding
 
     if interactive is None:
-        interactive = sys.stdin.isatty() and os.getenv("HERMUS_FIRST_RUN", "1") not in ("0", "false", "False")
+        interactive = sys.stdin.isatty() and os.getenv("CATO_FIRST_RUN", "1") not in ("0", "false", "False")
 
     state = onboarding.load()
     recorded = (state.get("brain") or {}).get("model")
@@ -1179,7 +1179,7 @@ def main(argv: list[str] | None = None) -> int:
     # setup.cmd pipes this process through PowerShell, so stdout is not a console
     # and the report's status marks would raise at the very end of a good install.
     configure_console()
-    parser = argparse.ArgumentParser(description="Hermus canonical setup/repair/verification")
+    parser = argparse.ArgumentParser(description="Cato canonical setup/repair/verification")
     parser.add_argument("command", nargs="?", choices=("bootstrap", "verify", "doctor", "model"), default="bootstrap")
     parser.add_argument("--verify-only", action="store_true", help="do not install or create a venv; run live checks only")
     parser.add_argument("--repair", action="store_true", help="repair broken venv/dependencies and retry browser setup")
@@ -1239,7 +1239,7 @@ def main(argv: list[str] | None = None) -> int:
         skip_browser=bool(args.skip_browser),
         skip_optional=bool(args.skip_optional),
         json_output=bool(args.json),
-        adopt_autostart=bool(args.adopt_autostart) or os.environ.get("HERMUS_ADOPT_AUTOSTART", "") in ("1", "true", "True"),
+        adopt_autostart=bool(args.adopt_autostart) or os.environ.get("CATO_ADOPT_AUTOSTART", "") in ("1", "true", "True"),
         verbose=bool(args.verbose),
     )
 

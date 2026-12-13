@@ -178,7 +178,7 @@ def _fake_availability(monkeypatch, answers: dict[str, tuple[int, str]]):
         return answers.get(name, (0, "offline"))
 
     monkeypatch.setenv("MISTRAL_API_KEY", "test-key-not-a-real-one")
-    monkeypatch.setenv("HERMUS_MODEL_PROBE", "1")
+    monkeypatch.setenv("CATO_MODEL_PROBE", "1")
     monkeypatch.setattr(model_health, "transport", transport)
     model_health.reset_cache()
     return model_health
@@ -234,7 +234,7 @@ def test_an_answered_model_is_remembered_for_the_next_decision(monkeypatch):
     from core import model_health
 
     monkeypatch.setenv("MISTRAL_API_KEY", "test-key-not-a-real-one")
-    monkeypatch.setenv("HERMUS_MODEL_PROBE", "1")
+    monkeypatch.setenv("CATO_MODEL_PROBE", "1")
     monkeypatch.setattr(model_health, "transport", transport)
     model_health.reset_cache()
     assert answering_hosted_ref("mistral/mistral-small-latest") == "mistral/ministral-8b-latest"

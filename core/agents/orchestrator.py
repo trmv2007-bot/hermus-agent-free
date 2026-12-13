@@ -103,7 +103,7 @@ class AgentOrchestrator:
                 break
             if any(agent.role == role for agent in agents):
                 continue
-            agents.append(await pool.create_agent(role=role, name=f"Hermus {role.value.title()}"))
+            agents.append(await pool.create_agent(role=role, name=f"Cato {role.value.title()}"))
 
         return agents[: record["max_agents"]]
 

@@ -49,16 +49,16 @@ async def telegram_webhook(request: Request):
     Telegram retries (and eventually disables a webhook) when a handler is slow,
     and one long tool loop should not pin an HTTP worker. So: parse the update,
     enqueue a `channel.reply` job, return 202 with the job handle. Set
-    HERMUS_WEBHOOK_SYNC=1 to restore the old inline behaviour.
+    CATO_WEBHOOK_SYNC=1 to restore the old inline behaviour.
 
-    When the optional HERMUS_TELEGRAM_WEBHOOK_SECRET is configured (register the
+    When the optional CATO_TELEGRAM_WEBHOOK_SECRET is configured (register the
     webhook with setWebhook's secret_token), the request must carry the matching
     X-Telegram-Bot-Api-Secret-Token header; otherwise the route stays open for
     setups that register a webhook without a secret.
     """
     from gateway.context import _token_matches
 
-    expected = config.telegram_webhook_secret or os.getenv("HERMUS_TELEGRAM_WEBHOOK_SECRET")
+    expected = config.telegram_webhook_secret or os.getenv("CATO_TELEGRAM_WEBHOOK_SECRET")
     if expected:
         provided = request.headers.get("X-Telegram-Bot-Api-Secret-Token")
         if not _token_matches(provided, expected):
@@ -69,7 +69,7 @@ async def telegram_webhook(request: Request):
     except Exception as e:
         return JSONResponse({"ok": False, "error": f"invalid body: {e}"}, status_code=400)
 
-    sync_mode = os.getenv("HERMUS_WEBHOOK_SYNC", "0") not in ("0", "false", "False")
+    sync_mode = os.getenv("CATO_WEBHOOK_SYNC", "0") not in ("0", "false", "False")
     if not sync_mode and _job_queue.enabled and _job_queue._started:
         try:
             msg = (data or {}).get("message") or (data or {}).get("edited_message") or (data or {}).get("channel_post") or {}

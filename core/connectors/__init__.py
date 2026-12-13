@@ -1,4 +1,4 @@
-"""Hermus connector layer.
+"""Cato connector layer.
 
 Connectors translate external systems into world-model observations and expose
 explicitly named actions.  Importing this package does not log in, start a

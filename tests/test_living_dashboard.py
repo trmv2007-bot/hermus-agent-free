@@ -23,7 +23,7 @@ def test_single_control_room_is_served_projection():
     # wording pinned below lives in the markup, but the panels it describes are
     # wired in the scripts, so search the whole control-room source.
     page_text = control_room_source()
-    assert "HERMUS" in page_text and "Snapshot" in page_text and "Replay" in page_text
+    assert "CATO" in page_text and "Snapshot" in page_text and "Replay" in page_text
     assert "Emergency stop" in page_text
     assert "Missions" in page_text and "approval-aware lifecycle" in page_text
     assert "Pre-flight mission" in page_text and "Record planning-mode blocker" in page_text and "create prompts" in page_text

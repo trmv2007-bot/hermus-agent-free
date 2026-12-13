@@ -1,6 +1,6 @@
 """
 MCP (Model Context Protocol) Client - Free
-Connect Hermus to external MCP servers (stdio) and expose their tools to the agent.
+Connect Cato to external MCP servers (stdio) and expose their tools to the agent.
 
 Config file: data/mcp_servers.json
 [
@@ -326,7 +326,7 @@ class MCPServerConnection:
 
 
 class MCPManager:
-    """Manage multiple MCP server configs and expose tools to Hermus."""
+    """Manage multiple MCP server configs and expose tools to Cato."""
 
     def __init__(self):
         self.servers: dict[str, MCPServerConnection] = {}
@@ -344,7 +344,7 @@ class MCPManager:
                     "args": [str(config.base_dir / "tools" / "mcp_echo_server.py")],
                     "env": {},
                     "enabled": False,
-                    "note": "Set enabled=true or: hermus mcp add --name echo --command python3 --arg tools/mcp_echo_server.py",
+                    "note": "Set enabled=true or: cato mcp add --name echo --command python3 --arg tools/mcp_echo_server.py",
                 }
             ]
             path.write_text(json.dumps(example, indent=2), encoding="utf-8")

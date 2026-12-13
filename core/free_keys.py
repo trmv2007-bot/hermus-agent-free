@@ -1,6 +1,6 @@
 """
 Free Key & Model Auto-Provisioner — expands model fleet with free, community, and local tiers.
-Enables Hermus to autonomously acquire, test, and register free model endpoints.
+Enables Cato to autonomously acquire, test, and register free model endpoints.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import httpx
 
 from .multi_key import multi_key_manager
 
-logger = logging.getLogger("hermus.free_keys")
+logger = logging.getLogger("cato.free_keys")
 
 FREE_MODEL_CATALOG = [
     {

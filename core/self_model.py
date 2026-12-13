@@ -1,4 +1,4 @@
-"""What Hermus is, what it can actually do right now, and what it must not do.
+"""What Cato is, what it can actually do right now, and what it must not do.
 
 An agent that describes itself from memory describes the version of itself that
 existed when its prompt was written. This module exists so the chat prompt
@@ -18,7 +18,7 @@ Three rules hold the whole thing up:
   fit, entries are dropped in a stated priority order rather than truncated
   mid-sentence.
 * **Reused, not re-derived.** The probe is :func:`core.diagnostics.run_diagnostics`
-  and the diagnosis is :class:`core.doctor.HermusDoctor`'s own findings. Nothing
+  and the diagnosis is :class:`core.doctor.CatoDoctor`'s own findings. Nothing
   here writes a second opinion about the machine.
 
 :func:`get_self_model` also carries the self-diagnosis pass the attention digest
@@ -36,9 +36,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-#: Off with ``HERMUS_SELF_MODEL=0``; on everywhere else, because a prompt that
+#: Off with ``CATO_SELF_MODEL=0``; on everywhere else, because a prompt that
 #: knows what it can do is the whole point of this module.
-ENV_FLAG = "HERMUS_SELF_MODEL"
+ENV_FLAG = "CATO_SELF_MODEL"
 
 #: Hard cap on the injected section. Every turn pays for this text.
 MAX_SECTION_CHARS = 1500
@@ -106,7 +106,7 @@ TRY_RULE = (
 
 
 def _flag_on(value: str | None) -> bool:
-    """``HERMUS_*`` boolean semantics: anything but 0/false means on."""
+    """``CATO_*`` boolean semantics: anything but 0/false means on."""
     return (value or "") not in ("0", "false", "False")
 
 
@@ -309,7 +309,7 @@ def _fit(blocks: list[str], limit: int) -> str:
 
 def identity_sentence() -> str:
     """Who it is, from the record the person actually filled in."""
-    name = "Hermus"
+    name = "Cato"
     profile = ""
     try:
         from .onboarding import PROFILES, load
@@ -319,7 +319,7 @@ def identity_sentence() -> str:
         chosen = PROFILES.get(str(state.get("permissions") or "")) or {}
         sentence = str(chosen.get("sentence") or "").strip().rstrip(".")
         if sentence:
-            # The onboarding sentence is written about Hermus in the third
+            # The onboarding sentence is written about Cato in the third
             # person ("It asks before…"); read it as a sentence about itself.
             profile = ("it " + sentence[3:]) if sentence.startswith("It ") else sentence
             profile = profile[0].lower() + profile[1:] if not sentence.startswith("It ") else profile
@@ -356,9 +356,9 @@ _diagnosis_lock = threading.Lock()
 def diagnose(*, force: bool = False) -> dict[str, Any]:
     """At most three broken-now and three worth-adding items, each with evidence.
 
-    Broken-now reuses :class:`core.doctor.HermusDoctor`'s deterministic findings
+    Broken-now reuses :class:`core.doctor.CatoDoctor`'s deterministic findings
     — its evidence strings and its fixes are already written there — plus any
-    gate that failed in the last ``hermus improve`` run, because a failing test
+    gate that failed in the last ``cato improve`` run, because a failing test
     id is evidence of a different and more literal kind. Worth-adding reuses the
     capability ledger the product already keeps for Red Line 11.
     """
@@ -404,8 +404,8 @@ def _doctor_items(limit: int) -> list[dict[str, Any]]:
             {
                 "kind": "broken",
                 "item": "the doctor could not examine this machine",
-                "evidence": "HermusDoctor.analyze raised",
-                "fix": "hermus doctor",
+                "evidence": "CatoDoctor.analyze raised",
+                "fix": "cato doctor",
             }
         ]
     return [
@@ -413,7 +413,7 @@ def _doctor_items(limit: int) -> list[dict[str, Any]]:
             "kind": "broken",
             "item": str(finding.title),
             "evidence": f"doctor {finding.category}/{finding.severity}: {finding.evidence}"[:220],
-            "fix": (finding.fixes[0] if finding.fixes else "hermus doctor"),
+            "fix": (finding.fixes[0] if finding.fixes else "cato doctor"),
         }
         for finding in findings[:limit]
     ]

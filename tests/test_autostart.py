@@ -25,11 +25,11 @@ from core import autostart
 
 FACTS = "\n".join(
     [
-        "HERMUS_TASK name=Hermes_Gateway",
-        "HERMUS_TASK state=Ready",
-        'HERMUS_TASK action=wscript.exe //B //Nologo "C:\\Users\\someone\\AppData\\Local\\hermes\\gateway-service\\Hermes_Gateway.vbs"',
-        "HERMUS_TASK trigger=MSFT_TaskLogonTrigger",
-        "HERMUS_TASK started=yes",
+        "CATO_TASK name=Hermes_Gateway",
+        "CATO_TASK state=Ready",
+        'CATO_TASK action=wscript.exe //B //Nologo "C:\\Users\\someone\\AppData\\Local\\hermes\\gateway-service\\Hermes_Gateway.vbs"',
+        "CATO_TASK trigger=MSFT_TaskLogonTrigger",
+        "CATO_TASK started=yes",
         "",
     ]
 )
@@ -71,7 +71,7 @@ def profile(monkeypatch, tmp_path):
 def root(tmp_path):
     checkout = tmp_path / "checkout"
     checkout.mkdir()
-    (checkout / "hermus.py").write_text("# entry point\n", encoding="utf-8")
+    (checkout / "cato.py").write_text("# entry point\n", encoding="utf-8")
     return checkout
 
 
@@ -84,7 +84,7 @@ def test_launcher_lives_at_a_stable_path_in_the_profile(profile):
 def test_launcher_runs_this_checkouts_room_with_no_window(profile, root):
     python = root / "runtime" / "python.exe"
     text = autostart.launcher_script(autostart.GATEWAY, root, python)
-    assert str(root / "hermus.py") in text
+    assert str(root / "cato.py") in text
     assert str(python) in text
     assert "gateway service --port 8000 --host 127.0.0.1" in text
     assert "shell.CurrentDirectory = " in text
@@ -169,7 +169,7 @@ def test_second_install_leaves_one_entry(profile, root):
 def test_a_room_that_never_answers_is_reported_and_undone(profile, root):
     def reply(script: str):
         if "Unregister-ScheduledTask" in script:
-            return 0, "HERMUS_TASK removed=Hermes_Gateway\n", ""
+            return 0, "CATO_TASK removed=Hermes_Gateway\n", ""
         return 0, FACTS, ""
 
     powershell = FakePowerShell(reply)
@@ -190,14 +190,14 @@ def test_a_room_that_never_answers_is_reported_and_undone(profile, root):
     assert "half-installed" in text
     assert any("Unregister-ScheduledTask" in call for call in powershell.calls)
     assert not autostart.launcher_path(autostart.GATEWAY).exists(), "an entry that failed leaves no launcher behind"
-    assert stopped == [(f"{root.resolve() / 'hermus.py'} gateway service", set())], "the process it started is ours to end"
+    assert stopped == [(f"{root.resolve() / 'cato.py'} gateway service", set())], "the process it started is ours to end"
 
 
 def test_a_failed_probe_puts_back_the_task_that_was_there(profile, root):
     previous = autostart.launcher_path(autostart.GATEWAY)
     previous.parent.mkdir(parents=True, exist_ok=True)
     previous.write_text("' the launcher this machine already had\n", encoding="ascii")
-    powershell = FakePowerShell(lambda script: (0, "HERMUS_TASK restored=Hermes_Gateway\n" if "-Xml" in script else FACTS, ""))
+    powershell = FakePowerShell(lambda script: (0, "CATO_TASK restored=Hermes_Gateway\n" if "-Xml" in script else FACTS, ""))
     result = autostart.install(
         autostart.GATEWAY,
         root=root,
@@ -217,7 +217,7 @@ def test_a_failed_probe_puts_back_the_task_that_was_there(profile, root):
 
 
 def test_a_refused_registration_says_what_was_not_done(profile, root):
-    powershell = FakePowerShell(lambda script: (3, "HERMUS_TASK error=Access is denied\n", ""))
+    powershell = FakePowerShell(lambda script: (3, "CATO_TASK error=Access is denied\n", ""))
     result = autostart.install(
         autostart.GATEWAY,
         root=root,
@@ -246,7 +246,7 @@ def test_the_rerun_command_quotes_paths_that_may_contain_spaces(profile, tmp_pat
     room = autostart.rerun_command(autostart.GATEWAY, spaced, python)
     sentinel = autostart.rerun_command(autostart.SENTINEL, spaced, python)
     assert room == f'& "{python}" "{spaced / "bootstrap.py"}"'
-    assert sentinel == f'& "{python}" "{spaced / "hermus.py"}" sentinel install'
+    assert sentinel == f'& "{python}" "{spaced / "cato.py"}" sentinel install'
     assert room.startswith('& "'), "the call operator is what makes a quoted path a command in PowerShell"
 
 
@@ -256,7 +256,7 @@ def test_a_sentinel_refusal_names_the_sentinel_installer(profile, root):
         root=root,
         python=root / "python.exe",
         platform="nt",
-        run=FakePowerShell(lambda script: (3, "HERMUS_TASK error=Access is denied.\n", "")),
+        run=FakePowerShell(lambda script: (3, "CATO_TASK error=Access is denied.\n", "")),
         find=lambda needle: [],
         stop=lambda needle, exclude=(): [],
     )
@@ -271,10 +271,10 @@ def test_a_task_it_may_not_replace_is_kept_when_it_already_runs_the_launcher(pro
 
     def reply(script: str):
         if "Register-ScheduledTask -TaskName $name -Action" in script:
-            return 3, "HERMUS_TASK error=Access is denied.\n", ""
+            return 3, "CATO_TASK error=Access is denied.\n", ""
         if "SilentlyContinue" in script:
-            return 0, f'HERMUS_TASK action=wscript.exe //B //Nologo "{launcher}"\nHERMUS_TASK trigger=MSFT_TaskLogonTrigger\n', ""
-        return 0, "HERMUS_TASK started=yes\n", ""
+            return 0, f'CATO_TASK action=wscript.exe //B //Nologo "{launcher}"\nCATO_TASK trigger=MSFT_TaskLogonTrigger\n', ""
+        return 0, "CATO_TASK started=yes\n", ""
 
     powershell = FakePowerShell(reply)
     result = autostart.install(
@@ -301,18 +301,18 @@ def test_a_kept_task_that_is_disabled_names_the_command_that_turns_it_on(profile
 
     def reply(script: str):
         if "Register-ScheduledTask -TaskName $name -Action" in script:
-            return 3, "HERMUS_TASK error=Access is denied.\n", ""
+            return 3, "CATO_TASK error=Access is denied.\n", ""
         if "SilentlyContinue" in script:
             return (
                 0,
                 (
-                    f'HERMUS_TASK action=wscript.exe //B //Nologo "{launcher}"\n'
-                    "HERMUS_TASK trigger=MSFT_TaskLogonTrigger\n"
-                    "HERMUS_TASK state=Disabled\n"
+                    f'CATO_TASK action=wscript.exe //B //Nologo "{launcher}"\n'
+                    "CATO_TASK trigger=MSFT_TaskLogonTrigger\n"
+                    "CATO_TASK state=Disabled\n"
                 ),
                 "",
             )
-        return 0, "HERMUS_TASK started=yes\n", ""
+        return 0, "CATO_TASK started=yes\n", ""
 
     powershell = FakePowerShell(reply)
     result = autostart.install(
@@ -338,10 +338,10 @@ def test_a_kept_task_is_not_undone_when_the_room_stays_dark(profile, root):
 
     def reply(script: str):
         if "Register-ScheduledTask -TaskName $name -Action" in script:
-            return 3, "HERMUS_TASK error=Access is denied.\n", ""
+            return 3, "CATO_TASK error=Access is denied.\n", ""
         if "SilentlyContinue" in script:
-            return 0, f'HERMUS_TASK action=wscript.exe //B //Nologo "{launcher}"\n', ""
-        return 0, "HERMUS_TASK started=yes\n", ""
+            return 0, f'CATO_TASK action=wscript.exe //B //Nologo "{launcher}"\n', ""
+        return 0, "CATO_TASK started=yes\n", ""
 
     powershell = FakePowerShell(reply)
     result = autostart.install(
@@ -379,7 +379,7 @@ def test_sentinel_install_proves_the_process_is_running(profile, root):
     )
     assert result.ok
     assert "pid 4242" in "\n".join(result.lines)
-    assert seen[0] == f"{root.resolve() / 'hermus.py'} sentinel run"
+    assert seen[0] == f"{root.resolve() / 'cato.py'} sentinel run"
 
 
 def test_sentinel_that_never_starts_is_reported_and_undone(profile, root):
@@ -389,7 +389,7 @@ def test_sentinel_that_never_starts_is_reported_and_undone(profile, root):
         root=root,
         python=root / "python.exe",
         platform="nt",
-        run=FakePowerShell(lambda script: (0, "HERMUS_TASK removed=Hermes_Sentinel\n", "")),
+        run=FakePowerShell(lambda script: (0, "CATO_TASK removed=Hermes_Sentinel\n", "")),
         find=lambda needle: [],
         sleep=lambda seconds: called.append("slept"),
         stop=lambda needle, exclude=(): [],
@@ -469,7 +469,7 @@ def test_a_keeper_that_was_already_running_is_not_stopped_by_a_failed_install(pr
         root=root,
         python=root / "python.exe",
         platform="nt",
-        run=FakePowerShell(lambda script: (0, "HERMUS_TASK removed=Hermes_Gateway\n", "")),
+        run=FakePowerShell(lambda script: (0, "CATO_TASK removed=Hermes_Gateway\n", "")),
         probe=lambda port, timeout: {"ok": False, "pid": None, "detail": "/readyz did not answer"},
         find=lambda needle: [4242],
         stop=stop,
@@ -574,7 +574,7 @@ def test_a_second_install_leaves_another_checkouts_logon_entry_alone(profile, ro
     """A different checkout is somebody else's autostart: say so, do not move it."""
     other = tmp_path / "other-checkout"
     other.mkdir()
-    (other / "hermus.py").write_text("# other entry point\n", encoding="utf-8")
+    (other / "cato.py").write_text("# other entry point\n", encoding="utf-8")
     autostart.write_launcher(autostart.GATEWAY, other, Path(sys.executable), 8000)
     path = autostart.launcher_path(autostart.GATEWAY)
     before = path.read_bytes()
@@ -593,7 +593,7 @@ def test_an_install_adopts_the_entry_when_it_is_asked_to(profile, root, tmp_path
     """The flag is the request: with it, the entry moves to this checkout."""
     other = tmp_path / "other-checkout"
     other.mkdir()
-    (other / "hermus.py").write_text("# other entry point\n", encoding="utf-8")
+    (other / "cato.py").write_text("# other entry point\n", encoding="utf-8")
     autostart.write_launcher(autostart.GATEWAY, other, Path(sys.executable), 8000)
 
     result, runner = _installed(None, tmp_path, root, 8123, adopt=True)

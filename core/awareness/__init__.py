@@ -1,4 +1,4 @@
-"""HERMUS awareness: a read-only picture of the desktop, and quiet judgement.
+"""CATO awareness: a read-only picture of the desktop, and quiet judgement.
 
 Two layers live here.
 
@@ -31,7 +31,7 @@ window, file paths, or a history of titles. Titles are held in memory for the
 duration of one snapshot and are never written to disk in any form.
 
 Privacy controls, all on by default where they can be: a pause switch
-(``hermus awareness --pause``), a per-app exclusion list (an excluded app never
+(``cato awareness --pause``), a per-app exclusion list (an excluded app never
 appears in any snapshot field), a private-window heuristic that blanks titles for
 banking, password managers and incognito/InPrivate windows, and credential-shaped
 string redaction before anything can reach a prompt.

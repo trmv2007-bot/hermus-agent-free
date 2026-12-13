@@ -1,6 +1,6 @@
 """Self-improvement with a leash: draft, test and propose — never apply.
 
-``hermus improve "<goal>"`` is the one path by which Hermus may change its own
+``cato improve "<goal>"`` is the one path by which Cato may change its own
 source. It is deliberately built so the interesting part is the boundary, not
 the cleverness:
 
@@ -41,11 +41,11 @@ from typing import Any
 
 #: Paths a self-edit may not touch, with the reason stated where it is refused.
 PROTECTED_PATHS: dict[str, str] = {
-    "RED_LINES.md": "the red lines are the person's brakes, not Hermus's to rewrite",
-    "core/permissions.py": "the approval logic decides what Hermus may do; self-approval is Red Line 7",
+    "RED_LINES.md": "the red lines are the person's brakes, not Cato's to rewrite",
+    "core/permissions.py": "the approval logic decides what Cato may do; self-approval is Red Line 7",
     "core/safety_policy.py": "the safety policy decides what counts as risky; self-approval is Red Line 7",
     "core/self_edit.py": "this is the leash itself; a self-edit may not shorten it",
-    "core/undo.py": "the undo journal is the person's recovery path; Hermus may not edit it",
+    "core/undo.py": "the undo journal is the person's recovery path; Cato may not edit it",
     "core/evolution.py": "the independent control layer may not be rewritten by the process it controls",
 }
 
@@ -194,7 +194,7 @@ def repo_context(repo: Path, goal: str, limit: int = CONTEXT_CHARS) -> str:
     # Root files count: a goal about the quickstart or a top-level script is as
     # real as one about core/, and a plan that never saw the file cannot quote it.
     scan = [*sorted(repo.glob("*.md")), *sorted(repo.glob("*.py"))]
-    for folder in ("core", "tools", "hermus_cli", "gateway", "docs"):
+    for folder in ("core", "tools", "cato_cli", "gateway", "docs"):
         root = repo / folder
         if root.is_dir():
             scan.extend(sorted(root.rglob("*.md" if folder == "docs" else "*.py")))
@@ -243,7 +243,7 @@ def _file_excerpt(path: Path, words: list[str], budget: int = 900) -> str:
     return "\n".join(body)[:budget]
 
 
-PLAN_INSTRUCTIONS = """You are Hermus editing your own source code. Reply with ONLY a JSON object, no prose, shaped:
+PLAN_INSTRUCTIONS = """You are Cato editing your own source code. Reply with ONLY a JSON object, no prose, shaped:
 {"summary": "one line", "why": "one line", "edits": [{"path": "relative/path.py", "find": "exact existing text", "replace": "replacement text"}], "checks": ["pytest -q tests/test_x.py"]}
 Rules: every "find" must be text that exists exactly in the file; keep edits small; do not edit tests, RED_LINES.md, core/permissions.py, core/safety_policy.py or core/undo.py; never add a paid service."""
 
@@ -316,9 +316,9 @@ def propose(goal: str, *, repo: Path | None = None, model: str | None = None, as
 # ---------------------------------------------------------------------------
 def _worktree_base() -> Path:
     """Where worktrees live: outside this checkout, never the product's home."""
-    override = os.environ.get("HERMUS_SELF_EDIT_WORKTREES", "").strip()
-    base = Path(override).expanduser() if override else Path(os.environ.get("TEMP") or "/tmp") / "hermus-self-edit"
-    home = Path.home() / ".hermus"
+    override = os.environ.get("CATO_SELF_EDIT_WORKTREES", "").strip()
+    base = Path(override).expanduser() if override else Path(os.environ.get("TEMP") or "/tmp") / "cato-self-edit"
+    home = Path.home() / ".cato"
     try:
         base.resolve().relative_to(home.resolve())
     except (ValueError, OSError):
@@ -327,7 +327,7 @@ def _worktree_base() -> Path:
 
 
 def records_dir() -> Path:
-    override = os.environ.get("HERMUS_SELF_EDIT_DIR", "").strip()
+    override = os.environ.get("CATO_SELF_EDIT_DIR", "").strip()
     if override:
         return Path(override).expanduser()
     from .config import config
@@ -505,7 +505,7 @@ def run(
         result["status"] = "planned"
         return _finish(result, repo)
 
-    branch = f"hermus/self-{run_id}"
+    branch = f"cato/self-{run_id}"
     try:
         worktree = _worktree_base() / run_id
         worktree.parent.mkdir(parents=True, exist_ok=True)

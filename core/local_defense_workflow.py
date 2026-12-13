@@ -1,6 +1,6 @@
 """Deterministic local-folder defensive scan mission workflow.
 
-This gives Hermus one practical Jarvis-like mission path that does not require an
+This gives Cato one practical Jarvis-like mission path that does not require an
 LLM to operate safely: pre-flight, approval bundle, approved read-only scan,
 Markdown report artifact, and mission evidence.
 """
@@ -33,12 +33,12 @@ def start_local_scan_mission(path: str, *, purpose: str = "malware", max_files: 
             "endpoint": f"/missions/{mid}/preflight/approvals",
             "fallback_endpoint": "/safety/preflight/approvals",
             "payload": {"goal": goal},
-            "cli": f"hermus safety preflight {goal!r} --create-approval-prompts",
+            "cli": f"cato safety preflight {goal!r} --create-approval-prompts",
         },
         blocker_reason="Local scan mission is waiting for scoped folder approval",
         blocker_instructions=(
             "Create/approve the suggested approval bundle, then run "
-            f"POST /local-defense/missions/{mid}/run or `hermus safety scan-mission-run {mid}`."
+            f"POST /local-defense/missions/{mid}/run or `cato safety scan-mission-run {mid}`."
         ),
         evidence=[
             {

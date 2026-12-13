@@ -1,4 +1,4 @@
-"""Facade used by HermusAgent each turn.
+"""Facade used by CatoAgent each turn.
 
 One call does the four things a turn needs before the model sees it:
 
@@ -216,7 +216,7 @@ def governed_turn(
     should actually see: compacted to budget, with file-shift and swarm-mail
     notices and the cascade recall injected. ``prepare_turn`` raises nothing the
     caller should handle: a harness failure degrades to the caller's own message
-    list and is recorded as an issue, exactly like ``HermusAgent``'s turn path.
+    list and is recorded as an issue, exactly like ``CatoAgent``'s turn path.
     Paths that build a prompt by hand (counsel deliberation, delegation workers,
     multi-model panels, the fleet probe) call this instead of sending
     ``messages`` straight to the model: an ungoverned turn is a turn without

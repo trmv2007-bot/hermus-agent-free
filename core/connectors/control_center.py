@@ -1,4 +1,4 @@
-"""Integration Control Center: one place to operate Hermus connectors."""
+"""Integration Control Center: one place to operate Cato connectors."""
 
 from __future__ import annotations
 

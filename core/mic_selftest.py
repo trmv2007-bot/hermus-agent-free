@@ -1,6 +1,6 @@
 """One command that answers four questions about this machine's microphone path.
 
-A person who cannot talk to Hermus has no way to tell which layer failed: the
+A person who cannot talk to Cato has no way to tell which layer failed: the
 recording device, the browser's permission, the transcriber, or the voice. This
 module records three seconds through the product's real browser path, measures
 the audio, transcribes it, speaks a reply, and judges the four questions
@@ -273,7 +273,7 @@ class Session:
 
 
 class _Handler(BaseHTTPRequestHandler):
-    server_version = "HermusMicSelfTest/1.0"
+    server_version = "CatoMicSelfTest/1.0"
 
     def log_message(self, fmt: str, *args) -> None:  # noqa: A003 - stdlib signature
         # Nothing this page does is worth a console line; the run prints its own.
@@ -458,7 +458,7 @@ def run(
     inventory = capture_inventory(refresh=True)
     transient = None
     if audio_dir is None:
-        transient = tempfile.TemporaryDirectory(prefix="hermus-mic-selftest-")
+        transient = tempfile.TemporaryDirectory(prefix="cato-mic-selftest-")
         audio_root = Path(transient.name)
     else:
         audio_root = Path(audio_dir)
@@ -473,7 +473,7 @@ def run(
         audio_dir=audio_root,
     )
     server = SelfTestServer(session, host=host, port=port)
-    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True, name="hermus-mic-selftest")
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True, name="cato-mic-selftest")
     thread.start()
     outcome = Outcome(result=None, inventory=inventory, url=server.url)
     try:

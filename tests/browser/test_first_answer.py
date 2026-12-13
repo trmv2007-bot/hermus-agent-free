@@ -1,11 +1,11 @@
 """The first hour, proved in a browser: a typed question gets its answer.
 
-This is the regression test for the defect that made HERMUS feel dead — a
+This is the regression test for the defect that made CATO feel dead — a
 person typed a question into the Control Room and never saw an answer, because
 one synchronous handler froze the gateway while fourteen pollers queued behind
 Chrome's six sockets per host.
 
-It boots a real gateway (isolated ``HERMUS_HOME``, ``mock/mock`` model, no
+It boots a real gateway (isolated ``CATO_HOME``, ``mock/mock`` model, no
 network, no paid API), drives the real page with Playwright, and asserts what a
 person feels:
 
@@ -98,23 +98,23 @@ def gateway(tmp_path_factory):
     except Exception as exc:  # noqa: BLE001 - no browser binary on this runner
         pytest.skip(f"chromium unavailable: {str(exc).splitlines()[0][:160]}")
 
-    home = tmp_path_factory.mktemp("hermus-first-hour")
+    home = tmp_path_factory.mktemp("cato-first-hour")
     port = _free_port()
     env = dict(os.environ)
     env.update(
         {
-            "HERMUS_HOME": str(home / "home"),
-            "HERMUS_DATA_DIR": str(home / "data"),
-            "HERMUS_MODEL": "mock/mock",
-            "HERMUS_PROFILE": "fairy",
-            "HERMUS_NO_DOTENV": "1",
+            "CATO_HOME": str(home / "home"),
+            "CATO_DATA_DIR": str(home / "data"),
+            "CATO_MODEL": "mock/mock",
+            "CATO_PROFILE": "fairy",
+            "CATO_NO_DOTENV": "1",
             "PYTHONPATH": str(ROOT),
         }
     )
     for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GROQ_API_KEY", "GOOGLE_API_KEY"):
         env.pop(key, None)
     proc = subprocess.Popen(
-        [sys.executable, str(ROOT / "hermus.py"), "gateway", "start", "--port", str(port)],
+        [sys.executable, str(ROOT / "cato.py"), "gateway", "start", "--port", str(port)],
         cwd=str(ROOT),
         env=env,
         stdout=subprocess.DEVNULL,
@@ -172,7 +172,7 @@ def trace(gateway, tmp_path_factory):
         stuck = {rid: at[1] for rid, at in started.items() if (time.time() - origin) - at[0] > 1.0}
         first_screen = [record["ms"] for record in records if record["at"] <= FIRST_SCREEN_WINDOW_S]
 
-        baseline = page.evaluate("() => document.querySelectorAll('#transcriptBody .msg.hermus').length")
+        baseline = page.evaluate("() => document.querySelectorAll('#transcriptBody .msg.cato').length")
         page.fill("#command", "what can you do?")
         typed_at = time.time()
         page.press("#command", "Enter")
@@ -182,7 +182,7 @@ def trace(gateway, tmp_path_factory):
             page.wait_for_timeout(100)
             answer = page.evaluate(
                 """(baseline) => {
-                    const rows = [...document.querySelectorAll('#transcriptBody .msg.hermus')];
+                    const rows = [...document.querySelectorAll('#transcriptBody .msg.cato')];
                     if (rows.length <= baseline) return '';
                     return (rows[rows.length - 1].innerText || '').trim();
                 }""",
@@ -237,7 +237,7 @@ class TestFirstAnswer:
         condition with a wide bound and reports what it actually measured.
         """
         assert trace["answer"], (
-            f"waited {ANSWER_BOUND_S}s for a new .msg.hermus row in #transcriptBody after submitting "
+            f"waited {ANSWER_BOUND_S}s for a new .msg.cato row in #transcriptBody after submitting "
             f"'what can you do?' and the conversation stayed empty"
         )
         assert trace["answer_ms"] < ANSWER_BOUND_S * 1000, (

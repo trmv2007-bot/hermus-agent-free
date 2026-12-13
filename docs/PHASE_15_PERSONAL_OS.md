@@ -2,7 +2,7 @@
 
 Status: **Complete**
 
-HERMUS now has a Personal Operating System control plane that unifies personal tasks with persistent context, goals, projects, schedules, proactive automations and the live World Model.
+CATO now has a Personal Operating System control plane that unifies personal tasks with persistent context, goals, projects, schedules, proactive automations and the live World Model.
 
 ## Capabilities
 - Durable personal task records with status, priority, area, project, due date and notes.

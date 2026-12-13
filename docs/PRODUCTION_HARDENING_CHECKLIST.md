@@ -1,4 +1,4 @@
-# HERMUS Production Hardening Checklist
+# CATO Production Hardening Checklist
 
 This checklist separates code-complete work from environment-dependent validation.
 
@@ -35,6 +35,6 @@ This checklist separates code-complete work from environment-dependent validatio
 
 ## Acceptance rule
 
-HERMUS is not considered production-validated merely because the code paths exist.
+CATO is not considered production-validated merely because the code paths exist.
 A deployment should only be marked operational after the environment-dependent
 checks above have been exercised and the resulting evidence is recorded.

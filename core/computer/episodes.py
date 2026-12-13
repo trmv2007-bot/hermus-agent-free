@@ -1,7 +1,7 @@
 """Episode Memory — replayable task recordings with action traces.
 
-After every task Hermus stores an "episode": the full recording, timeline,
-actions, failures, repairs, and outcome.  This lets Hermus answer:
+After every task Cato stores an "episode": the full recording, timeline,
+actions, failures, repairs, and outcome.  This lets Cato answer:
 
     "How did I do this last time?"
 

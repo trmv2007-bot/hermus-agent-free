@@ -1,10 +1,10 @@
-/* HERMUS — HOLO CORE runtime. Cosmetic layer only, zero backend calls.
+/* CATO — HOLO CORE runtime. Cosmetic layer only, zero backend calls.
  *
  * Four jobs, all additive — nexus.js still owns every real interaction:
  *   1. Boot sequence   — a short, honest "systems online" ceremony.
  *   2. Fairy avatar    — the ZZZ-style companion as an ice-blue hologram;
  *                        her moods mirror the REAL core state
- *                        (hermus:core events + HermusNexus.state), with
+ *                        (cato:core events + CatoNexus.state), with
  *                        deadpan quips on transitions.
  *   3. Transcript skin — the assistant's rows speak as "FAIRY".
  *   4. Event ticker    — mirrors real feed rows along the bottom edge.
@@ -35,7 +35,7 @@
    * check the code never ran is the cheapest lie in the product.
    * Full ceremony on the first load of a session; a quick blink after that
    * (same-tab navigations shouldn't pay the toll twice). */
-  var BOOT_KEY = "hermus_fairy_booted";
+  var BOOT_KEY = "cato_fairy_booted";
 
   /* The last line the boot ceremony shows. It is whatever /readyz said, held
      so the fairy's "boot" quip repeats the truth instead of inventing one. */
@@ -79,7 +79,7 @@
 
     var wrap = el("div", "hud-boot");
     wrap.setAttribute("role", "status");
-    wrap.appendChild(el("div", "boot-mark", "HERMUS"));
+    wrap.appendChild(el("div", "boot-mark", "CATO"));
     wrap.appendChild(el("div", "boot-sub", "holo core // agent runtime"));
     var lines = el("div", "boot-lines");
     var bar = el("i");
@@ -220,7 +220,7 @@
     host.setAttribute("data-mood", "idle");
 
     // Real moods: the core canvas narrates its own state changes.
-    window.addEventListener("hermus:core", function (e) {
+    window.addEventListener("cato:core", function (e) {
       var s = String((e.detail && e.detail.state) || "idle");
       if (s === "offline") setMood("offline");
       else if (s === "error") setMood("error");
@@ -232,11 +232,11 @@
     // No timer of its own: the room's one scheduler (scheduler.js) runs this
     // purely local mood sync, so a hidden tab spends nothing on it either.
     var syncMood = function () {
-      var nx = window.HermusNexus && window.HermusNexus.state;
+      var nx = window.CatoNexus && window.CatoNexus.state;
       if (nx && (nx.busy || nx.missionLive)) setMood("busy");
       else if (mood === "busy") setMood("idle");
     };
-    if (window.HermusBus) window.HermusBus.every("hud-mood", 1200, syncMood, {network: false});
+    if (window.CatoBus) window.CatoBus.every("hud-mood", 1200, syncMood, {network: false});
     else window.setInterval(syncMood, 1200);
   }
 
@@ -248,7 +248,7 @@
   function skinRow(row) {
     if (!row || row.dataset.fairySkinned) return;
     row.dataset.fairySkinned = "1";
-    if (row.classList.contains("hermus")) {
+    if (row.classList.contains("cato")) {
       var who = row.querySelector(".msg-who");
       if (who) who.textContent = "FAIRY";
     }
@@ -258,7 +258,7 @@
     var body = $("#transcriptBody");
     if (!body) return;
     if (body.querySelector(".msg")) return; // history exists — stay quiet
-    var row = el("div", "msg hermus");
+    var row = el("div", "msg cato");
     row.dataset.fairySkinned = "1";
     row.innerHTML =
       '<div class="msg-who">FAIRY</div>' +
@@ -276,7 +276,7 @@
         [].forEach.call(m.addedNodes, function (node) {
           if (node.nodeType !== 1 || !node.classList) return;
           skinRow(node);
-          if (node.classList.contains("hermus")) {
+          if (node.classList.contains("cato")) {
             quip(node.classList.contains("error") ? "error" : "done");
           }
         });
@@ -296,7 +296,7 @@
     host = el("div", "ticker");
     host.id = "hudTicker";
     host.setAttribute("aria-hidden", "true");
-    var tag = el("div", "ticker-tag", "◤ HERMUS");
+    var tag = el("div", "ticker-tag", "◤ CATO");
     var track = el("div", "ticker-track");
     host.appendChild(tag);
     host.appendChild(track);
@@ -373,7 +373,7 @@
     boot();
   }
 
-  window.HermusHUD = {
+  window.CatoHUD = {
     version: "1.0",
     quip: quip,
     setMood: setMood,

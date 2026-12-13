@@ -85,7 +85,7 @@ def _verify(endpoints: tuple[str, ...], known: set[str]) -> list[dict[str, Any]]
 
 @router.get("/manifest")
 async def console_manifest() -> dict[str, Any]:
-    """Every panel Hermus can show, with each declared endpoint's real status."""
+    """Every panel Cato can show, with each declared endpoint's real status."""
     known = _route_index()
     data = console.manifest()
     for panel in data["panels"]:

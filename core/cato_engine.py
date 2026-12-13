@@ -1,6 +1,6 @@
-"""Canonical HERMUS engine facade.
+"""Canonical CATO engine facade.
 
-The engine is the product/backend boundary.  It models HERMUS in terms of
+The engine is the product/backend boundary.  It models CATO in terms of
 intent, execution, conversation, capabilities and events instead of exposing
 UI-specific concepts.  Transport adapters (HTTP, WebSocket, CLI, voice) call
 this layer; the engine delegates execution to the existing queue/run bus.
@@ -25,8 +25,8 @@ class Intent:
     prefer: str | None = None
 
 
-class HermusEngine:
-    """Single backend interaction boundary for all HERMUS clients."""
+class CatoEngine:
+    """Single backend interaction boundary for all CATO clients."""
 
     def submit(self, intent: Intent) -> dict[str, Any]:
         text = intent.text.strip()
@@ -147,4 +147,4 @@ class HermusEngine:
         return checks
 
 
-engine = HermusEngine()
+engine = CatoEngine()

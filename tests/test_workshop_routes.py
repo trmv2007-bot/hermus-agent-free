@@ -17,7 +17,7 @@ def test_workshop_safe_path_rejects_escape(tmp_path):
 
 
 def test_workshop_root_uses_active_project(tmp_path, monkeypatch):
-    ws = Workspace(str(tmp_path / "hermus"))
+    ws = Workspace(str(tmp_path / "cato"))
     ws.create_project("demo", "test")
     ws.set_current_project("demo")
     monkeypatch.setattr("core.workspace.workspace", ws)

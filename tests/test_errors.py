@@ -3,10 +3,10 @@
 import pytest
 
 
-def test_hermus_error_defaults_and_envelope():
-    from core.errors import HermusError
+def test_cato_error_defaults_and_envelope():
+    from core.errors import CatoError
 
-    err = HermusError("boom")
+    err = CatoError("boom")
     assert err.code == "internal"
     assert err.status == 500
     assert err.retryable is False
@@ -14,10 +14,10 @@ def test_hermus_error_defaults_and_envelope():
     assert err.to_dict() == {"error": "internal", "message": "boom", "retryable": False, "details": {}}
 
 
-def test_hermus_error_overrides():
-    from core.errors import HermusError
+def test_cato_error_overrides():
+    from core.errors import CatoError
 
-    err = HermusError("nope", code="custom", status=418, retryable=True, details={"k": "v"})
+    err = CatoError("nope", code="custom", status=418, retryable=True, details={"k": "v"})
     assert err.to_dict() == {"error": "custom", "message": "nope", "retryable": True, "details": {"k": "v"}}
 
 
@@ -49,11 +49,11 @@ def test_generic_subclass_status_codes():
 
 def test_model_gateway_error_rebased_with_status_map():
     from core.contracts import FailureClass
-    from core.errors import HermusError
+    from core.errors import CatoError
     from core.models.gateway import ModelGatewayError
 
     err = ModelGatewayError("slow", failure_class=FailureClass.TIMEOUT.value, provider="ollama", model="m")
-    assert isinstance(err, HermusError)
+    assert isinstance(err, CatoError)
     assert isinstance(err, Exception)
     # Legacy attributes preserved for existing callers.
     assert err.failure_class == "timeout"
@@ -73,11 +73,11 @@ def test_model_gateway_error_rebased_with_status_map():
 
 
 def test_compat_api_error_rebased():
-    from core.errors import HermusError
+    from core.errors import CatoError
     from core.openai_compat import CompatAPIError
 
     err = CompatAPIError("bad key", status_code=401)
-    assert isinstance(err, HermusError)
+    assert isinstance(err, CatoError)
     assert err.message == "bad key"
     assert err.is_auth_error is True
     assert err.is_rate_limit is False
@@ -94,7 +94,7 @@ def test_compat_api_error_rebased():
 
 
 def test_web_errors_rebased():
-    from core.errors import HermusError
+    from core.errors import CatoError
     from core.web.errors import (
         AllStrategiesFailedError,
         ResponseTooLargeError,
@@ -104,7 +104,7 @@ def test_web_errors_rebased():
     )
 
     base = WebAcquisitionError("x")
-    assert isinstance(base, HermusError)
+    assert isinstance(base, CatoError)
     assert base.code == "WEB_ERROR" and base.error_code == "WEB_ERROR"
     assert base.status == 502
     assert base.to_dict()["details"] == {"failure_class": "unknown"}
@@ -119,20 +119,20 @@ def test_web_errors_rebased():
 
 
 def test_web_session_error_inherits_taxonomy():
-    from core.errors import HermusError
+    from core.errors import CatoError
     from core.web.sessions import WebSessionError
 
     err = WebSessionError("pinned")
-    assert isinstance(err, HermusError)
+    assert isinstance(err, CatoError)
     assert err.code == "WEB_SESSION_ERROR"
 
 
 def test_plugin_error_rebased():
-    from core.errors import HermusError
+    from core.errors import CatoError
     from core.plugins import PluginError
 
     err = PluginError("plugin 'x' has no callable register(api)")
-    assert isinstance(err, HermusError)
+    assert isinstance(err, CatoError)
     assert err.code == "plugin_error"
     assert err.status == 500
     assert str(err) == "plugin 'x' has no callable register(api)"
@@ -141,10 +141,10 @@ def test_plugin_error_rebased():
 def test_android_errors_keep_runtime_error_compat():
     from core.android.permissions import PermissionDenied
     from core.android.transport import AndroidUnavailable
-    from core.errors import HermusError
+    from core.errors import CatoError
 
     denied = PermissionDenied("no consent", op="tap", category="ui_control")
-    assert isinstance(denied, HermusError)
+    assert isinstance(denied, CatoError)
     assert isinstance(denied, RuntimeError)
     assert denied.reason == "no consent"
     assert denied.op == "tap" and denied.category == "ui_control"
@@ -152,7 +152,7 @@ def test_android_errors_keep_runtime_error_compat():
     assert denied.to_dict()["details"] == {"op": "tap", "category": "ui_control"}
 
     unavail = AndroidUnavailable("no adb")
-    assert isinstance(unavail, HermusError)
+    assert isinstance(unavail, CatoError)
     assert isinstance(unavail, RuntimeError)
     assert unavail.reason == "no adb"
     assert unavail.status == 503
@@ -161,11 +161,11 @@ def test_android_errors_keep_runtime_error_compat():
 def test_rpc_error_stays_outside_taxonomy():
     """RpcError carries numeric JSON-RPC codes — a different domain, untouched."""
     from core.delegation import RpcError
-    from core.errors import HermusError
+    from core.errors import CatoError
 
     err = RpcError("worker not started", -32603)
     assert isinstance(err, RuntimeError)
-    assert not isinstance(err, HermusError)
+    assert not isinstance(err, CatoError)
     assert err.code == -32603
 
 
@@ -173,7 +173,7 @@ def test_gateway_handlers_render_canonical_envelope():
     from fastapi import FastAPI
     from starlette.testclient import TestClient
 
-    from core.errors import HermusError, NotFoundError
+    from core.errors import CatoError, NotFoundError
     from gateway.gateway import register_error_handlers
 
     probe = FastAPI()
@@ -209,4 +209,4 @@ def test_gateway_handlers_render_canonical_envelope():
 
     with pytest.raises(NotFoundError):
         raise NotFoundError("still an exception", details={})
-    assert issubclass(NotFoundError, HermusError)
+    assert issubclass(NotFoundError, CatoError)

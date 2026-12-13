@@ -18,16 +18,16 @@ Everything is dependency-free (stdlib + existing deps). Tests:
 
 | Subsystem | Module | CLI |
 |---|---|---|
-| Workspace / project isolation | `core/workspace.py` | `hermus workspace …` |
-| Memory 2.0 (typed + scored) | `core/memory2.py` | `hermus mem2 …` |
-| Model Router 2.0 (per-step) | `core/router2.py` | `hermus router choose …` |
-| Autonomous verify/repair loop | `core/autonomous.py` | `hermus run …` |
-| Persistent background agents | `core/agent_manager.py` | `hermus agent …` |
-| Permission / risk manager | `core/permissions.py` | `hermus perms …` |
-| Web research pipeline | `core/research.py` | `hermus research …` |
-| Screen recording + computer control | `core/computer/` | `hermus screen …` |
-| Self-healing watchdog | `core/watchdog.py` | `hermus watchdog …` |
-| Profiles / personas | `core/profiles.py` | `hermus profile …` |
+| Workspace / project isolation | `core/workspace.py` | `cato workspace …` |
+| Memory 2.0 (typed + scored) | `core/memory2.py` | `cato mem2 …` |
+| Model Router 2.0 (per-step) | `core/router2.py` | `cato router choose …` |
+| Autonomous verify/repair loop | `core/autonomous.py` | `cato run …` |
+| Persistent background agents | `core/agent_manager.py` | `cato agent …` |
+| Permission / risk manager | `core/permissions.py` | `cato perms …` |
+| Web research pipeline | `core/research.py` | `cato research …` |
+| Screen recording + computer control | `core/computer/` | `cato screen …` |
+| Self-healing watchdog | `core/watchdog.py` | `cato watchdog …` |
+| Profiles / personas | `core/profiles.py` | `cato profile …` |
 
 ## Design notes
 
@@ -55,7 +55,7 @@ the failing marker as a hint (passed as a 2nd arg to executors that accept it).
 ### Persistent background agents
 Agents are **detached subprocesses** (`start_new_session=True`), so they keep
 running after the CLI exits. State (`state.json` + `agent.json` + a `jobs/`
-queue) lives under `~/.hermus/agents/<name>/`. `watchdog_tick` revives stale
+queue) lives under `~/.cato/agents/<name>/`. `watchdog_tick` revives stale
 agents. Register role logic via `register_handler(role, fn)`.
 
 ### Permission manager
@@ -64,7 +64,7 @@ ALLOW/ASK/DENY default, escalates risk from args (e.g. `sudo` in a shell
 command), supports per-agent + per-tool overrides, and appends to an audit
 log. **Wire into `core/tool_registry.execute` to enforce** (see below).
 
-### Hermus Computer Agent v1
+### Cato Computer Agent v1
 
 The computer subsystem now implements **Record → Detect → Understand → Verify**:
 
@@ -72,7 +72,7 @@ The computer subsystem now implements **Record → Detect → Understand → Ver
   frames in RAM (duration *and* byte guards), while optionally fanning the full
   session to disk.
 - `VideoWriter` streams those JPEG frames through free FFmpeg to real MP4/WebM;
-  Hermus resolves system FFmpeg or the `imageio-ffmpeg` fallback.
+  Cato resolves system FFmpeg or the `imageio-ffmpeg` fallback.
 - `FrameSampler` + `EventDetector` find changes, debounce UI animation bursts,
   and select important evidence rather than sending every frame to vision.
 - `VideoAnalyzer` compares BEFORE/AFTER composites with an injected model or
@@ -87,11 +87,11 @@ The computer subsystem now implements **Record → Detect → Understand → Ver
   `data/recordings/` root; tool-level capture/watch consent remains controlled
   by `core.permissions`.
 
-`hermus screen record start` uses a detached local service, so recording really
+`cato screen record start` uses a detached local service, so recording really
 continues after the starting CLI process exits. Headless/test sources remain
 available through `NullSource` and `CallableSource`.
 
-### Hermus Computer Agent v2 — autonomous desktop control
+### Cato Computer Agent v2 — autonomous desktop control
 
 v2 closes the loop from *seeing* to *operating* the computer:
 
@@ -122,13 +122,13 @@ v2 closes the loop from *seeing* to *operating* the computer:
 - **Safety layer** (`permissions.py`, wired through `core/permissions.py`) —
   every desktop action is classified LOW/MEDIUM/HIGH; high-risk actions
   (`sudo`, admin, system config) require explicit approval, and a global,
-  file-backed `EmergencyStop` (`hermus computer stop`) halts all further
+  file-backed `EmergencyStop` (`cato computer stop`) halts all further
   mouse/keyboard/autonomous control across processes.
-- **Control center** (`control_center.py`) — `hermus computer status` renders a
+- **Control center** (`control_center.py`) — `cato computer status` renders a
   live panel (status, action count, last action + verification, active
   backends).
 
-CLI: `hermus computer task|target|click|wait|skills|status|stop`.
+CLI: `cato computer task|target|click|wait|skills|status|stop`.
 
 ### Research pipeline
 `search → dedupe → rank → extract claims → cross-check → contradictions →
@@ -146,9 +146,9 @@ All subsystems are now wired into the live agent loop, tool registry, and
 gateway:
 
 1. **Permissions** — `core/tool_registry.execute` gates *every* tool call
-   before execution. Always audited to `~/.hermus/logs/permissions.jsonl`;
+   before execution. Always audited to `~/.cato/logs/permissions.jsonl`;
    DENY blocks (even for unregistered policy-listed tools like
-   `credential_access`), ASK resolves via `HERMUS_ASK_POLICY` (default
+   `credential_access`), ASK resolves via `CATO_ASK_POLICY` (default
    `allow` = audited-but-allowed for backward compatibility; `deny` = strict).
 2. **Memory 2.0** — `core/agent._build_system_prompt` injects a scored recall
    block; after each turn the agent auto-persists episodic (+ semantic facts,
@@ -156,10 +156,10 @@ gateway:
 3. **Router** — `core.agent.chat` re-selects the model per turn via
    `router2.select` (skipped when the model is pinned explicitly or the
    provider is `mock`). Response includes a `router` field.
-4. **Autonomous loop** — `HermusAgent.autonomous(task)` wraps the ReAct loop
+4. **Autonomous loop** — `CatoAgent.autonomous(task)` wraps the ReAct loop
    as the executor of `AutonomousRunner` (verify/repair). Exposed via
-   `hermus run` and the gateway `{"autonomous": true}` flag. An optional
-   non-blocking verify gate (`HERMUS_AUTONOMOUS_ENABLED=1`) adds a
+   `cato run` and the gateway `{"autonomous": true}` flag. An optional
+   non-blocking verify gate (`CATO_AUTONOMOUS_ENABLED=1`) adds a
    `verification` field to every chat result.
 5. **Watchdog** — `core.integrations.maybe_self_heal` attaches a
    `self_healing` block to failed results (gateway `/command` path).
@@ -168,20 +168,20 @@ gateway:
 7. **Research / computer / router / memory2 / workspace** exposed as tools
    (`research_deep`, `screen_*`, `router_choose`, `memory2_recall/remember`,
    `workspace_list_projects`) and REST endpoints.
-8. **Profiles** — `--profile` / `HERMUS_PROFILE` injects a persona + gives the
+8. **Profiles** — `--profile` / `CATO_PROFILE` injects a persona + gives the
    agent an independent Memory 2.0 store.
 
 ### Config flags (env)
 | Flag | Default | Effect |
 |---|---|---|
-| `HERMUS_PERMISSIONS_ENFORCE` | `1` | gate tools via ALLOW/ASK/DENY |
-| `HERMUS_ASK_POLICY` | `allow` | how ASK resolves (`allow`/`deny`) |
-| `HERMUS_MEMORY2_ENABLED` | `1` | typed memory recall + auto-persist |
-| `HERMUS_ROUTER2_ENABLED` | `1` | per-turn model routing |
-| `HERMUS_AUTONOMOUS_ENABLED` | `0` | add verify gate to every chat turn |
-| `HERMUS_WATCHDOG_ENABLED` | `1` | self-heal on failures |
-| `HERMUS_BG_AGENTS_ENABLED` | `1` | gateway keeps background agents alive |
-| `HERMUS_PROFILE` | `""` | active persona profile |
+| `CATO_PERMISSIONS_ENFORCE` | `1` | gate tools via ALLOW/ASK/DENY |
+| `CATO_ASK_POLICY` | `allow` | how ASK resolves (`allow`/`deny`) |
+| `CATO_MEMORY2_ENABLED` | `1` | typed memory recall + auto-persist |
+| `CATO_ROUTER2_ENABLED` | `1` | per-turn model routing |
+| `CATO_AUTONOMOUS_ENABLED` | `0` | add verify gate to every chat turn |
+| `CATO_WATCHDOG_ENABLED` | `1` | self-heal on failures |
+| `CATO_BG_AGENTS_ENABLED` | `1` | gateway keeps background agents alive |
+| `CATO_PROFILE` | `""` | active persona profile |
 
 ### New gateway endpoints
 `/agents`, `/agents/{create,start,stop}`, `/workspace`, `/workspace/{create,use}`,
@@ -252,11 +252,11 @@ connection pooling"`. Recall is now three signals fused at query time.
 
 Each hit carries its provenance, which is what makes recall debuggable from the
 dashboard: `retrieval: {mode: "hybrid" | "lexical-only", bm25_rank, vector_rank,
-backend}`. `hermus mem2 hybrid "<query>" --explain` prints the per-signal breakdown.
+backend}`. `cato mem2 hybrid "<query>" --explain` prints the per-signal breakdown.
 
 **Fallback ladder** (each step is logged once, never fatal): hybrid → FTS5-only →
-`LIKE` substring search. `HERMUS_MEMORY_HYBRID=0` jumps straight to lexical; a DB without
-the vec0 module reindexes into brute-force cosine on next `hermus mem2 reindex`.
+`LIKE` substring search. `CATO_MEMORY_HYBRID=0` jumps straight to lexical; a DB without
+the vec0 module reindexes into brute-force cosine on next `cato mem2 reindex`.
 
 ## A2 — Decay, budgets and eviction
 
@@ -278,13 +278,13 @@ Before the memory block reaches the prompt, `fit_to_budget()` packs it greedily 
 *value density* (score × tokens ÷ tokens) with a per-kind cap, so one kind cannot evict
 the rest, and returns `{kept, evicted, tokens, text, utilization, budget_tokens}` — the
 gateway dashboard shows exactly what was dropped and why. Default budget
-`HERMUS_MEMORY_BUDGET_TOKENS=600`.
+`CATO_MEMORY_BUDGET_TOKENS=600`.
 
-The gateway runs `_memory_maintenance_loop()` every `HERMUS_MEMORY_SWEEP_MINUTES=60`:
+The gateway runs `_memory_maintenance_loop()` every `CATO_MEMORY_SWEEP_MINUTES=60`:
 decay evaluation → archive/purge plan → `compact_working_memory()` (TTL
-`HERMUS_MEMORY_WORKING_TTL_HOURS=48`) → index consistency check. `hermus mem2 sweep
---apply` does the same on demand, `hermus mem2 context` shows the packed block and what
-was evicted, and `hermus mem2 index` reports FTS5/vector coverage.
+`CATO_MEMORY_WORKING_TTL_HOURS=48`) → index consistency check. `cato mem2 sweep
+--apply` does the same on demand, `cato mem2 context` shows the packed block and what
+was evicted, and `cato mem2 index` reports FTS5/vector coverage.
 Access is recorded on recall (`memory_access` table) — that is the signal decay adapts to.
 
 ## A3 — Skill forge (trajectories → SKILL.md)
@@ -292,11 +292,11 @@ Access is recorded on recall (`memory_access` table) — that is the signal deca
 After a verified turn the agent distils *itself*:
 
 1. **Gate** (`evaluate_trajectory`) — needs ≥3 tool calls
-   (`HERMUS_SKILL_FORGE_MIN_TOOLS`), a non-empty final answer, failure ratio ≤0.5, no
+   (`CATO_SKILL_FORGE_MIN_TOOLS`), a non-empty final answer, failure ratio ≤0.5, no
    single tool repeated to death, and — critically — `verified is not False`: an
    unverified run is never harvested. Score must reach 3.0 to harvest.
 2. **Distil** — steps become `DistilledStep(text, tool, args, outcome)`; with
-   `HERMUS_SKILL_FORGE_LLM=1` the LLM rewrites them into imperative, reusable language,
+   `CATO_SKILL_FORGE_LLM=1` the LLM rewrites them into imperative, reusable language,
    otherwise a deterministic template runs (no key needed).
 3. **Emit** — `skills/<slug>/SKILL.md` (frontmatter: name, summary, tools, steps,
    triggers, `source: forge`, version) plus a `skill.py` that the existing skill loader
@@ -306,13 +306,13 @@ After a verified turn the agent distils *itself*:
    fails is written to `skills/.quarantine/<name>_<hhmmss>/VALIDATION_ERROR.txt` and is
    *not* registered.
 5. **Dedupe** — cosine similarity against existing skill summaries at
-   `HERMUS_SKILL_FORGE_DEDUPE=0.72` merges into the neighbour (`merged_into`) instead of
-   duplicating; `HERMUS_SKILL_FORGE_MAX=200` retires the least valuable first.
+   `CATO_SKILL_FORGE_DEDUPE=0.72` merges into the neighbour (`merged_into`) instead of
+   duplicating; `CATO_SKILL_FORGE_MAX=200` retires the least valuable first.
 6. **Feed back** — `record_outcome()` appends to `skills/forge_log.jsonl`; `stats()`
    reports `recent_outcome_rate`, and a skill that keeps failing stops being re-harvested.
 
 Endpoints: `POST /skills/forge/harvest` (dry-run by default), `POST /skills/forge/run`,
-`POST /skills/forge/validate`, `GET /skills/forge/stats`. CLI: `hermus forge list|log|run`.
+`POST /skills/forge/validate`, `GET /skills/forge/stats`. CLI: `cato forge list|log|run`.
 Tools for the model: `skill_harvest`, `skill_forge_stats`.
 
 ## B1 — Queue first: intake decoupled from execution
@@ -328,26 +328,26 @@ every channel webhook) now submits and returns `202` with handles:
 
 `gateway/queue.py` is a real asyncio worker pool with **lanes**: jobs sharing a
 `session_key` (normally `platform:user`) run one at a time — so a user's turns never
-interleave — while different lanes run in parallel up to `HERMUS_QUEUE_WORKERS=4`.
+interleave — while different lanes run in parallel up to `CATO_QUEUE_WORKERS=4`.
 
 * Priority `0…9` (default 5) reorders within a lane.
-* Failures retry with `min(30, HERMUS_QUEUE_RETRY_BACKOFF ** attempts)` delay
+* Failures retry with `min(30, CATO_QUEUE_RETRY_BACKOFF ** attempts)` delay
   (`max_attempts` per job); `asyncio.CancelledError`, `CancelledRun` and
   `CancelledError_` never retry.
-* Per-job `timeout` (default `HERMUS_QUEUE_TIMEOUT=300`) sets a cooperative cancel
-  *first* and only abandons the worker after `HERMUS_QUEUE_CANCEL_GRACE=15`.
+* Per-job `timeout` (default `CATO_QUEUE_TIMEOUT=300`) sets a cooperative cancel
+  *first* and only abandons the worker after `CATO_QUEUE_CANCEL_GRACE=15`.
 * `dedupe_key` returns the *live* job instead of double-running the same webhook redelivery.
-* Durability: every transition appends to `HERMUS_QUEUE_LOG=data/jobs/jobs.jsonl`,
+* Durability: every transition appends to `CATO_QUEUE_LOG=data/jobs/jobs.jsonl`,
   results go to `data/jobs/results/<job_id>.json`. On restart the log is rehydrated
-  (`hermus jobs list` still works in a *different* process), and jobs that were mid-flight
+  (`cato jobs list` still works in a *different* process), and jobs that were mid-flight
   when the process died are reported `interrupted`, never silently "running".
 * `submit()` stays synchronous by design (`Job` object returned, no `await` needed from
   sync tool code); everything after it is async.
-* `HERMUS_QUEUE_ENABLED=0` ⇒ `start()` refuses to spawn workers and `/command` falls back
+* `CATO_QUEUE_ENABLED=0` ⇒ `start()` refuses to spawn workers and `/command` falls back
   to inline execution, so a laptop can run the gateway with no queue at all.
 
-Optional **Redis Streams** transport (`HERMUS_QUEUE_BACKEND=redis` + `REDIS_URL`, stream
-`hermus:jobs`, group `hermus-workers`) hands jobs between processes with at-least-once
+Optional **Redis Streams** transport (`CATO_QUEUE_BACKEND=redis` + `REDIS_URL`, stream
+`cato:jobs`, group `cato-workers`) hands jobs between processes with at-least-once
 delivery. `redis_available()` probes first, so a missing package or server prints one
 line and the queue stays in-process.
 
@@ -366,7 +366,7 @@ reconnects replays and then tails live.
 
 * **SSE** — `GET /stream/run/{run_id}` (also `/jobs/{id}/events` as an SSE/JSON
   negotiable pair) with `?tokens=1` for per-token deltas and `: ping` keepalives.
-* **WebSocket** — `GET /ws/agent`, protocol `hermus.agent.v1`. The `hello` frame
+* **WebSocket** — `GET /ws/agent`, protocol `cato.agent.v1`. The `hello` frame
   advertises available job `kinds`, the sandbox backend and whether a memory index
   exists. Actions: `chat`, `autonomous`, `delegate`, `subscribe`, `cancel`, `tool`,
   `memory`, `ping`; everything streams the same event objects back with `run_id` +
@@ -420,11 +420,11 @@ Enforcement details that matter:
 * `status()` → `{configured, backend, reason, capabilities, policy, active, active_runs,
   root, audit_log, note}`; capabilities are flat booleans (`docker_binary`,
   `bwrap_usable`, `gvisor_runsc`, `wasmtime`, `unshare_net`, `resource_module`, `root`,
-  `platform`) so `hermus sandbox status` and `/sandbox/status` never disagree.
-* `HERMUS_SANDBOX=off` (or `backend="off"`) is explicit and honest:
+  `platform`) so `cato sandbox status` and `/sandbox/status` never disagree.
+* `CATO_SANDBOX=off` (or `backend="off"`) is explicit and honest:
   `limits={"enforced": false, "reason": "sandboxing disabled by policy"}`.
-* `hermus sandbox run "<cmd>"`, `hermus sandbox python "<code>"` (code is positional),
-  `hermus sandbox status`. Model-facing tool: `sandbox_run`; the permission manager gates
+* `cato sandbox run "<cmd>"`, `cato sandbox python "<code>"` (code is positional),
+  `cato sandbox status`. Model-facing tool: `sandbox_run`; the permission manager gates
   `allow_dangerous` and network escalation.
 
 ## C2 — Hierarchical delegation with structured results
@@ -441,8 +441,8 @@ protocol, so a child's answer is structured data instead of scraped stdout.
   non-RPC in-process children, yields
   `{answer, confidence, evidence, artifacts, tool_calls, usage, steps, error}`.
 * **Fan-out**: `Delegation.fanout(tasks, goal=…)` runs children concurrently
-  (`HERMUS_DELEGATION_WORKERS=4`), `decompose_and_run(goal)` plans workstreams with
-  `plan_workstreams()` first. `HERMUS_DELEGATION_MAX_DEPTH=2` budgets recursion — an
+  (`CATO_DELEGATION_WORKERS=4`), `decompose_and_run(goal)` plans workstreams with
+  `plan_workstreams()` first. `CATO_DELEGATION_MAX_DEPTH=2` budgets recursion — an
   over-budget call returns `{ok: false, status: "refused"}` instead of forking forever.
 * **Aggregation** (`aggregate_results`): `concat` (sections + citations), `vote`
   (plurality over normalised answers), `best` (winner's confidence, then discounted to
@@ -456,7 +456,7 @@ protocol, so a child's answer is structured data instead of scraped stdout.
 * **Surfaces**: `POST /delegate` (async via the queue, or `sync: true`),
   `GET /delegation/status`, `GET /delegation/{tree_id}`, `POST /delegation/{tree_id}/cancel`,
   WS `{"action":"delegate"}`, tools `delegate_tasks` + upgraded `subagent_spawn`, CLI
-  `hermus delegate "<goal>" --task … [--aggregate best|vote|concat|synthesize]`.
+  `cato delegate "<goal>" --task … [--aggregate best|vote|concat|synthesize]`.
   `subagents/subagent.py` keeps the old function names as a facade.
 
 ## Testing
@@ -470,7 +470,7 @@ tests/test_gateway_realtime.py  23   queue semantics, SSE replay, WS duplex, all
 ```
 
 All five run standalone (`python tests/test_gateway_realtime.py`) and under pytest; the
-whole suite is 263 passed / 1 skipped. Tests set `HERMUS_HOME` to a temp dir, use private
+whole suite is 263 passed / 1 skipped. Tests set `CATO_HOME` to a temp dir, use private
 stores (`Memory2(db_path=…)`, `JobQueue(persist=…)`, `SkillForge(skills_dir=…)`), and run
 with `mock/mock`, so no API keys, Docker or Redis are required — the degraded paths are
 *asserted*, not assumed.
@@ -480,7 +480,7 @@ with `mock/mock`, so no API keys, Docker or Redis are required — the degraded 
 * `local` fallback is rlimits + confinement, not a security boundary; on machines without
   Docker/Podman/bubblewrap the audit log is the accountability mechanism.
 * `hash` embeddings are deterministic but not semantic — install Ollama (or point
-  `HERMUS_*` at any OpenAI-compatible embedder) for real dense retrieval.
+  `CATO_*` at any OpenAI-compatible embedder) for real dense retrieval.
 * Redis is an accelerator: single-node in-process lanes are the supported default, and
   queue durability comes from the JSONL log, not Redis.
 * Streaming tokens depend on the provider supporting `stream: true`; the fallback is
@@ -492,12 +492,12 @@ with `mock/mock`, so no API keys, Docker or Redis are required — the degraded 
 
 # Part III — Mission Engine, SWE Mode, Domain Verifiers, Artifacts, DAG, and Rollback
 
-Consolidated architecture upgrades transforming Hermus into an objective-driven, reliable autonomous coding platform based on the 12 Upgrade Recommendations.
+Consolidated architecture upgrades transforming Cato into an objective-driven, reliable autonomous coding platform based on the 12 Upgrade Recommendations.
 
 ## 1. True Mission Engine (`core/mission.py`)
 - **Objective Lifecycle**: Goal → Requirements → Subgoals (DAG) → Execute → Observe → Verify → Repair → Continue → Final Proof.
 - **Dynamic Step Budget**: Adapts step limits dynamically based on verified progress rather than rigid turn counts.
-- **Checkpoint & Resume**: Checkpoints persisted to `~/.hermus/missions/<id>.json` with full state resumption via `hermus mission resume <id>`.
+- **Checkpoint & Resume**: Checkpoints persisted to `~/.cato/missions/<id>.json` with full state resumption via `cato mission resume <id>`.
 - **Explicit Blocked State**: Distinguishes between task failures and environmental/permission blockers (`BLOCKED`) with actionable instructions.
 
 ## 2. Domain-Specific Verification Subsystem (`core/verifier_registry.py`)
@@ -548,7 +548,7 @@ Consolidated architecture upgrades transforming Hermus into an objective-driven,
 
 ## 11 & 12. Transactional Rollback & Checkpoints (`core/rollback.py`)
 - **Workspace Snapshots**: Checkpoint entire directories before risky tasks, compute diffs, and restore cleanly.
-- **Git Branch Transactions**: Automatically isolate development in temporary `hermus/tx-<id>` branches with commit on verified success or clean rollback on failure.
+- **Git Branch Transactions**: Automatically isolate development in temporary `cato/tx-<id>` branches with commit on verified success or clean rollback on failure.
 
 ## 13. Mission-Centric Control Room Dashboard
 - Visualizes active missions, dynamic progress bars %, sub-goals with live state icons (✓, →, ■, ✕, ⚠), evidence metrics, generated artifacts, and recovery checkpoints.
@@ -562,7 +562,7 @@ A review-driven pass over the universal runtime. Full details and rationale:
 
 | # | Area | Change |
 |---|---|---|
-| 1 | Mission failure | `MISSION FAILED` with stage/reason/recoverable/resume — **never** a silent downgrade to chat (opt-in `HERMUS_MISSION_FALLBACK_TO_CHAT=1`) |
+| 1 | Mission failure | `MISSION FAILED` with stage/reason/recoverable/resume — **never** a silent downgrade to chat (opt-in `CATO_MISSION_FALLBACK_TO_CHAT=1`) |
 | 2 | Request classification | `detect_intent()`: question / explanation / analysis / action decided *before* mission promotion |
 | 3 | Evidence gate | goal-completion evidence vs supporting actions (`memory_add`, `slack_notify`, … never satisfy a change stage) |
 | 4 | Roles | `expected_output_type()`: change / execution / analysis instead of an action-role list — a verifier reporting "tests failed because X" now succeeds |
@@ -570,7 +570,7 @@ A review-driven pass over the universal runtime. Full details and rationale:
 | 6 | Isolation | per-mission workspace + baseline snapshot diff (`core/mission_files.py`) instead of a global mtime scan |
 | 7 | Persistence | atomic writes (tmp → fsync → rename) + advisory locks (`core/atomic_io.py`) |
 | 8 | Resume | blocked/interrupted resumable; `failed` restartable only with `restart_failed=True`; completed/cancelled terminal |
-| 9 | Frontends | one shared queue-first client (`gateway/static/hermus-client.js`) used by `/dashboard` **and** `/jarvis`; fixed `GET /jobs/{id}` 404-for-succeeded-jobs |
+| 9 | Frontends | one shared queue-first client (`gateway/static/cato-client.js`) used by `/dashboard` **and** `/jarvis`; fixed `GET /jobs/{id}` 404-for-succeeded-jobs |
 | 10 | Self-improvement | skill distillation gated by verified success **and** repeatability (independent sessions) |
 | 11 | Models | capability negotiation (tools/vision/context/structured/streaming/computer) via `core/model_capabilities.py` + `GET /models/capabilities` |
 | 12 | Local gates | no hosted CI by design — `pytest` + `compileall` + error-class `ruff` run locally before any merge |

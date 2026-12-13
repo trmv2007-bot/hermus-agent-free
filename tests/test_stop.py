@@ -1,6 +1,6 @@
-"""``hermus stop``: exactly this checkout's room, or a polite refusal.
+"""``cato stop``: exactly this checkout's room, or a polite refusal.
 
-The trial's quit had to match every Hermus process on the machine; it stopped
+The trial's quit had to match every Cato process on the machine; it stopped
 Rishi's room on 8000 for a minute. These tests hold the replacement: a record
 is a lead, the kernel and the command line are the proof, and a room that
 belongs to another checkout is never killed.
@@ -17,12 +17,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-os.environ["HERMUS_HOME"] = tempfile.mkdtemp(prefix="hermus_stop_home_")
-os.environ["HERMUS_DATA_DIR"] = tempfile.mkdtemp(prefix="hermus_stop_data_")
-os.environ["HERMUS_NO_DOTENV"] = "1"
+os.environ["CATO_HOME"] = tempfile.mkdtemp(prefix="cato_stop_home_")
+os.environ["CATO_DATA_DIR"] = tempfile.mkdtemp(prefix="cato_stop_data_")
+os.environ["CATO_NO_DOTENV"] = "1"
 
+from cato_cli import stop  # noqa: E402
 from gateway import ports  # noqa: E402
-from hermus_cli import stop  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -53,7 +53,7 @@ def _nothing_else(monkeypatch):
 
 def test_it_stops_the_room_recorded_for_this_checkout(monkeypatch, capsys):
     monkeypatch.setattr(ports, "instances", lambda: [_record()])
-    monkeypatch.setattr(stop, "_record_is_ours", lambda record, root: (True, {"cmdline": [str(ROOT / "hermus.py")]}, ""))
+    monkeypatch.setattr(stop, "_record_is_ours", lambda record, root: (True, {"cmdline": [str(ROOT / "cato.py")]}, ""))
     monkeypatch.setattr(stop, "_keeper_for", lambda port: None)
     killed = []
     monkeypatch.setattr(stop, "_kill_tree", lambda pid: killed.append(pid) or True)
@@ -66,7 +66,7 @@ def test_it_stops_the_room_recorded_for_this_checkout(monkeypatch, capsys):
 
 def test_it_stops_the_supervisor_before_the_room_it_would_restart(monkeypatch, capsys):
     monkeypatch.setattr(ports, "instances", lambda: [_record()])
-    monkeypatch.setattr(stop, "_record_is_ours", lambda record, root: (True, {"cmdline": [str(ROOT / "hermus.py")]}, ""))
+    monkeypatch.setattr(stop, "_record_is_ours", lambda record, root: (True, {"cmdline": [str(ROOT / "cato.py")]}, ""))
     monkeypatch.setattr(stop, "_keeper_for", lambda port: 5555)
     killed = []
     monkeypatch.setattr(stop, "_kill_tree", lambda pid: killed.append(pid) or True)
@@ -99,7 +99,7 @@ def test_a_record_whose_process_belongs_to_another_checkout_is_refused(monkeypat
         "_record_is_ours",
         lambda record, root: (
             False,
-            {"cmdline": [r"C:\Other\hermus.py"]},
+            {"cmdline": [r"C:\Other\cato.py"]},
             r"pid 4242 on port 8123 belongs to another checkout (C:\Other)",
         ),
     )
@@ -146,7 +146,7 @@ def test_a_room_without_a_record_is_stopped_only_when_its_health_names_this_inst
     monkeypatch.setattr(ports, "listener_pid", lambda port: 321)
     monkeypatch.setattr(ports, "port_in_use", lambda port: False)
     monkeypatch.setattr(ports, "clear_instance", lambda *args, **kwargs: None)
-    monkeypatch.setattr(stop, "_belongs", lambda pid, root=ROOT: (True, {"cmdline": [str(ROOT / "hermus.py")]}))
+    monkeypatch.setattr(stop, "_belongs", lambda pid, root=ROOT: (True, {"cmdline": [str(ROOT / "cato.py")]}))
     monkeypatch.setattr(stop, "_keeper_for", lambda port: None)
     killed = []
     monkeypatch.setattr(stop, "_kill_tree", lambda pid: killed.append(pid) or True)

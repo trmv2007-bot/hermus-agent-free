@@ -1,6 +1,6 @@
-# Hermus
+# Cato
 
-<img src="docs/assets/hermus-room.png" alt="The room: one character, one input line, and a single Systems control in the corner" width="820">
+<img src="docs/assets/cato-room.png" alt="The room: one character, one input line, and a single Systems control in the corner" width="820">
 
 <p align="center">
 <a href="https://github.com/trmv2007-bot/hermus-agent-free/actions/workflows/test.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/trmv2007-bot/hermus-agent-free/test.yml?branch=main&label=CI"></a>
@@ -24,7 +24,7 @@ commands below make the checkout, install into it, and open the room.
 git clone https://github.com/trmv2007-bot/hermus-agent-free
 cd hermus-agent-free
 .\setup.cmd
-.\hermus
+.\cato
 ```
 
 **Linux, macOS, WSL or Termux**:
@@ -33,7 +33,7 @@ cd hermus-agent-free
 git clone https://github.com/trmv2007-bot/hermus-agent-free
 cd hermus-agent-free
 ./setup.sh
-./hermus
+./cato
 ```
 
 That is the whole install. It creates a project-local `.venv`, installs the
@@ -46,7 +46,7 @@ Without Git yet? This one-liner downloads the same tree as a zip instead, into
 `%USERPROFILE%\hermus-agent-free` on Windows or `~/hermus-agent-free` elsewhere:
 
 ```powershell
-$p = Join-Path $env:TEMP "hermus-install.ps1"
+$p = Join-Path $env:TEMP "cato-install.ps1"
 Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/trmv2007-bot/hermus-agent-free/main/install.ps1" -OutFile $p
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p
 ```
@@ -54,6 +54,18 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p
 ```bash
 curl -fsSL https://raw.githubusercontent.com/trmv2007-bot/hermus-agent-free/main/install.sh | bash
 ```
+
+## Renamed from HERMUS
+
+The product is called **Cato** now. There is nothing you have to do:
+
+- the command is `cato` (`cato`, `cato stop`, `cato mic selftest`). `hermus`
+  still runs, forwards to `cato`, and prints one line saying the name changed;
+- settings are `CATO_*`. A `HERMUS_*` variable an existing install exports is
+  still read - one warning line names it - and `CATO_*` wins when both are set;
+- the home is `~/.cato`. On the first start your `~/.hermus` data is **copied**
+  into it once; the old folder is left exactly as it was as a fallback, and a
+  `~/.cato` that already holds data is never written over.
 
 ## First run: it answers before it asks you anything
 
@@ -71,7 +83,7 @@ loud rather than used quietly:
   It looks local and is not: it forwards to a hosted model with the key already
   in your environment, and every surface that names the model also says your
   words leave the machine;
-- **`HERMUS_MODEL`**, if you set it yourself. A model you named is never
+- **`CATO_MODEL`**, if you set it yourself. A model you named is never
   second-guessed; it is probed, and if it cannot answer the room says so.
 
 The installer still offers to install a local model when nothing else can
@@ -82,12 +94,12 @@ that answer, and the installer no longer asks for a key — a credential is adde
 in the one place Systems names it.
 
 The room listens on `127.0.0.1` only, because a command nobody asked for a network
-listener from should not open one. `hermus gateway start` is the deliberate version
+listener from should not open one. `cato gateway start` is the deliberate version
 that binds every interface, for webhooks and a fleet on your LAN.
 
 The room is the first screen. There is no setup questionnaire: the model is
 resolved by measurement — a local runtime when one is serving, the keyless free
-tier otherwise — the name is `Hermus`, and the policy is the safe one, ask before
+tier otherwise — the name is `Cato`, and the policy is the safe one, ask before
 touching a file or running a command. When nothing can answer, the room says so
 once and Systems names the command that fixes it. Nothing says you chose
 something you did not: a model the install resolved for itself is named as the
@@ -98,22 +110,22 @@ model this install found.
 Three commands. That is the whole command line for a person:
 
 ```bash
-./hermus              # install it if needed, start it, and open the room
-./hermus undo         # undo the last thing it changed
-./hermus understand   # what it can and cannot do on this machine
+./cato              # install it if needed, start it, and open the room
+./cato undo         # undo the last thing it changed
+./cato understand   # what it can and cannot do on this machine
 ```
 
 Run them from the checkout. Nothing is added to `PATH`; add that folder yourself
-if you want the bare `hermus` everywhere.
+if you want the bare `cato` everywhere.
 
 The room's port is `8000`, and a second room does not race the first:
 
 ```bash
-./hermus --port 8001  # this room, on the port you name
+./cato --port 8001  # this room, on the port you name
 ```
 
 With no `--port`, a launcher that finds `8000` taken says so, opens the next free
-port, and prints the line that pins it (`hermus --port 8001`). With `--port`, a
+port, and prints the line that pins it (`cato --port 8001`). With `--port`, a
 taken port is one sentence and a refusal, never a bind failure. A room that
 belongs to *this* checkout and is still running is simply reopened.
 
@@ -136,7 +148,7 @@ Diagnostics, and it opens only when you ask for it.
 ## What it will not do
 
 - **Nothing changes without a way back.** Every mutating action is previewed,
-  journaled and undoable with `hermus undo`.
+  journaled and undoable with `cato undo`.
 - **No paid service is required or default.** Local models first, free tiers
   second. There is no paid tier in this build.
 - **Nothing interrupts you.** No modal, no focus steal, no notification while you
@@ -165,7 +177,7 @@ to build.
 | Undo holds against partial actions, crashes, external edits and failed rollbacks | `tests/test_undo_adversarial.py` |
 | Every state-changing tool has an undo decision, enforced | `tests/test_undo_inventory.py` |
 | The undo journal answers over the gateway | `tests/test_undo_routes.py` |
-| `hermus understand` answers from a real capability probe | `tests/test_self_model.py` |
+| `cato understand` answers from a real capability probe | `tests/test_self_model.py` |
 | Memory and skills that carry across sessions | `tests/test_learning_loop.py` |
 | Quiet proactivity and schedules that stay inside quiet hours | `tests/test_proactive.py`, `tests/test_phase8_scheduler.py` |
 | A read-only picture of the desktop | `tests/test_world_awareness.py` |
@@ -186,7 +198,7 @@ to build.
 
 ## Developers
 
-`./hermus --help` lists three commands first, then everything else under a
+`./cato --help` lists three commands first, then everything else under a
 Developers heading. The long form of that list is `docs/DEVELOPERS.md`: missions,
 harnesses, model fleets, routing, the sentinel, multi-key fan-out, the presence
 shell and self-improvement are all still there, all one command away, and none of

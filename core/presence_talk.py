@@ -48,11 +48,11 @@ MIN_WINDOW_PX = 160
 
 def enabled() -> bool:
     """A person can turn the whole behaviour off without uninstalling anything."""
-    return str(os.getenv("HERMUS_PRESENCE_TALK", "1")).strip().lower() not in ("0", "false", "off", "no")
+    return str(os.getenv("CATO_PRESENCE_TALK", "1")).strip().lower() not in ("0", "false", "off", "no")
 
 
 # ------------------------------------------------------------------- windows
-_OVERLAY_TITLES = ("hermus · presence", "hermus - presence")
+_OVERLAY_TITLES = ("cato · presence", "cato - presence")
 
 
 def _is_our_overlay(title: str, rect: dict[str, float]) -> bool:
@@ -275,7 +275,7 @@ def after_answer(answer: str, *, on_record: Callable[[dict[str, Any]], None] | N
         except Exception as exc:  # noqa: BLE001
             logger.debug(f"[talk] after_answer failed: {exc}")
 
-    threading.Thread(target=_run, name="hermus-presence-talk", daemon=True).start()
+    threading.Thread(target=_run, name="cato-presence-talk", daemon=True).start()
 
 
 __all__ = [

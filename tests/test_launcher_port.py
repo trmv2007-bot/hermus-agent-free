@@ -1,6 +1,6 @@
 """The launcher's port: named, honoured, and never a silent race.
 
-The defect this pins: ``hermus`` had no port option, so a second room took the
+The defect this pins: ``cato`` had no port option, so a second room took the
 room of whatever already held 8000, and a taken port surfaced as a bind failure
 three minutes later instead of one sentence. These tests drive the real socket
 table and the real parser, so the port a person meets is the port tested.
@@ -20,8 +20,8 @@ import pytest
 
 sys.path.append(str(Path(__file__).parent.parent))
 
+from cato_cli import build_parser, start  # noqa: E402
 from gateway.ports import install_id  # noqa: E402
-from hermus_cli import build_parser, start  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -96,7 +96,7 @@ def test_a_busy_default_port_moves_to_the_next_one_and_says_which():
         port, note = start.choose_port(busy, explicit=False)
     assert port > busy
     assert str(busy) in note
-    assert f"hermus --port {port}" in note
+    assert f"cato --port {port}" in note
     assert "already in use" in note
 
 
@@ -154,9 +154,9 @@ def test_waiting_for_a_room_never_accepts_another_install():
 def test_the_race_opens_the_next_port_and_never_claims_the_other_room(monkeypatch, capsys):
     from types import SimpleNamespace
 
-    monkeypatch.delenv("HERMUS_GATEWAY_PORT", raising=False)
-    monkeypatch.delenv("HERMUS_GATEWAY_TOKEN", raising=False)
-    monkeypatch.delenv("HERMUS_NO_BROWSER", raising=False)
+    monkeypatch.delenv("CATO_GATEWAY_PORT", raising=False)
+    monkeypatch.delenv("CATO_GATEWAY_TOKEN", raising=False)
+    monkeypatch.delenv("CATO_NO_BROWSER", raising=False)
     preferred = free_port()
     opened: list[str] = []
     spawned: list[int] = []
@@ -184,7 +184,7 @@ def test_the_race_opens_the_next_port_and_never_claims_the_other_room(monkeypatc
             return preferred, ""
         return preferred + 1, (
             f"Port {preferred} is already in use (pid 9), so the room opened on {preferred + 1}. "
-            f"Pin it with: hermus --port {preferred + 1}"
+            f"Pin it with: cato --port {preferred + 1}"
         )
 
     monkeypatch.setattr(start, "my_room", lambda port: False)

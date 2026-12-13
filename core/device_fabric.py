@@ -1,4 +1,4 @@
-"""Unified device/environment projection for HERMUS.
+"""Unified device/environment projection for CATO.
 
 Aggregates canonical desktop, remote-control, Android and browser/world state.
 This module is read-only; control remains owned by the existing computer/android

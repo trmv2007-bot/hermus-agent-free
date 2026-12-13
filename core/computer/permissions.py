@@ -171,11 +171,11 @@ computer_policy = ComputerPolicy()
 class EmergencyStop:
     """Global, thread-safe halt for all computer control.
 
-    ``hermus stop`` (or any in-process ``halt()``) flips this latch; every
+    ``cato stop`` (or any in-process ``halt()``) flips this latch; every
     controller action checks it and refuses to emit further input until it is
     released, providing a circuit breaker against runaway autonomous loops.
 
-    The latch is also mirrored to a small state file so a ``hermus stop`` run
+    The latch is also mirrored to a small state file so a ``cato stop`` run
     from a *different* process can halt an already-running agent: each action
     re-reads the file, so no further mouse/keyboard event is emitted once the
     stop has been requested.

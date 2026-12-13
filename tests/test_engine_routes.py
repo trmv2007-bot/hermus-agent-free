@@ -27,7 +27,7 @@ def client():
 
 @pytest.fixture(autouse=True)
 def sandbox_manager_paths(tmp_path, monkeypatch):
-    """Keep tests out of the developer's real ~/models and ~/.hermus."""
+    """Keep tests out of the developer's real ~/models and ~/.cato."""
     from core.nollama import nollama_manager
 
     monkeypatch.setattr(nollama_manager, "home", tmp_path / "nollama")
@@ -101,7 +101,7 @@ def test_api_status_carries_the_engine_summary(client):
     assert "mode" in engine and "roles" in engine
     assert set(engine["roles"]) >= {"reasoning", "background", "doctor", "vision"}
     assert "local_engine_routing_npu_gpu" in body["features"]
-    assert "hermus_doctor_self_repair" in body["features"]
+    assert "cato_doctor_self_repair" in body["features"]
     # Public status is a transport probe, not an unauthenticated continuity dump.
     assert set(body["presence"]) == {"state", "changed_at", "last_seen", "last_heartbeat", "heartbeat_count"}
     assert "identity" not in body["presence"] and "goals" not in body["presence"]
@@ -261,7 +261,7 @@ def test_doctor_report_round_trip(client, monkeypatch):
     fetched = client.get(f"/doctor/reports/{report_id}").json()
     assert fetched["id"] == report_id
     markdown = client.get(f"/doctor/reports/{report_id}?fmt=md")
-    assert "# Hermus Doctor Report" in markdown.text
+    assert "# Cato Doctor Report" in markdown.text
     assert client.get("/doctor/reports/does-not-exist").status_code == 404
     assert client.get("/doctor/reports").json()["count"] >= 1
 

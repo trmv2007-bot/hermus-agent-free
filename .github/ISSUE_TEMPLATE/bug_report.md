@@ -25,7 +25,7 @@ If applicable, add screenshots to help explain your problem.
 ### Environment
 - OS: [e.g. Linux, macOS, Windows]
 - Python version: [e.g. 3.10, 3.11]
-- Hermus version: [e.g. 0.1.0]
+- Cato version: [e.g. 0.1.0]
 - Browser (if web): [e.g. Chrome, Firefox]
 
 ### Additional context

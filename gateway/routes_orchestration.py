@@ -1,4 +1,4 @@
-"""Unified interaction API for the HERMUS Nexus client.
+"""Unified interaction API for the CATO Nexus client.
 
 These routes intentionally adapt existing queue/run/event subsystems instead of
 creating parallel execution paths. Legacy endpoints remain available.

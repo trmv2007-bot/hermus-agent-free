@@ -1,1 +1,1 @@
-"""Hermus Agent Free - Core Package"""
+"""Cato - Core Package"""

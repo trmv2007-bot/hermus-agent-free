@@ -1,11 +1,11 @@
-"""Plugin / MCP ecosystem for Hermus (Phase D).
+"""Plugin / MCP ecosystem for Cato (Phase D).
 
 A small, convention-driven plugin registry.  Any Python module discovered in a
 ``plugins/`` directory (or this ``core/plugins/`` package) may declare ``PLUGIN``
 metadata and a ``register(api)`` entry point.  The ``api`` handed to a plugin
 lets it add tools, subscribe to computer-event-bus events and publish its own
 events, so extensions stay inside the same event-driven architecture as the
-rest of Hermus rather than becoming special-cased globs.
+rest of Cato rather than becoming special-cased globs.
 
 Discovery is lazy and every plugin is loaded in an isolated exception guard, so
 one broken plugin cannot take down the gateway.
@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from ..errors import HermusError
+from ..errors import CatoError
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SEARCH_DIRS = ("core/plugins", "plugins")
@@ -31,7 +31,7 @@ def _now() -> str:
     return datetime.now().astimezone().isoformat()
 
 
-class PluginError(HermusError):
+class PluginError(CatoError):
     """A plugin failed to load or execute."""
 
     code = "plugin_error"
@@ -141,7 +141,7 @@ class PluginRegistry:
         }
 
     def _import_module(self, path: Path, name: str):
-        module_name = f"hermus_plugin_{name}"
+        module_name = f"cato_plugin_{name}"
         spec = importlib.util.spec_from_file_location(module_name, str(path))
         if spec is None or spec.loader is None:
             raise PluginError(f"cannot build import spec for '{name}'")

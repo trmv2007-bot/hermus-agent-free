@@ -1,9 +1,9 @@
-"""Live event bus for the Hermus Computer Agent.
+"""Live event bus for the Cato Computer Agent.
 
 Computer-agent processes (CLI, gateway, tests) publish structured events here.
 Every publish is mirrored to a small JSONL journal under ``data/recordings`` so
 the dashboard's WebSocket endpoint can tail live activity from *another*
-process (e.g. ``hermus computer run`` while the gateway/dashboard is open).
+process (e.g. ``cato computer run`` while the gateway/dashboard is open).
 
 Event types (stable, documented for consumers):
     task_started      - a task began ({task_id, task, states, source})

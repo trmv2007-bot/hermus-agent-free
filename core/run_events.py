@@ -79,7 +79,7 @@ class Run:
             "cancelled": self.cancel.is_set(),
         }
         # the final answer is part of the snapshot so a reconnecting client (or
-        # `hermus runs`) can see what happened without replaying every event
+        # `cato runs`) can see what happened without replaying every event
         if self.result is not None:
             out["result"] = self.result
         if self.error:
@@ -400,7 +400,7 @@ _issue_lock = threading.Lock()
 
 
 def _issue_log_path() -> Path | None:
-    """Best-effort durable issue log under the hermus workspace logs dir."""
+    """Best-effort durable issue log under the cato workspace logs dir."""
     try:
         from core.workspace import workspace
 

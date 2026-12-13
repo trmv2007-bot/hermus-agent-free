@@ -1,4 +1,4 @@
-"""Executive-controlled specialist agent delegation for HERMUS.
+"""Executive-controlled specialist agent delegation for CATO.
 
 This module converts high-level mission intent into a bounded specialist DAG.
 It only plans assignments; MissionEngine remains responsible for execution.
