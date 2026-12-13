@@ -354,6 +354,7 @@ class Interrupt:
         self._tolerance = tolerance
         self._expected: tuple[float, float] | None = None
         self._expected_at = 0.0
+        self._steps = 0
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self.reason: str | None = None
@@ -371,10 +372,16 @@ class Interrupt:
             self._thread.join(timeout=0.5)
             self._thread = None
 
+    @property
+    def steps(self) -> int:
+        """How many pointer positions this takeover has set (for the report)."""
+        return self._steps
+
     def expect(self, x: float, y: float) -> None:
         """Tell the watcher where we just put the pointer."""
         self._expected = (float(x), float(y))
         self._expected_at = time.perf_counter()
+        self._steps += 1
 
     def clear_expected(self) -> None:
         self._expected = None
@@ -550,6 +557,28 @@ def _walk(leg: _Leg, backend_: _Backend, interrupt: Interrupt, *, step_ms: int |
     return steps
 
 
+def _settle_at(backend_: _Backend, target: tuple[float, float], *, deadline_ms: int = 80) -> bool:
+    """Make sure the pointer is really on the target before a button is pressed.
+
+    SendInput is queued: the last step of a travel can still be in flight when
+    the press is sent, which would land the click a few pixels short of the
+    character. Re-sending the position until the OS agrees costs well under a
+    frame and makes "it clicks where it points" true.
+    """
+    end = time.perf_counter() + deadline_ms / 1000.0
+    while True:
+        try:
+            actual = backend_.position()
+        except Exception:  # noqa: BLE001
+            return False
+        if abs(actual[0] - target[0]) <= 2 and abs(actual[1] - target[1]) <= 2:
+            return True
+        if time.perf_counter() >= end:
+            return False
+        backend_.move(target[0], target[1])
+        time.sleep(0.004)
+
+
 def _point_ok(x: float, y: float, displays: list[Mapping[str, Any]]) -> bool:
     if not displays:
         return True
@@ -651,7 +680,14 @@ def takeover(
                 pass
         _walk(_Leg(start=start, end=to, duration_ms=policy.TRAVEL_MS), backend_, watcher)
 
+        _settle_at(backend_, to)
         hold.press("right" if action == "right_click" else "left")
+        # Apps start a drag on movement after the press, not on the press; a
+        # 25 ms settle plus a 2 px nudge is what makes a text selection a
+        # selection rather than a click.
+        time.sleep(0.025)
+        backend_.move(to[0] + 2, to[1])
+        watcher.expect(to[0] + 2, to[1])
         if action == "double_click":
             hold.release()
             time.sleep(0.04)
@@ -700,6 +736,7 @@ def takeover(
         return policy.TakeoverResult(
             report=report,
             pointer_returned=start,
+            steps=watcher.steps,
             elapsed_ms=int((time.perf_counter() - started) * 1000),
             extra={"interrupted_by": interrupted},
         )
@@ -711,7 +748,7 @@ def takeover(
         else policy.click_sentence(observation, action)
     )
     if not changes:
-        changes = [_no_visible_change(observation)]
+        changes = [_no_visible_change(observation, action)]
     report = policy.ActionReport(
         outcome=policy.OUTCOME_DONE,
         sentence=policy.returned_home_sentence(base),
@@ -720,6 +757,7 @@ def takeover(
     return policy.TakeoverResult(
         report=report,
         pointer_returned=start,
+        steps=watcher.steps,
         elapsed_ms=int((time.perf_counter() - started) * 1000),
     )
 
@@ -767,11 +805,14 @@ def _click_change(before: policy.Observation) -> str:
     return ""
 
 
-def _no_visible_change(obs: policy.Observation) -> str:
-    name = obs.named_target()
+def _no_visible_change(obs: policy.Observation, action: str) -> str:
+    """Say plainly that the result is invisible to us, rather than implying none."""
+    name = obs.named_target() or "that app"
+    if action == "drag":
+        return f"the selection is inside {name}, which does not report what it selected"
     if not obs.uia_available:
-        return f"nothing I can see, because {name or 'that app'} does not report its contents to me"
-    return "nothing I can see changed"
+        return f"nothing I can see, because {name} does not report its contents to me"
+    return f"nothing I can see, because {name} reports no value there"
 
 
 def _refused(refusal: policy.Refusal, bridge: Any) -> policy.TakeoverResult:
