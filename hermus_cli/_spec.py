@@ -50,8 +50,11 @@ class CommandModule:
     def register(self, subparsers: argparse._SubParsersAction) -> None:
         self.command.configure(subparsers)
 
-    def run(self, args: argparse.Namespace, ctx: CLIContext) -> None:
-        self.command.run(args, ctx)
+    def run(self, args: argparse.Namespace, ctx: CLIContext):
+        # The handler's answer is passed through: a check command (hermus mic
+        # selftest) decides the process exit status, and dropping it here made
+        # every failure exit zero.
+        return self.command.run(args, ctx)
 
 
 def no_action(ctx: CLIContext, name: str) -> None:

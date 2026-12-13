@@ -49,6 +49,24 @@ async def dashboard_status():
     }
 
 
+@router.get("/mic/devices")
+async def mic_devices(refresh: bool = False, error_name: str = "", error_message: str = "", origin: str = ""):
+    """What a browser can open for a microphone, and the fix for each device.
+
+    The room asks for this on load and again after a ``getUserMedia`` rejection:
+    the OS list names what exists and why it is unusable, and the browser's own
+    error name decides which layer actually failed (device, permission, or a
+    driver another app is holding).
+    """
+    from core.mic_devices import capture_inventory, failure_line
+
+    inventory = await asyncio.to_thread(capture_inventory, refresh)
+    payload = inventory.as_dict()
+    if error_name or error_message:
+        payload["failure"] = failure_line(error_name, error_message, inventory=inventory, origin=origin)
+    return payload
+
+
 @router.get("/speech/status")
 async def speech_status():
     """Report the selected local TTS backend for Talking Mode."""

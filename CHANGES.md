@@ -7,6 +7,47 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-12 · The microphone path names its reason, and a person can test it
+
+A machine with no recording device a browser can open did not know it. Chrome's
+`getUserMedia` failed with `NotFoundError: Requested device not found` at the
+moment a person pressed arm, the room showed that string, and the hands-free
+path sat in "listening" over a device that had never opened. Gate 6 could not be
+attempted and could not be explained.
+
+`core/mic_devices.py` reads the MMDevice capture endpoints — the same list
+`getUserMedia` picks from, not the Device Manager's — and turns it into one
+sentence plus the exact fix for each unusable device: enable Stereo Mix in Sound
+settings, plug a microphone into the named jack, reconnect the paired headset,
+start the app that owns a virtual device, or grant the browser permission. The
+gateway says it once at startup, `/mic/devices` serves it on demand (with the
+browser's own error name when the page reports one), and `/voice/status` carries
+it so the room warns before a person arms a path that cannot work. `attachMic`
+now rejects with that sentence instead of the raw browser error, push-to-talk
+leaves its "listening" state when the open request fails, and the room logs the
+first fix next to the warning.
+
+`hermus mic selftest` is the one command that makes this runnable the moment
+hardware exists. It serves a one-page test on loopback, records exactly three
+seconds through the browser's real capture path, measures peak and RMS in dBFS
+(so silence is distinguishable from a device that never opened), plays the
+recording back, transcribes it with the configured local model, compares the
+words, speaks a reply through the product's own voice backend, and prints four
+numbered answers plus one verdict. It exits nonzero when an answer is no. On a
+machine with no device it prints the reason and the fix in the same four
+results; when the browser never finishes it says so and records nothing.
+
+Measured on Rishi's PC (0 active capture endpoints; 2 disabled, 8 unplugged, 13
+not present): the no-device run answers `device opened: NO` with `NotFoundError`
+and the Stereo Mix fix in 1 of 4, exit 1, and a WASAPI-loopback run feeding real
+spoken audio through an injected microphone answers 4 of 4 — peak −3.3 dBFS, RMS
+−22.5 dBFS, transcript 9/9 words, reply measured −2.1 dBFS.
+
+`hermus_cli` also stops swallowing a command's return value, so any check
+command can fail the process (`hermus mic selftest` relies on it).
+
+---
+
 ## 2026-12-12 · Reversibility is evidenced by the bytes, not the journal status
 
 Gate 4's acceptance matrix lives in `tests/test_reversibility_acceptance.py`: one

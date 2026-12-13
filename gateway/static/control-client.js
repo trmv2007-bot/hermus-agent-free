@@ -127,6 +127,42 @@ function playClip(clip, fallbackText) {
 }
 
 /**
+ * Turn a getUserMedia rejection into a sentence a person can act on.
+ *
+ * The browser's own error names are precise and useless to the person reading
+ * them: "Requested device not found" is what a machine with no active recording
+ * endpoint says, and "Permission denied" is a settings problem, not a broken
+ * product. The room shows this message verbatim, so it carries the fix.
+ */
+function micFailure(error) {
+  const name = String((error && error.name) || 'Error');
+  const detail = String((error && error.message) || error || 'the microphone could not open');
+  const origin = (typeof location !== 'undefined' && location.origin) || '';
+  const site = origin ? ' for ' + origin : ' for this page';
+  let plain;
+  if (name === 'NotFoundError') {
+    plain = 'No microphone the browser can open. This PC has no active recording device: open Sound settings > '
+      + 'Recording, right-click the list and choose Show Disabled Devices, enable Stereo Mix (or plug in a '
+      + 'microphone), then reload the page. Run `hermus mic selftest` to test it end to end.';
+  } else if (name === 'NotAllowedError' || name === 'SecurityError') {
+    plain = 'The browser was not allowed to use the microphone, so the device was never opened. Open '
+      + 'chrome://settings/content/microphone and allow' + site + ', then reload the page.';
+  } else if (name === 'NotReadableError' || name === 'AbortError') {
+    plain = 'Windows would not hand the recording device to the browser; another app or driver may hold it. '
+      + 'Close other apps that record audio, then try again.';
+  } else if (name === 'OverconstrainedError') {
+    plain = 'The microphone cannot satisfy the requested settings; reload the page and it will fall back to its defaults.';
+  } else {
+    plain = 'The microphone could not open (' + name + ': ' + detail + '). Check Sound settings > Recording and '
+      + 'the browser site permissions, then run `hermus mic selftest`.';
+  }
+  const failure = new Error(plain);
+  failure.name = name;
+  failure.browserMessage = detail;
+  return failure;
+}
+
+/**
  * Start recording and hand back a stop handle (for hold-to-talk).
  *
  * Pass `opts.stream` to record from an already-open microphone (the hands-free
@@ -167,7 +203,7 @@ function startRecording(opts) {
     recorder.start();
   });
   const promise = borrowed ? got(o.stream)
-    : navigator.mediaDevices.getUserMedia({ audio: true }).then(got);
+    : navigator.mediaDevices.getUserMedia({ audio: true }).then(got).catch((err) => { throw micFailure(err); });
   return { stop: () => stopFn(), promise };
 }
 
@@ -904,7 +940,12 @@ function createVoiceLoop(deps, opts) {
 async function attachMic(loop, opts) {
   const o = opts || {};
   const ctxCtor = window.AudioContext || window.webkitAudioContext;
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (err) {
+    throw micFailure(err);
+  }
   const ctx = new ctxCtor();
   // Fire and forget: a context created before any user gesture stays suspended
   // until one arrives, and `resume()` then waits for it rather than rejecting.
@@ -1028,6 +1069,7 @@ const client = {
   speakText,
   stopSpeaking,
   playClip,
+  micFailure,
   startRecording,
   recordAudio,
   postVoiceBlob,
