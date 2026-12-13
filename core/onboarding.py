@@ -248,10 +248,11 @@ def record_upgrade(state: dict[str, Any], brain: dict[str, Any], *, previous: st
     state["upgrade_history"] = (history + [dict(state["upgrade"])])[-10:]
     check = state.get("check") or {}
     if check.get("ok") or previous is None:
+        changed = f"the model changed from {previous}" if previous else f"{brain.get('model')} is configured"
         state["check"] = {
             "ok": False,
             "model": None,
-            "reason": f"the model changed from {previous}; it has not answered yet",
+            "reason": f"{changed}; it has not answered yet",
             "at": None,
         }
         state["completed_at"] = None

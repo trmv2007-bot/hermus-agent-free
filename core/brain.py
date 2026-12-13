@@ -1034,6 +1034,60 @@ def fix_command(brain: dict[str, Any] | None = None, *, status: dict[str, Any] |
     return f"ollama pull {SMALLEST_LOCAL_MODEL}"
 
 
+def configured_brain(model: str, *, source: str = "") -> dict[str, Any]:
+    """The brain record for a model this install is configured to call.
+
+    Only the fields the onboarding record keeps. Used when the configuration
+    moves outside onboarding — an installer, a restored file, a hand edit — and
+    the record has to follow it instead of naming the model from the last
+    picker. It never invents a reason or a decision: ``chosen`` stays absent, so
+    a surface cannot say the person picked this one.
+    """
+    tier = catalog.tier_of(model)
+    kind = {"pooled": "pooled", "local": "local", "keyless": "keyless", "stub": "stub"}.get(tier, "freekey")
+    return {
+        "kind": kind,
+        "provider": catalog.provider_of(model),
+        "name": catalog.name_of(model),
+        "model": model,
+        "source": source or "the model configured for this install",
+    }
+
+
+def record_configured(model: str, *, reason: str = "") -> bool:
+    """Make the onboarding record name what this install is configured to call.
+
+    ``apply_resolved_default`` reconciled the record only when it also changed
+    the configuration. A config that already equalled its target returned early
+    and left the record naming whatever the last picker chose, so the state
+    endpoint and the router disagreed — and a config written outside onboarding
+    (an installer, a restored file, a hand edit) never reconciled at all.
+
+    Onboarding does not run again: the name and permission choice stay, the run
+    stays usable, and the configured model is not called proven until it answers
+    once. Returns whether the record changed.
+    """
+    from . import onboarding
+
+    model = str(model or "").strip()
+    if not model or catalog.tier_of(model) == "stub":
+        return False
+    state = onboarding.load()
+    stored = (state.get("brain") or {}).get("model")
+    if model == stored:
+        return False
+    if not stored and model in SHIPPED_DEFAULTS and not onboarding.install_has_history():
+        # A genuine first run: nothing has been decided, so nothing is recorded.
+        return False
+    onboarding.record_upgrade(
+        state,
+        configured_brain(model),
+        previous=stored or None,
+        reason=reason or f"this install is configured to use {model}",
+    )
+    return True
+
+
 def apply_resolved_default(*, status: dict[str, Any] | None = None) -> dict[str, Any]:
     """Point ``config.model`` at the strongest free model, without overriding a person.
 
@@ -1060,16 +1114,21 @@ def apply_resolved_default(*, status: dict[str, Any] | None = None) -> dict[str,
     stored = (onboarding.load().get("brain") or {}).get("model")
     pinned = (os.environ.get("HERMUS_MODEL") or "").strip()
     if pinned and pinned != stored:
+        record_configured(pinned, reason=f"HERMUS_MODEL pins {pinned}")
         return {"applied": False, "model": current, "reason": "HERMUS_MODEL pins this model"}
 
     replacing_shipped = not current or current in SHIPPED_DEFAULTS
     replacing_recorded = bool(stored) and current == stored
     if not (replacing_shipped or replacing_recorded):
+        # The configuration names a model onboarding did not write. The router
+        # calls the configuration, so the record has to name it too.
+        record_configured(current)
         return {"applied": False, "model": current, "reason": "a model is already chosen"}
 
     offer = upgrade_offer(recorded=stored, status=status)
     best = offer.get("best") or {}
     if best.get("kind") == "stub":
+        record_configured(current)
         return {"applied": False, "model": current, "reason": best.get("reason") or "no free model is reachable"}
     # The offer says where the model should live: a recorded brain the ladder
     # still trusts (or cannot ask right now) stays, and only a real move to a
@@ -1080,6 +1139,9 @@ def apply_resolved_default(*, status: dict[str, Any] | None = None) -> dict[str,
         # A model that stays because the ladder is not asking it right now says
         # that; one that is simply the best reachable says it is.
         reason = offer.get("reason") if offer.get("blocked") else "already the strongest reachable free model"
+        # The reported defect: the config already equals its target, so nothing
+        # was written, and a stale record kept naming the model it replaced.
+        record_configured(current, reason=offer.get("reason") or reason)
         return {"applied": False, "model": current, "reason": reason}
 
     config.model = target
