@@ -13,6 +13,7 @@ a socket.
 from __future__ import annotations
 
 import os
+import socket
 import subprocess
 import sys
 import threading
@@ -66,14 +67,44 @@ class Stopper:
 class Child:
     """A spawned gateway: the pid the log names, and the code it exits with."""
 
-    def __init__(self, code: int = 0, pid: int = 4242):
+    def __init__(self, code: int = 0, pid: int = 4242, hang: bool = False):
         self.code = code
         self.pid = pid
+        self.hang = hang
+        self.calls = 0
         self.reaped = False
 
-    def wait(self) -> int:
+    def wait(self, timeout: float | None = None) -> int:
+        self.calls += 1
+        if self.hang and not self.reaped:
+            raise subprocess.TimeoutExpired(str(self.pid), timeout or 0.0)
         self.reaped = True
         return self.code
+
+
+class ChecksOut:
+    """A stop event that stops after a number of ``is_set`` checks.
+
+    A child that answers is supervised in its own loop, where the stop event is
+    the only thing that can end it; this makes that loop finite without a clock.
+    """
+
+    def __init__(self, after: int):
+        self.after = after
+        self.checks = 0
+        self._stopped = False
+
+    def is_set(self) -> bool:
+        self.checks += 1
+        if self.checks > self.after:
+            self._stopped = True
+        return self._stopped
+
+    def set(self) -> None:
+        self._stopped = True
+
+    def wait(self, seconds: float) -> bool:
+        return self._stopped
 
 
 @pytest.fixture()
@@ -185,6 +216,77 @@ def test_a_gateway_that_is_still_booting_is_given_its_time(monkeypatch, capsys):
     assert "is not answering yet (pid 9912); waiting for it" in out
 
 
+def test_a_child_that_stays_alive_without_answering_is_replaced(no_gateway, monkeypatch, capsys):
+    """The reported defect: ``child.wait()`` never returned, so a wedged child was never replaced.
+
+    A gateway that keeps its socket but stops answering is alive to the OS and
+    dead to the room. The keeper now watches its child's own health while it
+    waits, and replaces only the pid it started.
+    """
+    monkeypatch.setattr(keeper.ports, "live_gateway", lambda port: None)
+    stopped: list[int] = []
+    monkeypatch.setattr(keeper, "stop_process", lambda pid: stopped.append(pid) or True)
+    started: list[list[str]] = []
+    children = iter([Child(pid=5150, hang=True), Child(pid=5151)])
+
+    def spawn(argv):
+        started.append(argv)
+        return next(children)
+
+    keeper.serve(
+        8000,
+        spawn=spawn,
+        stop=Stopper(after=1),
+        poll_seconds=0.0,
+        wedged_seconds=0.0,
+        restart_seconds=0.0,
+    )
+
+    assert stopped == [5150], "only the child the keeper started may be killed"
+    assert len(started) == 2, "the room was started again after the wedge"
+    out = capsys.readouterr().out
+    assert "has not answered" in out and "pid 5150" in out and "replacing it" in out
+
+
+def test_a_child_that_keeps_answering_is_never_replaced(no_gateway, monkeypatch, capsys):
+    """Liveness is the gateway's answer, not its pid: a healthy child is left running."""
+    probes = {"count": 0}
+
+    def probe(port):
+        probes["count"] += 1
+        # The port is free until the keeper starts the child; after that it answers.
+        return None if probes["count"] == 1 else {"status": "ok", "pid": 5150}
+
+    monkeypatch.setattr(keeper.ports, "live_gateway", probe)
+    stopped: list[int] = []
+    monkeypatch.setattr(keeper, "stop_process", lambda pid: stopped.append(pid) or True)
+    child = Child(pid=5150, hang=True)
+
+    keeper.serve(8000, spawn=lambda argv: child, stop=ChecksOut(after=6), poll_seconds=0.0, wedged_seconds=0.0)
+
+    assert stopped == []
+    assert child.calls >= 2, "the keeper watched the child rather than blocking on it"
+    assert "replacing it" not in capsys.readouterr().out
+
+
+def test_a_wedged_child_that_will_not_die_is_not_started_over(no_gateway, monkeypatch, capsys):
+    """If the child cannot be stopped, a second gateway would only fight for the port."""
+    monkeypatch.setattr(keeper.ports, "live_gateway", lambda port: None)
+    monkeypatch.setattr(keeper, "stop_process", lambda pid: False)
+    started: list[list[str]] = []
+
+    keeper.serve(
+        8000,
+        spawn=lambda argv: started.append(argv) or Child(pid=5150, hang=True),
+        stop=ChecksOut(after=6),
+        poll_seconds=0.0,
+        wedged_seconds=0.0,
+    )
+
+    assert len(started) == 1
+    assert "did not stop" in capsys.readouterr().out
+
+
 def test_a_replacement_gateway_gets_its_own_grace_period(monkeypatch):
     """The silence timer belongs to the pid: a new holder must not inherit the old one's."""
     monkeypatch.setattr(keeper.ports, "live_gateway", lambda port: None)
@@ -245,6 +347,107 @@ def test_a_port_this_machine_would_refuse_is_reported_as_that(monkeypatch, capsy
     assert "cannot listen on 127.0.0.1:8000" in out
     assert "reserves this port" in out
     assert "another process" not in out
+
+
+def _free_port() -> int:
+    """A port nothing holds right now; the real test below needs no fixed number."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def test_a_healthy_second_install_on_another_port_is_untouched():
+    """A real replacement kills its own child and nothing else.
+
+    Two installs on one PC is normal, so the room on the second port has to
+    survive the first room's keeper replacing its wedged child. Liveness here is
+    the gateway's own /healthz, and the kill is the spawned child's pid; a kill
+    matched by process name would take the other room with it.
+    """
+    pytest.importorskip("psutil")
+    wedged_port, healthy_port = _free_port(), _free_port()
+    while healthy_port == wedged_port:
+        healthy_port = _free_port()
+
+    healthy_script = (
+        "import http.server, json\n"
+        "class H(http.server.BaseHTTPRequestHandler):\n"
+        "    def do_GET(self):\n"
+        "        body = json.dumps({'status': 'ok'}).encode()\n"
+        "        self.send_response(200)\n"
+        "        self.send_header('Content-Type', 'application/json')\n"
+        "        self.send_header('Content-Length', str(len(body)))\n"
+        "        self.end_headers()\n"
+        "        self.wfile.write(body)\n"
+        "    def log_message(self, *args):\n"
+        "        pass\n"
+        f"http.server.HTTPServer(('127.0.0.1', {healthy_port}), H).serve_forever()\n"
+    )
+    # Holds the port, accepts connections and answers nothing: what a wedged
+    # gateway looks like to every caller that probes /healthz.
+    wedged_script = (
+        "import socket, time\n"
+        "s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)\n"
+        f"s.bind(('127.0.0.1', {wedged_port}))\n"
+        "s.listen(8)\n"
+        "time.sleep(120)\n"
+    )
+
+    healthy = subprocess.Popen([sys.executable, "-c", healthy_script])
+    spawned: list[subprocess.Popen] = []
+    stop = threading.Event()
+    keeper_thread: threading.Thread | None = None
+    original_command = keeper.gateway_command
+
+    def spawn(argv):
+        child = subprocess.Popen(argv)
+        spawned.append(child)
+        return child
+
+    try:
+        deadline = time.time() + 30
+        while time.time() < deadline and keeper.ports.live_gateway(healthy_port) is None:
+            time.sleep(0.1)
+        assert keeper.ports.live_gateway(healthy_port) is not None, "the healthy second room never answered"
+
+        keeper.gateway_command = lambda port, host: [sys.executable, "-c", wedged_script]
+        keeper_thread = threading.Thread(
+            target=keeper.serve,
+            args=(wedged_port,),
+            kwargs={"spawn": spawn, "stop": stop, "poll_seconds": 0.2, "wedged_seconds": 0.5, "restart_seconds": 0.2},
+            daemon=True,
+        )
+        keeper_thread.start()
+
+        deadline = time.time() + 30
+        while time.time() < deadline and len(spawned) < 2:
+            time.sleep(0.1)
+        assert len(spawned) >= 2, "the wedged child was never replaced"
+
+        first = spawned[0]
+        deadline = time.time() + 10
+        while time.time() < deadline and first.poll() is None:
+            time.sleep(0.1)
+        assert first.poll() is not None, "the wedged child was not stopped"
+
+        assert healthy.poll() is None, "the healthy second install was killed"
+        assert keeper.ports.live_gateway(healthy_port) is not None, "the healthy second install stopped answering"
+    finally:
+        stop.set()
+        if keeper_thread is not None:
+            keeper_thread.join(timeout=15)
+        keeper.gateway_command = original_command
+        for child in spawned:
+            if child.poll() is None:
+                keeper.stop_process(child.pid)
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=10)
+        healthy.kill()
+        healthy.wait(timeout=10)
+
+    assert keeper.ports.live_gateway(wedged_port) is None
+    assert keeper.ports.live_gateway(healthy_port) is None
 
 
 def test_stopping_a_wedged_gateway_stops_what_it_started():
