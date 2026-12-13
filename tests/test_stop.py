@@ -142,9 +142,7 @@ def test_stopping_only_the_floating_character_is_a_success(monkeypatch, capsys):
 
 def test_a_room_without_a_record_is_stopped_only_when_its_health_names_this_install(monkeypatch, capsys):
     monkeypatch.setattr(ports, "instances", lambda: [])
-    monkeypatch.setattr(
-        ports, "live_gateway", lambda port: {"status": "ok", "pid": 321, "install": ports.install_id(ROOT)}
-    )
+    monkeypatch.setattr(ports, "live_gateway", lambda port: {"status": "ok", "pid": 321, "install": ports.install_id(ROOT)})
     monkeypatch.setattr(ports, "listener_pid", lambda port: 321)
     monkeypatch.setattr(ports, "port_in_use", lambda port: False)
     monkeypatch.setattr(ports, "clear_instance", lambda *args, **kwargs: None)

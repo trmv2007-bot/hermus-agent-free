@@ -424,13 +424,25 @@ class TestFirstContact:
             room.page.wait_for_selector("#thread .first-look-more summary", timeout=60000)
             assert room.page.inner_text("#thread .first-look-more summary").strip().upper() == "EVERYTHING"
             room.page.click("#thread .first-look-more summary")
+            room.page.wait_for_selector("#thread .first-look-all", timeout=60000)
+            inventory = room.page.inner_text("#thread .first-look-all")
+            assert "tools registered on this machine" in inventory
+            assert "Full inventory" in inventory
             room.page.wait_for_selector("#thread .first-look-cap", timeout=60000)
             caps = room.page.evaluate(
                 "() => [...document.querySelectorAll('#thread .first-look-cap')].map((row) => row.innerText.trim())"
             )
             names = " | ".join(caps).lower()
-            for family in ("files", "commands", "web and research", "memory and skills",
-                           "missions and subagents", "browser automation", "desktop control", "voice transcription"):
+            for family in (
+                "files",
+                "commands",
+                "web and research",
+                "memory and skills",
+                "missions and subagents",
+                "browser automation",
+                "desktop control",
+                "voice transcription",
+            ):
                 assert family in names, f"{family} disappeared from Everything: {names}"
             # The list is the doctor's answer, never a promise: an unavailable
             # family carries the command that fixes it.

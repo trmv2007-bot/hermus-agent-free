@@ -1537,6 +1537,19 @@
         (data.available || []).forEach(function (cap) { list.appendChild(capabilityRow(cap, "on")); });
         (data.unavailable || []).forEach(function (cap) { list.appendChild(capabilityRow(cap, "off")); });
         host.appendChild(list);
+        /* The families are the map a person needs; the full inventory is one
+           deliberate step deeper, so "cut the list" never means "delete a
+           capability". The count is the registry's, not a promise. */
+        if (data.registered) {
+          var all = document.createElement("p");
+          all.className = "first-look-all";
+          all.appendChild(document.createTextNode(data.registered + " tools registered on this machine. "));
+          var more = document.createElement("a");
+          more.href = "/control?tab=capabilities";
+          more.textContent = "Full inventory";
+          all.appendChild(more);
+          host.appendChild(all);
+        }
         host.dataset.loaded = "true";
       })
       .catch(function () {

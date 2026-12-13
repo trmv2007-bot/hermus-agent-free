@@ -64,6 +64,18 @@ def _belongs(pid: int | None, root: Path = ROOT) -> tuple[bool, dict | None]:
     return False, info
 
 
+def _looks_like_gateway(info: dict | None) -> bool:
+    """The command line says this is a Hermus gateway, not just a process here.
+
+    A record names a gateway, but a pid can be recycled; a port can be held by
+    something else launched from the same folder. Both launch shapes this
+    product uses carry ``gateway`` in argv: ``hermus.py gateway start`` and
+    ``python -m gateway.gateway``. Anything else is refused rather than killed.
+    """
+    argv = [str(part).lower() for part in (info or {}).get("cmdline") or []]
+    return any("gateway" in part for part in argv)
+
+
 def _process_label(info: dict | None, pid: int | None = None) -> str:
     """The shortest true description of a process, for a refusal sentence."""
     if info:
@@ -165,6 +177,8 @@ def _record_is_ours(record: dict, root: Path = ROOT) -> tuple[bool, dict | None,
     belongs, info = _belongs(pid, root)
     if not belongs:
         return False, info, f"pid {pid} on port {port} belongs to another checkout ({_process_label(info, pid)})"
+    if not _looks_like_gateway(info):
+        return False, info, f"pid {pid} on port {port} is not a gateway ({_process_label(info, pid)})"
     health = ports.live_gateway(port)
     if health is not None and health.get("install") != ports.install_id(root):
         return False, info, f"the room on port {port} belongs to another install"
@@ -209,10 +223,13 @@ def stop_room(port: int | None = None) -> int:
             stopped.append(("supervisor", keeper, rport))
             stopped_pids.add(keeper)
         pid = int(record["pid"])
-        if pid not in stopped_pids and _kill_tree(pid):
-            stopped.append(("room", pid, rport))
-            stopped_pids.add(pid)
-            ports.clear_instance(rport, ROOT, pid=pid)
+        if pid not in stopped_pids:
+            if _kill_tree(pid):
+                stopped.append(("room", pid, rport))
+                stopped_pids.add(pid)
+                ports.clear_instance(rport, ROOT, pid=pid)
+            else:
+                refused.append(f"pid {pid} on port {rport} did not stop")
 
     # No record (an older build, a copied data directory, or a room started
     # before this command existed): the port itself is the only lead. The
@@ -240,42 +257,51 @@ def stop_room(port: int | None = None) -> int:
         if not ours:
             refused.append(f"pid {pid} on port {probe} belongs to another checkout ({_process_label(info, pid)})")
             continue
+        if health is None and not _looks_like_gateway(info):
+            refused.append(f"port {probe} is held by {_process_label(info, pid)}, not a gateway this checkout started")
+            continue
         target_ports.add(probe)
         keeper = _keeper_for(probe)
         if keeper and _kill_tree(keeper):
             stopped.append(("supervisor", keeper, probe))
             stopped_pids.add(keeper)
-        if pid not in stopped_pids and _kill_tree(pid):
-            stopped.append(("room", pid, probe))
-            stopped_pids.add(pid)
-            try:
-                ports.clear_instance(probe, ROOT, pid=pid)
-            except (OSError, ValueError):
-                pass
+        if pid not in stopped_pids:
+            if _kill_tree(pid):
+                stopped.append(("room", pid, probe))
+                stopped_pids.add(pid)
+                try:
+                    ports.clear_instance(probe, ROOT, pid=pid)
+                except (OSError, ValueError):
+                    pass
+            else:
+                refused.append(f"pid {pid} on port {probe} did not stop")
 
     # The floating character is a window this checkout started, recorded in its
-    # own data directory. Closing it is part of stopping the room a person sees.
-    try:
-        from presence_app import shell
+    # own data directory. Closing it is part of stopping the room a person sees,
+    # but a command pointed at a foreign room must not quietly succeed by closing
+    # a window instead.
+    if not refused:
+        try:
+            from presence_app import shell
 
-        shell_result = shell.stop_shell()
-        if shell_result.get("stopped"):
-            stopped.append(("floating character", int(shell_result["pid"]), None))
-            stopped_pids.add(int(shell_result["pid"]))
-        # A gateway the presence command started carries its own pid file; the
-        # record above usually catches it, but this is the fallback for a room
-        # started by an older build. The pid is checked against this checkout
-        # first: a copied data directory is not a licence to kill its pointer.
-        gpid = shell.read_pid(shell.GATEWAY_PID_FILE)
-        if gpid and _belongs(int(gpid), ROOT)[0]:
-            presence_gateway = shell.stop_gateway()
-            if presence_gateway.get("stopped"):
-                gpid = int(presence_gateway["pid"])
-                if gpid not in stopped_pids:
-                    stopped.append(("room", gpid, None))
-                    stopped_pids.add(gpid)
-    except Exception:  # noqa: BLE001 - presence is optional; its absence is not a failure
-        pass
+            shell_result = shell.stop_shell()
+            if shell_result.get("stopped"):
+                stopped.append(("floating character", int(shell_result["pid"]), None))
+                stopped_pids.add(int(shell_result["pid"]))
+            # A gateway the presence command started carries its own pid file; the
+            # record above usually catches it, but this is the fallback for a room
+            # started by an older build. The pid is checked against this checkout
+            # first: a copied data directory is not a licence to kill its pointer.
+            gpid = shell.read_pid(shell.GATEWAY_PID_FILE)
+            if gpid and _belongs(int(gpid), ROOT)[0]:
+                presence_gateway = shell.stop_gateway()
+                if presence_gateway.get("stopped"):
+                    gpid = int(presence_gateway["pid"])
+                    if gpid not in stopped_pids:
+                        stopped.append(("room", gpid, None))
+                        stopped_pids.add(gpid)
+        except Exception:  # noqa: BLE001 - presence is optional; its absence is not a failure
+            pass
 
     for kind, pid, pid_port in stopped:
         where = f" on 127.0.0.1:{pid_port}" if pid_port else ""

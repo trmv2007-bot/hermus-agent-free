@@ -162,9 +162,7 @@ TIMEOUT = "timeout"
 START_ATTEMPTS = 5
 
 
-def wait_until_ready(
-    port: int, timeout: float = READY_TIMEOUT_S, proc: subprocess.Popen | None = None
-) -> str:
+def wait_until_ready(port: int, timeout: float = READY_TIMEOUT_S, proc: subprocess.Popen | None = None) -> str:
     """Wait for *this install's* room, and say how the wait ended.
 
     The old wait accepted any server on the port. During the trial that meant a

@@ -825,3 +825,13 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
   .being, .skip, .line, .systems { transition: none !important; }
   .plan-head, .plan-mark, .plan-dot, .plan-step { transition: none !important; }
 }
+
+.first-look-all {
+  margin: 10px 0 0;
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1.6;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+}
+.first-look-all a { color: var(--accent); }

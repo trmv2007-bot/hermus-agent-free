@@ -28,7 +28,9 @@ import gateway.routes_onboarding as onboarding_routes  # noqa: E402
 from core import brain, first_look  # noqa: E402
 from core.self_model import FAMILIES  # noqa: E402
 
-POOLED_PRIVACY = "Your words leave this machine through your pooled gateway \u2014 it forwards to a hosted model, not one on this PC."
+POOLED_PRIVACY = (
+    "Your words leave this machine through your pooled gateway \u2014 it forwards to a hosted model, not one on this PC."
+)
 
 
 def _voice(stt=True, tts=True, reason="", fix=""):
@@ -159,6 +161,7 @@ def test_every_capability_family_is_still_in_the_everything_list():
     assert data["label"] == "Everything"
     assert [entry["key"] for entry in data["available"]] == [family.key for family in FAMILIES]
     assert all(entry["blurb"] for entry in data["available"])
+    assert data["registered"] == len(FAMILIES)
 
 
 def test_an_unavailable_family_carries_its_reason_and_its_one_fix():
