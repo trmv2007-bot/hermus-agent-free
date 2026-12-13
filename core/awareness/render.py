@@ -82,7 +82,13 @@ def render_snapshot(snapshot: dict[str, Any], *, max_chars: int = MAX_BLOCK_CHAR
         return ""
 
     lines: list[str] = []
-    focused = snapshot.get("focused") or {}
+    # Every reader produces a mapping here, but this function also renders
+    # whatever a caller hands it (a CLI dump, a journal replay, a test probe).
+    # A non-mapping would raise on the first .get and take the whole awareness
+    # view down, so it is reported as unreadable instead.
+    focused = snapshot.get("focused")
+    if not isinstance(focused, dict):
+        focused = {}
     if focused.get("ok"):
         value = focused.get("value") or {}
         if value.get("excluded"):

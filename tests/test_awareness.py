@@ -528,3 +528,12 @@ def test_routes_expose_snapshot_settings_and_suggestions(tmp_path, monkeypatch):
     assert updated.status_code == 200 and updated.json()["settings"]["paused"] is True
     assert refused.status_code == 400
     assert suggestions.status_code == 200 and "digest" in suggestions.json()
+
+
+def test_a_malformed_focus_field_renders_unavailable_instead_of_raising():
+    """A caller can hand the renderer any shape; it must not crash the view."""
+    from core.awareness.render import render_snapshot
+
+    text = render_snapshot({"focused": 2})
+
+    assert "Focus: unavailable" in text
