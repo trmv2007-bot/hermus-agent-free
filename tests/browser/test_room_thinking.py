@@ -457,7 +457,7 @@ class TestNothingToShow:
     def test_a_single_step_turn_adds_no_plan_and_no_receipt(self, browser, gateway, width, shots):
         room = Room(browser, gateway["base"], width)
         try:
-            room.ask("what can you do?")
+            room.ask("tell me something")
             answer = room.wait_for_answer(_room_model.ANSWER_TEXT, timeout_ms=40000)
             assert _room_model.ANSWER_TEXT in answer
             surface = room.surface()

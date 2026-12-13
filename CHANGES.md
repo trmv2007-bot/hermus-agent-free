@@ -7,7 +7,61 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
-## 2026-12-12 · The microphone path names its reason, and a person can test it
+## 2026-12-13 · The first answer is measured, the room can stop, one room per install
+
+The stranger trial found three defects in the first ten minutes on this PC. The
+first answer to "Hello. What can you help me with?" was a twenty-line model
+inventory ending "Everything stays local unless you explicitly use a remote
+model/API" while the footer under it read `words leave this machine`; the
+launcher detached and `Ctrl+C` stopped nothing, so the packet's quit was a
+process kill that matched every Hermus gateway on the machine; and a second
+install that found 8000 momentarily free claimed it, started a gateway that
+could not bind, and printed the other install's address as its own.
+
+- **The first answer is the product's, not the model's.** Four measured facts
+  (Answer / Remember / This PC / Voice), the resolver's own privacy sentence —
+  the same fact the footer follows — and one `Everything` disclosure holding
+  all eight capability families, each unavailable one with its reason and its
+  one fix. A capability claim comes from the registry and the doctor's probe;
+  the model is not called for this turn. `core/first_look.py`,
+  `GET /api/v1/room/first-look`, `GET /api/v1/room/capabilities`.
+- **`hermus stop` is a real stop.** Each gateway records pid, port, install id
+  and checkout root under its data directory. The command proves the process
+  belongs to this checkout (`hermus.py` on its command line, or this checkout as
+  its working directory), stops a logon keeper first so it cannot restart the
+  child, closes the floating character this checkout started, waits for the port
+  to close, and exits nonzero when nothing was stopped. A room on the configured
+  port that belongs to another install is refused in one sentence, never killed.
+  The launcher now prints `hermus stop` as the way to stop it.
+- **One install, one room.** Readiness is this checkout's own `/healthz`, not
+  any server on the port; a named port taken by another process is one sentence
+  and a refusal, an unnamed one moves to the next free port and says which. If
+  the port is taken between choosing it and binding it, the launcher stops the
+  gateway it just spawned before retrying, so a retry never leaves a second room
+  behind. A slow cold boot no longer reads as another install.
+- `HERMUS_NO_BROWSER=1` keeps a headless launch from opening a tab.
+
+Measured on this PC with temporary `HERMUS_HOME`/`HERMUS_DATA_DIR` pairs; nothing
+touched `~/.hermus` or Rishi's room on 8000:
+
+- Before: the first answer listed 20 capabilities and ended "Everything stays
+  local unless you explicitly use a remote model/API"; the footer said `words
+  leave this machine`. After: the first answer is four rows, the sentence
+  "Your words leave this machine through your pooled gateway — it forwards to a
+  hosted model, not one on this PC.", the footer `words leave this machine
+  through your pooled gateway`, and eight families behind `Everything` at 1440
+  and 420. The browser test's model stub recorded zero POSTs for that turn.
+- `hermus stop` on one room: `Stopped the room this checkout started: pid 17324
+  on 127.0.0.1:57337.` (rc 0, port closed, pid gone); a second call printed
+  `Nothing was stopped: this checkout has no running room.` (rc 1).
+- Two installs, two homes, one machine: A on 62835 and B on 62836, both
+  `/healthz` `status: ok` with different install ids. B was refused on A's named
+  port (`Port 62835 is already in use (pid 18088). Choose another one: hermus
+  --port 62836`), refused again by `hermus stop --port 62835` (`Nothing was
+  stopped: the room on port 62835 belongs to another install.`), and A's stop
+  left B healthy. B's stop then removed the last room; both ports were closed
+  and no record remained.
+
 
 A machine with no recording device a browser can open did not know it. Chrome's
 `getUserMedia` failed with `NotFoundError: Requested device not found` at the
