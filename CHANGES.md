@@ -7,6 +7,31 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-13 · The avatar becomes the pointer, and comes back
+
+The floating character used to point at what the controller was about to click.
+Now it can *be* the pointer for one action: it leaves its corner, shrinks to a
+cursor, travels to the thing, clicks or drags, and walks home — and it gives the
+pointer back the instant Esc is pressed or a hand moves the mouse.
+
+- **One slice, end to end.** `presence_app/cursor.py` owns the policy (the travel
+  curve, what is refused, the sentence the person reads) and
+  `core/presence_cursor.py` owns the desktop (SendInput, the interrupt watcher,
+  the hold watchdog). `POST /api/presence/takeover` and
+  `hermus presence cursor click|drag` are the two ways in.
+- **The interrupt is physical.** Esc or the person's own pointer movement aborts
+  between any two steps; every press is paired with a release on every exit path,
+  and a watchdog takes the button back after four seconds even if the action
+  thread is wedged.
+- **It refuses before it touches.** Secure-desktop/UAC windows, password and
+  credential fields, terminals with a destructive command already typed (and
+  terminals whose text cannot be read at all), and points it cannot name back are
+  refused while the pointer is still exactly where the person left it.
+- **The pointer always comes home.** The position is recorded first and restored
+  on success, refusal, interrupt and failure alike.
+- **Stutter is measured, not claimed.** The renderer reports each leg's worst
+  frame gap to `POST /api/presence/frames`; the report reads real numbers.
+
 ## 2026-12-13 · The first answer is measured, the room can stop, one room per install
 
 The stranger trial found three defects in the first ten minutes on this PC. The

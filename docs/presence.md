@@ -106,6 +106,51 @@ measured rather than guessed). A failed action puts the character in `error`.
   acting, so the arrow visibly lands *before* the click. Default `0`: the overlay
   never delays a real action.
 
+## The pointer takeover: the avatar as the cursor
+
+`hermus presence cursor click X Y` · `hermus presence cursor drag X1 Y1 X2 Y2` ·
+`POST /api/presence/takeover {"action": "click", "x": 640, "y": 300}`
+
+Instead of pointing at what it is about to do, the character can *be* the
+pointer for one action. It leaves the dock, shrinks to a cursor, travels to the
+thing along a curve Python and the renderer both compute, performs one click or
+drag, and walks home. The real pointer is returned to exactly where it was.
+
+**What stops it.** Esc, or the person moving the mouse, aborts between any two
+steps. A press is always paired with a release — on success, on refusal, on
+interrupt and on failure — and a watchdog releases the button after four seconds
+even if the action thread is wedged. A stuck button is a data-loss bug, so this
+is belt and braces rather than one `try/finally`.
+
+**What it refuses, in code** (`presence_app/cursor.py:refusal_for`), before it
+moves a pixel:
+
+| refused | why |
+| ------- | --- |
+| UAC / secure-desktop windows (`consent.exe`, `LogonUI`, a non-`Default` input desktop) | only the person drives those |
+| password and credential fields (UIA `IsPassword`, or a credential-shaped control or window name) | a password must never be typed or clicked by the product |
+| terminals with a destructive command already typed (`rm -rf`, `git reset --hard`, `format`, …) | Enter is one click away and cannot be taken back |
+| terminals whose text cannot be read | fail closed: an unread command line is not a safe target |
+| a point it cannot name back | a guessed target is worse than none |
+| a point on no display | nothing to act on |
+
+**What it says afterwards.** One sentence plus the list of what changed, e.g.
+`Clicked in "notes.txt - Notepad". I'm back in the corner.` The change list is
+what was *observed* after the fact (window title, the focused field's value when
+the accessibility tree offers one), never what the action intended.
+
+**What it does not do yet.** Copy and paste are designed but not built: taking the
+clipboard means owning a restore path for whatever was there before, and that is
+a larger slice than one click and one drag. The OS arrow is not hidden: hiding it
+over another application's window needs either a blank system cursor (a desktop
+with no visible pointer if the process dies) or a window that eats the click it
+is performing. The character is drawn at the hotspot instead, and the arrow is
+left alone.
+
+**Input note.** Synthetic pointer input is discarded by Windows (UIPI) while an
+elevated application owns the foreground, so a takeover during that time reports
+an interrupt rather than pretending the click landed.
+
 ## Platform support, honestly
 
 | platform | shell                    | what was actually verified                         |
