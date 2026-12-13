@@ -7,6 +7,22 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-13 · The DAST scanner refuses a remote target; the counsel test runs offline
+
+The security scanner fetched whatever URL it was handed, and one counsel test
+hung the suite on a live DuckDuckGo read. Both are fixed at the root.
+
+- **`dast_scan` fetches loopback only, by default.** `localhost`, `127.0.0.0/8`
+  and `::1` work with no setup; any other host is refused before a socket opens,
+  with the reason and the opt-in named in the result. A staging URL needs an
+  explicit `CATO_DAST_ALLOW_REMOTE=1` (or `allow_remote=True` from Python code).
+  Non-http(s) schemes and hostless URLs are refused as invalid targets.
+- **`test_agent_routes_to_council` no longer reads the network.** The mock
+  model's plan issues a `web_search`; the test now serves it from an in-memory
+  fixture and makes `DDGS` itself raise, so the turn is exercised and a socket
+  cannot be opened. The test is back in the suite: the file runs 9 passed in
+  ~10 s with every `socket.connect` denied.
+
 ## 2026-12-13 · The product is called Cato
 
 HERMUS is now **Cato** - C-A-T-O. Every name a person sees or types changed:
