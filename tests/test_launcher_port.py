@@ -161,11 +161,23 @@ def test_the_race_opens_the_next_port_and_never_claims_the_other_room(monkeypatc
     opened: list[str] = []
     spawned: list[int] = []
 
+    procs = []
+
     class _Proc:
         pid = 1
 
+        def __init__(self):
+            self.killed = False
+            procs.append(self)
+
         def poll(self):
             return None
+
+        def kill(self):
+            self.killed = True
+
+        def wait(self, timeout=None):
+            return 0
 
     def choose(port, explicit):
         if not spawned:
@@ -185,6 +197,7 @@ def test_the_race_opens_the_next_port_and_never_claims_the_other_room(monkeypatc
     start.run(SimpleNamespace(port=None), None)
 
     assert spawned == [preferred, preferred + 1], "the launcher did not retry on the next free port"
+    assert procs[0].killed, "the first gateway was left running beside the retry"
     out = capsys.readouterr().out
     assert "already in use" in out and f"opened on {preferred + 1}" in out
     assert f"running at http://127.0.0.1:{preferred}/" not in out, "the launcher claimed the other room"
@@ -201,6 +214,12 @@ def test_a_named_port_taken_in_the_race_is_one_sentence_and_a_refusal(monkeypatc
 
         def poll(self):
             return None
+
+        def kill(self):
+            return None
+
+        def wait(self, timeout=None):
+            return 0
 
     monkeypatch.setattr(start, "my_room", lambda port: False)
     monkeypatch.setattr(start, "choose_port", lambda port, explicit: (preferred, ""))

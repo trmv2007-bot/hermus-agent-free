@@ -174,11 +174,32 @@ def wait_until_ready(
     readiness; any other answer is somebody else's room, never ours.
     """
     deadline = time.monotonic() + timeout
+    unidentified_since: float | None = None
     while time.monotonic() < deadline:
-        if my_room(port):
+        body = _health(port, timeout=2.0)
+        if body and body.get("install") == _install_id():
             return READY
-        if answering(port):
+        if body:
+            # A real health answer naming another install: never ours.
             return FOREIGN
+        if answering(port):
+            # /readyz answered but /healthz has not yet. During a cold boot the
+            # first import can outlast a one-second probe, and treating that as
+            # somebody else's room made the launcher start a second gateway
+            # beside its own. Give an unidentified answer a boot's grace; if the
+            # process we started is already gone, the port is not ours either.
+            if proc is not None and proc.poll() is not None:
+                from gateway import ports
+
+                return FOREIGN if ports.port_in_use(port) else EXITED
+            now = time.monotonic()
+            if unidentified_since is None:
+                unidentified_since = now
+            elif now - unidentified_since > 8.0:
+                return FOREIGN
+            time.sleep(0.5)
+            continue
+        unidentified_since = None
         if proc is not None and proc.poll() is not None:
             # Our gateway stopped. If the port is now held, it stopped because
             # somebody took it, which is the retry case, not a broken install.
@@ -187,6 +208,32 @@ def wait_until_ready(
             return FOREIGN if ports.port_in_use(port) else EXITED
         time.sleep(0.5)
     return TIMEOUT
+
+
+def _install_id() -> str:
+    from gateway.ports import install_id
+
+    return install_id(ROOT)
+
+
+def _stop_spawned(proc: subprocess.Popen | None) -> None:
+    """Stop a gateway this launch started and no longer trusts.
+
+    A port race can leave our own process alive on a port we have decided not
+    to claim (most often because a slow cold boot made it look unidentified).
+    Leaving it there is a second room from one install, so it is killed before
+    the next attempt rather than after the person notices.
+    """
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        proc.kill()
+    except OSError:
+        return
+    try:
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        pass
 
 
 def run(args, ctx: CLIContext) -> None:
@@ -218,6 +265,9 @@ def run(args, ctx: CLIContext) -> None:
             # FOREIGN: the port was taken between choosing it and binding it.
             # A named port gets one sentence and a refusal; an unnamed one gets
             # the next free port, named out loud, never the other install's room.
+            # Whatever we spawned here must not become a second room beside the
+            # one we are about to start.
+            _stop_spawned(proc)
             if explicit is not None:
                 raise SystemExit(
                     f"Port {port} is already in use ({_holder(port)}). "

@@ -264,13 +264,16 @@ def stop_room(port: int | None = None) -> int:
             stopped_pids.add(int(shell_result["pid"]))
         # A gateway the presence command started carries its own pid file; the
         # record above usually catches it, but this is the fallback for a room
-        # started by an older build.
-        presence_gateway = shell.stop_gateway()
-        if presence_gateway.get("stopped"):
-            gpid = int(presence_gateway["pid"])
-            if gpid not in stopped_pids:
-                stopped.append(("room", gpid, None))
-                stopped_pids.add(gpid)
+        # started by an older build. The pid is checked against this checkout
+        # first: a copied data directory is not a licence to kill its pointer.
+        gpid = shell.read_pid(shell.GATEWAY_PID_FILE)
+        if gpid and _belongs(int(gpid), ROOT)[0]:
+            presence_gateway = shell.stop_gateway()
+            if presence_gateway.get("stopped"):
+                gpid = int(presence_gateway["pid"])
+                if gpid not in stopped_pids:
+                    stopped.append(("room", gpid, None))
+                    stopped_pids.add(gpid)
     except Exception:  # noqa: BLE001 - presence is optional; its absence is not a failure
         pass
 
