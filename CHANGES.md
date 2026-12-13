@@ -32,6 +32,60 @@ pointer back the instant Esc is pressed or a hand moves the mouse.
 - **Stutter is measured, not claimed.** The renderer reports each leg's worst
   frame gap to `POST /api/presence/frames`; the report reads real numbers.
 
+## 2026-12-13 · Install once and update later; the record follows the model; a wedged room is replaced
+
+Four defects that needed no person and no new hardware, closed in one pass.
+
+- **`install.sh` can update a shallow checkout.** The Linux/macOS/Termux
+  installer cloned at depth 1 and then ran `git fetch --depth 1` plus
+  `git pull --ff-only`; the fetched tip was grafted parentless, so a clean
+  checkout read as diverged and the person was told to resolve changes that did
+  not exist. The fresh clone stays depth 1 — a good network should not pay for
+  the whole history — and the update path now deepens only until the old HEAD is
+  an ancestor, then fast-forwards. An already-current checkout is a no-op, and a
+  real local edit is refused with the paths named. The contract mirrors
+  `install.ps1` (RIS-158). `HERMUS_REPO` lets a mirror drive the same path.
+  The installer also no longer chmods `setup.sh` into its own checkout: on Linux
+  that left `M setup.sh` behind, so the very next update was refused as a local
+  change nobody made. A `setup.sh` without the executable bit is run through
+  bash instead.
+- **The onboarding record follows the configured model.** `apply_resolved_default`
+  reconciled the record only when it also moved `config.model`; a config already
+  equal to its target left `onboarding.json` naming the previous picker's model,
+  and a config written outside onboarding never reconciled at all. Both now
+  record the change as a migration: the run stays openable, the name and
+  permission choice stay, and the configured model is owed one real answer
+  before a surface calls it proven.
+- **A wedged child is replaced by its health, not its pid.** The keeper blocked
+  on `child.wait()`, so a gateway that kept its socket and stopped answering was
+  never replaced and the room stayed dark. It now awaits the child with a
+  bounded timeout, probes the gateway's own `/healthz`, and after
+  `WEDGED_SECONDS` of silence stops the pid it started and launches again. A
+  child that keeps answering is left alone, and nothing is matched by process
+  name.
+- **RIS-138 was already discharged by #145 and is closed.** The inventory says
+  in one sentence when no capture endpoint exists and names the fix;
+  `getUserMedia` rejections carry the same sentence; `hermus mic selftest`
+  prints four separated answers and exits 1. Enabling Stereo Mix remains a
+  person's action, not a code gap.
+
+Measured on this PC with temporary `HERMUS_HOME`/`HERMUS_DATA_DIR` pairs; nothing
+read or wrote `~/.hermus`, and no port of Rishi's install was used:
+
+- `install.sh` against a throwaway shallow clone: 8 passed, including a fresh
+  depth-1 install whose remote then advanced and which the installer updated to
+  the new tip, a shallow update that stayed shallow, an already-current no-op,
+  and a local edit refused with the file named.
+- The onboarding reconciliation: tests for "already configured, record absent",
+  "record says one model, config says another", and the reported case "config
+  already equals its target while the record names the old model".
+- The keeper: a fake child that stays alive without answering is replaced and
+  restarted; a child that answers is never replaced; and a real wedged child on
+  one port is killed while a real healthy second room on another port keeps
+  answering.
+
+---
+
 ## 2026-12-13 · The first answer is measured, the room can stop, one room per install
 
 The stranger trial found three defects in the first ten minutes on this PC. The

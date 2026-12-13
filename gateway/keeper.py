@@ -12,7 +12,9 @@ owns the port, holds the gateway as its child, and starts it again after it
 exits. There is never a second gateway: it leaves a port alone when a healthy
 gateway already answers there, and it refuses to fight any other process that
 holds it. The one process it will replace is a gateway of this install that has
-stopped answering — its own orphan, holding the port for a room nobody can see.
+stopped answering — a child that stays alive with its socket bound, or its own
+orphan holding the port for a room nobody can see. Both are found by the
+gateway's own ``/healthz`` and replaced after ``WEDGED_SECONDS`` of silence.
 """
 
 from __future__ import annotations
@@ -112,6 +114,62 @@ def _holder_line(host: str, port: int, held: dict) -> str:
     else:
         who = f"pid {pid}"
     return f"keeper: {host}:{port} is held by {who}; leaving it alone"
+
+
+def supervise(
+    child,
+    port: int,
+    host: str,
+    *,
+    stop: threading.Event,
+    say,
+    poll_seconds: float,
+    wedged_seconds: float,
+) -> tuple[int | None, float]:
+    """Wait for the child, and replace it when it stays alive without answering.
+
+    ``child.wait()`` alone was the defect: a gateway that keeps its socket but
+    stops answering never exits, so the keeper waited on it forever while the
+    room stayed dark. Liveness is the gateway's own ``/healthz`` — the same probe
+    every other caller uses — not a process-name match, and the pid it can kill
+    is only the child it started. A process still importing its modules gets
+    ``wedged_seconds`` of silence; a process that answers gets left alone.
+    """
+    pid = getattr(child, "pid", None)
+    started = time.time()
+    silent_since: float | None = None
+    while not stop.is_set():
+        try:
+            return child.wait(timeout=poll_seconds), time.time() - started
+        except subprocess.TimeoutExpired:
+            pass
+        if ports.live_gateway(port) is not None:
+            silent_since = None
+            continue
+        now = time.time()
+        if silent_since is None:
+            silent_since = now
+            continue
+        silent = now - silent_since
+        if silent < wedged_seconds:
+            continue
+        if pid is None:
+            say(
+                f"keeper: the gateway on {host}:{port} has not answered for {silent:.0f}s; waiting for a process the OS will name"
+            )
+            silent_since = now
+            continue
+        say(f"keeper: the gateway on {host}:{port} has not answered for {silent:.0f}s (pid {pid}); replacing it")
+        if not stop_process(int(pid)):
+            say(f"keeper: pid {pid} did not stop; leaving the port to it")
+            silent_since = now
+            continue
+        try:
+            code = child.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            code = None
+        return code, time.time() - started
+    return None, time.time() - started
 
 
 def serve(
@@ -222,8 +280,17 @@ def serve(
             child, code = None, f"could not start: {exc}"
         if child is not None:
             say(f"keeper: gateway started (pid {getattr(child, 'pid', 'unknown')})")
-            code = child.wait()
-        lived = time.time() - started
+            code, lived = supervise(
+                child,
+                port,
+                host,
+                stop=stop,
+                say=say,
+                poll_seconds=poll_seconds,
+                wedged_seconds=wedged_seconds,
+            )
+        else:
+            lived = time.time() - started
         if stop.is_set():
             break
         delay = restart_seconds if lived >= HEALTHY_RUN_SECONDS else wait

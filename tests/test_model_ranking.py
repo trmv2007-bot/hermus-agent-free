@@ -504,6 +504,113 @@ def test_an_install_with_nothing_to_answer_with_still_opens_the_room(monkeypatch
     assert routes_onboarding.redirect_target() == "/companion"
 
 
+def test_an_install_already_configured_names_its_model_when_the_record_is_absent(monkeypatch, tmp_path):
+    """A config with no record is what the router calls; the record has to say so.
+
+    The state endpoint read "no model chosen yet" while the router was already
+    calling a configured model, so the first screen asked for a decision that had
+    been made.
+    """
+    state_file = tmp_path / "onboarding.json"
+    monkeypatch.setattr(onboarding, "state_path", lambda: state_file)
+    monkeypatch.setattr(brain, "local_status", lambda force=False: NO_LOCAL)
+    monkeypatch.delenv("HERMUS_MODEL", raising=False)
+
+    from core.config import config
+
+    monkeypatch.setattr(config, "model", "mistral/open-mistral-nemo", raising=False)
+
+    picked = brain.apply_resolved_default()
+
+    assert picked["applied"] is False
+    assert config.model == "mistral/open-mistral-nemo"
+    state = onboarding.load()
+    assert state["brain"]["model"] == "mistral/open-mistral-nemo"
+    assert state["brain"]["kind"] == "freekey"
+    assert state["upgrade"]["from"] is None
+    reason = onboarding.incomplete_reason(state)
+    assert "no model chosen" not in reason
+    assert "has not answered yet" in reason
+    assert onboarding.is_usable(state) is True
+
+
+def test_a_record_that_disagrees_with_the_configuration_follows_it(monkeypatch, tmp_path):
+    """A restored or hand-edited config moves the router; the record must move too."""
+    state_file = tmp_path / "onboarding.json"
+    monkeypatch.setattr(onboarding, "state_path", lambda: state_file)
+    _write_state(state_file, "pollinations/openai-fast")
+    monkeypatch.setattr(brain, "local_status", lambda force=False: NO_LOCAL)
+    monkeypatch.delenv("HERMUS_MODEL", raising=False)
+
+    from core.config import config
+
+    monkeypatch.setattr(config, "model", "mistral/open-mistral-nemo", raising=False)
+
+    picked = brain.apply_resolved_default()
+
+    assert picked["applied"] is False
+    state = onboarding.load()
+    assert state["brain"]["model"] == "mistral/open-mistral-nemo"
+    assert state["upgrade"]["from"] == "pollinations/openai-fast"
+    assert state["upgrade"]["to"] == "mistral/open-mistral-nemo"
+    # The person does not see onboarding again; the new model owes one answer.
+    assert onboarding.is_usable(state) is True
+    assert onboarding.is_complete(state) is False
+    assert onboarding.upgrade_pending(state) is True
+
+
+def test_the_reported_case_a_stale_record_with_the_config_already_at_its_target(monkeypatch, tmp_path):
+    """The exact 2026-12-12 state: config on the pooled default, record on the old model.
+
+    ``apply_resolved_default`` returned early because the config already equalled
+    its target, and the record kept naming ``pollinations/openai-fast`` while the
+    router used the pool. Reconcile even when nothing is written to the config.
+    """
+    state_file = tmp_path / "onboarding.json"
+    monkeypatch.setattr(onboarding, "state_path", lambda: state_file)
+    _write_state(state_file, "pollinations/openai-fast")
+    monkeypatch.setattr(brain, "local_status", lambda force=False: NO_LOCAL)
+    monkeypatch.delenv("HERMUS_MODEL", raising=False)
+    monkeypatch.setattr(
+        brain,
+        "upgrade_offer",
+        lambda **kw: {
+            "needed": True,
+            "from": "pollinations/openai-fast",
+            "to": "pooled/pooled-model",
+            "gone": "the provider does not serve it to this key",
+            "blocked": "",
+            "reason": (
+                "pollinations/openai-fast cannot answer any more (the provider does not serve it to this key); "
+                "pooled/pooled-model is the strongest reachable"
+            ),
+            "best": {
+                "kind": "pooled",
+                "provider": "pooled",
+                "name": "pooled-model",
+                "model": "pooled/pooled-model",
+                "source": "your pooled gateway",
+                "reason": "pooled/pooled-model answers from your pooled gateway",
+            },
+        },
+    )
+
+    from core.config import config
+
+    monkeypatch.setattr(config, "model", "pooled/pooled-model", raising=False)
+
+    picked = brain.apply_resolved_default()
+
+    assert picked["applied"] is False
+    assert config.model == "pooled/pooled-model"
+    state = onboarding.load()
+    assert state["brain"]["model"] == "pooled/pooled-model"
+    assert state["brain"]["kind"] == "pooled"
+    assert state["upgrade"]["from"] == "pollinations/openai-fast"
+    assert "cannot answer any more" in state["upgrade"]["reason"]
+    assert onboarding.is_usable(state) is True
+
+
 def test_a_model_the_key_is_rate_limiting_is_not_migrated_away(monkeypatch):
     """429 is capacity. Recording it as a retirement is the bug this pins.
 
