@@ -1396,6 +1396,14 @@ async def command_endpoint(request: Request):
         _run_bus.finish(run_id, "finished", result)
     except Exception:
         pass
+    # The character points at what the answer is about, on its own thread, so a
+    # cosmetic indicator can never delay or fail the answer itself.
+    try:
+        from core.presence_talk import after_answer
+
+        after_answer(str(result.get("response") or ""))
+    except Exception:
+        pass
     return result
 
 
