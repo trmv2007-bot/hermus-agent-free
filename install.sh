@@ -149,6 +149,12 @@ else
 fi
 
 cd "$DEST"
-[ -x ./setup.sh ] || chmod +x ./setup.sh
 say "Starting canonical full installation"
-exec ./setup.sh "$@"
+if [ -x ./setup.sh ]; then
+  exec ./setup.sh "$@"
+fi
+# A checkout that lost the executable bit is run through bash rather than
+# chmodded: chmod leaves the file modified, and the next update would refuse the
+# checkout as a local change the person never made. The repository commits
+# setup.sh 100755, so a normal clone takes the branch above.
+exec bash ./setup.sh "$@"

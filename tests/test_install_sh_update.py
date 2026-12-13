@@ -56,7 +56,7 @@ def _git(*args: object, cwd: Path | None = None) -> str:
     return completed.stdout.strip()
 
 
-def _make_remote(root: Path, commits: int) -> tuple[Path, Path]:
+def _make_remote(root: Path, commits: int, *, executable: bool = True) -> tuple[Path, Path]:
     """A bare remote plus its seed clone, both alive for the whole test.
 
     The seed is advanced and pushed to simulate the upstream moving on after a
@@ -70,6 +70,10 @@ def _make_remote(root: Path, commits: int) -> tuple[Path, Path]:
     _git("config", "user.name", "HOME-297 fixture", cwd=seed)
     _git("config", "user.email", "home-297@example.invalid", cwd=seed)
     (seed / "setup.sh").write_text(STUB_SETUP, encoding="utf-8")
+    # The repository commits ``setup.sh`` 100755, so a clone already has the
+    # executable bit. A stub written 100644 would be chmodded by the installer
+    # and then read back as ``M setup.sh``: a local edit the person never made.
+    os.chmod(seed / "setup.sh", 0o755 if executable else 0o644)
     (seed / "history.txt").write_text("1\n", encoding="utf-8")
     _git("add", "setup.sh", "history.txt", cwd=seed)
     _git("commit", "-qm", "c1", cwd=seed)
@@ -271,6 +275,24 @@ def test_a_local_commit_ahead_is_named_and_not_dropped(tmp_path: Path) -> None:
     assert "my local work" in output, output
     assert _head(checkout) == before
     assert (checkout / "local.txt").read_text(encoding="utf-8") == "mine\n"
+
+
+def test_a_setup_script_without_the_executable_bit_is_run_and_leaves_no_edit(tmp_path: Path) -> None:
+    """The installer must not chmod the checkout it just updated.
+
+    ``[ -x ./setup.sh ] || chmod +x ./setup.sh`` left ``M setup.sh`` behind on a
+    Linux checkout, and the person's next update was then refused as a local
+    change they never made. A ``setup.sh`` that is not executable is run through
+    bash instead, so the tree keeps the modes the clone gave it.
+    """
+    remote, _seed = _make_remote(tmp_path, commits=5, executable=False)
+    checkout = _clone(tmp_path, remote, "install", depth=1)
+
+    result = _run_installer(tmp_path, checkout, remote)
+
+    assert result.returncode == 0, _output(result)
+    assert "[stub] setup.sh reached" in result.stdout
+    assert _status(checkout) == ""
 
 
 def test_the_installer_is_valid_bash() -> None:

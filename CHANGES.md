@@ -20,6 +20,10 @@ Four defects that needed no person and no new hardware, closed in one pass.
   an ancestor, then fast-forwards. An already-current checkout is a no-op, and a
   real local edit is refused with the paths named. The contract mirrors
   `install.ps1` (RIS-158). `HERMUS_REPO` lets a mirror drive the same path.
+  The installer also no longer chmods `setup.sh` into its own checkout: on Linux
+  that left `M setup.sh` behind, so the very next update was refused as a local
+  change nobody made. A `setup.sh` without the executable bit is run through
+  bash instead.
 - **The onboarding record follows the configured model.** `apply_resolved_default`
   reconciled the record only when it also moved `config.model`; a config already
   equal to its target left `onboarding.json` naming the previous picker's model,
