@@ -537,3 +537,13 @@ def test_a_malformed_focus_field_renders_unavailable_instead_of_raising():
     text = render_snapshot({"focused": 2})
 
     assert "Focus: unavailable" in text
+
+
+def test_the_human_block_survives_scalar_fields():
+    """A fuzzed snapshot must print as unreadable, not take the command down."""
+    from cato_cli.g_runtime import _awareness_human_block
+
+    text = _awareness_human_block({"settings": 9, "unavailable": 3, "focused": 2, "windows": "", "clipboard": []})
+
+    assert "Settings: excluded=none" in text
+    assert "Focus: unavailable" in text

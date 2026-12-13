@@ -76,19 +76,25 @@ def _window_line(windows: dict[str, Any]) -> str | None:
     return f"Open: {', '.join(shown)}{suffix}"
 
 
+def as_mapping(value: Any) -> dict[str, Any]:
+    """``value`` when it is a mapping, else an empty one.
+
+    The readers that build a snapshot always produce mappings. This renderer
+    also prints snapshots it did not build - a saved one, a journal replay, a
+    caller's own dict - and a scalar in one field used to raise on the first
+    ``.get`` and take the whole awareness view down. Saying the field was not
+    readable is the honest result.
+    """
+    return value if isinstance(value, dict) else {}
+
+
 def render_snapshot(snapshot: dict[str, Any], *, max_chars: int = MAX_BLOCK_CHARS) -> str:
     """A capped, de-duplicated human block for a prompt. Pure: no state kept."""
     if not snapshot or snapshot.get("paused"):
         return ""
 
     lines: list[str] = []
-    # Every reader produces a mapping here, but this function also renders
-    # whatever a caller hands it (a CLI dump, a journal replay, a test probe).
-    # A non-mapping would raise on the first .get and take the whole awareness
-    # view down, so it is reported as unreadable instead.
-    focused = snapshot.get("focused")
-    if not isinstance(focused, dict):
-        focused = {}
+    focused = as_mapping(snapshot.get("focused"))
     if focused.get("ok"):
         value = focused.get("value") or {}
         if value.get("excluded"):
@@ -106,16 +112,17 @@ def render_snapshot(snapshot: dict[str, Any], *, max_chars: int = MAX_BLOCK_CHAR
         (_idle_line, snapshot.get("idle")),
         (_display_line, snapshot.get("displays")),
     ):
-        line = builder(reading or {})
+        line = builder(as_mapping(reading))
         if line:
             lines.append(line)
 
-    if (snapshot.get("fullscreen") or {}).get("ok") and (snapshot["fullscreen"].get("value")):
+    fullscreen = as_mapping(snapshot.get("fullscreen"))
+    if fullscreen.get("ok") and fullscreen.get("value"):
         lines.append("Fullscreen: yes")
     if snapshot.get("in_call"):
         lines.append("In a call: yes")
 
-    clipboard = snapshot.get("clipboard") or {}
+    clipboard = as_mapping(snapshot.get("clipboard"))
     if clipboard.get("ok"):
         kind = (clipboard.get("value") or {}).get("kind")
         if kind and kind != "empty":

@@ -1299,15 +1299,15 @@ def _run_awareness(args, ctx: CLIContext) -> None:
 
 
 def _awareness_human_block(snapshot: dict) -> str:
-    from core.awareness.render import render_snapshot
+    from core.awareness.render import as_mapping, render_snapshot
 
-    settings = snapshot.get("settings") or {}
+    settings = as_mapping(snapshot.get("settings"))
     if snapshot.get("paused"):
         reason = snapshot.get("reason") or "reading is switched off"
         return f"Awareness is paused: {reason}.\nRun `cato awareness --resume` to turn reads back on."
 
     lines = [render_snapshot(snapshot) or "Desktop (nothing readable):"]
-    unavailable = snapshot.get("unavailable") or {}
+    unavailable = as_mapping(snapshot.get("unavailable"))
     if unavailable:
         lines.append("")
         lines.append("Not readable here:")
