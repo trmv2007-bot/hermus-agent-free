@@ -1,6 +1,6 @@
 """Normalized result + error models for the web acquisition subsystem.
 
-These are the ONLY web objects the rest of Hermus is allowed to see. Raw
+These are the ONLY web objects the rest of Cato is allowed to see. Raw
 Scrapling responses (and their cookie jars / request headers) never leave
 :mod:`core.web.scrapling_backend`; everything is flattened into a
 :class:`WebResult` here so downstream consumers (agent, ModelGateway,

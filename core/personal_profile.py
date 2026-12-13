@@ -1,4 +1,4 @@
-"""Explicit, durable HERMUS personalization profile."""
+"""Explicit, durable CATO personalization profile."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ class PersonalProfile:
         self._lock = threading.RLock()
         self._data = {
             "name": "",
-            "assistant_name": "HERMUS",
+            "assistant_name": "CATO",
             "style": "concise",
             "language": "en",
             "voice": {},

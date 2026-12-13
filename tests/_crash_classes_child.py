@@ -124,7 +124,7 @@ def main(argv: list[str]) -> int:
         out = {
             "result": result,
             "journal_entries": len(get_undo_journal()._load_all()),
-            "data_dir": str(Path(os.environ.get("HERMUS_DATA_DIR") or "")),
+            "data_dir": str(Path(os.environ.get("CATO_DATA_DIR") or "")),
         }
         Path(argv[4]).write_text(json.dumps(out), encoding="utf-8")
     else:

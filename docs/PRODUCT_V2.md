@@ -1,4 +1,4 @@
-# HERMUS v2 — the target experience, and the distance to it
+# CATO v2 — the target experience, and the distance to it
 
 Written 2026-11-23 for HRS-6. Everything here is measured against the code and a
 running instance, not against the README. Where a claim could not be verified,
@@ -6,12 +6,12 @@ it says so.
 
 **How this was produced.** A fresh worktree of `trmv2007-bot/hermus-agent-free`
 @ `3046846`, a project-local venv, the gateway on port **8123** with
-`HERMUS_HOME` and `HERMUS_DATA_DIR` pointed at a scratch folder so the person's
-`~/.hermus` (585 MB, with real credentials) and `.env` were never touched. The
+`CATO_HOME` and `CATO_DATA_DIR` pointed at a scratch folder so the person's
+`~/.cato` (585 MB, with real credentials) and `.env` were never touched. The
 Control Room was driven by Playwright at **1440×900** and **420×900**, every
 surface screenshotted. With no local model installed (no Ollama on this PC,
 installers do not install one), the model path was exercised with
-`HERMUS_MODEL=mock/mock` and the ambient provider key cleared, so nothing spent
+`CATO_MODEL=mock/mock` and the ambient provider key cleared, so nothing spent
 money and nothing reached a paid API.
 
 Screenshots: `renders/HRS-6/default-1440-*.png`, `default-420-*.png`,
@@ -26,7 +26,7 @@ Raw measurements: `default-1440-audit.json`, `default-420-audit.json`, and the
 This is the experience the asks add up to. Not a feature list — an hour.
 
 **0:00 — Install.** One command. It finds Python, installs into a project-local
-venv, and at the end tells the person, in one line, what HERMUS can already do
+venv, and at the end tells the person, in one line, what CATO can already do
 and what it cannot: "Local model: none found. I can still answer, but with the
 offline stub. Install Ollama (free) for real answers — here is the one command."
 No fake green ticks.
@@ -253,7 +253,7 @@ Named so wave 2 does not build on them.
 |---|---|---|
 | "Verified computer-control execution ✅ Complete" | `README.md` build table | accurate for the code, unverified on a real desktop here; depends on optional `pyautogui` |
 | "Multimodal intelligence ✅ Complete" | `README.md` | `/multimodal/status` → `{"facts":[],"recent_events":[]}`; it is a facade over document/image tools |
-| "Distributed HERMUS ✅ Complete" | `README.md`, `docs/PHASE_17_*` | one process, no peer transport exercised |
+| "Distributed CATO ✅ Complete" | `README.md`, `docs/PHASE_17_*` | one process, no peer transport exercised |
 | "Boot complete. Every system checked — twice." | `gateway/static/hud.js:148` | nothing is checked; it is a caption |
 | `rtt` in the header | was `control-room.js` health duration | printed a 27,630 ms "round trip" on a loopback socket (fixed in this PR) |
 | "Every system checked" panel counts | `docs/ARCHITECTURE_INVENTORY.md` "58/58 verified" | the manifest is verified against routes, not against behaviour; 0 of 58 panels were probed in a fresh session (`0 PROBED`) |
@@ -307,7 +307,7 @@ already exists), `core/local_first.py`, `core/nollama.py`, `core/config.py:95`.
 prompt, default yes) to install Ollama and pull the smallest usable model, or
 falls back to the free-tier key flow. First run then says "answering with
 llama3.2:1b on your machine" instead of echoing a mock.
-**Proof:** a clean-machine dry run transcript, and `hermus doctor` reporting the
+**Proof:** a clean-machine dry run transcript, and `cato doctor` reporting the
 resolved model with its source.
 
 ### G4. Say what it knows: a real PC-awareness layer
@@ -385,7 +385,7 @@ anything.
 `README.md` build table, `docs/ARCHITECTURE_INVENTORY.md`.
 **Change:** delete the "every system checked — twice" line or replace it with
 the real result of the readiness probe; keep mock mode but require
-`HERMUS_MOCK_UI=1` server-side as well, so it cannot be opened on a live install
+`CATO_MOCK_UI=1` server-side as well, so it cannot be opened on a live install
 by URL alone; make the README table state per-row evidence (`tests/...`) or drop
 the row.
 **Proof:** grep-level test that no static string claims a check the code does not

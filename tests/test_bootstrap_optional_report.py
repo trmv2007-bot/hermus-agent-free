@@ -82,7 +82,7 @@ def test_the_report_says_optional_skipped_and_never_prints_an_error_line(capsys)
     assert "ERROR" not in out
     assert "unavailable" not in out
     # And the install is still allowed to report itself ready.
-    assert "HERMUS SETUP: READY" in out
+    assert "CATO SETUP: READY" in out
 
 
 def test_an_all_good_optional_pass_is_one_quiet_line(capsys):
@@ -103,9 +103,9 @@ def test_a_green_install_says_one_line_and_hides_the_inventory(capsys):
     }
     bootstrap.print_installation_report(report)
     out = capsys.readouterr().out
-    assert "HERMUS SETUP: READY" in out
+    assert "CATO SETUP: READY" in out
     assert "Scrapling" not in out and "Gateway" not in out
-    assert out.strip() == "HERMUS SETUP: READY"
+    assert out.strip() == "CATO SETUP: READY"
 
 
 def test_the_optional_set_is_one_pip_call_not_fifteen(monkeypatch):

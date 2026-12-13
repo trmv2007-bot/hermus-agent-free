@@ -2,12 +2,12 @@
 
 Design decision (documented honestly in docs/WEB_ACQUISITION.md): Scrapling's
 own ``Spider`` framework runs its private asyncio engine and fetches before
-Hermus sees a URL. That conflicts with two Hermus invariants — per-URL SSRF
+Cato sees a URL. That conflicts with two Cato invariants — per-URL SSRF
 validation *before* any request, and cooperative cancellation at page
-boundaries inside the canonical JobQueue. So the traversal here is Hermus-owned
+boundaries inside the canonical JobQueue. So the traversal here is Cato-owned
 (frontier, depth, limits, cancellation) while every page fetch itself goes
 through Scrapling fetchers/sessions via the backend. One acquisition engine,
-Hermus-controlled blast radius.
+Cato-controlled blast radius.
 
 Guarantees:
 * hard caps: max_pages, max_depth, wall-clock, response bytes (per page + total)
@@ -112,7 +112,7 @@ def plan_crawl(
     per_domain_delay_ms: int = 500,
     max_dynamic_pages: int = 0,
 ) -> CrawlPlan:
-    """Clamp a crawl request to Hermus's configured ceilings (spec §11)."""
+    """Clamp a crawl request to Cato's configured ceilings (spec §11)."""
     clean_urls: list[str] = []
     seen: set[str] = set()
     for url in urls or []:

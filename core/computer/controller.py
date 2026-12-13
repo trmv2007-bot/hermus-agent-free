@@ -72,7 +72,7 @@ def _now() -> str:
 def _global_brake() -> dict[str, Any]:
     """The workspace-wide Red Line 1 brake, as the controller consumes it.
 
-    ``/emergency/stop`` (and ``hermus emergency stop``) set this brake; before
+    ``/emergency/stop`` (and ``cato emergency stop``) set this brake; before
     this check the computer path only honoured its own halt latch, so the big red
     button stopped the rest of the product but not the mouse.
     """

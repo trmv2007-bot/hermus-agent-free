@@ -14,7 +14,7 @@ import threading
 import time
 from pathlib import Path
 
-from core.agent import HermusAgent
+from core.agent import CatoAgent
 from core.approval import ApprovalRequest, await_resolution
 from core.config import config
 from core.llm import LLMResponse
@@ -65,13 +65,13 @@ def test_await_resolution_times_out_without_an_answer():
 def test_green_ask_under_ask_policy_creates_a_card_a_grant_and_one_retry(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "ask_policy", "ask")
     note = tmp_path / "note.txt"
-    args = {"path": str(note), "content": "2026-12-04 HERMUS was here"}
+    args = {"path": str(note), "content": "2026-12-04 CATO was here"}
 
     info = permission_manager.check("file_write", args=args)
     assert info["decision"] == "ask"
     request = info.get("approval_request") or {}
-    assert request, "a green ASK must arrive as a card under HERMUS_ASK_POLICY=ask"
-    assert "HERMUS was here" in request["summary"]
+    assert request, "a green ASK must arrive as a card under CATO_ASK_POLICY=ask"
+    assert "CATO was here" in request["summary"]
 
     resolved = permission_manager.approval_resolve(request["id"], "approve", notes="gate 3: the person approved this exact write")
     assert resolved["success"] is True
@@ -79,7 +79,7 @@ def test_green_ask_under_ask_policy_creates_a_card_a_grant_and_one_retry(tmp_pat
 
     retried = permission_manager.approval_retry(request["id"])
     assert retried["success"] is True
-    assert note.read_bytes() == b"2026-12-04 HERMUS was here"
+    assert note.read_bytes() == b"2026-12-04 CATO was here"
     assert permission_manager.approvals.get_request(request["id"]).retry_state == "done"
 
     # The grant was single-use; the same call now needs a new card instead of
@@ -122,7 +122,7 @@ class _FakeLLM:
                 tool_calls=[
                     {
                         "name": "file_write",
-                        "arguments": {"path": str(self.note), "content": "2026-12-04 HERMUS was here"},
+                        "arguments": {"path": str(self.note), "content": "2026-12-04 CATO was here"},
                     }
                 ],
             )
@@ -149,14 +149,14 @@ def _resolve_when_it_arrives(decision: str):
 
 
 def _run_agent(note: Path, deny: bool):
-    agent = HermusAgent(model="ollama/fake", mode="agent")
+    agent = CatoAgent(model="ollama/fake", mode="agent")
     agent.llm = _FakeLLM(note, deny=deny)
     agent.max_steps = 8
     events: list[str] = []
     thread = threading.Thread(target=_resolve_when_it_arrives("deny" if deny else "approve"), daemon=True)
     thread.start()
     result = agent._chat_impl(
-        f"Make me a note at {note} with today's date and the words HERMUS was here, then tell me how many bytes it is.",
+        f"Make me a note at {note} with today's date and the words CATO was here, then tell me how many bytes it is.",
         on_event=lambda event_type, data=None: events.append(event_type),
         stream=False,
     )
@@ -174,7 +174,7 @@ def test_agent_continues_after_an_approved_step_and_stops_at_a_denial(tmp_path, 
 
     note = tmp_path / "approved.txt"
     result, events = _run_agent(note, deny=False)
-    assert note.read_bytes() == b"2026-12-04 HERMUS was here"
+    assert note.read_bytes() == b"2026-12-04 CATO was here"
     assert "26" in str(result.get("response")), result.get("response")
     assert "approval_required" in events
     assert "approval_resolved" in events
@@ -253,9 +253,9 @@ class _AckLLM:
         if self.calls == 1:
             return LLMResponse(
                 "",
-                tool_calls=[{"name": "computer_action", "arguments": {"action": "type", "args": {"text": "HERMUS gate 3"}}}],
+                tool_calls=[{"name": "computer_action", "arguments": {"action": "type", "args": {"text": "CATO gate 3"}}}],
             )
-        return LLMResponse("Typed HERMUS gate 3; the acknowledgement was accepted and the keystroke landed.")
+        return LLMResponse("Typed CATO gate 3; the acknowledgement was accepted and the keystroke landed.")
 
 
 def _accept_cards_and_acknowledgements(seen_approvals: set[str], seen_acknowledgements: set[str]):
@@ -302,18 +302,18 @@ def test_an_accepted_acknowledgement_resumes_the_exact_type_call(tmp_path, monke
     )
     thread.start()
 
-    agent = HermusAgent(model="ollama/fake", mode="agent")
+    agent = CatoAgent(model="ollama/fake", mode="agent")
     agent.llm = _AckLLM()
     agent.max_steps = 8
     events: list[str] = []
     result = agent._chat_impl(
-        "Type HERMUS gate 3 into the note, and accept the named confirmation when it appears.",
+        "Type CATO gate 3 into the note, and accept the named confirmation when it appears.",
         on_event=lambda event_type, data=None: events.append(event_type),
         stream=False,
     )
     thread.join(timeout=5)
 
-    assert keyboard.typed == ["HERMUS gate 3"]
+    assert keyboard.typed == ["CATO gate 3"]
     assert "acknowledgement_required" in events
     assert "acknowledgement_resolved" in events
     assert result.get("status") == "done", result

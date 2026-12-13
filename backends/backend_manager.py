@@ -51,7 +51,7 @@ class LocalBackend(Backend):
 class DockerBackend(Backend):
     """Docker backend - isolated container with security hardening, free if Docker installed"""
 
-    def __init__(self, image: str = "python:3.11-slim", container_name: str = "hermus-agent"):
+    def __init__(self, image: str = "python:3.11-slim", container_name: str = "cato-agent"):
         super().__init__("docker")
         self.image = image
         self.container_name = container_name
@@ -108,9 +108,9 @@ class SSHBackend(Backend):
 
     def __init__(self, host: str = None, user: str = None, key_path: str = None):
         super().__init__("ssh")
-        self.host = host or os.getenv("HERMUS_SSH_HOST")
-        self.user = user or os.getenv("HERMUS_SSH_USER")
-        self.key_path = key_path or os.getenv("HERMUS_SSH_KEY")
+        self.host = host or os.getenv("CATO_SSH_HOST")
+        self.user = user or os.getenv("CATO_SSH_USER")
+        self.key_path = key_path or os.getenv("CATO_SSH_KEY")
 
     def is_available(self) -> bool:
         # Available if host configured or ssh command exists
@@ -124,7 +124,7 @@ class SSHBackend(Backend):
         if not self.host:
             return {
                 "backend": self.name,
-                "error": "SSH host not configured. Set HERMUS_SSH_HOST env or pass host. Example: HERMUS_SSH_HOST=user@host hermus --backend ssh",
+                "error": "SSH host not configured. Set CATO_SSH_HOST env or pass host. Example: CATO_SSH_HOST=user@host cato --backend ssh",
             }
 
         ssh_cmd = ["ssh"]
@@ -334,7 +334,7 @@ class BackendManager:
         descs = {
             "local": "Local terminal - run commands directly on your machine, always available, free",
             "docker": "Isolated container with security hardening (read-only root, dropped capabilities, PID limits) - free if Docker installed",
-            "ssh": "Execute on any remote server via SSH - free, set HERMUS_SSH_HOST",
+            "ssh": "Execute on any remote server via SSH - free, set CATO_SSH_HOST",
             "singularity": "Cloud and HPC execution backend for Singularity - free for HPC",
             "modal": "Cloud and serverless persistence - your agent's environment hibernates when idle and wakes on demand, costing nearly nothing between sessions. Run it on a $5 VPS or a GPU cluster. Free tier available.",
             "daytona": "Serverless persistence - hibernates when idle and wakes on demand, costing nearly nothing between sessions. Free tier.",

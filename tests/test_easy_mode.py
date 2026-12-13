@@ -1,4 +1,4 @@
-"""Easy-mode UX tests: `hermus check` (one-command offline selfcheck with
+"""Easy-mode UX tests: `cato check` (one-command offline selfcheck with
 scoreboard + CI exit code), `harness run` with no suite (runs ALL builtin
 suites + scoreboard), `doctor --harness` always-on section, and the
 scoreboard renderer."""
@@ -16,10 +16,10 @@ PY = sys.executable  # works in CI (system python) and locally (.venv)
 
 def _cli(*argv, timeout=300):
     env = dict(os.environ)
-    env["HERMUS_NO_DOTENV"] = "1"
+    env["CATO_NO_DOTENV"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"  # child writes UTF-8 to a pipe, not cp1252
     return subprocess.run(
-        [PY, str(REPO / "hermus.py"), *argv],
+        [PY, str(REPO / "cato.py"), *argv],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -65,10 +65,10 @@ def test_doctor_harness_section():
 
 
 def test_check_command_registered():
-    import hermus_cli
+    import cato_cli
 
-    assert "check" in hermus_cli.COMMANDS
-    names = [s.name for s in hermus_cli.SPECS]
+    assert "check" in cato_cli.COMMANDS
+    names = [s.name for s in cato_cli.SPECS]
     assert len(names) == len(set(names))
 
 

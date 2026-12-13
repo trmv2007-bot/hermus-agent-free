@@ -131,16 +131,16 @@ def _run_installer(tmp_path: Path, install_dir: Path, remote: Path) -> subproces
     env = dict(os.environ)
     env.update(
         {
-            "HERMUS_INSTALL_DIR": install_dir.as_posix(),
-            "HERMUS_REF": "main",
+            "CATO_INSTALL_DIR": install_dir.as_posix(),
+            "CATO_REF": "main",
             # A file:// URL keeps Git from taking its local-clone shortcut,
             # which ignores --depth; the installer's own shallow clone is then
             # observable exactly as it would be over https.
-            "HERMUS_REPO": _file_url(remote),
+            "CATO_REPO": _file_url(remote),
             # install.sh itself never touches a home, but the rule is the same
             # for every process a batch starts: no run may reach the real one.
-            "HERMUS_HOME": (tmp_path / "home").as_posix(),
-            "HERMUS_DATA_DIR": (tmp_path / "home" / "data").as_posix(),
+            "CATO_HOME": (tmp_path / "home").as_posix(),
+            "CATO_DATA_DIR": (tmp_path / "home" / "data").as_posix(),
         }
     )
     return subprocess.run(

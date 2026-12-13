@@ -1,8 +1,8 @@
-"""Workspace — per-project isolation for Hermus (the "agent operating system").
+"""Workspace — per-project isolation for Cato (the "agent operating system").
 
-Layout (default ``~/.hermus``, overridable via ``HERMUS_HOME`` or ``workspace_dir``):
+Layout (default ``~/.cato``, overridable via ``CATO_HOME`` or ``workspace_dir``):
 
-    ~/.hermus/
+    ~/.cato/
         agents/        # persistent background agent state
         projects/      # one directory per project
         memory/        # global memory artifacts
@@ -148,7 +148,7 @@ class Workspace:
         return self.base_dir
 
     def __init__(self, base_dir: str | None = None):
-        raw = base_dir or os.environ.get("HERMUS_HOME") or getattr(config, "workspace_dir", "~/.hermus")
+        raw = base_dir or os.environ.get("CATO_HOME") or getattr(config, "workspace_dir", "~/.cato")
         self.base_dir = Path(raw).expanduser()
         self.ensure_layout()
 

@@ -1,4 +1,4 @@
-"""Mission, SWE Mode, Verification, Artifact, and Rollback Tools for Hermus Agent."""
+"""Mission, SWE Mode, Verification, Artifact, and Rollback Tools for Cato Agent."""
 
 from __future__ import annotations
 

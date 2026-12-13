@@ -1,4 +1,4 @@
-"""Shared, persistent model of the desktop currently visible to Hermus.
+"""Shared, persistent model of the desktop currently visible to Cato.
 
 Vision, planning, execution, verification, repair, persistence, and resume all
 read and update this one model instead of independently guessing what is on the

@@ -1,6 +1,6 @@
-"""Presence and continuity API for the Hermus control room.
+"""Presence and continuity API for the Cato control room.
 
-These routes expose Hermus' stable identity, current operational state, ongoing
+These routes expose Cato' stable identity, current operational state, ongoing
 user-approved goals and local continuity moments. They do not create a second
 execution path: an explicit check-in is submitted as the normal ``runtime.turn``
 queue job and remains subject to the same model, permission and cancellation
@@ -35,7 +35,7 @@ def presence_status(user_id: str | None = None):
 
 @router.get("/kernel")
 async def presence_kernel_snapshot(user_id: str = "default", include_events: bool = True):
-    """Unified live presence projection for the HERMUS control surface."""
+    """Unified live presence projection for the CATO control surface."""
     from core.presence_kernel import presence_kernel
 
     return presence_kernel.snapshot(
@@ -148,7 +148,7 @@ def presence_heartbeat():
 def presence_check_in(payload: dict[str, Any] | None = None):
     """Queue a safe, read-only conversational check-in for one ongoing goal.
 
-    The endpoint is explicit rather than automatic. It asks Hermus for a status
+    The endpoint is explicit rather than automatic. It asks Cato for a status
     update and tells it to ask before taking action; it never grants permissions
     and never starts a mission directly.
     """

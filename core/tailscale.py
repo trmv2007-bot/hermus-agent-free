@@ -140,5 +140,5 @@ def get_pairing_info() -> dict[str, Any]:
         "connection_type": connection_type,
         "pairing_url": pairing_url,
         "qr_svg": _make_qr_svg(pairing_url, size=180),
-        "pairing_token": "hermus_secure_mobile_session",
+        "pairing_token": "cato_secure_mobile_session",
     }

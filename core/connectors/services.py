@@ -43,14 +43,14 @@ class ServiceConnector(Connector):
 class CalendarConnector(ServiceConnector):
     name = "calendar"
     provider = "calendar provider"
-    env_key = "HERMUS_CALENDAR_TOKEN"
+    env_key = "CATO_CALENDAR_TOKEN"
     capabilities = ("calendar.read", "calendar.create", "calendar.update")
 
 
 class EmailConnector(ServiceConnector):
     name = "email"
     provider = "email provider"
-    env_key = "HERMUS_EMAIL_TOKEN"
+    env_key = "CATO_EMAIL_TOKEN"
     capabilities = ("email.read", "email.draft", "email.send")
 
 
@@ -64,14 +64,14 @@ class GitHubConnector(ServiceConnector):
 class WalletConnector(ServiceConnector):
     name = "wallet"
     provider = "agent wallet"
-    env_key = "HERMUS_WALLET_TOKEN"
+    env_key = "CATO_WALLET_TOKEN"
     capabilities = ("wallet.balance", "wallet.ledger", "wallet.payout")
 
 
 class HostingConnector(ServiceConnector):
     name = "hosting"
     provider = "hosting provider"
-    env_key = "HERMUS_HOSTING_TOKEN"
+    env_key = "CATO_HOSTING_TOKEN"
     capabilities = ("hosting.read", "hosting.deploy", "hosting.logs")
 
 

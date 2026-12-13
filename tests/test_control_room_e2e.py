@@ -98,8 +98,8 @@ def test_control_room_serves_from_real_backend_seeds():
     )
     # Authenticated deployments must be usable from the browser too: HTTP uses
     # the header and browser-only SSE/WS transports receive the query token.
-    assert "X-Hermus-Token" in text
-    assert "__HERMUS_GATEWAY_TOKEN" in text
+    assert "X-Cato-Token" in text
+    assert "__CATO_GATEWAY_TOKEN" in text
     client_js = Path("gateway/static/control-client.js").read_text()
     assert "?token=" in client_js
 
@@ -249,7 +249,7 @@ def test_no_legacy_dashboard_surface_remains():
         "/dashboard/jarvis",
         "/computer/dashboard",
         "/remote",
-        "/dashboard-assets/hermus-client.js",
+        "/dashboard-assets/cato-client.js",
         "/dashboard-assets/living-deck.js",
     ):
         assert c.get(path).status_code == 404, path
@@ -273,11 +273,11 @@ def test_no_production_reference_to_deleted_surfaces():
         "dashboard_computer.html",
         "remote.html",
         "living-deck",
-        "hermus-client",
+        "cato-client",
         "jarvis-control",
         "dashboard-assets",
     )
-    targets = list((root / "gateway").rglob("*.py")) + list((root / "hermus_cli").rglob("*.py")) + [root / "hermus.py"]
+    targets = list((root / "gateway").rglob("*.py")) + list((root / "cato_cli").rglob("*.py")) + [root / "cato.py"]
     for f in targets:
         src = f.read_text(encoding="utf-8")
         # strip comments (COMMENT tokens) so docstrings/comments don't false-positive

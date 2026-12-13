@@ -78,7 +78,7 @@ def test_fallback_recovers_without_depending_on_config_default(monkeypatch):
     # Explicitly use a non-default model/provider: fallback should still find
     # the .env-only OpenRouter credential. This is the exact failure mode where
     # the old code required ``self.model == config.model``.
-    monkeypatch.setenv("HERMUS_MODEL", "openrouter/auto")
+    monkeypatch.setenv("CATO_MODEL", "openrouter/auto")
     assert bundle["provider"] == "openrouter"
 
 
@@ -91,7 +91,7 @@ def test_fallback_uses_env_provider_for_explicit_non_default_model(monkeypatch):
     from core.llm import FreeLLM
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-recovery")
-    monkeypatch.setenv("HERMUS_MODEL", "ollama/llama3.1:8b")
+    monkeypatch.setenv("CATO_MODEL", "ollama/llama3.1:8b")
     monkeypatch.setattr(mk.multi_key_manager, "db_path", "/tmp/nonexistent-keys.json")
 
     calls = {}
@@ -142,7 +142,7 @@ def test_model_fleet_lists_env_provider_workers(tmp_path, monkeypatch):
 def test_select_compatible_model_uses_env_provider(monkeypatch):
     from core.model_capabilities import select_compatible_model
 
-    monkeypatch.setenv("HERMUS_CAPABILITY_PROBE", "0")
+    monkeypatch.setenv("CATO_CAPABILITY_PROBE", "0")
     monkeypatch.setenv("GEMINI_API_KEY", "AIza-select-test")
 
     model, info = select_compatible_model(["tools"])

@@ -1,7 +1,7 @@
-"""Dynamic model catalog for the HERMUS control room.
+"""Dynamic model catalog for the CATO control room.
 
 The catalog is discovery-first: providers expose the model IDs they actually
-serve, HERMUS attaches capability evidence to those deployments, and the
+serve, CATO attaches capability evidence to those deployments, and the
 dashboard consumes this runtime catalog. Provider presets remain fallbacks for
 bootstrapping, but they are never the source of selectable UI model choices.
 """

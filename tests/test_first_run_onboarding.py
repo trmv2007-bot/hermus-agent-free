@@ -6,11 +6,11 @@ These tests pin the contract the onboarding work is judged by:
 * the safe profile and name are applied at startup without a question
 * completing the state machine writes state, and a failed model check never does
 * model resolution names its source
-* the mock UI is unreachable without ``HERMUS_MOCK_UI=1``
+* the mock UI is unreachable without ``CATO_MOCK_UI=1``
 * no static string claims a check the code does not run
 
 Offline and dependency-light: nothing here needs a model. A temporary
-``HERMUS_HOME`` is set before the first import so the real ``~/.hermus`` is
+``CATO_HOME`` is set before the first import so the real ``~/.cato`` is
 never touched.
 """
 
@@ -24,9 +24,9 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).parent.parent))
 
-_TMP = tempfile.mkdtemp(prefix="hermus_test_onboarding_")
-os.environ["HERMUS_HOME"] = _TMP
-os.environ.pop("HERMUS_MODEL", None)
+_TMP = tempfile.mkdtemp(prefix="cato_test_onboarding_")
+os.environ["CATO_HOME"] = _TMP
+os.environ.pop("CATO_MODEL", None)
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -44,7 +44,7 @@ def _reset_state() -> None:
     """Clear this test run's own state, and only ever inside its temporary home.
 
     The guard is not decoration: ``state_path()`` once resolved to the person's
-    real ``~/.hermus`` in this very process, and this line deleted his setup
+    real ``~/.cato`` in this very process, and this line deleted his setup
     record twice.
     """
     path = onboarding.state_path()
@@ -58,13 +58,13 @@ def _reset_state() -> None:
 
 @contextlib.contextmanager
 def _no_named_model():
-    """A full-suite run leaves HERMUS_MODEL set; resolution must still be ours."""
-    saved = os.environ.pop("HERMUS_MODEL", None)
+    """A full-suite run leaves CATO_MODEL set; resolution must still be ours."""
+    saved = os.environ.pop("CATO_MODEL", None)
     try:
         yield
     finally:
         if saved is not None:
-            os.environ["HERMUS_MODEL"] = saved
+            os.environ["CATO_MODEL"] = saved
 
 
 @contextlib.contextmanager
@@ -114,7 +114,7 @@ def test_completion_requires_a_real_answer_not_a_choice():
         state, {"kind": "local", "provider": "ollama", "name": "llama3.2:1b", "model": "ollama/llama3.2:1b", "source": "test"}
     )
     state["permissions"] = "ask"
-    state["name"] = "Hermus"
+    state["name"] = "Cato"
     onboarding.save(state)
     # Chosen but never proven: still not done, and the reason names the gap.
     assert onboarding.is_complete(onboarding.load()) is False
@@ -133,7 +133,7 @@ def test_the_stub_can_never_be_a_complete_first_run():
     state = onboarding.load()
     onboarding.record_brain(state, brain.stub_brain("declined"))
     state["permissions"] = "ask"
-    state["name"] = "Hermus"
+    state["name"] = "Cato"
     onboarding.record_check(state, ok=True, model="stub")
     onboarding.save(state)
     assert onboarding.is_complete(onboarding.load()) is False
@@ -257,7 +257,7 @@ def test_root_redirects_to_the_companion_once_proven():
     state = onboarding.load()
     onboarding.record_brain(state, {"kind": "local", "provider": "ollama", "name": "a", "model": "ollama/a", "source": "t"})
     state["permissions"] = "ask"
-    state["name"] = "Hermus"
+    state["name"] = "Cato"
     onboarding.record_check(state, ok=True, model="a")
     onboarding.save(state)
     r = _client().get("/", follow_redirects=False)
@@ -493,7 +493,7 @@ def test_the_installer_names_one_command_and_no_question_when_nothing_answers(ca
 def test_the_first_paint_says_one_thing_and_names_no_model():
     """The room opens on one sentence; the footer is for a fact, not a dashboard."""
     js = (ROOT / "gateway/static/companion.js").read_text(encoding="utf-8")
-    assert 'p.textContent = name === "Hermus" ? "Ask me anything."' in js
+    assert 'p.textContent = name === "Cato" ? "Ask me anything."' in js
     load = js[js.index('window.addEventListener("DOMContentLoaded"') :]
     assert "under(modelLabel)" in load  # only the honest degraded notice on load
     assert "no model yet — Systems explains what to install" in load
@@ -720,13 +720,13 @@ def test_hello_with_no_rung_left_says_what_to_install():
 
 def test_mock_ui_is_unreachable_without_the_env_flag():
     c = _client()
-    os.environ.pop("HERMUS_MOCK_UI", None)
+    os.environ.pop("CATO_MOCK_UI", None)
     assert c.get("/static/nexus-mock.js").status_code == 404
-    os.environ["HERMUS_MOCK_UI"] = "1"
+    os.environ["CATO_MOCK_UI"] = "1"
     try:
         assert c.get("/static/nexus-mock.js").status_code == 200
     finally:
-        os.environ.pop("HERMUS_MOCK_UI", None)
+        os.environ.pop("CATO_MOCK_UI", None)
 
 
 def test_no_static_string_claims_a_check_the_code_does_not_run():

@@ -196,7 +196,7 @@ def test_runner_rejects_unresolvable_model_spec(tmp_path):
 
 
 def test_cli_model_subcommands_parse():
-    from hermus_cli import COMMANDS, build_parser
+    from cato_cli import COMMANDS, build_parser
 
     assert "harness" in COMMANDS
     parser = build_parser()
@@ -209,8 +209,8 @@ def test_cli_model_subcommands_parse():
 
 
 def test_cli_harness_models_and_ping_run_offline(capsys):
-    from hermus_cli import build_parser, g_runtime
-    from hermus_cli._common import CLIContext
+    from cato_cli import build_parser, g_runtime
+    from cato_cli._common import CLIContext
 
     parser = build_parser()
     ctx = CLIContext(parser=parser)

@@ -30,14 +30,14 @@ Rule learning: when the sentinel acts (alert/enqueue) on the same event pattern
 ``rule_propose_after`` times, it writes a *proposal* to
 ``data/sentinel/proposed_rules.json`` and emits ``sentinel.rule_proposed``.
 Proposals are never enabled by themselves — a human approves them with
-``hermus sentinel approve <id>``, which adds a durable, opt-in
+``cato sentinel approve <id>``, which adds a durable, opt-in
 ``ProactiveAutomation`` rule.
 
 The same class drives the harness: ``run_sentinel_task`` feeds a task's events
 through an isolated sentinel and writes ``sentinel_decisions.jsonl`` /
 ``enqueued.jsonl`` / ``alerts.jsonl`` into the task workspace, so suite checks
 can verify the always-on behavior itself (see ``harness/suites/sentinel.json``
-and ``hermus harness run sentinel``).
+and ``cato harness run sentinel``).
 """
 
 from __future__ import annotations
@@ -91,8 +91,8 @@ def _now_iso() -> str:
 
 
 def _cfg(name: str, default: Any) -> Any:
-    """Config value with env override (HERMUS_SENTINEL_*)."""
-    env = os.environ.get(f"HERMUS_SENTINEL_{name.upper()}")
+    """Config value with env override (CATO_SENTINEL_*)."""
+    env = os.environ.get(f"CATO_SENTINEL_{name.upper()}")
     if env is not None:
         try:
             return type(default)(env)
@@ -293,7 +293,7 @@ class Sentinel:
             token = get_telegram_token()
             chat_id = getattr(config, "telegram_chat_id", "") or ""
             if token and chat_id:
-                r = telegram_send_message(chat_id, f"⚡ HERMUS sentinel [{severity}]: {text}", token=token)
+                r = telegram_send_message(chat_id, f"⚡ CATO sentinel [{severity}]: {text}", token=token)
                 result.update(ok=True, channel="telegram", telegram=r)
                 return result
         except Exception as e:
@@ -303,7 +303,7 @@ class Sentinel:
             # (tests, systemd without DISPLAY) skips it instantly.
             if shutil.which("notify-send") and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
                 subprocess.run(
-                    ["notify-send", "HERMUS sentinel", f"[{severity}] {text[:200]}"],
+                    ["notify-send", "CATO sentinel", f"[{severity}] {text[:200]}"],
                     timeout=5,
                     capture_output=True,
                 )
@@ -337,7 +337,7 @@ class Sentinel:
             from .harness.verify import _extract_json  # reuse the harness JSON extractor
 
             prompt = (
-                "You are FAIRY, the proactive sentinel of HERMUS. Decide whether the assistant "
+                "You are FAIRY, the proactive sentinel of CATO. Decide whether the assistant "
                 "should act on this event RIGHT NOW. Reply with ONLY a JSON object: "
                 '{"act": true|false, "action": "alert"|"enqueue"|"note"|"ignore", "reason": "..."}. '
                 f"Event type: {env.type}. Command: {env.command}. Status: {env.status}. "
@@ -410,7 +410,7 @@ class Sentinel:
                 )
             except Exception:
                 pass
-        logger.info(f"[Sentinel] rule proposal: {pat} (seen {count}x) — approve with: hermus sentinel approve {proposal['id']}")
+        logger.info(f"[Sentinel] rule proposal: {pat} (seen {count}x) — approve with: cato sentinel approve {proposal['id']}")
         return proposal
 
     def handle_event(self, env) -> dict[str, Any]:

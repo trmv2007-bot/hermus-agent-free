@@ -79,7 +79,7 @@ def test_mission_promotes_approval_required_to_blocked_state():
     assert 'res.get("status") == "waiting_for_approval"' in src
     assert '"error": "approval_required"' in src
     assert "report.approval_request = approval_request" in src
-    assert "hermus perms resolve {req_id} approve --retry" in src
+    assert "cato perms resolve {req_id} approve --retry" in src
     assert "report.approval_request = None" in src
     assert '"approval_request": self.approval_request' in src
 

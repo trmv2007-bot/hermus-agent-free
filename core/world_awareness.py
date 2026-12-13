@@ -26,7 +26,7 @@ def _digest(value: Any) -> str:
 
 
 class WorldAwareness:
-    """Read-only reconciliation coordinator for HERMUS situational awareness."""
+    """Read-only reconciliation coordinator for CATO situational awareness."""
 
     def __init__(self, *, world: WorldModel | None = None, registry: ConnectorRegistry | None = None):
         self.world = world or world_model

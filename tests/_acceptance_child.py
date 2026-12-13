@@ -13,7 +13,7 @@ killed (the marker records that the mutation boundary has been reached);
 
 is the restart: it opens the same journal, runs ``recover()`` and writes the
 report where the parent can read it. All state lives under the temporary home
-the parent passes in ``HERMUS_HOME``/``HERMUS_DATA_DIR``.
+the parent passes in ``CATO_HOME``/``CATO_DATA_DIR``.
 """
 
 from __future__ import annotations
@@ -164,17 +164,17 @@ def _size(path: Path) -> int:
 def recover(journal_root: Path, out: Path) -> int:
     from core.undo import UndoJournal
 
-    if os.environ.get("HERMUS_ACCEPTANCE_ROLLBACK_TREE"):
+    if os.environ.get("CATO_ACCEPTANCE_ROLLBACK_TREE"):
         from core.rollback import rollback_manager
 
-        rollback_manager.workspace_dir = Path(os.environ["HERMUS_ACCEPTANCE_ROLLBACK_TREE"])
-        rollback_manager.storage_dir = Path(os.environ["HERMUS_ACCEPTANCE_ROLLBACK_STORE"])
-    if os.environ.get("HERMUS_ACCEPTANCE_RECORDING_ROOT"):
+        rollback_manager.workspace_dir = Path(os.environ["CATO_ACCEPTANCE_ROLLBACK_TREE"])
+        rollback_manager.storage_dir = Path(os.environ["CATO_ACCEPTANCE_ROLLBACK_STORE"])
+    if os.environ.get("CATO_ACCEPTANCE_RECORDING_ROOT"):
         from core.computer import recording_policy
 
-        recording_policy.root = Path(os.environ["HERMUS_ACCEPTANCE_RECORDING_ROOT"]).resolve()
+        recording_policy.root = Path(os.environ["CATO_ACCEPTANCE_RECORDING_ROOT"]).resolve()
     journal = UndoJournal(journal_root)
-    forced = str(os.environ.get("HERMUS_ACCEPTANCE_FORCE") or "").strip().lower() in {"1", "yes", "true", "on"}
+    forced = str(os.environ.get("CATO_ACCEPTANCE_FORCE") or "").strip().lower() in {"1", "yes", "true", "on"}
     report = journal.recover(force=forced)
     out.write_text(json.dumps(report, default=str), encoding="utf-8")
     return 0
@@ -184,11 +184,11 @@ def force_undo(journal_root: Path, entry_id: str, out: Path) -> int:
     """Force one entry a default recovery refused, in a fresh process."""
     from core.undo import UndoJournal
 
-    if os.environ.get("HERMUS_ACCEPTANCE_ROLLBACK_TREE"):
+    if os.environ.get("CATO_ACCEPTANCE_ROLLBACK_TREE"):
         from core.rollback import rollback_manager
 
-        rollback_manager.workspace_dir = Path(os.environ["HERMUS_ACCEPTANCE_ROLLBACK_TREE"])
-        rollback_manager.storage_dir = Path(os.environ["HERMUS_ACCEPTANCE_ROLLBACK_STORE"])
+        rollback_manager.workspace_dir = Path(os.environ["CATO_ACCEPTANCE_ROLLBACK_TREE"])
+        rollback_manager.storage_dir = Path(os.environ["CATO_ACCEPTANCE_ROLLBACK_STORE"])
     journal = UndoJournal(journal_root)
     out.write_text(json.dumps(journal.undo(entry_id, force=True), default=str), encoding="utf-8")
     return 0

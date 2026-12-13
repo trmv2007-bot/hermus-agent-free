@@ -1,4 +1,4 @@
-"""Unified perception coordinator for HERMUS.
+"""Unified perception coordinator for CATO.
 
 Perception is deliberately read-only: connectors publish observations into the
 WorldModel, while execution remains owned by MissionEngine and the safety

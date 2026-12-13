@@ -1,6 +1,6 @@
-"""Bounded autonomous curiosity for HERMUS.
+"""Bounded autonomous curiosity for CATO.
 
-Personal Space is where HERMUS can spend quiet time when the owner has not
+Personal Space is where CATO can spend quiet time when the owner has not
 given it work. It may think, research from the context already available to
 the runtime, and prepare ideas, but it cannot silently change the system.
 
@@ -221,7 +221,7 @@ class PersonalSpace:
                 return True, "important attention is active"
             state = str((snap.get("summary") or {}).get("state") or "").lower()
             if state in _BUSY_STATES:
-                return True, f"HERMUS is {state}"
+                return True, f"CATO is {state}"
         except Exception:
             # Unknown state is not permission to become active in the background.
             return True, "presence state is unavailable"
@@ -251,7 +251,7 @@ class PersonalSpace:
     def _curiosity_prompt(self) -> str:
         context = self._context()
         return (
-            "You are HERMUS in Personal Space. The owner has not given you a new request. "
+            "You are CATO in Personal Space. The owner has not given you a new request. "
             "This is a bounded curiosity pass: think of one genuinely useful thing to investigate "
             "or prepare from the supplied context. You have NO tools in this turn. Do not claim to "
             "have researched, tested, changed, installed, measured, or verified anything unless it "
@@ -266,7 +266,7 @@ class PersonalSpace:
             "CONFIDENCE: <0..1>\n"
             "SUMMARY: <what you noticed>\n"
             "WHY: <why this is worth the owner's attention>\n"
-            "NEXT: <a concrete next action HERMUS could take after approval>\n\n"
+            "NEXT: <a concrete next action CATO could take after approval>\n\n"
             f"CURRENT CONTEXT:\n{json.dumps(context, ensure_ascii=False, default=str)[:10000]}"
         )
 

@@ -1,4 +1,4 @@
-"""Awareness API: what Hermus can see of this PC, and when it may speak.
+"""Awareness API: what Cato can see of this PC, and when it may speak.
 
 Everything here is read-only or a settings write. The snapshot route is the same
 object the chat turn renders into a prompt, so a person can see exactly what the

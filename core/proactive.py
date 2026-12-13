@@ -1,4 +1,4 @@
-"""Safe proactive automation layer for HERMUS.
+"""Safe proactive automation layer for CATO.
 
 Proactive rules are explicit, durable, and opt-in. This layer reacts to
 canonical events and hands work to the existing queue/runtime; it never executes

@@ -65,8 +65,8 @@ def _isolated(monkeypatch, tmp_path):
     for env_key in model_catalog.FREE_KEYS.values():
         monkeypatch.delenv(env_key, raising=False)
     monkeypatch.delenv(POOLED_ENV_KEY, raising=False)
-    monkeypatch.delenv("HERMUS_POOLED_BASE_URL", raising=False)
-    monkeypatch.delenv("HERMUS_MODEL", raising=False)
+    monkeypatch.delenv("CATO_POOLED_BASE_URL", raising=False)
+    monkeypatch.delenv("CATO_MODEL", raising=False)
     monkeypatch.setattr(key_sources, "store_keys", lambda provider: [])
     monkeypatch.setattr(key_sources, "home_env_path", lambda: tmp_path / "no-home-env")
     monkeypatch.setattr(key_sources, "checkout_env_path", lambda: tmp_path / "no-checkout-env")

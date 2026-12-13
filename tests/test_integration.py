@@ -1,7 +1,7 @@
 """Tests for the full wiring of the architecture upgrades into the live agent
 loop, tool registry, and gateway.
 
-Offline: uses mock/mock and an isolated HERMUS_HOME. Run:
+Offline: uses mock/mock and an isolated CATO_HOME. Run:
   python tests/test_integration.py   (or pytest tests/test_integration.py)
 """
 
@@ -12,8 +12,8 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).parent.parent))
 
-_TMP = tempfile.mkdtemp(prefix="hermus_int_")
-os.environ["HERMUS_HOME"] = _TMP
+_TMP = tempfile.mkdtemp(prefix="cato_int_")
+os.environ["CATO_HOME"] = _TMP
 
 from core.config import config  # noqa: E402
 
@@ -34,8 +34,8 @@ def test_permission_enforcement_in_registry():
     from core.tool_registry import tool_registry
 
     # ASK tool runs (audited) under default ask_policy=allow
-    r = tool_registry.execute("shell_execute", {"command": "echo hermus_ok", "timeout": 5})
-    assert r.get("success") is True or "hermus_ok" in str(r.get("stdout", ""))
+    r = tool_registry.execute("shell_execute", {"command": "echo cato_ok", "timeout": 5})
+    assert r.get("success") is True or "cato_ok" in str(r.get("stdout", ""))
 
     # DENY tool is blocked
     denied = tool_registry.execute("credential_access", {})
@@ -86,10 +86,10 @@ def test_architecture_tools_registered():
 # Agent loop wiring
 # --------------------------------------------------------------------------
 def test_agent_memory2_persist_and_recall():
-    from core.agent import HermusAgent
+    from core.agent import CatoAgent
     from core.memory2 import memory2
 
-    agent = HermusAgent(model="mock/mock")
+    agent = CatoAgent(model="mock/mock")
     agent.project = "testproj"
     res = agent.chat("remember that I prefer pytest over unittest")
     assert "response" in res
@@ -103,18 +103,18 @@ def test_agent_memory2_persist_and_recall():
 
 
 def test_agent_router_skips_mock_and_profiles():
-    from core.agent import HermusAgent
+    from core.agent import CatoAgent
     from core.profiles import profile_manager
 
     # router skipped for mock provider (no crash, no swap)
-    agent = HermusAgent(model="mock/mock")
+    agent = CatoAgent(model="mock/mock")
     assert agent._apply_router("write some code") is None
 
     # profile persona injected into the system prompt
     profile_manager.create("reviewer_test", persona="You are a strict code reviewer.")
     config.profile = "reviewer_test"
     try:
-        a2 = HermusAgent(model="mock/mock")
+        a2 = CatoAgent(model="mock/mock")
         prompt = a2._build_system_prompt("review this")
         assert "strict code reviewer" in prompt.lower()
         assert "reviewer_test" in prompt
@@ -123,9 +123,9 @@ def test_agent_router_skips_mock_and_profiles():
 
 
 def test_agent_autonomous_loop():
-    from core.agent import HermusAgent
+    from core.agent import CatoAgent
 
-    agent = HermusAgent(model="mock/mock")
+    agent = CatoAgent(model="mock/mock")
     report = agent.autonomous("summarize the plan", max_repairs=1)
     # blocked = no model backend configured (honest), not a fabricated success
     assert report["status"] in ("done", "failed", "blocked")
@@ -144,7 +144,7 @@ def test_gateway_endpoints(tmp_path):
     from gateway.gateway import app
 
     # Redirect the global workspace to a temp root so /workspace/* and /agents/*
-    # never write to the real ~/.hermus (and the singletons are restored after),
+    # never write to the real ~/.cato (and the singletons are restored after),
     # so this test is hermetic and repeatable across runs.
     prior_base = workspace.base_dir
     prior_profiles_dir = profile_manager.profiles_dir

@@ -29,7 +29,7 @@ measured yet. The rules that keep that honest:
   ``weak_at_tools`` and the endpoint multi-step work should escalate to.
 
 The cache lives beside the product's other data
-(``$HERMUS_DATA_DIR/model_bench.json``) and is written only by the benchmark.
+(``$CATO_DATA_DIR/model_bench.json``) and is written only by the benchmark.
 Nothing here runs a model: it reads a measurement that exists and decides.
 """
 
@@ -125,7 +125,7 @@ def machine_id() -> str:
     on reinstall. Host, platform and architecture are what a model's speed and
     capability actually depend on.
     """
-    explicit = os.environ.get("HERMUS_MACHINE_ID", "").strip()
+    explicit = os.environ.get("CATO_MACHINE_ID", "").strip()
     if explicit:
         return explicit
     import platform
@@ -145,7 +145,7 @@ def _ollama_tags(base_url: str = "") -> dict[str, str]:
     now = time.time()
     if _tags_cache[0] and now - _tags_cache[0] < 60.0:
         return _tags_cache[1]
-    url = (base_url or os.environ.get("HERMUS_OLLAMA_BASE_URL") or "http://localhost:11434").rstrip("/") + "/api/tags"
+    url = (base_url or os.environ.get("CATO_OLLAMA_BASE_URL") or "http://localhost:11434").rstrip("/") + "/api/tags"
     tags: dict[str, str] = {}
     if not _is_fetchable(url):
         _tags_cache = (now, {})
@@ -566,7 +566,7 @@ def score_from_report(
 
 
 def cache_path() -> Path:
-    data = os.environ.get("HERMUS_DATA_DIR", "").strip()
+    data = os.environ.get("CATO_DATA_DIR", "").strip()
     if data:
         return Path(data) / CACHE_NAME
     from .config import config

@@ -4,7 +4,7 @@ from core.proactive import ProactiveAutomation
 def test_disabled_rule_never_queues():
     queued = []
     automation = ProactiveAutomation(
-        path="/tmp/hermus-test-automation-disabled.json",
+        path="/tmp/cato-test-automation-disabled.json",
         enqueue=lambda kind, payload: queued.append((kind, payload)),
     )
     rule = automation.add_rule(
@@ -23,7 +23,7 @@ def test_enabled_rule_queues_once_until_cooldown():
     queued = []
     now = [100.0]
     automation = ProactiveAutomation(
-        path="/tmp/hermus-test-automation-enabled.json",
+        path="/tmp/cato-test-automation-enabled.json",
         enqueue=lambda kind, payload: queued.append((kind, payload)) or "job-1",
         clock=lambda: now[0],
     )
@@ -49,7 +49,7 @@ def test_enabled_rule_queues_once_until_cooldown():
 
 
 def test_unsafe_action_type_is_rejected():
-    automation = ProactiveAutomation(path="/tmp/hermus-test-automation-policy.json")
+    automation = ProactiveAutomation(path="/tmp/cato-test-automation-policy.json")
     try:
         automation.add_rule(
             name="unsafe",

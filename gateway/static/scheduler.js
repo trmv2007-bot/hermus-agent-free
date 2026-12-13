@@ -27,7 +27,7 @@
 (function (root, factory) {
   const api = factory(root);
   if (typeof module === 'object' && module.exports) module.exports = api;
-  root.HermusBus = api;
+  root.CatoBus = api;
 })(typeof window !== 'undefined' ? window : globalThis, function (root) {
   /** Endpoints whose payload the console state bundle already carries. */
   const BUNDLE_SECTIONS = {

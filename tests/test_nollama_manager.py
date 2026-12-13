@@ -132,7 +132,7 @@ def test_start_refuses_before_install(mgr):
 
 
 def test_start_never_binds_the_gateway_port(mgr, monkeypatch, tmp_path):
-    """NoLlama's 8000 default would shadow the Hermus gateway."""
+    """NoLlama's 8000 default would shadow the Cato gateway."""
     mgr.home.mkdir(parents=True, exist_ok=True)
     (mgr.home / "nollama.py").write_text("# server\n", encoding="utf-8")
     _write_venv_python(mgr.home / "venv")

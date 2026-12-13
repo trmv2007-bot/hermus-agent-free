@@ -26,9 +26,9 @@ def test_lessons_reach_agent_prompt(tmp_path, monkeypatch):
     assert r["success"]
     monkeypatch.setattr(lessons_mod, "lessons_store", store)
 
-    from core.agent import HermusAgent
+    from core.agent import CatoAgent
 
-    agent = HermusAgent(model="mock/mock", mode="agent", max_steps=2)
+    agent = CatoAgent(model="mock/mock", mode="agent", max_steps=2)
     prompt = agent._build_system_prompt("please be terse, no emoji in my replies").lower()
     assert "terse answers" in prompt, "planted lesson must appear in the agent's system prompt"
     # and a non-matching message does NOT get the lesson (relevance-gated)

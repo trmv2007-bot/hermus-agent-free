@@ -1,4 +1,4 @@
-"""Executive lifecycle coordinator for HERMUS."""
+"""Executive lifecycle coordinator for CATO."""
 
 from __future__ import annotations
 

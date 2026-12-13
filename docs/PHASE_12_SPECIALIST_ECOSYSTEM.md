@@ -2,7 +2,7 @@
 
 Status: Complete
 
-HERMUS now represents specialist agents as explicit capability contracts rather than only role names.
+CATO now represents specialist agents as explicit capability contracts rather than only role names.
 
 ## Capabilities
 

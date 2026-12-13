@@ -22,7 +22,7 @@ success rate, durations, failures, repairs, visual states). Added a
 glance:
 
 ```bash
-hermus computer skills            # ranked list with reliability analytics
+cato computer skills            # ranked list with reliability analytics
 # API
 GET /computer/skills/{skill_name}/profile
 ```
@@ -47,7 +47,7 @@ GUI input stays serialized through a single `computer-operator`; non-GUI work
 can run in parallel.
 
 ```bash
-hermus computer delegate "Find how to install X then install it"
+cato computer delegate "Find how to install X then install it"
 # API
 POST /computer/delegate        # {"task": "..."} or a custom {"plan": {"units": [...]}}
 GET  /computer/delegations     # persisted plans/results
@@ -86,9 +86,9 @@ GET  /remote/approvals         # pending + history
 ```
 
 **Security:** bind the gateway to localhost for local use; set
-`HERMUS_GATEWAY_TOKEN` (see `hermus doctor`) before exposing `/remote` or
+`CATO_GATEWAY_TOKEN` (see `cato doctor`) before exposing `/remote` or
 `/computer/dashboard` beyond localhost. The existing token auth
-(`X-Hermus-Token` / `?token=`) protects every endpoint.
+(`X-Cato-Token` / `?token=`) protects every endpoint.
 
 ---
 
@@ -113,13 +113,13 @@ GET /computer/resources
 
 ### 14. Documentation + installation wizard ✅
 
-New `hermus doctor` command runs a health/installation check (Python, required
+New `cato doctor` command runs a health/installation check (Python, required
 and recommended packages, FFmpeg, desktop-control backends, data-dir
 writability, gateway auth) and reports pass/fail per check:
 
 ```bash
-hermus doctor          # human-readable report
-hermus doctor --json   # machine-readable
+cato doctor          # human-readable report
+cato doctor --json   # machine-readable
 ```
 
 ### 15. Plugin / MCP ecosystem ✅

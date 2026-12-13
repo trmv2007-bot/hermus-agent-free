@@ -130,7 +130,7 @@ def gateway(local_model, tmp_path_factory):
     except Exception as exc:  # noqa: BLE001 - no browser binary
         pytest.skip(f"chromium unavailable: {str(exc).splitlines()[0][:160]}")
 
-    scratch = tmp_path_factory.mktemp("hermus-room")
+    scratch = tmp_path_factory.mktemp("cato-room")
     home = temp_home(tmp_path_factory, scratch / "home")
     data = temp_home(tmp_path_factory, scratch / "data")
     home.mkdir(parents=True, exist_ok=True)
@@ -138,7 +138,7 @@ def gateway(local_model, tmp_path_factory):
         json.dumps(
             {
                 "version": 1,
-                "name": "Hermus",
+                "name": "Cato",
                 "permissions": "ask",
                 "brain": {
                     "kind": "local",
@@ -157,27 +157,27 @@ def gateway(local_model, tmp_path_factory):
     env = dict(os.environ)
     env.update(
         {
-            "HERMUS_HOME": str(home),
-            "HERMUS_DATA_DIR": str(data),
-            "HERMUS_MODEL": f"ollama/{_room_model.MODEL_NAME}",
-            "HERMUS_OLLAMA_BASE_URL": _room_model.BASE,
+            "CATO_HOME": str(home),
+            "CATO_DATA_DIR": str(data),
+            "CATO_MODEL": f"ollama/{_room_model.MODEL_NAME}",
+            "CATO_OLLAMA_BASE_URL": _room_model.BASE,
             # The stub is the room's model; allow the local rung to pick it
             # even when the named pin is momentarily unresponsive.
-            "HERMUS_ALLOW_LOCAL_MODELS": "1",
+            "CATO_ALLOW_LOCAL_MODELS": "1",
             # The stub speaks the OpenAI-compatible SSE shape, not Ollama's
             # native one. Without this the product takes its native call (a
             # single JSON body) and "streaming" is a local re-chunking, which
             # would make the room's live rendering untestable.
-            "HERMUS_OLLAMA_NUM_CTX": "0",
-            "HERMUS_PROFILE": "fairy",
-            "HERMUS_NO_DOTENV": "1",
+            "CATO_OLLAMA_NUM_CTX": "0",
+            "CATO_PROFILE": "fairy",
+            "CATO_NO_DOTENV": "1",
             "PYTHONPATH": str(ROOT),
         }
     )
-    for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GROQ_API_KEY", "GOOGLE_API_KEY", "HERMUS_GATEWAY_TOKEN"):
+    for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GROQ_API_KEY", "GOOGLE_API_KEY", "CATO_GATEWAY_TOKEN"):
         env.pop(key, None)
     proc = subprocess.Popen(
-        [sys.executable, str(ROOT / "hermus.py"), "gateway", "start", "--port", str(port)],
+        [sys.executable, str(ROOT / "cato.py"), "gateway", "start", "--port", str(port)],
         cwd=str(ROOT),
         env=env,
         stdout=subprocess.DEVNULL,

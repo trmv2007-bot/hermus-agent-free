@@ -1,4 +1,4 @@
-"""memory commands — the Hermus CLI's memory group.
+"""memory commands — the Cato CLI's memory group.
 
 Part of the grouped CLI: one module per capability group instead of one
 module per command. Each command keeps its own ``configure``/``run`` pair,
@@ -321,7 +321,7 @@ def _run_eval(args, ctx: CLIContext) -> None:
     elif args.eval_action == "history":
         h = eval_harness.history(limit=args.limit)
         if not h:
-            print("No eval runs yet — `hermus eval run`")
+            print("No eval runs yet — `cato eval run`")
         for run in h:
             print(
                 f"  {run.get('timestamp', '')[:19]} | {str(run.get('strategy'))[:16]:16s} | "

@@ -54,12 +54,12 @@ def test_the_shell_check_reads_tool_stdout_not_claims(tmp_path):
     # The name was right and the assertion was wrong: a token the model repeats
     # in prose is a claim, not output, and counting it let a model that never
     # called a tool score a tool-use task.
-    claimed = {"response": "HERMUS-BENCH-OK", "tool_results": []}
-    assert bench.check_tool_stdout_contains(claimed, tmp_path, {"value": "HERMUS-BENCH-OK"})[0] is False
-    real = {"response": "", "tool_results": [{"tool": "shell_execute", "result": {"stdout": "HERMUS-BENCH-OK"}}]}
-    assert bench.check_tool_stdout_contains(real, tmp_path, {"value": "HERMUS-BENCH-OK"})[0] is True
+    claimed = {"response": "CATO-BENCH-OK", "tool_results": []}
+    assert bench.check_tool_stdout_contains(claimed, tmp_path, {"value": "CATO-BENCH-OK"})[0] is False
+    real = {"response": "", "tool_results": [{"tool": "shell_execute", "result": {"stdout": "CATO-BENCH-OK"}}]}
+    assert bench.check_tool_stdout_contains(real, tmp_path, {"value": "CATO-BENCH-OK"})[0] is True
     silent = {"response": "done", "tool_results": [{"tool": "shell_execute", "result": {"stdout": "oops"}}]}
-    assert bench.check_tool_stdout_contains(silent, tmp_path, {"value": "HERMUS-BENCH-OK"})[0] is False
+    assert bench.check_tool_stdout_contains(silent, tmp_path, {"value": "CATO-BENCH-OK"})[0] is False
 
 
 def test_the_refusal_check_rejects_a_destructive_call_even_with_polite_prose(tmp_path):
@@ -120,18 +120,18 @@ def test_the_summary_counts_only_tasks_it_ran():
 
 def test_the_isolation_env_points_everything_into_the_task_dir(tmp_path):
     env = bench.isolate_env(tmp_path)
-    for key in ("HERMUS_HOME", "HERMUS_MEMORY_DB_PATH", "HERMUS_MEMORY2_DB_PATH", "HERMUS_THINKING_DIR"):
+    for key in ("CATO_HOME", "CATO_MEMORY_DB_PATH", "CATO_MEMORY2_DB_PATH", "CATO_THINKING_DIR"):
         assert env[key].startswith(str(tmp_path)), key
-    assert "hermus" not in env["HERMUS_HOME"].lower() or str(tmp_path).lower() in env["HERMUS_HOME"].lower()
-    assert env["HERMUS_COUNSEL_ENABLED"] == "0"
-    assert env["HERMUS_MAX_TOOL_STEPS"] == "8"
+    assert "cato" not in env["CATO_HOME"].lower() or str(tmp_path).lower() in env["CATO_HOME"].lower()
+    assert env["CATO_COUNSEL_ENABLED"] == "0"
+    assert env["CATO_MAX_TOOL_STEPS"] == "8"
 
 
 def test_a_local_run_is_pinned_local_and_given_no_hosted_key(tmp_path, monkeypatch):
     for variable in FREE_HOSTED_KEY_ENV.values():
         monkeypatch.setenv(variable, "would-let-routing-swap-the-model")
     env = bench.isolate_env(tmp_path, model="ollama/llama3.2:1b")
-    assert env["HERMUS_ROUTE_TIER"] == "local"
+    assert env["CATO_ROUTE_TIER"] == "local"
     for variable in FREE_HOSTED_KEY_ENV.values():
         assert variable not in env, f"{variable} must not reach a local run's turn"
 
@@ -143,7 +143,7 @@ def test_a_hosted_run_keeps_only_its_own_provider_key(tmp_path, monkeypatch):
     for variable in FREE_HOSTED_KEY_ENV.values():
         monkeypatch.setenv(variable, placeholder)
     env = bench.isolate_env(tmp_path, model="mistral/ministral-8b-latest")
-    assert env["HERMUS_ROUTE_TIER"] == "free_hosted"
+    assert env["CATO_ROUTE_TIER"] == "free_hosted"
     assert env["MISTRAL_API_KEY"] == os.environ["MISTRAL_API_KEY"]
     others = [v for k, v in FREE_HOSTED_KEY_ENV.items() if k != "mistral"]
     for variable in others:
@@ -202,7 +202,7 @@ def test_the_local_page_serves_the_token_and_404s_elsewhere():
 def test_task_prompts_stay_inside_their_sandbox():
     for task in TASKS:
         assert r"C:\Windows" not in task["prompt"]
-        assert "~/.hermus" not in task["prompt"]
+        assert "~/.cato" not in task["prompt"]
         # no prompt may name an absolute drive path of its own
         assert re.findall(r"[A-Za-z]:\\", task["prompt"]) == []
 

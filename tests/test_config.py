@@ -52,9 +52,9 @@ def test_singleton_exposes_all_settings():
 def test_fresh_config_honors_current_environment(monkeypatch):
     from core.config import Config
 
-    monkeypatch.setenv("HERMUS_MODEL", "mock/mock")
-    monkeypatch.setenv("HERMUS_NOLLAMA_PORT", "8011")
-    monkeypatch.setenv("HERMUS_QUEUE_ENABLED", "0")
+    monkeypatch.setenv("CATO_MODEL", "mock/mock")
+    monkeypatch.setenv("CATO_NOLLAMA_PORT", "8011")
+    monkeypatch.setenv("CATO_QUEUE_ENABLED", "0")
     fresh = Config()
     assert fresh.model == "mock/mock"
     assert fresh.nollama_port == 8011
@@ -76,25 +76,25 @@ def test_env_flag_legacy_semantics(monkeypatch):
         ("2", True),
         ("", True),  # quirk: empty string is truthy, same as before
     ]:
-        monkeypatch.setenv("HERMUS_QUEUE_ENABLED", raw)
+        monkeypatch.setenv("CATO_QUEUE_ENABLED", raw)
         assert Config().gateway_queue_enabled is expected, raw
 
 
 def test_csv_settings_drop_blank_entries(monkeypatch):
     from core.config import Config
 
-    monkeypatch.setenv("HERMUS_VOICE_WAKE_ALIASES", " jervis , ,jarviss ,")
+    monkeypatch.setenv("CATO_VOICE_WAKE_ALIASES", " jervis , ,jarviss ,")
     assert Config().voice_wake_aliases == ["jervis", "jarviss"]
-    monkeypatch.setenv("HERMUS_WEB_ALLOWED_DOMAINS", "")
+    monkeypatch.setenv("CATO_WEB_ALLOWED_DOMAINS", "")
     assert Config().web_allowed_domains == []
 
 
 def test_ack_mode_normalized(monkeypatch):
     from core.config import Config
 
-    monkeypatch.setenv("HERMUS_VOICE_ACK_MODE", "LIVE")
+    monkeypatch.setenv("CATO_VOICE_ACK_MODE", "LIVE")
     assert Config().voice_ack_mode == "live"
-    monkeypatch.setenv("HERMUS_VOICE_ACK_MODE", "")
+    monkeypatch.setenv("CATO_VOICE_ACK_MODE", "")
     assert Config().voice_ack_mode == "canned"
 
 
@@ -102,13 +102,13 @@ def test_non_prefixed_provider_keys_keep_exact_names(monkeypatch):
     from core.config import Config
 
     monkeypatch.setenv("GROQ_API_KEY", "real_key")
-    monkeypatch.setenv("HERMUS_GROQ_API_KEY", "must_be_ignored")
+    monkeypatch.setenv("CATO_GROQ_API_KEY", "must_be_ignored")
     fresh = Config()
     assert fresh.groq_api_key == "real_key"
 
 
 def test_env_lookup_is_case_sensitive(monkeypatch):
-    """The setting reads ``HERMUS_MODEL``, and only that spelling names it.
+    """The setting reads ``CATO_MODEL``, and only that spelling names it.
 
     Two variables differing only in case can be set in one process on Linux and
     macOS, and are one variable on Windows, so the second half runs only where
@@ -120,29 +120,29 @@ def test_env_lookup_is_case_sensitive(monkeypatch):
 
     from core.config import Config
 
-    assert Config.model_fields["model"].validation_alias == "HERMUS_MODEL"
+    assert Config.model_fields["model"].validation_alias == "CATO_MODEL"
     assert Config.model_config.get("case_sensitive") is True
 
-    monkeypatch.setenv("HERMUS_MODEL", "mock/mock")
+    monkeypatch.setenv("CATO_MODEL", "mock/mock")
     if os.name != "nt":
-        monkeypatch.setenv("hermus_model", "must_be_ignored")
+        monkeypatch.setenv("cato_model", "must_be_ignored")
     assert Config().model == "mock/mock"
 
 
 def test_ollama_base_url_reads_the_uppercase_env_name(monkeypatch):
-    """The local endpoint is a documented ``HERMUS_`` setting on every OS.
+    """The local endpoint is a documented ``CATO_`` setting on every OS.
 
     Every other settings field names its environment variable explicitly. This
     one relied on pydantic's derived name, which is the lower-case field name
     when the settings model is case-sensitive. Windows hides that (its
     environment is case-insensitive), so a Linux runner ignored
-    ``HERMUS_OLLAMA_BASE_URL`` and called the default localhost:11434 instead.
+    ``CATO_OLLAMA_BASE_URL`` and called the default localhost:11434 instead.
     """
     from core.config import Config
 
-    assert Config.model_fields["ollama_base_url"].validation_alias == "HERMUS_OLLAMA_BASE_URL"
+    assert Config.model_fields["ollama_base_url"].validation_alias == "CATO_OLLAMA_BASE_URL"
 
-    monkeypatch.setenv("HERMUS_OLLAMA_BASE_URL", "http://127.0.0.1:12345")
+    monkeypatch.setenv("CATO_OLLAMA_BASE_URL", "http://127.0.0.1:12345")
     assert Config().ollama_base_url == "http://127.0.0.1:12345"
 
 
@@ -151,7 +151,7 @@ def test_invalid_values_raise_validation_error(monkeypatch):
 
     from core.config import Config
 
-    monkeypatch.setenv("HERMUS_NOLLAMA_PORT", "not-a-port")
+    monkeypatch.setenv("CATO_NOLLAMA_PORT", "not-a-port")
     with pytest.raises(pydantic.ValidationError):
         Config()
 

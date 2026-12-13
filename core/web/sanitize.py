@@ -38,7 +38,7 @@ _INJECTION_PATTERNS = (
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _ZERO_WIDTH = re.compile(r"[\u200b\u200c\u200d\u200e\u200f\u2060\ufeff]")
 
-# Fences that could let page content impersonate Hermus's own prompt structure.
+# Fences that could let page content impersonate Cato's own prompt structure.
 _FAKE_FENCES = re.compile(r"```+")
 
 

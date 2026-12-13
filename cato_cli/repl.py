@@ -14,7 +14,7 @@ def run_default(args, ctx: CLIContext) -> None:
     # Default: start TUI - show update check on startup
     if args.profile:
         config.profile = args.profile
-    print(f"Hermus Agent Free - Model {args.model} | Mode {args.mode}" + (f" | Profile {args.profile}" if args.profile else ""))
+    print(f"Cato - Model {args.model} | Mode {args.mode}" + (f" | Profile {args.profile}" if args.profile else ""))
     # Check for updates on startup and show in CLI
     try:
         from core.updater import get_updater_for_current_repo
@@ -23,7 +23,7 @@ def run_default(args, ctx: CLIContext) -> None:
         result = updater.check_for_updates()
         if result.get("update_available"):
             print(f"\n🚀 Update available! {result.get('message')}")
-            print("   Run 'hermus update' to update - shows in dashboard and CLI")
+            print("   Run 'cato update' to update - shows in dashboard and CLI")
             print("   Dashboard http://localhost:8000/control will show banner")
     except Exception:
         pass
@@ -32,15 +32,15 @@ def run_default(args, ctx: CLIContext) -> None:
         "Modes: agent can control everything, chat let's u chat, multi-agent can use multiple keys at once and reach goal no matter how difficult, multi-chat can get accurate reliable info with multiple ai models and api keys"
     )
     try:
-        from tui.tui import HermusTUI
+        from tui.tui import CatoTUI
 
-        tui = HermusTUI(model=args.model, mode=args.mode)
+        tui = CatoTUI(model=args.model, mode=args.mode)
         tui.run()
     except ImportError as e:
         print(f"TUI deps missing: {e} - pip install prompt_toolkit rich - falling back to simple agent")
-        from core.agent import HermusAgent
+        from core.agent import CatoAgent
 
-        agent = HermusAgent(model=args.model, mode=args.mode)
+        agent = CatoAgent(model=args.model, mode=args.mode)
         print(
             f"Simple chat in {args.mode} mode (type /exit to quit, /new for new session, /skills to list skills, /mode to switch)"
         )
@@ -64,7 +64,7 @@ def run_default(args, ctx: CLIContext) -> None:
                     parts = text.split()
                     if len(parts) > 1:
                         new_mode = parts[1]
-                        agent = HermusAgent(model=args.model, mode=new_mode)
+                        agent = CatoAgent(model=args.model, mode=new_mode)
                         print(f"Switched to {new_mode} mode: {agent.mode_config.description[:100]}")
                     else:
                         from core.modes import list_modes
@@ -76,7 +76,7 @@ def run_default(args, ctx: CLIContext) -> None:
                             print(f" - {m}: {cfg['name']} - {cfg['description'][:80]}")
                     continue
                 result = agent.chat(text)
-                print(f"\nHermus [{args.mode}]> {result['response']}")
+                print(f"\nCato [{args.mode}]> {result['response']}")
                 if result.get("skill_created", {}).get("created"):
                     print(f"[New skill: {result['skill_created']['name']}]")
             except KeyboardInterrupt:

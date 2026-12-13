@@ -1,4 +1,4 @@
-"""Local engine + Hermus doctor endpoints.
+"""Local engine + Cato doctor endpoints.
 
 Three concerns that the dashboard drives:
 
@@ -6,7 +6,7 @@ Three concerns that the dashboard drives:
   install/start/stop, and model downloads (MiniCPM lives here, not in
   ``setup.sh``: the installer stays runtime-only and weights are fetched later,
   on demand).
-* ``/doctor/*``   — Hermus's self-repair: collect signals, diagnose, optionally
+* ``/doctor/*``   — Cato's self-repair: collect signals, diagnose, optionally
   ask the small local model and the internet, and hand back a report.
 * ``/events/recent`` — polling fallback for the overview's Live Telemetry feed
   (the WebSocket at ``/dashboard/events`` is the primary path).
@@ -216,7 +216,7 @@ def events_recent(limit: int = 30):
 
 
 # ---------------------------------------------------------------------------
-# Hermus doctor — Hermus's own physician
+# Cato doctor — Cato's own physician
 # ---------------------------------------------------------------------------
 @router.get("/doctor/status")
 async def doctor_status():

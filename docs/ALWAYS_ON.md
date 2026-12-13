@@ -1,4 +1,4 @@
-# ALWAYS-ON: how HERMUS stays alert around the clock
+# ALWAYS-ON: how CATO stays alert around the clock
 
 The repo is not just a CLI you run — it is a small always-on organism. Five
 pieces snap together so it notices things, tells you instantly, acts inside
@@ -25,7 +25,7 @@ its red lines, learns from what it sees, and survives reboots:
                  └──────────────────────────────────────────────┘
         bootstrap.py ──best-effort──▶ autostart entries, created and proved (Windows: a per-user logon task
                                       per entry; Linux: systemd user unit; Termux: boot script; else cron @reboot)
-        gateway up  ──▶ sentinel thread inline (HERMUS_SENTINEL_WITH_GATEWAY=1)
+        gateway up  ──▶ sentinel thread inline (CATO_SENTINEL_WITH_GATEWAY=1)
         control room ──▶ GET /api/sentinel/{status,decisions,alerts,proposals} + live bus stream
 ```
 
@@ -43,36 +43,36 @@ status + focus boost, duplicates de-escalate). Thresholds decide:
 
 The sentinel **never executes tools directly** — it can only enqueue and
 notify; approvals and red lines stay authoritative. LLM triage (optional,
-`HERMUS_SENTINEL_LLM_TRIAGE=1`) refines the mid band.
+`CATO_SENTINEL_LLM_TRIAGE=1`) refines the mid band.
 
 ```bash
-hermus sentinel run            # daemon: inline on the EventBus
-hermus sentinel test           # fire a synthetic incident, watch it alert
-hermus sentinel status         # thresholds + counters
-hermus sentinel alerts         # tail data/sentinel/alerts.jsonl
-hermus sentinel install        # create the autostart entry and prove it runs (systemd / Termux / cron / logon task)
+cato sentinel run            # daemon: inline on the EventBus
+cato sentinel test           # fire a synthetic incident, watch it alert
+cato sentinel status         # thresholds + counters
+cato sentinel alerts         # tail data/sentinel/alerts.jsonl
+cato sentinel install        # create the autostart entry and prove it runs (systemd / Termux / cron / logon task)
 ```
 
-Measure it: `hermus harness run sentinel --model mock/mock` (6 scripted
+Measure it: `cato harness run sentinel --model mock/mock` (6 scripted
 decision scenarios, offline, no credentials).
 
 ## 2. Proactive rules — the sentinel learns patterns (`proposed_rules.json`)
 
-After `HERMUS_SENTINEL_RULE_PROPOSE_AFTER` (default 3) acted-on repeats of the
+After `CATO_SENTINEL_RULE_PROPOSE_AFTER` (default 3) acted-on repeats of the
 same `type|command` pattern, the sentinel writes a **proposal** and emits
 `sentinel.rule_proposed`. Nothing auto-enables: you approve explicitly.
 
 ```bash
-hermus sentinel rules                    # proposals + existing proactive rules
-hermus sentinel approve prop_88c8c69141 # -> ProactiveAutomation rule, enabled
+cato sentinel rules                    # proposals + existing proactive rules
+cato sentinel approve prop_88c8c69141 # -> ProactiveAutomation rule, enabled
 ```
 
 ## 3. Night shift — consolidation cron (plus memory decay)
 
 ```bash
-hermus sentinel consolidate --deep   # one-shot: digest events -> memory; recurring failures -> LessonsStore; memory sweep (decay/archive/purge)
-hermus sentinel nightshift           # register cron: every day at 3:00 am -> consolidate --deep
-hermus sentinel nightshift --at "2:30 am" --remove
+cato sentinel consolidate --deep   # one-shot: digest events -> memory; recurring failures -> LessonsStore; memory sweep (decay/archive/purge)
+cato sentinel nightshift           # register cron: every day at 3:00 am -> consolidate --deep
+cato sentinel nightshift --at "2:30 am" --remove
 ```
 
 The lessons loop is closed and measured: lessons land in the agent's system
@@ -84,22 +84,22 @@ failures become approvable rule proposals.
 
 Runs alongside everything else, diffing attention snapshots each tick and
 emitting `attention.raised` / `attention.cleared` / `state.changed` on the
-bus. Tested by the `ambient` harness suite: `hermus harness run ambient`.
+bus. Tested by the `ambient` harness suite: `cato harness run ambient`.
 
 ## 5. Harness — product-level AI eval, isolated and parallel
 
 The harness is a product surface, not just a dev tool: persistent run registry
 with A/B compare and flaky-task stats, token + cost accounting per run, token
 budgets (`--max-tokens`, `--strict`), a nightly product-eval cron
-(`hermus harness schedule`), a read-only API (`/api/harness/*`), and
+(`cato harness schedule`), a read-only API (`/api/harness/*`), and
 **regression events on the bus** — when a suite gets worse, the sentinel alerts
 (`harness.regression`, weight 0.85). `make selfcheck` gates all of it offline.
 
 ```bash
-hermus harness run fairy --model mock/mock            # builtin capability suite
-hermus harness run sentinel --model mock/mock         # sentinel decision suite
-hermus harness run ambient                            # ambient change-detection suite
-hermus harness run mysuite.json --isolated --workers 4 # each agent task in its own subprocess
+cato harness run fairy --model mock/mock            # builtin capability suite
+cato harness run sentinel --model mock/mock         # sentinel decision suite
+cato harness run ambient                            # ambient change-detection suite
+cato harness run mysuite.json --isolated --workers 4 # each agent task in its own subprocess
 ```
 
 `--isolated` runs every agent task in a dedicated subprocess (own cwd — no
@@ -110,7 +110,7 @@ reports `total_tokens_est` / per-task `tokens_est` (estimated via
 ## 6. Wiring it everywhere
 
 - **Fresh machine:** `bootstrap.py` *creates* the autostart entries (skip with
-  `HERMUS_SKIP_AUTOSTART=1`): on Windows a per-user logon task per entry — the
+  `CATO_SKIP_AUTOSTART=1`): on Windows a per-user logon task per entry — the
   gateway keeper and the sentinel — registered through PowerShell's
   ScheduledTasks module, which needs no elevation, plus a `.vbs` launcher at a
   stable path in the user profile. It then starts the task and waits for
@@ -118,9 +118,9 @@ reports `total_tokens_est` / per-task `tokens_est` (estimated via
   left failing at every logon. On Linux a systemd user unit, on Termux a boot
   script, elsewhere a `cron @reboot` line. `core/autostart.py` is the one
   implementation of all of it.
-- **Gateway:** with `HERMUS_SENTINEL_WITH_GATEWAY=1` (default) the gateway
+- **Gateway:** with `CATO_SENTINEL_WITH_GATEWAY=1` (default) the gateway
   starts a sentinel thread inline at boot and drains it on shutdown; model via
-  `HERMUS_SENTINEL_MODEL`.
+  `CATO_SENTINEL_MODEL`.
 - **Stopping a Windows task is not stopping the room:** `schtasks /end /tn
   "Hermes_Gateway"` ends the launcher, not the keeper it started, so the room
   keeps serving. End the keeper's python process tree instead.
@@ -130,9 +130,9 @@ reports `total_tokens_est` / per-task `tokens_est` (estimated via
   liveness: `GET /api/healthz` rolls up bus cursor/subscribers, sentinel
   proposals, the night-shift cron's next run, last watchdog record, and queue
   depth.
-- **FAIRY handoff:** with `HERMUS_PRESENCE_PROACTIVE_CHECKINS=1`, every
+- **FAIRY handoff:** with `CATO_PRESENCE_PROACTIVE_CHECKINS=1`, every
   sentinel **alert** also queues one read-only `runtime.turn` check-in
-  (cooldown `HERMUS_SENTINEL_CHECKIN_COOLDOWN_SECONDS`, default 900s) —
+  (cooldown `CATO_SENTINEL_CHECKIN_COOLDOWN_SECONDS`, default 900s) —
   "the sentinel noticed; here's a safe status" — always through the canonical
   queue, never a direct model call from the sentinel.
 - **Self-check:** `make selfcheck` runs the `sentinel` + `watchdog` + `ambient`

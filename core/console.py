@@ -1,4 +1,4 @@
-"""Console manifest — one declarative table for every Hermus subsystem.
+"""Console manifest — one declarative table for every Cato subsystem.
 
 The control room renders itself from this module. A row declares what a
 subsystem is (``label``/``group``), who really owns it (``source``), how to read

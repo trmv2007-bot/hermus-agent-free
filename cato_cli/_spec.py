@@ -6,7 +6,7 @@ that convention, and a typo between the two showed up only at a user's terminal.
 A :class:`Command` now carries its own name, help, argument wiring and handler,
 so the parser, the dispatcher and the tests can only ever see one list.
 
-Command modules live in ``hermus_cli/g_<group>.py`` (one per capability group,
+Command modules live in ``cato_cli/g_<group>.py`` (one per capability group,
 mirroring the groups the control room console uses); this module holds the type
 they declare and the adapter that keeps the historical per-command module
 interface working for callers that still expect it.
@@ -51,14 +51,14 @@ class CommandModule:
         self.command.configure(subparsers)
 
     def run(self, args: argparse.Namespace, ctx: CLIContext):
-        # The handler's answer is passed through: a check command (hermus mic
+        # The handler's answer is passed through: a check command (cato mic
         # selftest) decides the process exit status, and dropping it here made
         # every failure exit zero.
         return self.command.run(args, ctx)
 
 
 def no_action(ctx: CLIContext, name: str) -> None:
-    """What a bare ``hermus <command>`` does: show that command's help.
+    """What a bare ``cato <command>`` does: show that command's help.
 
     Previously each command repeated this parser round-trip in its own final
     ``else`` branch; one implementation keeps the behaviour and removes the copy

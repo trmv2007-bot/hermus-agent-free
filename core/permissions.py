@@ -418,7 +418,7 @@ class PermissionManager:
             info["emergency_stop"] = emergency
         elif decision == Decision.ASK and safety.get("zone") in {"green", "yellow"} and self.approvals is not None:
             # A green ASK only waits when the operator asked for confirmation
-            # (HERMUS_ASK_POLICY=ask). Under the default "allow" it is audited
+            # (CATO_ASK_POLICY=ask). Under the default "allow" it is audited
             # and runs, so creating a pending card for it would fill the inbox
             # with approvals for work that already happened.
             from .config import config as _config

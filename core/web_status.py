@@ -16,7 +16,7 @@ _HINTS = {
     "parser": "pip install 'scrapling[fetchers]'",
     "static": "pip install 'scrapling[fetchers]' then run any web_fetch to verify",
     "dynamic": "scrapling install   # downloads the Playwright Chromium browser",
-    "stealth": "scrapling install + set HERMUS_WEB_STEALTH=1",
+    "stealth": "scrapling install + set CATO_WEB_STEALTH=1",
     "markdown": "pip install 'scrapling[ai]' (text extraction works without it)",
 }
 
@@ -72,7 +72,7 @@ def web_status_checks() -> list[dict[str, Any]]:
                 ),
                 "hint": ""
                 if not config.web_allow_private_addresses
-                else "HERMUS_WEB_ALLOW_PRIVATE_ADDRESSES=1 disables SSRF protection — keep off unless "
+                else "CATO_WEB_ALLOW_PRIVATE_ADDRESSES=1 disables SSRF protection — keep off unless "
                 "this machine is an isolated test/intranet box.",
             }
         )
@@ -84,9 +84,9 @@ def web_status_checks() -> list[dict[str, Any]]:
                     "level": "recommended",
                     "detail": (
                         "Android/Termux detected: browser strategies are restricted "
-                        "(HERMUS_WEB_TERMUX_RESTRICT=1); fast HTTP fetching is used"
+                        "(CATO_WEB_TERMUX_RESTRICT=1); fast HTTP fetching is used"
                     ),
-                    "hint": "Set HERMUS_WEB_TERMUX_RESTRICT=0 to allow browser strategies "
+                    "hint": "Set CATO_WEB_TERMUX_RESTRICT=0 to allow browser strategies "
                     "(only if you have verified a browser actually runs here).",
                 }
             )

@@ -1,4 +1,4 @@
-"""End-to-end contracts behind the HERMUS control plane."""
+"""End-to-end contracts behind the CATO control plane."""
 
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,11 +13,11 @@ def test_single_control_room_replaces_the_jarvis_page():
     text = TestClient(app).get("/control").text
     for banner in ("318 Test Suites Verified Passing", "Page scrape active", "Autonomy: 100%"):
         assert banner not in text
-    assert "HERMUS" in text
+    assert "CATO" in text
     # The visible product language is the HOLO console (JARVIS x Fairy);
     # the Nexus interaction layer survives as the asset contract below.
     assert "holo core" in text
-    assert "Tell HERMUS what you need" in text
+    assert "Tell CATO what you need" in text
     assert "/static/nexus.js" in text
     assert TestClient(app).get("/jarvis").status_code == 404
 
@@ -121,7 +121,7 @@ def test_control_room_javascript_parses_with_node():
     if not shutil.which("node"):
         return
     script = Path("gateway/static/nexus.js").read_text(encoding="utf-8")
-    with tempfile.TemporaryDirectory(prefix="hermus-node-check-") as workdir:
+    with tempfile.TemporaryDirectory(prefix="cato-node-check-") as workdir:
         path = Path(workdir) / "nexus.js"
         path.write_text(script, encoding="utf-8", newline="\n")
         proc = subprocess.run(

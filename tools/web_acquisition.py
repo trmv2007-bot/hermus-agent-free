@@ -1,6 +1,6 @@
 """Web acquisition tools — the LLM-facing surface of core.web (spec §17).
 
-These are the ONLY web tools Hermus's model sees for page acquisition. Each one
+These are the ONLY web tools Cato's model sees for page acquisition. Each one
 is a thin, schema-validated adapter over the canonical
 :func:`core.web.get_web_gateway` — no tool (and nothing else outside
 ``core/web/``) talks to Scrapling or raw HTTP directly. That keeps the
@@ -168,7 +168,7 @@ def web_crawl(
     working method and escalates a JS-heavy page to a real browser only where
     permitted; "static" keeps every page on fast HTTP; "dynamic" requests a real
     browser where permitted. background=true (default) queues the crawl on
-    Hermus's job queue and returns a job id immediately — check progress with the
+    Cato's job queue and returns a job id immediately — check progress with the
     jobs tools. Large crawls are capped by configuration and never run inside the
     chat turn.
     """

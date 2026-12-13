@@ -6,12 +6,12 @@ def test_world_model_tracks_provenance_and_redacts_credentials(tmp_path):
     fact = model.observe(
         "user",
         "context",
-        {"project": "Hermus", "api_token": "do-not-store"},
+        {"project": "Cato", "api_token": "do-not-store"},
         source="profile",
         permission_scope="profile.read",
         confidence=0.9,
     )
-    assert fact.value["project"] == "Hermus"
+    assert fact.value["project"] == "Cato"
     assert fact.value["api_token"] == "[REDACTED]"
     assert fact.permission_scope == "profile.read"
 

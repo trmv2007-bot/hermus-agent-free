@@ -293,7 +293,7 @@ def test_dashboard_detects_the_humanized_marker(node_ready):
         r"""
       global.fetch = async () => ({ ok: true, status: 200, statusText: 'OK', text: async () =>
         JSON.stringify({ response: 'Ollama not running. This reply came from the built-in helper because no model was reachable. Your message was: "hello"', run_kind: 'chat' }) });
-      const r = await window.HermusClient.sendCommand({ text: 'hello', runId: 'r5' });
+      const r = await window.CatoClient.sendCommand({ text: 'hello', runId: 'r5' });
       return JSON.stringify({ ok: r.ok, error: r.error, response: r.response });
     """,
     )
@@ -323,7 +323,7 @@ def test_capability_rail_reports_what_it_found(node_ready):
     out = run_node(
         [NEXUS_JS],
         r"""
-      const N = window.HermusNexus.__test;
+      const N = window.CatoNexus.__test;
       const list = document.querySelector('#capabilities');
       N.renderCapabilities(JSON.parse(jsonCaps));
       const rows = [...list.children].map((r) => r.innerHTML);
@@ -345,7 +345,7 @@ def test_capability_rail_empty_payload_stays_honest(node_ready):
     out = run_node(
         [NEXUS_JS],
         r"""
-      const N = window.HermusNexus.__test;
+      const N = window.CatoNexus.__test;
       const list = document.querySelector('#capabilities');
       N.renderCapabilities({});
       return JSON.stringify({ html: list.innerHTML });
@@ -361,8 +361,8 @@ def test_hero_second_line_written_only_by_the_live_run(node_ready):
     out = run_node(
         [NEXUS_JS],
         r"""
-      const N = window.HermusNexus.__test;
-      const st = window.HermusNexus.state;
+      const N = window.CatoNexus.__test;
+      const st = window.CatoNexus.state;
       const now = document.querySelector('#coreNow');
       now.textContent = 'Idle. The queue is clear.';
       N.setState('IDLE', 'ready');

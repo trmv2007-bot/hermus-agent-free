@@ -3,7 +3,7 @@
 After a session, the Meta-Counsel reads the transcript and outcome and proposes
 AMENDMENTS to the constitution (member prompts, rules, budgets, strategy).
 Low-risk amendments auto-apply after validation; high-risk ones wait for human
-approval via `hermus counsel amend list|approve|reject`. Every change is
+approval via `cato counsel amend list|approve|reject`. Every change is
 versioned and rollback-able — the system literally upgrades itself, safely.
 
 Also feeds the existing self-improvement loop: reflection mistakes become
@@ -24,7 +24,7 @@ from .constitution import constitution
 
 logger = get_logger(__name__)
 
-_META_SYSTEM = """You are the Meta-Counsel of the Hermus Council. After a council session you review the transcript and outcome, then propose how the council should upgrade ITSELF.
+_META_SYSTEM = """You are the Meta-Counsel of the Cato Council. After a council session you review the transcript and outcome, then propose how the council should upgrade ITSELF.
 
 Propose 1-3 AMENDMENTS. Return ONLY JSON:
 {"amendments": [
@@ -188,7 +188,7 @@ class MetaCounsel:
                     "target": "member_prompt",
                     "member": "critic",
                     "change": (
-                        "You are the Critic (devil's advocate) on the Hermus Council. You attack every "
+                        "You are the Critic (devil's advocate) on the Cato Council. You attack every "
                         "proposal for holes: unverified claims, missing steps, edge cases, security, "
                         "cost. You MUST state at least one concrete objection, or an explicit approval "
                         "with a reason. When the user previously corrected the council, check the "

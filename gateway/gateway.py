@@ -38,6 +38,12 @@ if __package__ in (None, ""):
 
 from contextlib import asynccontextmanager
 
+# Settings a machine exported under the HERMUS_ prefix are mapped before the
+# app modules below are imported, so every router sees the same configuration.
+from core.env_alias import install_env_aliases  # noqa: E402
+
+install_env_aliases()
+
 import uvicorn
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -92,7 +98,7 @@ _sentinel_checkin_state: dict[str, float] = {"last": 0.0}
 def _sentinel_alert_checkin(env) -> dict | None:
     """FAIRY handoff: when the sentinel ALERTS, queue one read-only check-in.
 
-    Opt-in (HERMUS_PRESENCE_PROACTIVE_CHECKINS=1), cooldown-limited, and always
+    Opt-in (CATO_PRESENCE_PROACTIVE_CHECKINS=1), cooldown-limited, and always
     through the canonical queue as a read-only runtime.turn — approvals stay
     authoritative; the sentinel itself never calls the model.
     """
@@ -148,7 +154,7 @@ def _on_sentinel_decision(env) -> None:
 def _queue_due_presence_checkin(snapshot: dict) -> dict | None:
     """Optionally turn one due goal into a normal, read-only chat job.
 
-    This path is opt-in via ``HERMUS_PRESENCE_PROACTIVE_CHECKINS=1``. It uses
+    This path is opt-in via ``CATO_PRESENCE_PROACTIVE_CHECKINS=1``. It uses
     the canonical queue rather than calling the model from the heartbeat thread,
     and marks the goal before returning so repeated heartbeats cannot duplicate
     the same check-in. The prompt explicitly forbids taking action without the
@@ -217,11 +223,11 @@ def _queue_due_presence_checkin(snapshot: dict) -> dict | None:
 
 
 async def _presence_heartbeat_loop():
-    """Keep Hermus visibly present and optionally follow up on ongoing goals.
+    """Keep Cato visibly present and optionally follow up on ongoing goals.
 
     A heartbeat records the current operational state and surfaces overdue
     user-approved goals. By default it does not call a model or perform actions;
-    with ``HERMUS_PRESENCE_PROACTIVE_CHECKINS=1`` it may queue one explicit,
+    with ``CATO_PRESENCE_PROACTIVE_CHECKINS=1`` it may queue one explicit,
     read-only status check through the normal ``runtime.turn`` path.
     """
     from core.presence import get_presence
@@ -268,7 +274,7 @@ async def _local_engine_watchdog():
     * If the accelerator plan routes work to NoLlama and the server is
       installed with a model on disk but not answering, restart it.  A dead
       engine is otherwise silent until a user notices missing answers.
-    * If ``HERMUS_DOCTOR_AUTO=1``, run the doctor's bounded auto-triage
+    * If ``CATO_DOCTOR_AUTO=1``, run the doctor's bounded auto-triage
       (cooldown + daily cap live in ``core.doctor``) so failures are explained
       while the evidence is still fresh.
     """
@@ -298,12 +304,12 @@ async def _local_engine_watchdog():
                 report = await asyncio.to_thread(doctor.run, auto=True)
                 if report.get("status") not in (None, "skipped", "ok"):
                     logger.info(
-                        f"[Gateway] hermus-doctor: {report.get('status')} "
+                        f"[Gateway] cato-doctor: {report.get('status')} "
                         f"({report.get('finding_count', len(report.get('findings') or []))} findings) "
                         f"-> {report.get('path', 'no report path')}"
                     )
             except Exception as e:
-                logger.error(f"[Gateway] hermus-doctor error: {e}")
+                logger.error(f"[Gateway] cato-doctor error: {e}")
 
         await asyncio.sleep(120)
 
@@ -342,7 +348,7 @@ async def lifespan(app: FastAPI):
     try:
         from core.computer.input_guard import declare_interactive
 
-        declare_interactive("hermus-gateway")
+        declare_interactive("cato-gateway")
     except Exception as e:  # noqa: BLE001 - the guard is default-deny on its own
         logger.warning(f"[Gateway] real input guard unavailable: {e}")
     set_agent_factory(_agent_factory)
@@ -359,7 +365,7 @@ async def lifespan(app: FastAPI):
             logger.info(f"[Gateway] model unchanged: {picked.get('model')} ({picked.get('reason', '')})")
     except Exception as e:
         logger.warning(f"[Gateway] model resolution skipped: {type(e).__name__}: {e}")
-    # The first screen asks nothing. Hermus is the name, and the safe policy is
+    # The first screen asks nothing. Cato is the name, and the safe policy is
     # "ask before touching anything"; both are applied here so the tool path is
     # already enforcing them when the room opens, and a person who wants
     # something else changes it in Systems rather than answering a questionnaire.
@@ -422,7 +428,7 @@ async def lifespan(app: FastAPI):
                 recorder=default_recorder(config.resolve_path("data/sentinel/decisions.jsonl")),
             )
             _sentinel_thread = _threading.Thread(
-                target=_sentinel.serve, kwargs={"stop": sentinel_stop.is_set}, daemon=True, name="hermus-sentinel"
+                target=_sentinel.serve, kwargs={"stop": sentinel_stop.is_set}, daemon=True, name="cato-sentinel"
             )
             _sentinel_thread.start()
             logger.info("[Gateway] sentinel started — always-alert core inline on EventBus")
@@ -553,7 +559,7 @@ async def lifespan(app: FastAPI):
             await _aclose_http()
         except Exception as e:  # noqa: BLE001 - shutdown must not raise
             logger.debug(f"[Gateway] async http pool close skipped: {e}")
-        # Release every SQLite handle Hermus still owns (memory, memory2,
+        # Release every SQLite handle Cato still owns (memory, memory2,
         # hybrid index, web-read cache, engine state). Without this, Ctrl+C
         # ended with a screenful of "ResourceWarning: unclosed database".
         try:
@@ -579,20 +585,20 @@ async def lifespan(app: FastAPI):
             logger.error(f"[Gateway] local engine shutdown failed: {e}")
 
 
-app = FastAPI(title="Hermus Gateway Free", description="Single gateway for all platforms, free - Optimized", lifespan=lifespan)
+app = FastAPI(title="Cato Gateway Free", description="Single gateway for all platforms, free - Optimized", lifespan=lifespan)
 
 
 def register_error_handlers(target: FastAPI) -> None:
     """Render all failures with the canonical ``core.errors`` envelope.
 
-    ``HermusError`` subclasses map to their own status/code; anything else
+    ``CatoError`` subclasses map to their own status/code; anything else
     becomes a 500 that never leaks internals (the traceback is logged
     server-side). ``HTTPException``/validation errors keep Starlette's
     default handlers — this only adds the domain + catch-all layers.
     """
-    from core.errors import HermusError
+    from core.errors import CatoError
 
-    async def _hermus_error_handler(request: Request, exc: HermusError) -> JSONResponse:
+    async def _cato_error_handler(request: Request, exc: CatoError) -> JSONResponse:
         return JSONResponse(status_code=exc.status, content={"success": False, **exc.to_dict()})
 
     async def _unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
@@ -608,7 +614,7 @@ def register_error_handlers(target: FastAPI) -> None:
             },
         )
 
-    target.exception_handler(HermusError)(_hermus_error_handler)
+    target.exception_handler(CatoError)(_cato_error_handler)
     target.exception_handler(Exception)(_unhandled_error_handler)
 
 
@@ -620,10 +626,10 @@ register_error_handlers(app)
 # required for the UI. Wildcard + credentials is an insecure combination (the
 # spec §32 forbids leaving it on without a documented, authenticated model), so we
 # default to a restricted allow-list and credentials OFF. Operators may opt into a
-# broader set via HERMUS_CORS_ORIGINS (comma-separated); explicit "*" is allowed
+# broader set via CATO_CORS_ORIGINS (comma-separated); explicit "*" is allowed
 # but forces credentials OFF.
 def _cors_origins() -> list[str]:
-    raw = os.environ.get("HERMUS_CORS_ORIGINS", "").strip()
+    raw = os.environ.get("CATO_CORS_ORIGINS", "").strip()
     if raw:
         return [o.strip() for o in raw.split(",") if o.strip()]
     return [
@@ -636,10 +642,10 @@ def _cors_origins() -> list[str]:
 
 def _cors_credentials() -> bool:
     # Credentials are only safe with an explicit (non-wildcard) origin allow-list.
-    raw = os.environ.get("HERMUS_CORS_ORIGINS", "").strip()
+    raw = os.environ.get("CATO_CORS_ORIGINS", "").strip()
     if "*" in [o.strip() for o in raw.split(",") if o.strip()]:
         return False
-    return os.environ.get("HERMUS_CORS_CREDENTIALS", "0") not in ("0", "false", "False")
+    return os.environ.get("CATO_CORS_CREDENTIALS", "0") not in ("0", "false", "False")
 
 
 # --- Cross-cutting HTTP middleware (see gateway/middleware.py) -----------------
@@ -726,7 +732,7 @@ from gateway.routes_workshop import router as _workshop_router  # noqa: E402
 # (Telegram/Discord) cannot attach an auth header, so gating it would break
 # inbound channel delivery. The channel *control* router (status/start/send) IS
 # gated like every other control-plane router, and each gated router opens when
-# HERMUS_GATEWAY_TOKEN is unset (local default).
+# CATO_GATEWAY_TOKEN is unset (local default).
 _gate_control = [Depends(_check_gateway_auth)]
 app.include_router(_channels_router)
 app.include_router(_channels_control_router, dependencies=_gate_control)
@@ -758,7 +764,7 @@ app.include_router(_routines_router, dependencies=_gate_control)
 app.include_router(_focus_router, dependencies=_gate_control)
 app.include_router(_personal_space_router, dependencies=_gate_control)
 # First run is deliberately ungated, exactly like /control and its assets: a
-# person who just installed HERMUS has no token yet, and the first screen they
+# person who just installed CATO has no token yet, and the first screen they
 # are supposed to see cannot sit behind one.
 app.include_router(_onboarding_router)
 app.include_router(_presence_overlay_router, dependencies=_gate_control)
@@ -779,7 +785,7 @@ async def root(request: Request):
     from gateway.routes_onboarding import redirect_target
 
     # The token a browser carries on `/` has to survive the hop to the room, or a
-    # gateway with HERMUS_GATEWAY_TOKEN set opens a page that cannot answer.
+    # gateway with CATO_GATEWAY_TOKEN set opens a page that cannot answer.
     query = f"?{request.url.query}" if request.url.query else ""
     # The redirect target resolves a model (a local probe); it is not an
     # event-loop job.
@@ -788,7 +794,7 @@ async def root(request: Request):
 
 @app.get("/favicon.ico")
 async def favicon():
-    """Serve a tiny inline Hermus (caduceus-style) favicon so browsers stop
+    """Serve a tiny inline Cato (caduceus-style) favicon so browsers stop
     logging a 404 on every dashboard load."""
     favicon_svg = (
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'>"
@@ -844,7 +850,7 @@ async def api_status():
     except Exception as exc:
         presence_snapshot = {"error": f"presence unavailable: {type(exc).__name__}: {exc}"}
     return {
-        "message": "Hermus Gateway Free - Single process for Telegram/Discord/Slack/CLI - Optimized",
+        "message": "Cato Gateway Free - Single process for Telegram/Discord/Slack/CLI - Optimized",
         "platforms": ["telegram", "discord", "cli"],
         "agents": len(AGENTS),
         "channels": get_channel_status(),
@@ -882,7 +888,7 @@ async def api_status():
             "personal_space_proposals",
             "local_engine_routing_npu_gpu",
             "nollama_openvino_engine",
-            "hermus_doctor_self_repair",
+            "cato_doctor_self_repair",
             "sqlite_lifecycle_registry",
         ],
         "version": "2.2-free-architecture",
@@ -974,10 +980,10 @@ async def nexus_mock_js():
 
     ``?mock=1`` swaps the dashboard's network responses for fixtures, which is a
     useful design tool and a lie on a live install. The route itself is gated on
-    ``HERMUS_MOCK_UI=1`` so the file cannot be reached by URL alone.
+    ``CATO_MOCK_UI=1`` so the file cannot be reached by URL alone.
     """
-    if os.getenv("HERMUS_MOCK_UI", "").strip() not in ("1", "true", "yes"):
-        return Response("mock UI is disabled; set HERMUS_MOCK_UI=1 for design work", status_code=404, media_type="text/plain")
+    if os.getenv("CATO_MOCK_UI", "").strip() not in ("1", "true", "yes"):
+        return Response("mock UI is disabled; set CATO_MOCK_UI=1 for design work", status_code=404, media_type="text/plain")
     return _serve_control_asset("nexus-mock.js", "application/javascript; charset=utf-8")
 
 
@@ -1548,12 +1554,12 @@ def setup(platform: str):
         token = os.getenv("TELEGRAM_BOT_TOKEN") or config.telegram_bot_token
         if not token:
             logger.info("Set TELEGRAM_BOT_TOKEN env: https://t.me/BotFather /newbot (free)")
-            logger.info("Then: hermus gateway start  (auto long-poll) OR set webhook to /webhook/telegram")
+            logger.info("Then: cato gateway start  (auto long-poll) OR set webhook to /webhook/telegram")
         else:
             logger.info(f"Telegram token found: {token[:10]}... - Ready")
             logger.info("Modes:")
-            logger.warning("  1) Long-polling (default, no public URL): hermus gateway start")
-            logger.info("  2) Webhook: export HERMUS_TELEGRAM_MODE=webhook")
+            logger.warning("  1) Long-polling (default, no public URL): cato gateway start")
+            logger.info("  2) Webhook: export CATO_TELEGRAM_MODE=webhook")
             logger.info(f"     https://api.telegram.org/bot{token}/setWebhook?url=https://yourdomain.com/webhook/telegram")
             logger.warning("Bot will REALLY sendMessage replies (not stub).")
     elif platform == "discord":
@@ -1569,16 +1575,25 @@ def setup(platform: str):
 
 #: What the gateway binds when nothing says otherwise. The developer command keeps
 #: listening on every interface, because Telegram/Discord webhooks and a fleet on the
-#: LAN need it. The companion launch (`hermus` on its own) passes loopback explicitly:
+#: LAN need it. The companion launch (`cato` on its own) passes loopback explicitly:
 #: a listener a person did not ask for must not be reachable from the network.
 DEFAULT_GATEWAY_HOST = "0.0.0.0"
 
 
 def start(port: int = None, host: str = None):
+    from core.env_alias import print_legacy_notice
+    from core.home_migration import notice as migration_notice
     from gateway.ports import require_free
 
+    # A gateway started directly (not through the CLI) still tells the person
+    # when an old HERMUS_ name or a copied home is what is in use.
+    print_legacy_notice()
+    line = migration_notice()
+    if line:
+        sys.stderr.write(line + "\n")
+
     port = port or config.gateway_port
-    host = host or os.getenv("HERMUS_GATEWAY_HOST") or DEFAULT_GATEWAY_HOST
+    host = host or os.getenv("CATO_GATEWAY_HOST") or DEFAULT_GATEWAY_HOST
     require_free(port, host)
     record_instance(port, ROOT)
     atexit.register(clear_instance, port, ROOT, pid=os.getpid())
@@ -1602,7 +1617,7 @@ def start(port: int = None, host: str = None):
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser(description="Hermus Gateway Free")
+    parser = argparse.ArgumentParser(description="Cato Gateway Free")
     parser.add_argument("action", choices=["setup", "start"], help="setup or start")
     parser.add_argument("--platform", default="telegram", help="telegram, discord, etc.")
     parser.add_argument("--port", type=int, default=config.gateway_port)

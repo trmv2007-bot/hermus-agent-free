@@ -1,9 +1,9 @@
-"""Search the public-apis/public-apis catalog from inside Hermus.
+"""Search the public-apis/public-apis catalog from inside Cato.
 
 The upstream project is a community-maintained directory, not an API proxy:
 its URLs usually point to documentation and are not necessarily callable API
 endpoints.  This module therefore focuses on discovery.  Once a user has read
-the provider's docs and selected an endpoint, Hermus' ``api add`` command can
+the provider's docs and selected an endpoint, Cato' ``api add`` command can
 register it as an executable custom tool.
 
 A bundled snapshot keeps discovery fast and available offline.  Users can
@@ -180,7 +180,7 @@ class PublicAPICatalog:
                         url,
                         headers={
                             "Accept": accept,
-                            "User-Agent": "Hermus-Agent-Free public-api-catalog",
+                            "User-Agent": "Cato-Agent-Free public-api-catalog",
                         },
                     )
                     with urlopen(request, timeout=max(1, min(int(timeout), 60))) as response:
@@ -324,7 +324,7 @@ class PublicAPICatalog:
             result = dict(item)
             result["relevance"] = score
             result["usage_note"] = (
-                "Documentation URL only. Verify the provider's terms and endpoint before registering it with `hermus api add`."
+                "Documentation URL only. Verify the provider's terms and endpoint before registering it with `cato api add`."
             )
             results.append(result)
 
@@ -480,7 +480,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "public_api_refresh",
-            "description": "Refresh Hermus' runtime public API catalog from the public-apis GitHub repository.",
+            "description": "Refresh Cato' runtime public API catalog from the public-apis GitHub repository.",
             "parameters": {
                 "type": "object",
                 "properties": {

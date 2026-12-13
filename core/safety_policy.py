@@ -1,4 +1,4 @@
-"""Machine-readable Hermus red-line policy.
+"""Machine-readable Cato red-line policy.
 
 The Markdown documents are the human constitution. This module is the small,
 stdlib-only loader used by tests and future enforcement code to read the same

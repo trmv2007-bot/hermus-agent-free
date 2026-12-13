@@ -14,7 +14,7 @@ the target URL. Checks are defense-in-depth:
   owns the *target* checks and URL redaction for telemetry.
 
 The private-address refusal can be relaxed ONLY by an explicit config flag
-(``HERMUS_WEB_ALLOW_PRIVATE_ADDRESSES=1``) — used by tests and air-gapped
+(``CATO_WEB_ALLOW_PRIVATE_ADDRESSES=1``) — used by tests and air-gapped
 self-hosted intranets, never by default.
 """
 
@@ -130,10 +130,10 @@ class WebSecurityPolicy:
         # makes everything outside it blocked too.
         for pattern in self.blocked_domains:
             if host_matches_pattern(host, pattern):
-                raise SecurityBlockedError(f"{purpose}: domain '{host}' is blocked by Hermus policy")
+                raise SecurityBlockedError(f"{purpose}: domain '{host}' is blocked by Cato policy")
         for pattern in self.extra_blocked_hosts:
             if host_matches_pattern(host, pattern):
-                raise SecurityBlockedError(f"{purpose}: domain '{host}' is blocked by Hermus policy")
+                raise SecurityBlockedError(f"{purpose}: domain '{host}' is blocked by Cato policy")
         if self.allowed_domains:
             if not any(host_matches_pattern(host, p) for p in self.allowed_domains):
                 raise SecurityBlockedError(f"{purpose}: domain '{host}' is not in the configured allow list")
@@ -180,7 +180,7 @@ class WebSecurityPolicy:
         allows (see :mod:`core.web.scrapling_backend`).
 
         Honest limitation: Scrapling's HTTP fetcher (curl_cffi) downloads the
-        full body before Hermus sees it, so this is a *post-acquisition* cutoff,
+        full body before Cato sees it, so this is a *post-acquisition* cutoff,
         not a streamed pre-download abort — the body is bounded by curl but the
         cap is applied the moment control returns. Raises
         :class:`ResponseTooLargeError` (``SIZE_LIMIT``) so the router aborts the

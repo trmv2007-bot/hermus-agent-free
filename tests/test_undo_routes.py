@@ -212,7 +212,7 @@ def test_the_acknowledgement_routes_are_behind_the_gateway_token():
 
     import gateway.gateway as gateway
 
-    os.environ["HERMUS_GATEWAY_TOKEN"] = "unit-token"
+    os.environ["CATO_GATEWAY_TOKEN"] = "unit-token"
     try:
         with TestClient(gateway.app) as client:
             for path in (
@@ -220,15 +220,15 @@ def test_the_acknowledgement_routes_are_behind_the_gateway_token():
                 "/api/v1/acknowledgements/ack_missing/decline",
             ):
                 assert client.post(path, json={}).status_code == 401, path
-                assert client.post(path, json={}, headers={"X-Hermus-Token": "wrong"}).status_code == 401, path
+                assert client.post(path, json={}, headers={"X-Cato-Token": "wrong"}).status_code == 401, path
                 # Past the gate: 404/409 for an unknown request id, never 401.
                 assert (
                     client.post(
-                        path, json={"phrase": "CLICK CANNOT BE UNDONE"}, headers={"X-Hermus-Token": "unit-token"}
+                        path, json={"phrase": "CLICK CANNOT BE UNDONE"}, headers={"X-Cato-Token": "unit-token"}
                     ).status_code
                     != 401
                 ), path
             assert client.get("/api/v1/acknowledgements").status_code == 401
-            assert client.get("/api/v1/acknowledgements", headers={"X-Hermus-Token": "unit-token"}).status_code == 200
+            assert client.get("/api/v1/acknowledgements", headers={"X-Cato-Token": "unit-token"}).status_code == 200
     finally:
-        del os.environ["HERMUS_GATEWAY_TOKEN"]
+        del os.environ["CATO_GATEWAY_TOKEN"]

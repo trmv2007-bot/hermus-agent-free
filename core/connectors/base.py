@@ -1,4 +1,4 @@
-"""Base contracts for Hermus integrations."""
+"""Base contracts for Cato integrations."""
 
 from __future__ import annotations
 

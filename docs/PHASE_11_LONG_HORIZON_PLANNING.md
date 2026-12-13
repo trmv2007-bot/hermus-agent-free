@@ -2,7 +2,7 @@
 
 Status: Complete
 
-HERMUS now has an explicit planning layer for objectives that span multiple dependent stages.
+CATO now has an explicit planning layer for objectives that span multiple dependent stages.
 
 ## Capabilities
 

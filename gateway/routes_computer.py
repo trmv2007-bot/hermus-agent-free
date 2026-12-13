@@ -1121,7 +1121,7 @@ async def computer_events_ws(websocket: WebSocket):
             except asyncio.TimeoutError:
                 pass
 
-            # Cross-process events (e.g. `hermus computer run` in a terminal)
+            # Cross-process events (e.g. `cato computer run` in a terminal)
             # arrive through the journal. Tail only the bytes appended since
             # the last cursor, so cost tracks new activity - not journal size -
             # and old rows are never replayed as live activity.

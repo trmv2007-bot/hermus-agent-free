@@ -139,7 +139,7 @@ class SettingsStore:
     """Thread-safe read/modify/write of the awareness settings file."""
 
     def __init__(self, path: str | Path | None = None) -> None:
-        configured = path or os.getenv("HERMUS_AWARENESS_SETTINGS") or DEFAULT_PATH
+        configured = path or os.getenv("CATO_AWARENESS_SETTINGS") or DEFAULT_PATH
         self.path = Path(configured)
         self._lock = threading.RLock()
         self._cache: AwarenessSettings | None = None

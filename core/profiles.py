@@ -2,11 +2,11 @@
 
 Each profile is a permanent agent with its own persona (system prompt), its own
 Memory 2.0 store, and optional per-profile model. Profiles live under
-``~/.hermus/profiles/<name>/``.
+``~/.cato/profiles/<name>/``.
 
-    hermus profile create code-reviewer --persona "You are a strict code reviewer"
-    hermus profile use code-reviewer
-    hermus profile list
+    cato profile create code-reviewer --persona "You are a strict code reviewer"
+    cato profile use code-reviewer
+    cato profile list
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from .memory import MemoryFacade
 from .workspace import workspace
 
 PRESETS: dict[str, str] = {
-    "assistant": "You are Hermus, a helpful, general-purpose AI assistant.",
+    "assistant": "You are Cato, a helpful, general-purpose AI assistant.",
     "coder": "You are a senior software engineer. Prioritize correct, tested, maintainable code.",
     "researcher": "You are a meticulous researcher. Cite sources, note uncertainty, and cross-check claims.",
     "reviewer": "You are a strict code reviewer. Find bugs, risks, and improvements; be concise and actionable.",

@@ -1,4 +1,4 @@
-"""Runtime/hardware connector backed by Hermus' existing telemetry."""
+"""Runtime/hardware connector backed by Cato' existing telemetry."""
 
 from __future__ import annotations
 

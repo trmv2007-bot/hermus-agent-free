@@ -18,8 +18,8 @@ import pytest
 
 sys.path.append(str(Path(__file__).parent.parent))
 
-_TMP = tempfile.mkdtemp(prefix="hermus_sbx_")
-os.environ["HERMUS_HOME"] = _TMP
+_TMP = tempfile.mkdtemp(prefix="cato_sbx_")
+os.environ["CATO_HOME"] = _TMP
 
 # The local backend is a POSIX sandbox: ``/bin/sh`` commands, rlimits, setsid
 # and network namespaces. Windows has cmd.exe and none of those primitives —
@@ -99,7 +99,7 @@ def test_blocked_command_is_refused_not_executed():
     assert res["returncode"] == 126 and res["success"] is False
     assert not marker.exists(), "blocked command was executed anyway"
     assert "blocked by sandbox policy" in res["error"]
-    assert "allow_dangerous" in res["error"] and "hermus perms" in res["error"]
+    assert "allow_dangerous" in res["error"] and "cato perms" in res["error"]
 
 
 @posix_only
@@ -160,8 +160,8 @@ def test_secrets_never_enter_the_child_env():
         "env | sort", env={"OPENAI_API_KEY": "sk-super-secret", "AWS_SECRET_ACCESS_KEY": "nope"}, purpose="test:env"
     )
     assert "sk-super-secret" not in res["stdout"] and "nope\n" not in res["stdout"]
-    res2 = sandbox.run("env | sort", env={"HERMUS_PUBLIC": "visible"}, purpose="test:env2")
-    assert "HERMUS_PUBLIC=visible" in res2["stdout"]
+    res2 = sandbox.run("env | sort", env={"CATO_PUBLIC": "visible"}, purpose="test:env2")
+    assert "CATO_PUBLIC=visible" in res2["stdout"]
     if not SandboxPolicy.from_config().network:
         # no-network mode also blackholes proxies so naive clients fail fast
         assert "HTTP_PROXY" in res2["stdout"]
@@ -201,8 +201,8 @@ def test_run_python_stages_files_and_runs_in_the_scratch_dir():
     assert payload["note"] == "second file\n"
     ran_in = Path(payload["cwd"]).resolve()
     scratch = Path(res["workdir"]).resolve()
-    # A container stages the payload at /hermus; every host backend uses the scratch dir.
-    assert ran_in == scratch or (res["backend"] in ("docker", "podman") and str(ran_in) == "/hermus"), (
+    # A container stages the payload at /cato; every host backend uses the scratch dir.
+    assert ran_in == scratch or (res["backend"] in ("docker", "podman") and str(ran_in) == "/cato"), (
         ran_in,
         scratch,
         res["backend"],
@@ -211,7 +211,7 @@ def test_run_python_stages_files_and_runs_in_the_scratch_dir():
 
 def test_run_python_runs_in_an_explicit_cwd():
     """``cwd`` is honoured, not silently replaced by the host's default directory."""
-    target = Path(tempfile.mkdtemp(prefix="hermus_cwd_"))
+    target = Path(tempfile.mkdtemp(prefix="cato_cwd_"))
     res = sandbox.run_python(
         "import os; print(os.getcwd())", cwd=str(target), policy={"confine_to_workspace": False}, purpose="test:cwd"
     )

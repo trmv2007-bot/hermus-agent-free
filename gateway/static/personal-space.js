@@ -1,18 +1,18 @@
 (() => {
   const $ = (s) => document.querySelector(s);
-  const token = new URLSearchParams(location.search).get('token') || localStorage.getItem('hermus_gateway_token') || '';
+  const token = new URLSearchParams(location.search).get('token') || localStorage.getItem('cato_gateway_token') || '';
 
   async function api(path, options={}) {
     const headers = new Headers(options.headers || {});
     headers.set('Accept','application/json');
-    if(token) headers.set('X-Hermus-Token', token);
+    if(token) headers.set('X-Cato-Token', token);
     if(options.body && !headers.has('Content-Type')) headers.set('Content-Type','application/json');
     // Reads go through the room's one scheduler (scheduler.js); writes keep
     // their own socket so an approval never waits behind a poll.
     const method=String(options.method||'GET').toUpperCase();
     let ok, status, data, text;
-    if(method==='GET' && window.HermusBus){
-      const res=await window.HermusBus.get(path,{...options,headers});
+    if(method==='GET' && window.CatoBus){
+      const res=await window.CatoBus.get(path,{...options,headers});
       ok=res.ok; status=res.status; data=res.data; text=res.text||'';
     }else{
       const r=await fetch(path,{...options,headers});
@@ -40,16 +40,16 @@
     if(status) status.textContent=String(data.status||'quiet').replace(/_/g,' ').toUpperCase();
     if(headline){
       headline.textContent=data.status==='proposal_ready'
-        ? 'HERMUS found something worth showing you.'
+        ? 'CATO found something worth showing you.'
         : data.status==='curious'
-          ? 'HERMUS is exploring a thought.'
+          ? 'CATO is exploring a thought.'
           : data.status==='waiting'
-            ? 'HERMUS is giving you space.'
+            ? 'CATO is giving you space.'
             : data.status==='daily_cap'
-              ? 'HERMUS has finished today’s curiosity budget.'
+              ? 'CATO has finished today’s curiosity budget.'
               : data.status==='resting'
-                ? 'HERMUS is keeping quiet.'
-                : 'HERMUS has its own time.';
+                ? 'CATO is keeping quiet.'
+                : 'CATO has its own time.';
     }
     if(detail){
       const idle=Math.floor(Number(data.idle_for_seconds||0)/60);
@@ -103,7 +103,7 @@
         'Why: '+(p.why||''),
         '',
         'Next: '+(p.next_action||'')
-      ].join('\n') : 'HERMUS is quietly waiting or exploring.'
+      ].join('\n') : 'CATO is quietly waiting or exploring.'
     ];
     $('#modalLog').textContent=lines.join('\n');
     const modal=$('.modal');
@@ -130,7 +130,7 @@
     if(e.target.closest('#personalSpaceOpen') || e.target.closest('#personalSpaceOpenDock')) openSpace();
   });
   refresh();
-  if(window.HermusBus) window.HermusBus.every('personal-space',15000,refresh,{immediate:false});
+  if(window.CatoBus) window.CatoBus.every('personal-space',15000,refresh,{immediate:false});
 
-  window.HermusPersonalSpace={refresh,open:openSpace,api,get snapshot(){return snapshot;}};
+  window.CatoPersonalSpace={refresh,open:openSpace,api,get snapshot(){return snapshot;}};
 })();

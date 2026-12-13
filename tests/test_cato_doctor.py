@@ -1,6 +1,6 @@
-"""Hermus Doctor — Hermus's own physician.
+"""Cato Doctor — Cato's own physician.
 
-The doctor's customer is Hermus, not the user, so these tests pin the things
+The doctor's customer is Cato, not the user, so these tests pin the things
 that make it trustworthy:
 
 * diagnosis is **deterministic** (no model, no network needed),
@@ -21,15 +21,15 @@ from core.doctor import (
     KNOWN_ERROR_FIXES,
     SEVERITY_HIGH,
     SEVERITY_INFO,
+    CatoDoctor,
     Finding,
-    HermusDoctor,
     to_markdown,
 )
 
 
 @pytest.fixture
 def doc(tmp_path):
-    return HermusDoctor(reports_dir=str(tmp_path / "doctor"))
+    return CatoDoctor(reports_dir=str(tmp_path / "doctor"))
 
 
 def signals(**overrides):
@@ -433,7 +433,7 @@ def test_full_run_writes_json_and_markdown(doc, monkeypatch):
     md = doc.reports_dir / f"{report['id']}.md"
     js = doc.reports_dir / f"{report['id']}.json"
     assert md.exists() and js.exists()
-    assert "# Hermus Doctor Report" in md.read_text(encoding="utf-8")
+    assert "# Cato Doctor Report" in md.read_text(encoding="utf-8")
     assert json.loads(js.read_text(encoding="utf-8"))["id"] == report["id"]
     assert doc.recent(5)[0]["id"] == report["id"]
 

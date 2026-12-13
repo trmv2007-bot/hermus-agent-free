@@ -1,4 +1,4 @@
-"""Mission Engine for Hermus.
+"""Mission Engine for Cato.
 
 Unifies the Mission Lifecycle directly with the Agent DAG and executes the full
 autonomous repair and replan loop:
@@ -6,7 +6,7 @@ Goal → Requirements → DAG Plan → Execute → Observe → Verify (Structura
 If verification fails: Diagnose → Repair → Re-plan → Re-execute → Repeat until success, blocked, or budget exhausted.
 
 This module is the **universal execution core**: every autonomous surface
-(``HermusAgent.autonomous``, ``/command?autonomous``, the gateway queue, the
+(``CatoAgent.autonomous``, ``/command?autonomous``, the gateway queue, the
 CLI, channels, the scheduler) runs through :class:`MissionEngine` via
 ``core.runtime``, so behavior no longer depends on the entry point.
 
@@ -38,7 +38,7 @@ recoverability, so the run can be diagnosed, repaired and resumed::
 
 Budgets are a hierarchy (planning → execution → verification → repair →
 emergency), and each mission gets its own isolated workspace
-(``<HERMUS_HOME>/missions/<mission_id>/workspace``) plus a precise per-mission
+(``<CATO_HOME>/missions/<mission_id>/workspace``) plus a precise per-mission
 file baseline, so concurrent autonomous jobs cannot leak evidence into each
 other.
 """
@@ -353,7 +353,7 @@ class MissionReport:
             "approval_request": self.approval_request,
             "preflight": self.preflight,
             "create_prompts_action": self.create_prompts_action,
-            "resume_command": f"hermus mission resume {self.mission_id}"
+            "resume_command": f"cato mission resume {self.mission_id}"
             + (" --restart-failed" if self.state == MissionState.FAILED.value else ""),
         }
 
@@ -1021,9 +1021,9 @@ def make_agent_backed_executor(
             if agent is not None:
                 node_agent = agent
             else:
-                from .agent import HermusAgent
+                from .agent import CatoAgent
 
-                node_agent = HermusAgent(
+                node_agent = CatoAgent(
                     model=model or getattr(_config, "model", None) or "ollama/llama3.1:8b",
                     session_id=f"mission_{os.urandom(4).hex()}",
                     mode="agent",
@@ -1393,7 +1393,7 @@ class MissionEngine:
                 "endpoint": f"/missions/{mission_id}/preflight/approvals",
                 "fallback_endpoint": "/safety/preflight/approvals",
                 "payload": {"goal": goal},
-                "cli": f"hermus safety preflight {goal!r} --create-approval-prompts",
+                "cli": f"cato safety preflight {goal!r} --create-approval-prompts",
             }
         report = MissionReport(
             mission_id=mission_id,
@@ -1406,7 +1406,7 @@ class MissionEngine:
             blocker_reason=f"Mission pre-flight status: {status}",
             blocker_instructions=(
                 "Resolve pre-flight blockers before mission execution. "
-                "Use `hermus safety preflight <goal>` for details. "
+                "Use `cato safety preflight <goal>` for details. "
                 + (
                     "This blocker was recorded as an explicit planning-mode mission. "
                     if persist
@@ -1781,11 +1781,11 @@ class MissionEngine:
                     req_id = report.approval_request.get("id")
                     report.blocker_instructions = (
                         "Approve or deny the pending request in the Safety tab "
-                        f"or with `hermus perms resolve {req_id} approve --retry`, then call "
-                        f"`hermus mission resume {report.mission_id}`."
+                        f"or with `cato perms resolve {req_id} approve --retry`, then call "
+                        f"`cato mission resume {report.mission_id}`."
                     )
                 else:
-                    report.blocker_instructions = "Please resolve the blocker and call `hermus mission resume <mission_id>`"
+                    report.blocker_instructions = "Please resolve the blocker and call `cato mission resume <mission_id>`"
                 self._save_mission(report)
                 record_issue(
                     "mission",

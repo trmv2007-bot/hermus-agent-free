@@ -73,7 +73,7 @@ FREE_KEYS = {
 #: asked for their own gateway to be the default: it answers with a model larger
 #: than this PC can run, and it holds their own keys. ``local`` is still a rung —
 #: naming the rung first would mean deleting the local path — but it is off
-#: unless a person turns it on (``HERMUS_ALLOW_LOCAL_MODELS=1``).
+#: unless a person turns it on (``CATO_ALLOW_LOCAL_MODELS=1``).
 TIERS = ("pooled", "local", "keyless", "keyed", "stub")
 
 

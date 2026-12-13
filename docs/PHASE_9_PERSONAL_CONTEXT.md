@@ -45,4 +45,4 @@ The realtime gateway exposes:
 
 ## Result
 
-HERMUS can now combine a current request with persistent personal context instead of treating every conversation as an isolated turn.
+CATO can now combine a current request with persistent personal context instead of treating every conversation as an isolated turn.

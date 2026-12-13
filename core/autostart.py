@@ -2,7 +2,7 @@
 
 A fresh Windows install used to end by *printing* a task command: ``bootstrap.py``
 wrote a launcher and then handed the last step to the person, and
-``hermus sentinel install`` printed ``schtasks /create`` and returned. So a new
+``cato sentinel install`` printed ``schtasks /create`` and returned. So a new
 machine got a companion that died with the terminal it was started from, and the
 one task that existed here pointed at a launcher the install folder no longer
 held — every logon failed and the room stayed dark. This module performs the
@@ -75,7 +75,7 @@ GATEWAY = Entry(
     key="gateway",
     task_name="Hermes_Gateway",
     command=("gateway", "service", "--port", "{port}", "--host", LOOPBACK),
-    description="Hermes room - keeps the gateway up (hermus gateway service)",
+    description="Hermes room - keeps the gateway up (cato gateway service)",
     marker="gateway service",
 )
 
@@ -84,7 +84,7 @@ SENTINEL = Entry(
     key="sentinel",
     task_name="Hermes_Sentinel",
     command=("sentinel", "run", "--model", "auto"),
-    description="Hermes sentinel - always-alert core (hermus sentinel run)",
+    description="Hermes sentinel - always-alert core (cato sentinel run)",
     marker="sentinel run",
 )
 
@@ -107,7 +107,7 @@ def default_port() -> int:
     """The port the room serves on, from the same place the gateway reads it.
 
     A launcher that starts the room on 8000 while the rest of the product thinks
-    the port is ``HERMUS_GATEWAY_PORT`` is a room nobody can find, so this asks
+    the port is ``CATO_GATEWAY_PORT`` is a room nobody can find, so this asks
     the gateway's own configuration first and only then the environment.
     """
     try:
@@ -118,7 +118,7 @@ def default_port() -> int:
         # Configuration that cannot be imported or parsed is not a reason to
         # refuse to install; the environment's own answer is next.
         try:
-            return int(os.environ.get("HERMUS_GATEWAY_PORT") or DEFAULT_PORT)
+            return int(os.environ.get("CATO_GATEWAY_PORT") or DEFAULT_PORT)
         except ValueError:
             return DEFAULT_PORT
 
@@ -182,14 +182,14 @@ def launcher_script(entry: Entry, root: Path, python: Path, port: int = DEFAULT_
     only to this launcher.
     """
     arguments = " ".join(entry_arguments(entry, port))
-    command = f'"{python}" "{Path(root) / "hermus.py"}" {arguments}'
+    command = f'"{python}" "{Path(root) / "cato.py"}" {arguments}'
     lines = [
-        f"' HERMUS - launcher for the \\{entry.task_name} logon task.",
+        f"' CATO - launcher for the \\{entry.task_name} logon task.",
         "'",
-        "' Written by bootstrap.py and `hermus sentinel install`. Re-running either rewrites",
+        "' Written by bootstrap.py and `cato sentinel install`. Re-running either rewrites",
         "' this file, so change the installer rather than this copy.",
         "'",
-        f"' It runs: hermus {arguments}",
+        f"' It runs: cato {arguments}",
         "'",
         "' It starts that with no window and waits for it, so the task stays Running for the",
         "' life of the process and exits with its own code, which is what makes Task",
@@ -270,18 +270,18 @@ def register_script(entry: Entry, launcher: Path, *, backup: Path | None = None)
             f"  Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger"
             f" -Settings $settings -Description {_ps_quote(entry.description)} -Force | Out-Null",
             "  $task = Get-ScheduledTask -TaskName $name",
-            "  Write-Output ('HERMUS_TASK name=' + $task.TaskName)",
-            "  Write-Output ('HERMUS_TASK state=' + $task.State)",
-            "  Write-Output ('HERMUS_TASK action=' + $task.Actions[0].Execute + ' ' + $task.Actions[0].Arguments)",
-            "  Write-Output ('HERMUS_TASK trigger=' + $task.Triggers[0].CimClass.CimClassName)",
+            "  Write-Output ('CATO_TASK name=' + $task.TaskName)",
+            "  Write-Output ('CATO_TASK state=' + $task.State)",
+            "  Write-Output ('CATO_TASK action=' + $task.Actions[0].Execute + ' ' + $task.Actions[0].Arguments)",
+            "  Write-Output ('CATO_TASK trigger=' + $task.Triggers[0].CimClass.CimClassName)",
             "  try {",
             "    Start-ScheduledTask -TaskName $name -ErrorAction Stop",
-            "    Write-Output 'HERMUS_TASK started=yes'",
+            "    Write-Output 'CATO_TASK started=yes'",
             "  } catch {",
-            "    Write-Output ('HERMUS_TASK started=' + $_.Exception.Message)",
+            "    Write-Output ('CATO_TASK started=' + $_.Exception.Message)",
             "  }",
             "} catch {",
-            "  Write-Output ('HERMUS_TASK error=' + $_.Exception.Message)",
+            "  Write-Output ('CATO_TASK error=' + $_.Exception.Message)",
             "  exit 3",
             "}",
             "",
@@ -296,11 +296,11 @@ def inspect_script(entry: Entry) -> str:
             "$ErrorActionPreference = 'SilentlyContinue'",
             f"$task = Get-ScheduledTask -TaskName {_ps_quote(entry.task_name)}",
             "if ($task) {",
-            "  Write-Output ('HERMUS_TASK action=' + $task.Actions[0].Execute + ' ' + $task.Actions[0].Arguments)",
-            "  Write-Output ('HERMUS_TASK trigger=' + $task.Triggers[0].CimClass.CimClassName)",
-            "  Write-Output ('HERMUS_TASK state=' + $task.State)",
+            "  Write-Output ('CATO_TASK action=' + $task.Actions[0].Execute + ' ' + $task.Actions[0].Arguments)",
+            "  Write-Output ('CATO_TASK trigger=' + $task.Triggers[0].CimClass.CimClassName)",
+            "  Write-Output ('CATO_TASK state=' + $task.State)",
             "} else {",
-            "  Write-Output 'HERMUS_TASK action='",
+            "  Write-Output 'CATO_TASK action='",
             "}",
             "",
         ]
@@ -314,9 +314,9 @@ def start_script(entry: Entry) -> str:
             "$ErrorActionPreference = 'Stop'",
             "try {",
             f"  Start-ScheduledTask -TaskName {_ps_quote(entry.task_name)}",
-            "  Write-Output 'HERMUS_TASK started=yes'",
+            "  Write-Output 'CATO_TASK started=yes'",
             "} catch {",
-            "  Write-Output ('HERMUS_TASK error=' + $_.Exception.Message)",
+            "  Write-Output ('CATO_TASK error=' + $_.Exception.Message)",
             "  exit 3",
             "}",
             "",
@@ -335,15 +335,15 @@ def rollback_script(entry: Entry, *, backup: Path | None = None) -> str:
             "  Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue",
             "  if ($backup -and (Test-Path -LiteralPath $backup)) {",
             "    Register-ScheduledTask -TaskName $name -Xml (Get-Content -LiteralPath $backup -Raw) -Force | Out-Null",
-            "    Write-Output ('HERMUS_TASK restored=' + $name)",
+            "    Write-Output ('CATO_TASK restored=' + $name)",
             "  } elseif (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {",
             "    Unregister-ScheduledTask -TaskName $name -Confirm:$false",
-            "    Write-Output ('HERMUS_TASK removed=' + $name)",
+            "    Write-Output ('CATO_TASK removed=' + $name)",
             "  } else {",
-            "    Write-Output 'HERMUS_TASK removed=none'",
+            "    Write-Output 'CATO_TASK removed=none'",
             "  }",
             "} catch {",
-            "  Write-Output ('HERMUS_TASK error=' + $_.Exception.Message)",
+            "  Write-Output ('CATO_TASK error=' + $_.Exception.Message)",
             "  exit 3",
             "}",
             "",
@@ -354,7 +354,7 @@ def rollback_script(entry: Entry, *, backup: Path | None = None) -> str:
 def rerun_command(entry: Entry, root: Path, python: Path) -> str:
     """The command that installs *this* entry again, for an elevated PowerShell.
 
-    ``hermus sentinel install`` owns the sentinel only, so pointing a gateway
+    ``cato sentinel install`` owns the sentinel only, so pointing a gateway
     refusal at it would leave the room starting by hand at every logon while
     reading as if autostart were complete. The room's entry is bootstrap's. The
     call operator and double-quoted paths are one PowerShell statement that works
@@ -364,7 +364,7 @@ def rerun_command(entry: Entry, root: Path, python: Path) -> str:
     if entry is GATEWAY:
         target = f'"{Path(root) / "bootstrap.py"}"'
     else:
-        target = f'"{Path(root) / "hermus.py"}" sentinel install'
+        target = f'"{Path(root) / "cato.py"}" sentinel install'
     return f'& "{python}" {target}'
 
 
@@ -399,11 +399,11 @@ def _powershell(script: str, *, timeout: float = 90.0, run: Any = None) -> subpr
 
 
 def _facts(output: str) -> dict[str, str]:
-    """The ``HERMUS_TASK key=value`` lines a script prints, as a dict."""
+    """The ``CATO_TASK key=value`` lines a script prints, as a dict."""
     facts: dict[str, str] = {}
     for line in (output or "").splitlines():
-        if line.startswith("HERMUS_TASK "):
-            key, _, value = line[len("HERMUS_TASK ") :].partition("=")
+        if line.startswith("CATO_TASK "):
+            key, _, value = line[len("CATO_TASK ") :].partition("=")
             facts[key.strip()] = value.strip()
     return facts
 
@@ -594,7 +594,7 @@ def install(
         )
 
     path = launcher_path(entry)
-    needle = f"{root / 'hermus.py'} {entry.marker}"
+    needle = f"{root / 'cato.py'} {entry.marker}"
     # What was already running before this install: a keeper that was serving
     # before is not this install's to end, even when its own probe fails.
     preexisting = set(find(needle))
@@ -693,9 +693,9 @@ def install(
             pids = find(needle)
         up, pid = bool(pids), (pids[0] if pids else None)
         detail = (
-            f"pid {pid} is running `hermus {entry.marker}` from {root}"
+            f"pid {pid} is running `cato {entry.marker}` from {root}"
             if up
-            else f"no process running `hermus {entry.marker}` from {root} within {timeout:.0f}s"
+            else f"no process running `cato {entry.marker}` from {root} within {timeout:.0f}s"
         )
 
     if up:

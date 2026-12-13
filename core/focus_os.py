@@ -1,4 +1,4 @@
-"""HERMUS Focus OS: a concise, read-only priority projection."""
+"""CATO Focus OS: a concise, read-only priority projection."""
 
 from __future__ import annotations
 

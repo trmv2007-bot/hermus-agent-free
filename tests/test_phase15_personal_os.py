@@ -3,9 +3,9 @@ from core.personal_os import PersonalOS
 
 def test_personal_os_persists_tasks_and_builds_briefing(tmp_path):
     os_layer = PersonalOS(tmp_path / "personal_os.json")
-    task = os_layer.add_task("Ship the dashboard", priority="high", area="work", project="hermus")
+    task = os_layer.add_task("Ship the dashboard", priority="high", area="work", project="cato")
     os_layer2 = PersonalOS(tmp_path / "personal_os.json")
-    assert os_layer2.list_tasks(project="hermus")[0]["title"] == "Ship the dashboard"
+    assert os_layer2.list_tasks(project="cato")[0]["title"] == "Ship the dashboard"
     briefing = os_layer2.briefing(area="work")
     assert briefing["priority_tasks"][0]["id"] == task["id"]
     assert briefing["open_task_count"] == 1

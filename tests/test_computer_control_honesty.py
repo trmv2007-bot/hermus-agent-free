@@ -170,18 +170,18 @@ def test_controller_backend_capability_lists_backends():
 def _real_input_opted_in():
     import os
 
-    return str(os.environ.get("HERMUS_REAL_INPUT") or "").strip().lower() in {"1", "on", "true", "yes"}
+    return str(os.environ.get("CATO_REAL_INPUT") or "").strip().lower() in {"1", "on", "true", "yes"}
 
 
 @pytest.mark.skipif(
     not (_has_pyautogui() and _has_display() and _real_input_opted_in()),
-    reason="real control needs pyautogui, a display, and HERMUS_REAL_INPUT=on (the guard is default-deny)",
+    reason="real control needs pyautogui, a display, and CATO_REAL_INPUT=on (the guard is default-deny)",
 )
 def test_host_e2e_computer_real_control():
     """Real host control: capability available, click + type work on the live desktop.
 
     Deliberately opt-in: the real-input guard refuses to hand a test process the
-    pointer unless HERMUS_REAL_INPUT=on is set out loud. Never run on a mock."""
+    pointer unless CATO_REAL_INPUT=on is set out loud. Never run on a mock."""
     from core.computer.input_guard import declare_interactive
 
     assert declare_interactive("host-e2e", allow_in_tests=True) is True
@@ -253,10 +253,10 @@ def test_open_application_remembers_the_window_for_the_next_type(monkeypatch, tm
         {"action": "open_application", "args": {"name": "notepad", "path": note}},
     )
     assert opened.get("ok") is True, opened
-    first = tool_registry.execute("computer_action", {"action": "type", "args": {"text": "HERMUS gate 3"}})
+    first = tool_registry.execute("computer_action", {"action": "type", "args": {"text": "CATO gate 3"}})
     assert first.get("acknowledgement_required") is True, first
     ack = first["acknowledgement"]
     assert get_acknowledgements().accept(ack["id"], ack["phrase"]).get("success") is True
-    second = tool_registry.execute("computer_action", {"action": "type", "args": {"text": "HERMUS gate 3"}})
+    second = tool_registry.execute("computer_action", {"action": "type", "args": {"text": "CATO gate 3"}})
     assert second.get("ok") is True, second
-    assert keyboard.typed == ["HERMUS gate 3"]
+    assert keyboard.typed == ["CATO gate 3"]

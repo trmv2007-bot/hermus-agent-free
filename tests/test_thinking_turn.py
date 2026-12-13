@@ -16,7 +16,7 @@ from core.runtime import execute
 
 
 class ScriptedAgent:
-    """A stand-in for ``HermusAgent`` that plays back prepared turns."""
+    """A stand-in for ``CatoAgent`` that plays back prepared turns."""
 
     def __init__(self, scripts, model: str = "ollama/llama3.2:1b"):
         self.model_name = model
@@ -55,7 +55,7 @@ class ScriptedAgent:
 
 @pytest.fixture(autouse=True)
 def _isolated_thinking_dir(tmp_path, monkeypatch):
-    monkeypatch.setenv("HERMUS_THINKING_DIR", str(tmp_path / "thinking"))
+    monkeypatch.setenv("CATO_THINKING_DIR", str(tmp_path / "thinking"))
     return tmp_path
 
 
@@ -241,7 +241,7 @@ def test_the_ledger_holds_the_turn_after_it_runs(tmp_path):
 
 
 def test_thinking_can_be_switched_off_entirely(monkeypatch):
-    monkeypatch.setenv("HERMUS_THINKING_ENABLED", "0")
+    monkeypatch.setenv("CATO_THINKING_ENABLED", "0")
     import core.config as config_module
 
     monkeypatch.setattr(config_module.config, "thinking_enabled", False)

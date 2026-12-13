@@ -1,6 +1,6 @@
 """Who holds the gateway's port, and whether this start may take it.
 
-When the port was already bound, ``hermus gateway start`` used to get as far as
+When the port was already bound, ``cato gateway start`` used to get as far as
 uvicorn, fail to bind, and exit with its threads still alive and no listener — so a
 launcher clicked twice, or a second start for a test, left a process nobody could
 see or account for. The port is now tested before anything is imported or bound, so
@@ -75,7 +75,7 @@ def _bind_problem(host: str, port: int) -> str | None:
     ``taken`` is another socket holding it; ``denied`` is a port this account may not
     listen on; ``reserved`` is a Windows excluded-range port nothing may bind;
     ``unavailable`` is an address or family this machine does not have — a stale
-    ``HERMUS_GATEWAY_HOST`` after a DHCP change, or IPv6 switched off. None of them is
+    ``CATO_GATEWAY_HOST`` after a DHCP change, or IPv6 switched off. None of them is
     a free port, and each has its own sentence and its own next step.
     """
     try:
@@ -100,7 +100,7 @@ def _bind_problem(host: str, port: int) -> str | None:
 def install_id(root: str | os.PathLike[str]) -> str:
     """A short, opaque name for one install folder.
 
-    Two Hermus installs on one machine share every endpoint, so "is the room on
+    Two Cato installs on one machine share every endpoint, so "is the room on
     this port mine?" cannot be answered by the health check alone. The launcher
     compares this name instead of opening whatever happens to answer on the
     default port, which is how a second install used to take over the first
@@ -144,7 +144,7 @@ def process_info(pid: int) -> dict | None:
             cwd = proc.cwd()
         except (psutil.Error, OSError):
             # A process this account may not inspect is still a process; the
-            # command line is the part `hermus stop` needs, and cwd is only a
+            # command line is the part `cato stop` needs, and cwd is only a
             # second way to prove it belongs to this checkout.
             cwd = None
         return {"pid": int(pid), "name": proc.name(), "cmdline": proc.cmdline(), "cwd": cwd}
@@ -209,31 +209,31 @@ def port_in_use(port: int, host: str = ANY_INTERFACE) -> bool:
 
 def require_free(port: int, host: str | None = None) -> None:
     """Refuse to start when this machine cannot take the port: one line, then exit 1."""
-    host = host or os.environ.get("HERMUS_GATEWAY_HOST") or ANY_INTERFACE
+    host = host or os.environ.get("CATO_GATEWAY_HOST") or ANY_INTERFACE
     if not port_in_use(port, host):
         return
     pid = listener_pid(port)
     problem = _bind_problem(host, port)
     if pid is not None:
-        print(f"Hermus gateway did not start: {host}:{port} is already in use by pid {pid}.", flush=True)
+        print(f"Cato gateway did not start: {host}:{port} is already in use by pid {pid}.", flush=True)
     elif problem == "denied":
         print(
-            f"Hermus gateway did not start: listening on {host}:{port} needs a permission this account does not have.",
+            f"Cato gateway did not start: listening on {host}:{port} needs a permission this account does not have.",
             flush=True,
         )
     elif problem == "reserved":
         print(
-            f"Hermus gateway did not start: Windows reserves port {port}, so nothing can listen there; "
+            f"Cato gateway did not start: Windows reserves port {port}, so nothing can listen there; "
             "pick another port (netsh interface ipv4 show excludedportrange protocol=tcp lists them).",
             flush=True,
         )
     elif problem == "unavailable":
         print(
-            f"Hermus gateway did not start: this machine cannot listen on {host}:{port} (the address is not available here).",
+            f"Cato gateway did not start: this machine cannot listen on {host}:{port} (the address is not available here).",
             flush=True,
         )
     else:
-        print(f"Hermus gateway did not start: {host}:{port} is already in use.", flush=True)
+        print(f"Cato gateway did not start: {host}:{port} is already in use.", flush=True)
     raise SystemExit(1)
 
 
@@ -277,16 +277,16 @@ def live_gateway(port: int) -> dict | None:
 
 
 def gateway_status(port: int) -> tuple[bool, str]:
-    """``(running, one line)`` for ``hermus gateway status``."""
+    """``(running, one line)`` for ``cato gateway status``."""
     health = live_gateway(port)
     if health is not None:
-        return True, f"Hermus gateway: running on port {port} (pid {health.get('pid', 'unknown')})"
+        return True, f"Cato gateway: running on port {port} (pid {health.get('pid', 'unknown')})"
     pid = listener_pid(port)
     if pid is not None:
-        return False, f"Hermus gateway: not answering on port {port}; a listener holds it (pid {pid})"
+        return False, f"Cato gateway: not answering on port {port}; a listener holds it (pid {pid})"
     if port_in_use(port):
-        return False, f"Hermus gateway: not answering on port {port}; the port is in use by a process we cannot name"
-    return False, f"Hermus gateway: not running on port {port}"
+        return False, f"Cato gateway: not answering on port {port}; the port is in use by a process we cannot name"
+    return False, f"Cato gateway: not running on port {port}"
 
 
 # ---------------------------------------------------------------------------
@@ -294,7 +294,7 @@ def gateway_status(port: int) -> tuple[bool, str]:
 # ---------------------------------------------------------------------------
 #: One record per gateway, beside the data it serves. The launcher used to start
 #: a detached process and remember nothing, so the only way to stop a room was
-#: to match every Hermus process on the machine - which is how a second install
+#: to match every Cato process on the machine - which is how a second install
 #: took the first one's room down. The record is the scoped answer: pid, port,
 #: install id and checkout root, written by the gateway itself at startup.
 INSTANCE_PREFIX = "gateway-"
@@ -328,7 +328,7 @@ def record_instance(port: int, root, *, pid: int | None = None) -> dict:
         os.replace(tmp, path)
     except OSError:
         # A read-only data directory must not stop a gateway from serving; the
-        # record is for `hermus stop`, not a precondition for the room.
+        # record is for `cato stop`, not a precondition for the room.
         pass
     return payload
 

@@ -1,5 +1,5 @@
 """
-Agent System API Routes for HERMUS Gateway
+Agent System API Routes for CATO Gateway
 
 Provides REST API endpoints for:
 - Agent creation, management, and monitoring

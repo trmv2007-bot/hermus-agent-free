@@ -1,7 +1,7 @@
 """
 Unified provider/credential discovery.
 
-The rest of Hermus must not carry independent ideas of "what providers exist":
+The rest of Cato must not carry independent ideas of "what providers exist":
 
 * ``core.providers.PROVIDER_PRESETS`` knows *known* providers.
 * ``.env`` variables hold *configured* credentials.

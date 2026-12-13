@@ -1,4 +1,4 @@
-"""models commands — the Hermus CLI's models group.
+"""models commands — the Cato CLI's models group.
 
 Part of the grouped CLI: one module per capability group instead of one
 module per command. Each command keeps its own ``configure``/``run`` pair,
@@ -498,7 +498,7 @@ def _run_api(args, ctx: CLIContext) -> None:
         print(f"Add custom API result: {result}")
         if result.get("success"):
             print(f"✅ Custom API '{args.name}' added! Agent can now use it as tool.")
-            print(f"   Try: hermus --model mock/mock and say 'Use {args.name} with ...'")
+            print(f"   Try: cato --model mock/mock and say 'Use {args.name} with ...'")
 
     elif args.api_action == "list":
         apis = custom_api_manager.list_apis()
@@ -561,7 +561,7 @@ def _run_api(args, ctx: CLIContext) -> None:
             print(f"   auth={item['auth']} https={item['https']} cors={item['cors']} | {item['documentation_url']}")
         catalog = result.get("catalog", {})
         print(f"\nSource: {catalog.get('source')} ({catalog.get('loaded_from')}, {catalog.get('total_apis')} APIs)")
-        print("Note: links are documentation, not trusted endpoints. Review the docs, then use `hermus api add`.")
+        print("Note: links are documentation, not trusted endpoints. Review the docs, then use `cato api add`.")
 
     elif args.api_action == "categories":
         from tools.public_apis import public_api_catalog
@@ -632,7 +632,7 @@ def _run_mcp(args, ctx: CLIContext) -> None:
             enabled=not args.disabled,
         )
         print(result)
-        print("Tip: hermus mcp connect  # register tools on agent")
+        print("Tip: cato mcp connect  # register tools on agent")
     elif args.mcp_action == "remove":
         print(mcp_manager.remove_server(args.name))
     elif args.mcp_action == "connect":

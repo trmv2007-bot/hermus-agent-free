@@ -5,7 +5,7 @@ from enum import Enum
 
 
 class AgentMode(str, Enum):
-    """Modes available in Hermus"""
+    """Modes available in Cato"""
 
     AGENT = "agent"  # Can control everything
     CHAT = "chat"  # Let's u chat

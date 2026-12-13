@@ -1,4 +1,4 @@
-"""The canonical WebGateway — Hermus's single web acquisition facade (spec §4).
+"""The canonical WebGateway — Cato's single web acquisition facade (spec §4).
 
 Agent → ToolGateway → **WebGateway** → StrategyRouter → Scrapling backend →
 sanitization → WebResult. Production code never imports scrapling and never

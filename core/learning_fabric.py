@@ -1,4 +1,4 @@
-"""Unified HERMUS learning projection.
+"""Unified CATO learning projection.
 
 Read-only view over the existing learning owners. This module does not create a
 second memory database, skill registry, episode store, or self-improvement loop.

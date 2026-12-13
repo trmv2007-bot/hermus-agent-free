@@ -45,7 +45,7 @@ from .providers import POOLED_ENV_KEY, POOLED_MODEL, POOLED_PROVIDER, get_provid
 # Ollama's own address, or wherever a person runs it: the same idea as
 # ``config.ollama_base_url``, readable before the config singleton exists so a
 # probe against "nothing is installed" does not need a real port to answer.
-OLLAMA_BASE = os.environ.get("HERMUS_OLLAMA_BASE_URL") or "http://localhost:11434"
+OLLAMA_BASE = os.environ.get("CATO_OLLAMA_BASE_URL") or "http://localhost:11434"
 LMSTUDIO_BASE = "http://localhost:1234/v1"
 NOLLAMA_BASE = "http://localhost:8010/v1"
 
@@ -96,7 +96,7 @@ MEASURED_HOSTED = (
 SHIPPED_DEFAULTS = ("", "ollama/llama3.1:8b", "ollama/llama3.2:1b", "pooled/pooled-model")
 
 #: what the ladder says when the local rung exists but is not being used
-LOCAL_SET_ASIDE = "local models are set aside on this machine (set HERMUS_ALLOW_LOCAL_MODELS=1 to use one)"
+LOCAL_SET_ASIDE = "local models are set aside on this machine (set CATO_ALLOW_LOCAL_MODELS=1 to use one)"
 
 
 def _http_json(url: str, timeout: float = 1.0) -> Any:
@@ -178,7 +178,7 @@ def local_status(force: bool = False) -> dict[str, Any]:
         models = [str(m.get("name") or "").strip() for m in data.get("models") or [] if m.get("name")]
         return True, models
 
-    with ThreadPoolExecutor(max_workers=3, thread_name_prefix="hermus-brain-probe") as pool:
+    with ThreadPoolExecutor(max_workers=3, thread_name_prefix="cato-brain-probe") as pool:
         ollama_job = pool.submit(probe_ollama)
         installed_job = pool.submit(ollama_installed)
         lm_installed_job = pool.submit(lmstudio_installed)
@@ -479,7 +479,7 @@ def _probe_named(model: str) -> dict[str, Any]:
         "name": name,
         "model": model,
         "base_url": pooled_base_url() if provider == POOLED_PROVIDER else "",
-        "source": "set by you (HERMUS_MODEL)",
+        "source": "set by you (CATO_MODEL)",
         "reachable": bool(reachable),
         "present": present,
         "reason": reason,
@@ -614,7 +614,7 @@ def _local_rung(
     """Rung 1: a model on this machine, the one that measured best first.
 
     Reached only when :func:`resolve_brain` has decided local models are wanted:
-    ``HERMUS_ALLOW_LOCAL_MODELS`` is the switch, and the reason it was passed over
+    ``CATO_ALLOW_LOCAL_MODELS`` is the switch, and the reason it was passed over
     is recorded there so a person reading the ladder sees the local path exists
     rather than inferring it was deleted.
     """
@@ -737,7 +737,7 @@ def resolve_brain(
 ) -> dict[str, Any]:
     """Resolve once down the ladder: pooled, local, keyless, keyed, then the honest stub.
 
-    A named model (``HERMUS_MODEL``, or the one onboarding recorded) is honoured
+    A named model (``CATO_MODEL``, or the one onboarding recorded) is honoured
     as named and probed for reachability instead, because a person who pinned a
     model is not asking to have it reconsidered.
 
@@ -745,12 +745,12 @@ def resolve_brain(
     resolved it on its own. The second case is not a decision and is never named
     as one: the surface says what this install found, not what "you chose".
 
-    The local rung exists and is skipped unless ``HERMUS_ALLOW_LOCAL_MODELS`` is
+    The local rung exists and is skipped unless ``CATO_ALLOW_LOCAL_MODELS`` is
     on; the reason it was skipped is in the ladder like any other. Nothing here
     is a silent fallback: every rung that was passed over says why, and the rung
     that answered says what it is.
     """
-    named = (preferred or os.environ.get("HERMUS_MODEL") or "").strip()
+    named = (preferred or os.environ.get("CATO_MODEL") or "").strip()
     pinned_step: dict[str, Any] | None = None
     if named:
         tier = catalog.tier_of(named)
@@ -768,7 +768,7 @@ def resolve_brain(
             # A recorded model is not a pin. Calling it one in the install
             # output names a decision nobody made, and hides that this run will
             # measure it before trusting it.
-            if (os.environ.get("HERMUS_MODEL") or "").strip() != named:
+            if (os.environ.get("CATO_MODEL") or "").strip() != named:
                 probed["source"] = "the model you chose earlier" if chosen else "the model this install found"
             probed["tier"] = tier
             probed["ladder"] = [
@@ -1104,7 +1104,7 @@ def apply_resolved_default(*, status: dict[str, Any] | None = None) -> dict[str,
     install on the first screen. Onboarding does not run again and the person's
     name and permission choice are untouched.
 
-    A model pinned with ``HERMUS_MODEL``, and one that is already the best
+    A model pinned with ``CATO_MODEL``, and one that is already the best
     available, are left alone.
     """
     from . import onboarding
@@ -1112,10 +1112,10 @@ def apply_resolved_default(*, status: dict[str, Any] | None = None) -> dict[str,
 
     current = str(getattr(config, "model", "") or "").strip()
     stored = (onboarding.load().get("brain") or {}).get("model")
-    pinned = (os.environ.get("HERMUS_MODEL") or "").strip()
+    pinned = (os.environ.get("CATO_MODEL") or "").strip()
     if pinned and pinned != stored:
-        record_configured(pinned, reason=f"HERMUS_MODEL pins {pinned}")
-        return {"applied": False, "model": current, "reason": "HERMUS_MODEL pins this model"}
+        record_configured(pinned, reason=f"CATO_MODEL pins {pinned}")
+        return {"applied": False, "model": current, "reason": "CATO_MODEL pins this model"}
 
     replacing_shipped = not current or current in SHIPPED_DEFAULTS
     replacing_recorded = bool(stored) and current == stored

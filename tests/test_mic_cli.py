@@ -1,4 +1,4 @@
-"""``hermus mic``: what a person sees on a machine with no microphone at all.
+"""``cato mic``: what a person sees on a machine with no microphone at all.
 
 The last test is the one the brief is about: on a PC where no browser can open a
 recording device, the command must name the reason, the fix, and all four results
@@ -12,10 +12,10 @@ from pathlib import Path
 
 import pytest
 
+from cato_cli import build_parser, g_mic
 from core import mic_devices, mic_selftest
 from core.mic_devices import DISABLED, CaptureDevice, MicInventory
 from core.mic_selftest import Outcome, judge
-from hermus_cli import build_parser, g_mic
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -141,22 +141,22 @@ def test_a_command_that_answers_with_a_code_decides_the_process_status(monkeypat
     """Dropping the handler's return value made every failing check exit zero."""
     import sys
 
-    import hermus_cli
-    from hermus_cli._spec import Command, CommandModule
+    import cato_cli
+    from cato_cli._spec import Command, CommandModule
 
     def run(_args, _ctx):
         return 7
 
     module = CommandModule(Command("probe", "say nothing", lambda _sub: None, run), "probe")
-    monkeypatch.setitem(hermus_cli.COMMANDS, "mic", module)
-    monkeypatch.setattr(sys, "argv", ["hermus", "mic"])
+    monkeypatch.setitem(cato_cli.COMMANDS, "mic", module)
+    monkeypatch.setattr(sys, "argv", ["cato", "mic"])
     with pytest.raises(SystemExit) as stopped:
-        hermus_cli.main()
+        cato_cli.main()
     assert stopped.value.code == 7
 
 
 def test_the_wrapper_passes_the_handlers_answer_through():
-    from hermus_cli._spec import Command, CommandModule
+    from cato_cli._spec import Command, CommandModule
 
     module = CommandModule(Command("probe", "say nothing", lambda _sub: None, lambda _a, _c: 3), "probe")
     assert module.run(None, None) == 3

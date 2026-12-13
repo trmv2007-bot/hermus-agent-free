@@ -1,4 +1,4 @@
-"""Hermus web acquisition subsystem — the ONE canonical web boundary.
+"""Cato web acquisition subsystem — the ONE canonical web boundary.
 
 Agent → ToolGateway → **WebGateway** → StrategyRouter → Scrapling backend →
 sanitization → WebResult.

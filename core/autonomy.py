@@ -1,4 +1,4 @@
-"""Canonical end-to-end autonomy facade for HERMUS.
+"""Canonical end-to-end autonomy facade for CATO.
 
 This is intentionally a thin orchestration boundary: ExecutiveLoop owns the
 lifecycle while this facade gives gateways one stable entry point and enforces

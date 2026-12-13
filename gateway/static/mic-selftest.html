@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hermus microphone self-test</title>
+<title>Cato microphone self-test</title>
 <style>
   :root {
     --bg: #0b0d10;
@@ -56,7 +56,7 @@
 <body>
 <main>
   <h1>Microphone self-test</h1>
-  <p class="sub">Three seconds through the same path the room uses: the browser's own capture, Hermus's transcriber, and the reply voice.</p>
+  <p class="sub">Three seconds through the same path the room uses: the browser's own capture, Cato's transcriber, and the reply voice.</p>
 
   <section id="inventoryCard">
     <h2>This machine</h2>
@@ -81,7 +81,7 @@
     <h2>Results</h2>
     <ol id="checks"></ol>
     <p id="verdict"></p>
-    <p class="hint">Playback of your own recording was on this page; the reply you heard came from Hermus's own voice backend.</p>
+    <p class="hint">Playback of your own recording was on this page; the reply you heard came from Cato's own voice backend.</p>
   </section>
 </main>
 <script>
@@ -320,7 +320,7 @@
   }
 
   function speakReply() {
-    var text = "Hermus can speak.";
+    var text = "Cato can speak.";
     return postJSON("/speak", { text: text }).then(function (body) {
       if (body && body.ok && body.audio_url) {
         return measureAndPlay(body.audio_url).then(function (result) {

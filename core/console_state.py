@@ -32,7 +32,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-logger = logging.getLogger("hermus.core.console_state")
+logger = logging.getLogger("cato.core.console_state")
 
 #: Bumped when a section is added, removed, or changes shape. The client reads
 #: it so an old cached page cannot render a payload it does not understand.
@@ -229,7 +229,7 @@ class ConsoleState:
             if self._thread is not None and self._thread.is_alive():
                 return
             self._stop.clear()
-            self._thread = threading.Thread(target=self._run, name="hermus-console-state", daemon=True)
+            self._thread = threading.Thread(target=self._run, name="cato-console-state", daemon=True)
             self._thread.start()
 
     def stop(self, timeout: float = 2.0) -> None:

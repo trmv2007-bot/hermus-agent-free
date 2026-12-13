@@ -1,6 +1,6 @@
 """Optional Redis Streams transport for the gateway job queue.
 
-Enabled with ``HERMUS_QUEUE_BACKEND=redis`` + ``REDIS_URL`` and the ``redis``
+Enabled with ``CATO_QUEUE_BACKEND=redis`` + ``REDIS_URL`` and the ``redis``
 package installed. Purpose: hand jobs between processes (gateway + N detached
 workers) with at-least-once delivery via consumer groups, and let a worker
 crash be visible (pending list) instead of silent.
@@ -19,8 +19,8 @@ from typing import Any
 
 from core.config import config
 
-STREAM = "hermus:jobs"
-GROUP = "hermus-workers"
+STREAM = "cato:jobs"
+GROUP = "cato-workers"
 
 
 def redis_available(url: str = "") -> tuple:

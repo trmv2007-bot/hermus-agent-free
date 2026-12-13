@@ -51,11 +51,11 @@ class PoolConfig:
     def from_env(cls) -> PoolConfig:
         """Load configuration from environment."""
         return cls(
-            max_agents=int(os.environ.get("HERMUS_MAX_AGENTS", "100")),
-            max_concurrent=int(os.environ.get("HERMUS_MAX_CONCURRENT", "10")),
-            max_agents_per_key=int(os.environ.get("HERMUS_MAX_AGENTS_PER_KEY", os.environ.get("HERMUS_MAX_MODELS_PER_KEY", "2"))),
-            idle_timeout=float(os.environ.get("HERMUS_AGENT_IDLE_TIMEOUT", "900")),
-            cleanup_interval=float(os.environ.get("HERMUS_AGENT_CLEANUP_INTERVAL", "60")),
+            max_agents=int(os.environ.get("CATO_MAX_AGENTS", "100")),
+            max_concurrent=int(os.environ.get("CATO_MAX_CONCURRENT", "10")),
+            max_agents_per_key=int(os.environ.get("CATO_MAX_AGENTS_PER_KEY", os.environ.get("CATO_MAX_MODELS_PER_KEY", "2"))),
+            idle_timeout=float(os.environ.get("CATO_AGENT_IDLE_TIMEOUT", "900")),
+            cleanup_interval=float(os.environ.get("CATO_AGENT_CLEANUP_INTERVAL", "60")),
         )
 
 

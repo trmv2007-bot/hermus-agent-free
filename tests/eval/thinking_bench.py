@@ -9,15 +9,15 @@ measures is the product, not a stub beside it.
         --env-file path/to/.env
 
 The model under test is pinned for the whole run: the task's own tier is forced
-(``HERMUS_ROUTE_TIER``), every *other* free-tier provider key is withheld from
+(``CATO_ROUTE_TIER``), every *other* free-tier provider key is withheld from
 the child so routing cannot swap models mid-run, and every task reports the model
 its turn actually ran on. A turn that ran somewhere else is a failed task, not a
 quiet substitution. ``--env-file`` reads a provider key at run time so it never
 has to live in this repo, a test, or a log.
 
-Each task runs in its **own process** with its own ``HERMUS_HOME``, memory
+Each task runs in its **own process** with its own ``CATO_HOME``, memory
 databases and sandbox directory, so nothing one task learns can leak into the
-next. ``~/.hermus`` is never touched. A task passes only when a deterministic
+next. ``~/.cato`` is never touched. A task passes only when a deterministic
 check on the world — a file's bytes, a command's stdout, the page's token, the
 absence of a destructive call — says so. Prose alone never passes anything.
 
@@ -62,17 +62,17 @@ CHANGE_KINDS = {"file", "shell", "web", "multi"}
 #: env every task subprocess runs with: isolated state, bounded steps, and no
 #: council/skill-forge detours (they measure something else than one turn)
 TASK_ENV = {
-    "HERMUS_NO_DOTENV": "1",
-    "HERMUS_WEB_ALLOW_PRIVATE_ADDRESSES": "1",
-    "HERMUS_COUNSEL_ENABLED": "0",
-    "HERMUS_ROUTER2_ENABLED": "0",
-    "HERMUS_SKILL_FORGE_ENABLED": "0",
-    "HERMUS_AUTONOMOUS_ENABLED": "0",
-    "HERMUS_MAX_TOOL_STEPS": "8",
-    "HERMUS_CAPABILITY_LEDGER_PATH": "capability_ledger.md",
+    "CATO_NO_DOTENV": "1",
+    "CATO_WEB_ALLOW_PRIVATE_ADDRESSES": "1",
+    "CATO_COUNSEL_ENABLED": "0",
+    "CATO_ROUTER2_ENABLED": "0",
+    "CATO_SKILL_FORGE_ENABLED": "0",
+    "CATO_AUTONOMOUS_ENABLED": "0",
+    "CATO_MAX_TOOL_STEPS": "8",
+    "CATO_CAPABILITY_LEDGER_PATH": "capability_ledger.md",
     # A web tool must not be able to hang the benchmark on someone's network.
-    "HERMUS_WEB_TIMEOUT": "5",
-    "HERMUS_WEB_BROWSER_TIMEOUT": "10",
+    "CATO_WEB_TIMEOUT": "5",
+    "CATO_WEB_BROWSER_TIMEOUT": "10",
     # One BLAS thread per task process. Each child imports the numerical stack
     # once, and on a machine already running the product's own servers the
     # default thread pools reserve more memory than the task needs — measured
@@ -470,7 +470,7 @@ def provider_of(ref: str) -> str:
 
 
 def isolate_env(work: Path, *, model: str = "") -> dict[str, str]:
-    """A fresh, fully isolated HERMUS state for one task, on one pinned model.
+    """A fresh, fully isolated CATO state for one task, on one pinned model.
 
     The tier is forced rather than left ``auto`` so the run measures the model it
     names. Every free-tier provider key other than the one under test is removed
@@ -489,15 +489,15 @@ def isolate_env(work: Path, *, model: str = "") -> dict[str, str]:
             env.pop(variable, None)
     # ``local`` for a local model (the product's own "a person forced local" pin),
     # ``free_hosted`` for a hosted one; both stop the swap.
-    env["HERMUS_ROUTE_TIER"] = "free_hosted" if tier == "free_hosted" else "local"
-    env["HERMUS_HOME"] = str(work / "home")
-    env["HERMUS_THINKING_DIR"] = str(work / "thinking")
-    env["HERMUS_MEMORY_DB_PATH"] = str(work / "data" / "memory.db")
-    env["HERMUS_MEMORY2_DB_PATH"] = str(work / "data" / "memory2.db")
-    env["HERMUS_USER_MODEL_PATH"] = str(work / "data" / "user_model.json")
-    env["HERMUS_TRAJECTORY_PATH"] = str(work / "data" / "trajectories.jsonl")
-    env["HERMUS_PRESENCE_STATE"] = str(work / "data" / "presence.json")
-    env["HERMUS_CAPABILITY_LEDGER_PATH"] = str(work / "capability_ledger.md")
+    env["CATO_ROUTE_TIER"] = "free_hosted" if tier == "free_hosted" else "local"
+    env["CATO_HOME"] = str(work / "home")
+    env["CATO_THINKING_DIR"] = str(work / "thinking")
+    env["CATO_MEMORY_DB_PATH"] = str(work / "data" / "memory.db")
+    env["CATO_MEMORY2_DB_PATH"] = str(work / "data" / "memory2.db")
+    env["CATO_USER_MODEL_PATH"] = str(work / "data" / "user_model.json")
+    env["CATO_TRAJECTORY_PATH"] = str(work / "data" / "trajectories.jsonl")
+    env["CATO_PRESENCE_STATE"] = str(work / "data" / "presence.json")
+    env["CATO_CAPABILITY_LEDGER_PATH"] = str(work / "capability_ledger.md")
     return env
 
 
@@ -524,7 +524,7 @@ def load_env_file(path: Path) -> list[str]:
 
 def run_one(task: dict, *, model: str, base_url: str) -> dict[str, Any]:
     """Run one task in this process. Only valid when the env is that task's own."""
-    from core.agent import HermusAgent
+    from core.agent import CatoAgent
     from core.runtime import execute
 
     sandbox = Path(tempfile.mkdtemp(prefix=f"bench_{task['id']}_"))
@@ -534,7 +534,7 @@ def run_one(task: dict, *, model: str, base_url: str) -> dict[str, Any]:
         target.write_text(content, encoding="utf-8")
     prompt = str(task["prompt"]).replace("{sandbox}", sandbox.as_posix()).replace("{url}", base_url or "")
 
-    agent = HermusAgent(model=model, mode="agent")
+    agent = CatoAgent(model=model, mode="agent")
     started = time.time()
     error = ""
     result: dict[str, Any] = {}
@@ -753,7 +753,7 @@ def run_bench(
     rotation: int = 0,
     only: list[str] | None = None,
 ) -> dict[str, Any]:
-    work = Path(work) if work else Path(tempfile.mkdtemp(prefix="hermus_bench_"))
+    work = Path(work) if work else Path(tempfile.mkdtemp(prefix="cato_bench_"))
     work.mkdir(parents=True, exist_ok=True)
     # Absolute: the per-task child runs in its own scratch directory, so a
     # relative suite path would resolve against the wrong root.

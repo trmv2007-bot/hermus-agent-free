@@ -1,15 +1,15 @@
 (() => {
   const $ = (s) => document.querySelector(s);
-  const token = new URLSearchParams(location.search).get('token') || localStorage.getItem('hermus_gateway_token') || '';
-  if (token) localStorage.setItem('hermus_gateway_token', token);
-  const state = { online:false, busy:false, mission:null, kernel:null, runStream:null, missionLive:false, missionData:null, workshop:false, workshopProject:null, workshopFile:null, workshopDirty:false, sessionId:localStorage.getItem('hermus_session_id')||'', mediaRecorder:null, voiceChunks:[], voiceActive:false, _kernelEvents:new Set(), streamWatchdog:null, firstRunEventAt:0 };
+  const token = new URLSearchParams(location.search).get('token') || localStorage.getItem('cato_gateway_token') || '';
+  if (token) localStorage.setItem('cato_gateway_token', token);
+  const state = { online:false, busy:false, mission:null, kernel:null, runStream:null, missionLive:false, missionData:null, workshop:false, workshopProject:null, workshopFile:null, workshopDirty:false, sessionId:localStorage.getItem('cato_session_id')||'', mediaRecorder:null, voiceChunks:[], voiceActive:false, _kernelEvents:new Set(), streamWatchdog:null, firstRunEventAt:0 };
 
   async function ensureSession(){
     if(state.sessionId) return state.sessionId;
     try{
       const data=await api('/conversation/session',{method:'POST',body:JSON.stringify({user_id:'default',platform:'web'})});
       state.sessionId=String(data.session_id||'');
-      if(state.sessionId) localStorage.setItem('hermus_session_id',state.sessionId);
+      if(state.sessionId) localStorage.setItem('cato_session_id',state.sessionId);
     }catch{}
     return state.sessionId;
   }
@@ -17,15 +17,15 @@
   async function api(path, options={}) {
     const headers = new Headers(options.headers || {});
     headers.set('Accept','application/json');
-    if (token) headers.set('X-Hermus-Token', token);
+    if (token) headers.set('X-Cato-Token', token);
     if (options.body && !headers.has('Content-Type')) headers.set('Content-Type','application/json');
     // Reads go through the room's one scheduler: first-screen state comes from
     // the console state bundle, everything else from one bounded queue. Writes
     // keep their own socket so a submit never waits behind a poll.
     const method = String(options.method || 'GET').toUpperCase();
     let ok, status, data, text;
-    if (method === 'GET' && window.HermusBus) {
-      const res = await window.HermusBus.get(path, {...options, headers});
+    if (method === 'GET' && window.CatoBus) {
+      const res = await window.CatoBus.get(path, {...options, headers});
       ok = res.ok; status = res.status; data = res.data; text = res.text || '';
     } else {
       const r = await fetch(path, {...options, headers});
@@ -36,7 +36,7 @@
       const body = (data && typeof data === 'object') ? data : {};
       const raw=String(body.message || body.detail || body.error || '').trim();
       const htmlError=raw.startsWith('<!') || raw.toLowerCase().includes('<html') || String(text || '').trim().startsWith('<!');
-      throw new Error(htmlError ? `HERMUS service returned an unexpected page (HTTP ${status})` : (raw || `HTTP ${status}`));
+      throw new Error(htmlError ? `CATO service returned an unexpected page (HTTP ${status})` : (raw || `HTTP ${status}`));
     }
     return data && typeof data === 'object' ? data : {};
   }
@@ -96,7 +96,7 @@
    * answer was lost. The transcript renders it, keeps the last stretch of
    * the conversation in localStorage so a refresh does not erase it, and
    * turns "no model backend" answers into a one-click fix. */
-  const TRANSCRIPT_KEY='hermus_transcript_v1';
+  const TRANSCRIPT_KEY='cato_transcript_v1';
   const MODEL_HELP_RE=/ollama|no usable (hosted )?provider|no model backend|model backend|api key|provider.*not|not running at/i;
   function transcriptLoad(){
     try{ const raw=JSON.parse(localStorage.getItem(TRANSCRIPT_KEY)||'[]'); return Array.isArray(raw)?raw.slice(-20):[]; }catch{ return []; }
@@ -107,7 +107,7 @@
   function messageEl(role, text, error){
     const row=document.createElement('div');
     row.className='msg '+role+(error?' error':'');
-    const who=role==='user'?'You':'HERMUS';
+    const who=role==='user'?'You':'CATO';
     row.innerHTML='<div class="msg-who">'+esc(who)+'</div>'
       +'<div class="msg-text">'+esc(text).replace(/\n/g,'<br>')+'</div>'
       +(MODEL_HELP_RE.test(String(text||''))
@@ -129,13 +129,13 @@
     const rows=transcriptLoad();
     if(!rows.length) return;
     body.innerHTML='';
-    rows.forEach(r=>body.appendChild(messageEl(r.role==='user'?'user':'hermus', String(r.text||''), !!r.error)));
+    rows.forEach(r=>body.appendChild(messageEl(r.role==='user'?'user':'cato', String(r.text||''), !!r.error)));
     body.scrollTop=body.scrollHeight;
   }
   $('#transcriptClear')?.addEventListener('click',()=>{
     transcriptSave([]);
     const body=$('#transcriptBody');
-    if(body) body.innerHTML='<div class="note">Ask HERMUS anything — answers stream here and are kept in this browser.</div>';
+    if(body) body.innerHTML='<div class="note">Ask CATO anything — answers stream here and are kept in this browser.</div>';
   });
   function renderCapabilities(entries) {
     /* /api/v1/system/capabilities is a capability SUMMARY, not a flat map of
@@ -340,7 +340,7 @@
       state.busy=false;
       state.commandInFlight='';
       mission.terminal=true;
-      addMessage('hermus', String(data.error||data.message||'The run failed.'), {error:true});
+      addMessage('cato', String(data.error||data.message||'The run failed.'), {error:true});
     } else if(type==='run_finished' || type==='mission_finished' || type==='stream_end'){
       const finalStatus=String(data.status||'finished').toLowerCase();
       status=finalStatus==='finished'||finalStatus==='completed'||finalStatus==='succeeded'?'COMPLETED':'FINISHED';
@@ -350,7 +350,7 @@
       state.commandInFlight='';
       mission.terminal=true;
       if(!state.lastResponse && (type==='run_finished'||type==='mission_finished')){
-        addMessage('hermus',
+        addMessage('cato',
           'The run finished'+(data.duration_ms?` in ${data.duration_ms}ms`:'')+' but returned no response text. Open the Jobs tab and click the job row for its event log.',
           {error:false});
       }
@@ -361,11 +361,11 @@
       const text=String(data.text||'').trim();
       if(text){
         state.lastResponse=text;
-        addMessage('hermus', text);
+        addMessage('cato', text);
         state.answeredAt=Date.now();
         const activeTab=document.querySelector('nav [role=tab].on');
         if(activeTab && activeTab.dataset.tab!=='overview' && window.toast){
-          window.toast('HERMUS answered — see the conversation on Overview','info');
+          window.toast('CATO answered — see the conversation on Overview','info');
         }
       }
     } else if(type==='job_status'){
@@ -413,7 +413,7 @@
       renderMission({status:'ATTENTION',detail:'live stream did not connect',
         progress:'the run is still recorded server-side',step:0,total:0,terminal:true});
       addEvent('run stream delivered no events in '+Math.round(STREAM_FIRST_EVENT_MS/1000)+'s','error');
-      addMessage('hermus','The live stream for this run delivered no events, so the answer is not in this conversation. The run itself is recorded: open Jobs and click the newest job row to read its result.',{error:true});
+      addMessage('cato','The live stream for this run delivered no events, so the answer is not in this conversation. The run itself is recorded: open Jobs and click the newest job row to read its result.',{error:true});
       setState('ATTENTION','live stream did not connect');
     }, STREAM_FIRST_EVENT_MS);
   }
@@ -436,15 +436,15 @@
       addEvent(`Request accepted${id ? ` · ${id}` : ''}`); setState('WORKING',id ? `run ${id}` : 'request accepted');
       if(result.run_id) connectRun(result.run_id);
       else if(id) addEvent(`Queued as ${id} — no live stream for this kind`);
-      else { state.busy=false; state.missionLive=false; addMessage('hermus','The request was queued but returned no run id. Open the Jobs tab to follow it.',{error:true}); }
+      else { state.busy=false; state.missionLive=false; addMessage('cato','The request was queued but returned no run id. Open the Jobs tab to follow it.',{error:true}); }
     } catch (e) {
       state.busy=false; state.missionLive=false; state.commandInFlight='';
       addEvent(e.message,'error'); setState('ATTENTION',e.message);
-      addMessage('hermus', 'Your request could not be started: '+e.message, {error:true});
+      addMessage('cato', 'Your request could not be started: '+e.message, {error:true});
     }
   }
 
-  // HERMUS contextual surfaces. These are real engine capabilities, not legacy
+  // CATO contextual surfaces. These are real engine capabilities, not legacy
   // dashboard tabs: each action is invoked only when its context is opened.
   const surfaces = {
     'System health': ['/api/v1/system/health'],
@@ -471,7 +471,7 @@
   async function refreshRoutines(){ return api('/routines'); }
   async function validateRoutine(payload={}){ return api('/routines/validate',{method:'POST',body:JSON.stringify(payload)}); }
 
-  // Canonical HERMUS action registry. These routes are backend capabilities;
+  // Canonical CATO action registry. These routes are backend capabilities;
   // the Nexus shell presents them contextually rather than as permanent controls.
   const actions = {
     resolveApprovalBundle: '/permissions/bundles/resolve',
@@ -491,14 +491,14 @@
   };
 
   async function contextualAction(name, payload={}) {
-    const path=actions[name]; if(!path) throw new Error(`Unknown HERMUS action: ${name}`);
+    const path=actions[name]; if(!path) throw new Error(`Unknown CATO action: ${name}`);
     return api(path,{method:'POST',body:JSON.stringify(payload)});
   }
 
   async function open(name) {
     $('#modalTitle').textContent=name; $('#modalLog').textContent='Loading…'; $('#overlay').classList.add('open'); $('#overlay').setAttribute('aria-hidden','false');
     const path=(surfaces[name] || [])[0];
-    if(!path){$('#modalLog').textContent='Contextual HERMUS surface available through command and subsystem actions.';return;}
+    if(!path){$('#modalLog').textContent='Contextual CATO surface available through command and subsystem actions.';return;}
     try {
       if(path.endsWith('/')) { $('#modalLog').textContent='Replay surface — source: '+path+' · mode: replay. Live mission state streams on the Overview board.'; return; }
       const value=await api(path);
@@ -527,11 +527,11 @@
   $('#command')?.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendCommand();}});
   window.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('#palette')?.classList.contains('open')){showPalette(false);}else{$('#overlay')?.classList.remove('open');$('#overlay')?.setAttribute('aria-hidden','true');}}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('#command')?.focus();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='p'){e.preventDefault();showPalette(true);}});
   // One scheduler owns every timer in the room (scheduler.js).
-  if (window.HermusBus) window.HermusBus.every('nexus-refresh', 10000, refresh, {immediate:false});
+  if (window.CatoBus) window.CatoBus.every('nexus-refresh', 10000, refresh, {immediate:false});
   refresh();
   transcriptRestore();
 
-  // Discoverable capability vocabulary for contextual HERMUS surfaces:
+  // Discoverable capability vocabulary for contextual CATO surfaces:
   // Snapshot, Replay, Emergency stop, Missions, approval-aware lifecycle,
   // Pre-flight mission, Start mission if ready, Pre-flight autonomy check,
   // Record planning-mode blocker, create prompts, allow_preflight_planning,
@@ -544,7 +544,7 @@
   // /jobs, /queue/status, /events/recent, /dashboard/events, /remote/status,
   // /remote/approvals, /doctor/status, /doctor/run, /api/v1/runs/.
   // Command palette: PALETTE_ITEMS, Ctrl K focus, Ctrl P palette, e.key.toLowerCase()==='p'.
-  window.HermusNexus = { api, sendCommand, contextualAction, actions, state,
+  window.CatoNexus = { api, sendCommand, contextualAction, actions, state,
     // Exposed for the Node test harness; not part of the page contract.
     __test: { addMessage, transcriptLoad, transcriptRestore, renderPalette, paletteMove, paletteRunActive, messageEl, attentionKey, attentionDismissed, dismissAttention, handleRunEvent, connectRun, addEvent, setState, badgeTitle, healthFacts, renderCapabilities } };
 
@@ -669,7 +669,7 @@
 
   /* Attention dismissal is per-browser and keyed on title+detail so a real
    * new problem (different text) always resurfaces. */
-  const ATTENTION_DISMISS_KEY='hermus_attention_dismissed_v1';
+  const ATTENTION_DISMISS_KEY='cato_attention_dismissed_v1';
   function attentionKey(item){
     return String((item&&item.title)||'')+'|'+String((item&&item.detail)||'');
   }
@@ -792,7 +792,7 @@
   const PALETTE_ITEMS=[
     ['Focus','See what matters right now'],
     ['Learning','Inspect lessons, skills and episodes'],
-    ['Personal Space','Enter HERMUS private curiosity space'],
+    ['Personal Space','Enter CATO private curiosity space'],
     ['Routines','View and manage proactive routines'],
     ['Devices','Inspect desktop, browser, remote and Android state'],
     ['Models','Inspect runtime-discovered model deployments'],
@@ -826,7 +826,7 @@
     const input=$('#paletteInput'); const host=$('#paletteList'); if(!host)return;
     const q=String(input?.value||'').toLowerCase();
     const items=PALETTE_ITEMS.filter(([name,desc])=>(name+' '+desc).toLowerCase().includes(q));
-    host.innerHTML=items.length?items.map(([name,desc],i)=>'<button class="palette-item'+(i===paletteActive?' active':'')+'" data-palette-open="'+esc(name)+'"><b>'+esc(name)+'</b><span>'+esc(desc)+'</span><kbd>'+String(i+1)+'</kbd></button>').join(''):'<div class="empty-event">No HERMUS surface found.</div>';
+    host.innerHTML=items.length?items.map(([name,desc],i)=>'<button class="palette-item'+(i===paletteActive?' active':'')+'" data-palette-open="'+esc(name)+'"><b>'+esc(name)+'</b><span>'+esc(desc)+'</span><kbd>'+String(i+1)+'</kbd></button>').join(''):'<div class="empty-event">No CATO surface found.</div>';
   }
   $('#paletteInput')?.addEventListener('keydown',e=>{
     if(e.key==='ArrowDown'){ e.preventDefault(); paletteMove(1); }
@@ -841,8 +841,8 @@
 
   const originalOpen = open;
   open = async function(name){
-    if(name === 'Personal Space' && window.HermusPersonalSpace){
-      window.HermusPersonalSpace.open();
+    if(name === 'Personal Space' && window.CatoPersonalSpace){
+      window.CatoPersonalSpace.open();
       return;
     }
     if(name === 'Focus' || name === 'Learning'){
@@ -910,9 +910,9 @@
 
   refreshModels(false);
   refreshKernel();
-  if (window.HermusBus) {
-    window.HermusBus.every('models', 30000, ()=>refreshModels(false), {immediate:false});
-    window.HermusBus.every('kernel', 2500, refreshKernel, {immediate:false});
+  if (window.CatoBus) {
+    window.CatoBus.every('models', 30000, ()=>refreshModels(false), {immediate:false});
+    window.CatoBus.every('kernel', 2500, refreshKernel, {immediate:false});
   }
 
   // -------------------------------------------------------------- CONVERSATION + VOICE
@@ -952,7 +952,7 @@
       const query='?session_id='+encodeURIComponent(state.sessionId||'')+'&user_id=default';
       const r=await fetch('/voice/command'+query,{
         method:'POST',
-        headers:{'Content-Type':blob.type||'audio/webm',...(token?{'X-Hermus-Token':token}:{})},
+        headers:{'Content-Type':blob.type||'audio/webm',...(token?{'X-Cato-Token':token}:{})},
         body:blob
       });
       const data=await r.json();
@@ -1116,7 +1116,7 @@
     }
   }
 
-  // Three clicks on the HERMUS mark opens the second JARVIS workspace.
+  // Three clicks on the CATO mark opens the second JARVIS workspace.
   function setJarvisWorkspace(open){
     const host=$('#jarvisWorkspace');
     if(!host)return;
@@ -1126,7 +1126,7 @@
     if(open) $('#jwCommand')?.focus();
   }
   let logoClicks=0, logoTimer=null;
-  $('#hermusLogo')?.addEventListener('click',e=>{
+  $('#catoLogo')?.addEventListener('click',e=>{
     e.preventDefault();
     logoClicks++;
     clearTimeout(logoTimer);
@@ -1177,11 +1177,11 @@
     if(e.key==='Enter'){e.preventDefault();$('#workshopSend')?.click();}
   });
 
-  window.HermusNexus.refreshWorkshop = refreshWorkshop;
+  window.CatoNexus.refreshWorkshop = refreshWorkshop;
   
-  window.HermusNexus.refreshModels = refreshModels;
-  window.HermusNexus.saveModelSelection = saveModelSelection;
-  window.HermusNexus.refreshAttention = refreshAttention;
+  window.CatoNexus.refreshModels = refreshModels;
+  window.CatoNexus.saveModelSelection = saveModelSelection;
+  window.CatoNexus.refreshAttention = refreshAttention;
 
 })();
 
@@ -1190,9 +1190,9 @@
 (() => {
   const root = document;
   const q = (s) => root.querySelector(s);
-  const api = (path, options = {}) => window.HermusNexus?.api
-    ? window.HermusNexus.api(path, options)
-    : Promise.reject(new Error('HERMUS Nexus is not ready'));
+  const api = (path, options = {}) => window.CatoNexus?.api
+    ? window.CatoNexus.api(path, options)
+    : Promise.reject(new Error('CATO Nexus is not ready'));
 
   async function refreshAgentRoster() {
     const host = q('#agentList');
@@ -1242,7 +1242,7 @@
         host.classList.add('open');
         host.setAttribute('aria-hidden', 'false');
         document.body.classList.add('workshop-mode');
-        window.HermusNexus?.refreshWorkshop?.();
+        window.CatoNexus?.refreshWorkshop?.();
       }
     }
 
@@ -1259,5 +1259,5 @@
 
   syncGreeting();
   refreshAgentRoster();
-  if (window.HermusBus) window.HermusBus.every('agent-roster', 15000, refreshAgentRoster, {immediate:false});
+  if (window.CatoBus) window.CatoBus.every('agent-roster', 15000, refreshAgentRoster, {immediate:false});
 })();

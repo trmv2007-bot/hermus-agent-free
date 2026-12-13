@@ -1,4 +1,4 @@
-"""Canonical Hermus contracts (Rebuild spec §5, §8, §9, §10, §11, §14).
+"""Canonical Cato contracts (Rebuild spec §5, §8, §9, §10, §11, §14).
 
 This package is the **single source of truth** for the typed contracts that the
 consolidated architecture is built on. Every subsystem exposes one public facade

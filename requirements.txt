@@ -1,4 +1,4 @@
-# Hermus Agent Free — canonical required runtime dependencies
+# Cato — canonical required runtime dependencies
 #
 # setup.sh/bootstrap.py install this file with the interpreter in .venv. Keep
 # package names here (rather than duplicating them in shell/Python lists). The

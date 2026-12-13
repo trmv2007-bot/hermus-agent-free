@@ -165,7 +165,7 @@ function stopAllAgents() {
 // these polls cost no extra sockets. A failed read rejects, exactly as the old
 // fetch().then() chain did, so each caller keeps its own fallback.
 function agentsGet(path) {
-  const bus = window.HermusBus;
+  const bus = window.CatoBus;
   const transport = bus ? bus.get(path, { headers: { Accept: 'application/json' } })
     : fetch(path).then(r => r.text().then(t => ({ ok: r.ok, status: r.status, data: t ? JSON.parse(t) : {} })));
   return transport.then(res => {
@@ -398,7 +398,7 @@ function showToast(message, type = 'info') {
 window.addEventListener('load', () => {
   // One scheduler owns every timer in the room (scheduler.js); these four
   // cadences are registrations, not intervals.
-  const bus = window.HermusBus;
+  const bus = window.CatoBus;
   if (bus) {
     bus.every('agents', 5000, refreshAgents, { immediate: false });
     bus.every('agent-keys', 15000, refreshApiKeys, { immediate: false });

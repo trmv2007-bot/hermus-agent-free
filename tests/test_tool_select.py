@@ -217,9 +217,9 @@ def test_snake_case_names_are_split_into_words():
 
 @pytest.fixture()
 def agent():
-    from core.agent import HermusAgent
+    from core.agent import CatoAgent
 
-    return HermusAgent(model="mock/mock", mode="agent")
+    return CatoAgent(model="mock/mock", mode="agent")
 
 
 def test_agent_starts_each_turn_with_a_fresh_selection(agent):

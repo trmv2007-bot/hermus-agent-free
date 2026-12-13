@@ -1,4 +1,4 @@
-/* HERMUS — the room's only client.
+/* CATO — the room's only client.
  *
  * One character, one line, one quiet door to the panels. It streams the
  * canonical run bus (POST /stream/command), so what appears is what the gateway
@@ -30,7 +30,7 @@
     { tab: "systems", name: "Diagnostics", note: "the developer console" }
   ];
 
-  var name = "Hermus";
+  var name = "Cato";
   var modelInfo = {};
   var modelLabel = "";
   /* The footer says one thing: whether the turn stayed on this machine. The
@@ -53,12 +53,12 @@
      Room, so the room keeps working on a locked gateway. */
   var token = "";
   try {
-    token = new URLSearchParams(location.search).get("token") || localStorage.getItem("hermus_gateway_token") || "";
-    if (token) localStorage.setItem("hermus_gateway_token", token);
-    sessionId = localStorage.getItem("hermus_room_session") || "";
+    token = new URLSearchParams(location.search).get("token") || localStorage.getItem("cato_gateway_token") || "";
+    if (token) localStorage.setItem("cato_gateway_token", token);
+    sessionId = localStorage.getItem("cato_room_session") || "";
     if (!sessionId) {
       sessionId = "room_" + Math.random().toString(36).slice(2, 12);
-      localStorage.setItem("hermus_room_session", sessionId);
+      localStorage.setItem("cato_room_session", sessionId);
     }
   } catch (e) { /* private mode: no continuity, the room still answers */ }
 
@@ -66,7 +66,7 @@
 
   function headers(extra) {
     var h = extra || {};
-    if (token) h["X-Hermus-Token"] = token;
+    if (token) h["X-Cato-Token"] = token;
     return h;
   }
 
@@ -445,7 +445,7 @@
     }).then(function (resp) {
       if (resp.status === 401) throw new Error("this gateway needs its access token — add ?token=… to the address once");
       if (resp.status === 400) throw new Error("the gateway rejected the message");
-      jobId = resp.headers.get("X-Hermus-Job") || "";
+      jobId = resp.headers.get("X-Cato-Job") || "";
       if (!resp.body || !resp.body.getReader) throw new Error("this browser cannot stream responses");
       var reader = resp.body.getReader();
       var decoder = new TextDecoder();
@@ -886,7 +886,7 @@
       this.inFlight = true;
       fetch("/voice/live/chunk", {
         method: "POST",
-        headers: headers({ "X-Hermus-Listen": this.listenId, "Content-Type": "application/octet-stream" }),
+        headers: headers({ "X-Cato-Listen": this.listenId, "Content-Type": "application/octet-stream" }),
         body: blob
       }).then(function (r) { return r.json(); }).then(function (body) {
         self.inFlight = false;
@@ -1270,7 +1270,7 @@
     if (!computer) {
       fillRow("computer", "unknown", "The gateway did not answer this one.");
     } else if (computer.halted) {
-      fillRow("computer", "off", "Paused by the emergency stop, so it cannot touch the screen.", "hermus emergency resume");
+      fillRow("computer", "off", "Paused by the emergency stop, so it cannot touch the screen.", "cato emergency resume");
     } else {
       fillRow("computer", "on", "Can see this screen and click.");
     }
@@ -1283,7 +1283,7 @@
       fillRow("memory", "on", "Nothing remembered yet.");
     } else if (!indexed) {
       fillRow("memory", "off", total + (total === 1 ? " thing is" : " things are") + " stored, but recall is not indexed.",
-        "hermus mem2 reindex");
+        "cato mem2 reindex");
     } else {
       fillRow("memory", "on", "Remembering " + total + (total === 1 ? " thing." : " things."));
     }
@@ -1401,7 +1401,7 @@
     if (paletteActive >= items.length) paletteActive = Math.max(0, items.length - 1);
     var host = $("#paletteList");
     if (!items.length) {
-      host.innerHTML = '<div class="empty-event">No HERMUS surface matches that.</div>';
+      host.innerHTML = '<div class="empty-event">No CATO surface matches that.</div>';
       return;
     }
     host.innerHTML = items.map(function (it, i) {
@@ -1462,7 +1462,7 @@
     if (saidCount() || $("#thread .hello")) return;
     var p = document.createElement("p");
     p.className = "hello";
-    p.textContent = name === "Hermus" ? "Ask me anything." : "I am " + name + ". Ask me anything.";
+    p.textContent = name === "Cato" ? "Ask me anything." : "I am " + name + ". Ask me anything.";
     $("#thread").appendChild(p);
   }
 
@@ -1577,7 +1577,7 @@
     var card = document.createElement("div");
     card.className = "first-look";
     card.setAttribute("role", "group");
-    card.setAttribute("aria-label", "What Hermus can do here");
+    card.setAttribute("aria-label", "What Cato can do here");
 
     var lead = document.createElement("p");
     lead.className = "first-look-lead";
@@ -1633,7 +1633,7 @@
     fetch("/api/v1/onboarding/state", { headers: headers() })
       .then(function (r) { return r.json(); })
       .then(function (s) {
-        name = s.name || "Hermus";
+        name = s.name || "Cato";
         document.title = name;
         $("#roomName").textContent = name;
         var brain = s.brain || {};
@@ -1724,7 +1724,7 @@
   });
 
   /* The room's own contract, exposed for the Node harness; not a page API. */
-  window.HermusRoom = {
+  window.CatoRoom = {
     sections: SECTIONS,
     plain: plain,
     splitNote: splitNote,

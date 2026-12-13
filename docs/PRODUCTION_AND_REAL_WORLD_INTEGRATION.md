@@ -1,4 +1,4 @@
-# HERMUS Production & Real-World Integration
+# CATO Production & Real-World Integration
 
 The seven post-roadmap goals are now represented in the repository.
 

@@ -1,6 +1,6 @@
 """A tiny stdlib HTTP client for the presence overlay API.
 
-Used by ``hermus presence …`` and by the demo. ``urllib`` rather than
+Used by ``cato presence …`` and by the demo. ``urllib`` rather than
 ``requests``/``httpx`` on purpose: the overlay must work on a bare install where
 the optional web clients were never added, and this surface is five localhost
 JSON calls.

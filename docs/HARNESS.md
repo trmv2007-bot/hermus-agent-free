@@ -1,11 +1,11 @@
-# HERMUS as an AI Agent Harness
+# CATO as an AI Agent Harness
 
-HERMUS ships with two layers under `core/harness/`:
+CATO ships with two layers under `core/harness/`:
 
 | Layer | Modules | Purpose |
 |---|---|---|
 | **Runtime primitives** | `bus`, `files`, `sessions`, `compaction`, `memory_graph`, `swarm`, `runtime` | jcode-inspired machinery the ReAct loop uses every turn (session ≠ window, file-shift notices, swarm messages, compaction, cascade memory). |
-| **Eval harness** | `tasks`, `verify`, `runner`, `report` | The outer layer that makes HERMUS usable *as a harness*: define task suites → run the agent against each task in an isolated workspace → verify → report. |
+| **Eval harness** | `tasks`, `verify`, `runner`, `report` | The outer layer that makes CATO usable *as a harness*: define task suites → run the agent against each task in an isolated workspace → verify → report. |
 
 The eval harness is what turns "an agent" into "a measurable harness": the same
 agent loop (`core/agent.py`) is executed per task under budgets, and the result
@@ -24,24 +24,24 @@ data/harness/runs/<run_id>/    report.json, report.md, tasks/<id>/{task,result,t
 
 ```bash
 # list committed suites and their tasks
-hermus harness suites
-hermus harness tasks smoke
+cato harness suites
+cato harness tasks smoke
 
 # run a suite against the real agent (offline with the mock model)
-hermus harness run smoke --model mock/mock --tag demo
+cato harness run smoke --model mock/mock --tag demo
 
 # with a real model
-hermus harness run smoke --model groq/llama-3.3-70b-versatile
+cato harness run smoke --model groq/llama-3.3-70b-versatile
 
 # subsets and budgets
-hermus harness run smoke --only write_hello,nested_dir --max-steps 10 --timeout 120
-hermus harness run path/to/my_suite.json --limit 5
+cato harness run smoke --only write_hello,nested_dir --max-steps 10 --timeout 120
+cato harness run path/to/my_suite.json --limit 5
 
 # history / inspection / A-B
-hermus harness runs
-hermus harness show <run_id>            # partial id ok
-hermus harness report <run_id>          # markdown
-hermus harness compare <run_a> <run_b>  # regressions / fixes / winner
+cato harness runs
+cato harness show <run_id>            # partial id ok
+cato harness report <run_id>          # markdown
+cato harness compare <run_a> <run_b>  # regressions / fixes / winner
 ```
 
 `run` prints live per-task progress, then a summary line and the report path.
@@ -157,8 +157,8 @@ verify_task(
 RunOptions(agent_factory=lambda task, ws, *, model, max_steps: MyAgent(ws))
 ```
 
-The default agent factory builds a real `core.agent.HermusAgent`
-(`mode="agent"`), so `hermus harness run` measures the actual agent — including
+The default agent factory builds a real `core.agent.CatoAgent`
+(`mode="agent"`), so `cato harness run` measures the actual agent — including
 tools, memory and the ReAct loop — not a stub.
 
 ## Design notes
@@ -194,10 +194,10 @@ tools, memory and the ReAct loop — not a stub.
   every report carries `total_tokens_est` / per-task `tokens_est` (estimated
   with `core/token_counter.py`). `sentinel` / `ambient` driver tasks always
   stay inline.
-- **Easy mode:** `hermus check` = env sanity + the always-on suites on
+- **Easy mode:** `cato check` = env sanity + the always-on suites on
   `mock/mock` with a scoreboard and a CI exit code (offline, no keys).
-  `hermus harness run` with **no suite argument runs every builtin suite** and
-  ends with a scoreboard; `hermus doctor --harness` shows always-on health.
+  `cato harness run` with **no suite argument runs every builtin suite** and
+  ends with a scoreboard; `cato doctor --harness` shows always-on health.
 - **Product surface:** every run is indexed (`data/harness/runs/index.json`) with
   pass rate, tokens, cost estimate, budget/regression flags. CLI:
   `harness runs --suite S --model M`, `harness show <run_id> [--json]`,

@@ -1,4 +1,4 @@
-"""Independent Critic and Verification Agents for Hermus.
+"""Independent Critic and Verification Agents for Cato.
 
 Provides unbiased multi-perspective code review, security auditing, and strictly evidence-grounded
 outcome verification. Requirements are only deemed satisfied when backed by executable verifier

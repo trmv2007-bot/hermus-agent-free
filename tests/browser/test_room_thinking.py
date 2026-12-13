@@ -102,7 +102,7 @@ def gateway(local_model, tmp_path_factory):
     except Exception as exc:  # noqa: BLE001 - no browser binary
         pytest.skip(f"chromium unavailable: {str(exc).splitlines()[0][:160]}")
 
-    scratch = tmp_path_factory.mktemp("hermus-thinking")
+    scratch = tmp_path_factory.mktemp("cato-thinking")
     home = temp_home(tmp_path_factory, scratch / "home")
     data = temp_home(tmp_path_factory, scratch / "data")
     home.mkdir(parents=True, exist_ok=True)
@@ -110,7 +110,7 @@ def gateway(local_model, tmp_path_factory):
         json.dumps(
             {
                 "version": 1,
-                "name": "Hermus",
+                "name": "Cato",
                 # ``act`` so a scripted tool call runs instead of waiting on an
                 # approval card: this file is about the thinking surface, and
                 # the approval surface has its own tests.
@@ -132,22 +132,22 @@ def gateway(local_model, tmp_path_factory):
     env = dict(os.environ)
     env.update(
         {
-            "HERMUS_HOME": str(home),
-            "HERMUS_DATA_DIR": str(data),
-            "HERMUS_MODEL": f"ollama/{_room_model.MODEL_NAME}",
-            "HERMUS_OLLAMA_BASE_URL": _room_model.BASE,
+            "CATO_HOME": str(home),
+            "CATO_DATA_DIR": str(data),
+            "CATO_MODEL": f"ollama/{_room_model.MODEL_NAME}",
+            "CATO_OLLAMA_BASE_URL": _room_model.BASE,
             # The stub is the room's model; allow the local rung to pick it
             # even when the named pin is momentarily unresponsive.
-            "HERMUS_ALLOW_LOCAL_MODELS": "1",
-            "HERMUS_PROFILE": "fairy",
-            "HERMUS_NO_DOTENV": "1",
+            "CATO_ALLOW_LOCAL_MODELS": "1",
+            "CATO_PROFILE": "fairy",
+            "CATO_NO_DOTENV": "1",
             "PYTHONPATH": str(ROOT),
         }
     )
-    for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GROQ_API_KEY", "GOOGLE_API_KEY", "HERMUS_GATEWAY_TOKEN"):
+    for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GROQ_API_KEY", "GOOGLE_API_KEY", "CATO_GATEWAY_TOKEN"):
         env.pop(key, None)
     proc = subprocess.Popen(
-        [sys.executable, str(ROOT / "hermus.py"), "gateway", "start", "--port", str(port)],
+        [sys.executable, str(ROOT / "cato.py"), "gateway", "start", "--port", str(port)],
         cwd=str(ROOT),
         env=env,
         stdout=subprocess.DEVNULL,

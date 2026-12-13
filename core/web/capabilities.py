@@ -1,6 +1,6 @@
 """Honest capability detection for the web acquisition subsystem (spec §20/§21).
 
-The rest of Hermus (router, doctor, tools) must know what can actually run on
+The rest of Cato (router, doctor, tools) must know what can actually run on
 this machine — not what imports cleanly. Four states, deliberately distinct:
 
 * ``available``      — import + backing runtime both present (browser binaries
@@ -188,8 +188,8 @@ def probe(*, force: bool = False) -> dict[str, Any]:
 
         # Session persistence — reported honestly per fetcher (spec §12).
         # Static: Scrapling's FetcherSession keeps a live curl_cffi client whose
-        #   cookie jar survives across fetches → Hermus reuses it (persistent).
-        # Dynamic/stealth: Hermus does NOT hold a live browser context across
+        #   cookie jar survives across fetches → Cato reuses it (persistent).
+        # Dynamic/stealth: Cato does NOT hold a live browser context across
         #   calls (each browser fetch uses a one-off fetcher — see
         #   scrapling_backend._scrapling_session), so cross-fetch persistence is
         #   NOT claimed; the underlying Scrapling DynamicSession/StealthySession

@@ -1,9 +1,9 @@
 """CLI dispatch coverage — the split is only safe if the commands actually run.
 
-Phase 2 split a 2776-line ``hermus.py`` into ``hermus_cli/`` (one module per
+Phase 2 split a 2776-line ``cato.py`` into ``cato_cli/`` (one module per
 command group) and pinned the migration with *source-text* checks (help output
 byte-identical, one module per command). Text pins prove nothing moved; they do
-not prove the dispatch table still works. Measured coverage of ``hermus_cli``
+not prove the dispatch table still works. Measured coverage of ``cato_cli``
 was **0%** — nothing in the suite ever imported or executed it.
 
 These tests execute the CLI in-process:
@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import pytest
 
-from hermus_cli import COMMANDS, build_parser, main
+from cato_cli import COMMANDS, build_parser, main
 
 #: Read-only commands that are safe to execute for real: no network, no writes,
 #: no long probes. Each entry is the argv after the program name.
@@ -111,7 +111,7 @@ def test_main_routes_to_the_command_module(monkeypatch, name):
     """
     calls: list[object] = []
     monkeypatch.setattr(COMMANDS[name], "run", lambda args, ctx: calls.append(args))
-    monkeypatch.setattr("sys.argv", ["hermus", *MINIMAL_ARGV.get(name, [name])])
+    monkeypatch.setattr("sys.argv", ["cato", *MINIMAL_ARGV.get(name, [name])])
     main()
     assert len(calls) == 1, f"{name} was not dispatched to its run()"
 
@@ -134,24 +134,24 @@ def test_every_command_with_required_args_is_covered():
 
 
 def test_main_with_no_command_opens_the_room(monkeypatch):
-    """Bare `hermus` starts the product: a gateway if needed, then the room.
+    """Bare `cato` starts the product: a gateway if needed, then the room.
 
-    The terminal chat is still reachable, but as `hermus tui` — a person who
+    The terminal chat is still reachable, but as `cato tui` — a person who
     types one word wants the companion, not a prompt.
     """
     calls: list[str] = []
-    monkeypatch.setattr("hermus_cli.start.run", lambda args, ctx: calls.append("start"))
-    monkeypatch.setattr("sys.argv", ["hermus"])
+    monkeypatch.setattr("cato_cli.start.run", lambda args, ctx: calls.append("start"))
+    monkeypatch.setattr("sys.argv", ["cato"])
     main()
-    assert calls == ["start"], "bare `hermus` must run the start path"
+    assert calls == ["start"], "bare `cato` must run the start path"
 
 
 def test_the_terminal_chat_is_still_its_own_command(monkeypatch):
     calls: list[str] = []
-    monkeypatch.setattr("hermus_cli.repl.run_default", lambda args, ctx: calls.append("tui"))
-    monkeypatch.setattr("sys.argv", ["hermus", "tui"])
+    monkeypatch.setattr("cato_cli.repl.run_default", lambda args, ctx: calls.append("tui"))
+    monkeypatch.setattr("sys.argv", ["cato", "tui"])
     main()
-    assert calls == ["tui"], "`hermus tui` no longer reaches the terminal chat"
+    assert calls == ["tui"], "`cato tui` no longer reaches the terminal chat"
 
 
 # ---------------------------------------------------------------------------
@@ -159,14 +159,14 @@ def test_the_terminal_chat_is_still_its_own_command(monkeypatch):
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("argv", READ_ONLY_INVOCATIONS)
 def test_read_only_command_runs_and_prints(monkeypatch, capsys, argv):
-    monkeypatch.setattr("sys.argv", ["hermus", *argv])
+    monkeypatch.setattr("sys.argv", ["cato", *argv])
     main()  # must not raise
     out = capsys.readouterr().out
     assert out.strip(), f"{' '.join(argv)} printed nothing"
 
 
 def test_tools_command_reports_the_registry(monkeypatch, capsys):
-    monkeypatch.setattr("sys.argv", ["hermus", "tools"])
+    monkeypatch.setattr("sys.argv", ["cato", "tools"])
     main()
     out = capsys.readouterr().out
     assert "Registered tools:" in out
@@ -174,7 +174,7 @@ def test_tools_command_reports_the_registry(monkeypatch, capsys):
 
 def test_powers_list_reports_from_the_ledger(monkeypatch, capsys, tmp_path, monkeypatch_env_ledger):
     """`powers list` reads the real ledger the conftest redirects to tmp."""
-    monkeypatch.setattr("sys.argv", ["hermus", "powers", "list"])
+    monkeypatch.setattr("sys.argv", ["cato", "powers", "list"])
     main()
     out = capsys.readouterr().out
     assert "discovered possible powers" in out or " - " in out

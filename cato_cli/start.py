@@ -1,6 +1,6 @@
-"""``hermus`` on its own: the one command that gets a person into the product.
+"""``cato`` on its own: the one command that gets a person into the product.
 
-``bin/hermus`` installs when the runtime is missing, so by the time this runs the
+``bin/cato`` installs when the runtime is missing, so by the time this runs the
 install half is already done. What is left is the other half of the promise: open
 a gateway if one is not answering, then put the room in front of them. Nothing
 here downloads, asks a question, or changes a setting.
@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 #: How long a cold gateway may take before the CLI stops promising and says so.
 READY_TIMEOUT_S = 180.0
 
-#: The companion launch listens on this machine only. `hermus gateway start` keeps
+#: The companion launch listens on this machine only. `cato gateway start` keeps
 #: binding every interface for the people who want webhooks or a LAN fleet, but a
 #: listener nobody asked for is not something the default command should open to the
 #: network, and it must not outlive the terminal without that being the safe case.
@@ -49,12 +49,12 @@ def room_link(port: int) -> str:
     a key may hold `+`, `&` or `#`, and the browser's query parser would read those
     as a space, a separator or a fragment and send a value that cannot match.
     """
-    token = os.environ.get("HERMUS_GATEWAY_TOKEN") or ""
+    token = os.environ.get("CATO_GATEWAY_TOKEN") or ""
     return room_url(port) + (f"?token={quote(token, safe='')}" if token else "")
 
 
 def answering(port: int, timeout: float = 1.5) -> bool:
-    """True when something on this port is really a Hermus gateway.
+    """True when something on this port is really a Cato gateway.
 
     ``/readyz`` is the same answer the boot line prints, so a stale process or a
     different server on the port is not mistaken for the product.
@@ -115,16 +115,16 @@ def choose_port(preferred: int, *, explicit: bool) -> tuple[int, str]:
     if explicit:
         raise SystemExit(
             f"Port {preferred} is already in use ({holder}). "
-            f"Choose another one: hermus --port {preferred + 1} (or stop what holds it)."
+            f"Choose another one: cato --port {preferred + 1} (or stop what holds it)."
         )
     for candidate in range(preferred + 1, preferred + 20):
         if not ports.port_in_use(candidate):
             return candidate, (
                 f"Port {preferred} is already in use ({holder}), so the room opened on {candidate}. "
-                f"Pin it with: hermus --port {candidate}"
+                f"Pin it with: cato --port {candidate}"
             )
     raise SystemExit(
-        f"Ports {preferred}-{preferred + 19} are all in use; nothing was started. Choose a free one: hermus --port <number>"
+        f"Ports {preferred}-{preferred + 19} are all in use; nothing was started. Choose a free one: cato --port <number>"
     )
 
 
@@ -132,7 +132,7 @@ def spawn_gateway(port: int) -> subprocess.Popen:
     """Start the gateway on its own, so it outlives the terminal that asked."""
     command = [
         sys.executable,
-        str(ROOT / "hermus.py"),
+        str(ROOT / "cato.py"),
         "gateway",
         "start",
         "--port",
@@ -167,7 +167,7 @@ def wait_until_ready(port: int, timeout: float = READY_TIMEOUT_S, proc: subproce
 
     The old wait accepted any server on the port. During the trial that meant a
     launcher whose own gateway had just failed to bind saw the other install's
-    healthy room answering and printed "Hermus is running at 8000" - claiming a
+    healthy room answering and printed "Cato is running at 8000" - claiming a
     room it did not own. Only ``/healthz`` naming this checkout's install is
     readiness; any other answer is somebody else's room, never ours.
     """
@@ -236,15 +236,15 @@ def _stop_spawned(proc: subprocess.Popen | None) -> None:
 
 def run(args, ctx: CLIContext) -> None:
     explicit = getattr(args, "port", None)
-    port = int(explicit or os.environ.get("HERMUS_GATEWAY_PORT") or config.gateway_port)
+    port = int(explicit or os.environ.get("CATO_GATEWAY_PORT") or config.gateway_port)
 
     if my_room(port):
-        print(f"Hermus is already running at {room_url(port)}")
+        print(f"Cato is already running at {room_url(port)}")
     else:
         port, note = choose_port(port, explicit=explicit is not None)
         if note:
             print(note)
-        print("Starting Hermus...")
+        print("Starting Cato...")
         for _attempt in range(START_ATTEMPTS):
             proc = spawn_gateway(port)
             ended = wait_until_ready(port, proc=proc)
@@ -252,12 +252,12 @@ def run(args, ctx: CLIContext) -> None:
                 break
             if ended == TIMEOUT:
                 print(
-                    f"Hermus did not come up at {room_url(port)}. Run it in a terminal to see why: hermus gateway start --port {port}"
+                    f"Cato did not come up at {room_url(port)}. Run it in a terminal to see why: cato gateway start --port {port}"
                 )
                 raise SystemExit(1)
             if ended == EXITED:
                 print(
-                    f"Hermus did not come up at {room_url(port)}. Run it in a terminal to see why: hermus gateway start --port {port}"
+                    f"Cato did not come up at {room_url(port)}. Run it in a terminal to see why: cato gateway start --port {port}"
                 )
                 raise SystemExit(1)
             # FOREIGN: the port was taken between choosing it and binding it.
@@ -269,7 +269,7 @@ def run(args, ctx: CLIContext) -> None:
             if explicit is not None:
                 raise SystemExit(
                     f"Port {port} is already in use ({_holder(port)}). "
-                    f"Choose another one: hermus --port {port + 1} (or stop what holds it)."
+                    f"Choose another one: cato --port {port + 1} (or stop what holds it)."
                 )
             port, note = choose_port(port, explicit=False)
             if note:
@@ -277,16 +277,16 @@ def run(args, ctx: CLIContext) -> None:
         else:
             raise SystemExit(
                 f"Ports {port}-{port + START_ATTEMPTS - 1} kept being taken; nothing was started. "
-                "Choose a free one: hermus --port <number>"
+                "Choose a free one: cato --port <number>"
             )
-        print(f"Hermus is running at {room_url(port)}")
+        print(f"Cato is running at {room_url(port)}")
 
     url = room_url(port)
     link = room_link(port)
     print(f"The room is open in your browser, listening on {LOOPBACK} only.")
-    print("To stop it later: hermus stop")
-    print("Close this window whenever you like; Hermus keeps running.")
-    if os.environ.get("HERMUS_NO_BROWSER", "") in ("1", "true", "True", "yes"):
+    print("To stop it later: cato stop")
+    print("Close this window whenever you like; Cato keeps running.")
+    if os.environ.get("CATO_NO_BROWSER", "") in ("1", "true", "True", "yes"):
         print(f"Open {link} yourself.")
     else:
         try:

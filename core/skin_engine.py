@@ -39,7 +39,7 @@ class SkinEngine:
                 "faces": ["(｡♥‿♥｡)", "(◕‿◕)", "(｡•̀ᴗ-)✧", "٩(◕‿◕)۶"],
                 "wings": [["⟨", "⟩"], ["|", "|"]],
             },
-            "branding": {"agent_name": "Hermus Agent", "response_label": "Hermus", "tool_prefix": "🔧"},
+            "branding": {"agent_name": "Cato Agent", "response_label": "Cato", "tool_prefix": "🔧"},
         },
         "slate": {
             "name": "slate",
@@ -58,8 +58,8 @@ class SkinEngine:
                 "faces": ["(◕‿◕)", "(｡•̀ᴗ-)✧"],
             },
             "branding": {
-                "agent_name": "Hermus Agent",
-                "response_label": "Hermus",
+                "agent_name": "Cato Agent",
+                "response_label": "Cato",
             },
         },
         "ares": {
@@ -98,7 +98,7 @@ class SkinEngine:
                 "bg_card": "#1a1a1a",
             },
             "branding": {
-                "agent_name": "Hermus Agent",
+                "agent_name": "Cato Agent",
             },
         },
         "poseidon": {

@@ -1,7 +1,7 @@
-"""``hermus stop`` — stop the room this checkout started, and nothing else.
+"""``cato stop`` — stop the room this checkout started, and nothing else.
 
 The launcher detaches a gateway and returns to a prompt, so ``Ctrl+C`` stops
-nothing; the trial's first quit had to match every Hermus process on the
+nothing; the trial's first quit had to match every Cato process on the
 machine, which took Rishi's room on 8000 down for a minute. This command is the
 scoped answer. It reads the record each gateway writes for itself (pid, port,
 install id, checkout root), proves the process still belongs to this checkout,
@@ -39,7 +39,7 @@ def _norm(path: str | os.PathLike[str]) -> str:
 def _belongs(pid: int | None, root: Path = ROOT) -> tuple[bool, dict | None]:
     """Is ``pid`` a process this checkout started? The command line proves it.
 
-    ``hermus.py`` is passed by absolute path to every launch this product makes
+    ``cato.py`` is passed by absolute path to every launch this product makes
     (the launcher, the presence shell, the logon keeper), so the script argument
     is the one fact a copied checkout cannot share. The working directory is a
     second proof for ``python -m gateway.gateway``, which carries no script.
@@ -51,7 +51,7 @@ def _belongs(pid: int | None, root: Path = ROOT) -> tuple[bool, dict | None]:
     info = ports.process_info(int(pid))
     if not info:
         return False, None
-    script = _norm(root / "hermus.py")
+    script = _norm(root / "cato.py")
     for arg in info.get("cmdline") or []:
         try:
             if _norm(arg) == script:
@@ -65,11 +65,11 @@ def _belongs(pid: int | None, root: Path = ROOT) -> tuple[bool, dict | None]:
 
 
 def _looks_like_gateway(info: dict | None) -> bool:
-    """The command line says this is a Hermus gateway, not just a process here.
+    """The command line says this is a Cato gateway, not just a process here.
 
     A record names a gateway, but a pid can be recycled; a port can be held by
     something else launched from the same folder. Both launch shapes this
-    product uses carry ``gateway`` in argv: ``hermus.py gateway start`` and
+    product uses carry ``gateway`` in argv: ``cato.py gateway start`` and
     ``python -m gateway.gateway``. Anything else is refused rather than killed.
     """
     argv = [str(part).lower() for part in (info or {}).get("cmdline") or []]
@@ -80,7 +80,7 @@ def _process_label(info: dict | None, pid: int | None = None) -> str:
     """The shortest true description of a process, for a refusal sentence."""
     if info:
         for arg in info.get("cmdline") or []:
-            if str(arg).endswith("hermus.py"):
+            if str(arg).endswith("cato.py"):
                 return str(Path(arg).resolve().parent)
         cwd = info.get("cwd")
         if cwd:
@@ -121,7 +121,7 @@ def _keeper_for(port: int, root: Path = ROOT) -> int | None:
     """The logon supervisor watching ``port`` for this checkout, if it is up.
 
     A supervisor restarts the gateway the moment it exits, so stopping only the
-    child would make ``hermus stop`` look broken for anyone whose room starts at
+    child would make ``cato stop`` look broken for anyone whose room starts at
     logon. The keeper's own command line names this checkout and the port; both
     must match, which is why a keeper serving another install or another port is
     never touched.

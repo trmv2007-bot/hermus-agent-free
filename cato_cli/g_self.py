@@ -1,8 +1,8 @@
-"""Self commands — what Hermus knows about itself, and what it may change.
+"""Self commands — what Cato knows about itself, and what it may change.
 
-``hermus improve "<goal>"``            plan, edit in a worktree, run the gates, print the diff
-``hermus improve "<goal>" --plan-only``  stop after the plan
-``hermus understand``                  the section the chat prompt carries, with the probe behind it
+``cato improve "<goal>"``            plan, edit in a worktree, run the gates, print the diff
+``cato improve "<goal>" --plan-only``  stop after the plan
+``cato understand``                  the section the chat prompt carries, with the probe behind it
 
 Nothing here applies a change to the live checkout. The boundary and the
 refusals live in :mod:`core.self_edit`; this module only prints what it decided.
@@ -100,7 +100,7 @@ def _run_improve(args, ctx: CLIContext) -> None:
 
 
 def _configure_understand(subparsers) -> None:
-    parser = subparsers.add_parser("understand", help="Show what Hermus knows it can do right now, and what it cannot")
+    parser = subparsers.add_parser("understand", help="Show what Cato knows it can do right now, and what it cannot")
     parser.add_argument("--json", dest="as_json", action="store_true", help="Machine-readable form")
 
 
@@ -132,7 +132,7 @@ def _run_understand(args, ctx: CLIContext) -> None:
         return
     print(section)
     print()
-    print(f"section: {len(section)}/{MAX_SECTION_CHARS} chars (HERMUS_SELF_MODEL={'on' if enabled() else 'off'})")
+    print(f"section: {len(section)}/{MAX_SECTION_CHARS} chars (CATO_SELF_MODEL={'on' if enabled() else 'off'})")
     print(f"usable now:    {len(capabilities['available'])} capabilities")
     print(f"not usable:    {len(capabilities['unavailable'])}")
     print(f"broken now:    {len(diagnosis['broken'])}")
@@ -150,7 +150,5 @@ COMMANDS = (
         _configure_improve,
         _run_improve,
     ),
-    Command(
-        "understand", "Show what Hermus knows it can do right now, and what it cannot", _configure_understand, _run_understand
-    ),
+    Command("understand", "Show what Cato knows it can do right now, and what it cannot", _configure_understand, _run_understand),
 )

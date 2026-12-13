@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# HERMUS JARVIS - ONE-SHOT LINUX INSTALLER
+# CATO JARVIS - ONE-SHOT LINUX INSTALLER
 # RTX 3050 Optimized | 100% Free | Local-First AI Assistant
 # ============================================================
 
@@ -81,14 +81,14 @@ fi
 
 # Banner
 echo "╔════════════════════════════════════════════════════════════════╗"
-echo "║  HERMUS JARVIS - ONE-SHOT LINUX INSTALLER                      ║"
+echo "║  CATO JARVIS - ONE-SHOT LINUX INSTALLER                      ║"
 echo "║  RTX 3050 Optimized | 100% Free | Local-First AI Assistant      ║"
 echo "║  Distribution: $OS $VER                                          ║"
 echo "╚════════════════════════════════════════════════════════════════╝"
 echo
 
 # Create installation directory
-INSTALL_DIR="$HOME/hermus-jarvis"
+INSTALL_DIR="$HOME/cato-jarvis"
 if [ ! -d "$INSTALL_DIR" ]; then
     mkdir -p "$INSTALL_DIR"
     echo -e "${GREEN}[✓]${NC} Created installation directory: $INSTALL_DIR"
@@ -171,9 +171,9 @@ if lspci | grep -i nvidia &> /dev/null; then
     fi
 fi
 
-# Clone HERMUS repository
+# Clone CATO repository
 echo
-echo -e "${CYAN}=== Cloning HERMUS JARVIS ===${NC}"
+echo -e "${CYAN}=== Cloning CATO JARVIS ===${NC}"
 cd "$INSTALL_DIR" || exit 1
 
 if [ -d "hermus-agent-free" ]; then
@@ -220,24 +220,24 @@ echo -e "${CYAN}=== Configuring RTX 3050 Settings ===${NC}"
 
 # Add to bashrc
 if [ -f "$HOME/.bashrc" ]; then
-    if ! grep -q "HERMUS_VRAM_LIMIT" "$HOME/.bashrc"; then
+    if ! grep -q "CATO_VRAM_LIMIT" "$HOME/.bashrc"; then
         echo "" >> "$HOME/.bashrc"
-        echo "# HERMUS JARVIS Configuration" >> "$HOME/.bashrc"
-        echo "export HERMUS_VRAM_LIMIT=7" >> "$HOME/.bashrc"
-        echo "export HERMUS_GPU_MEMORY=7GB" >> "$HOME/.bashrc"
-        echo "export HERMUS_RECOMMENDED_MODEL='mistral:7b'" >> "$HOME/.bashrc"
+        echo "# CATO JARVIS Configuration" >> "$HOME/.bashrc"
+        echo "export CATO_VRAM_LIMIT=7" >> "$HOME/.bashrc"
+        echo "export CATO_GPU_MEMORY=7GB" >> "$HOME/.bashrc"
+        echo "export CATO_RECOMMENDED_MODEL='mistral:7b'" >> "$HOME/.bashrc"
         echo -e "${GREEN}[✓]${NC} Added configuration to ~/.bashrc"
     fi
 fi
 
 # Add to zsh config
 if [ -f "$HOME/.zshrc" ]; then
-    if ! grep -q "HERMUS_VRAM_LIMIT" "$HOME/.zshrc"; then
+    if ! grep -q "CATO_VRAM_LIMIT" "$HOME/.zshrc"; then
         echo "" >> "$HOME/.zshrc"
-        echo "# HERMUS JARVIS Configuration" >> "$HOME/.zshrc"
-        echo "export HERMUS_VRAM_LIMIT=7" >> "$HOME/.zshrc"
-        echo "export HERMUS_GPU_MEMORY=7GB" >> "$HOME/.zshrc"
-        echo "export HERMUS_RECOMMENDED_MODEL='mistral:7b'" >> "$HOME/.zshrc"
+        echo "# CATO JARVIS Configuration" >> "$HOME/.zshrc"
+        echo "export CATO_VRAM_LIMIT=7" >> "$HOME/.zshrc"
+        echo "export CATO_GPU_MEMORY=7GB" >> "$HOME/.zshrc"
+        echo "export CATO_RECOMMENDED_MODEL='mistral:7b'" >> "$HOME/.zshrc"
         echo -e "${GREEN}[✓]${NC} Added configuration to ~/.zshrc"
     fi
 fi
@@ -248,11 +248,11 @@ echo -e "${CYAN}=== Creating Startup Scripts ===${NC}"
 
 # Desktop shortcut (for GNOME/KDE/XFCE)
 if [ -d "$HOME/Desktop" ]; then
-    cat > "$HOME/Desktop/Start HERMUS JARVIS.desktop" << EOF
+    cat > "$HOME/Desktop/Start CATO JARVIS.desktop" << EOF
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=HERMUS JARVIS
+Name=CATO JARVIS
 Comment=Local-First AI Assistant
 Exec=bash -c "cd $INSTALL_DIR/hermus-agent-free && source venv/bin/activate && python3 -m gateway.gateway"
 Icon=utilities-terminal
@@ -260,7 +260,7 @@ Terminal=true
 Categories=Development;AI;
 Path=$INSTALL_DIR/hermus-agent-free
 EOF
-    chmod +x "$HOME/Desktop/Start HERMUS JARVIS.desktop"
+    chmod +x "$HOME/Desktop/Start CATO JARVIS.desktop"
     echo -e "${GREEN}[✓]${NC} Created desktop shortcut"
 fi
 
@@ -280,9 +280,9 @@ if [[ $REPLY =~ ^[Yy]$ ]] || [[ -z $REPLY ]]; then
     echo
 echo -e "${BLUE}[→]${NC} Creating systemd service..."
     
-    cat > /tmp/hermus-jarvis.service << EOF
+    cat > /tmp/cato-jarvis.service << EOF
 [Unit]
-Description=HERMUS JARVIS AI Assistant
+Description=CATO JARVIS AI Assistant
 After=network.target
 
 [Service]
@@ -298,24 +298,24 @@ RestartSec=5
 WantedBy=multi-user.target
 EOF
     
-    sudo mv /tmp/hermus-jarvis.service /etc/systemd/system/hermus-jarvis.service
+    sudo mv /tmp/cato-jarvis.service /etc/systemd/system/cato-jarvis.service
     sudo systemctl daemon-reload
-    sudo systemctl enable hermus-jarvis.service
+    sudo systemctl enable cato-jarvis.service
     echo -e "${GREEN}[✓]${NC} Systemd service created"
-    echo "To start: sudo systemctl start hermus-jarvis"
-    echo "To stop: sudo systemctl stop hermus-jarvis"
-    echo "To check status: sudo systemctl status hermus-jarvis"
+    echo "To start: sudo systemctl start cato-jarvis"
+    echo "To stop: sudo systemctl stop cato-jarvis"
+    echo "To check status: sudo systemctl status cato-jarvis"
 fi
 
 # Completion banner
 echo
 echo "╔════════════════════════════════════════════════════════════════╗"
-echo "║  ✅ HERMUS JARVIS INSTALLATION COMPLETE!                     ║"
+echo "║  ✅ CATO JARVIS INSTALLATION COMPLETE!                     ║"
 echo "╚════════════════════════════════════════════════════════════════╝"
 echo
 echo "Installation Directory: $INSTALL_DIR/hermus-agent-free"
 echo
-echo "To start HERMUS JARVIS:"
+echo "To start CATO JARVIS:"
 echo "  1. Run: cd $INSTALL_DIR/hermus-agent-free && source venv/bin/activate && python3 -m gateway.gateway"
 echo "  2. Or use the desktop shortcut (if created)"
 echo "  3. Or use: $INSTALL_DIR/hermus-agent-free/start.sh"
@@ -339,16 +339,16 @@ echo "  ✓ Voice chat (type or speak)"
 echo "  ✓ 100% Free & Local-First"
 echo
 echo "Environment Variables Set:"
-echo "  HERMUS_VRAM_LIMIT=7"
-echo "  HERMUS_GPU_MEMORY=7GB"
-echo "  HERMUS_RECOMMENDED_MODEL=mistral:7b"
+echo "  CATO_VRAM_LIMIT=7"
+echo "  CATO_GPU_MEMORY=7GB"
+echo "  CATO_RECOMMENDED_MODEL=mistral:7b"
 echo
 
-# Start HERMUS JARVIS (optional)
-read -p "Start HERMUS JARVIS now? [Y/n] " -n 1 -r
+# Start CATO JARVIS (optional)
+read -p "Start CATO JARVIS now? [Y/n] " -n 1 -r
 if [[ $REPLY =~ ^[Yy]$ ]] || [[ -z $REPLY ]]; then
     echo
-echo -e "${BLUE}[→]${NC} Starting HERMUS JARVIS..."
+echo -e "${BLUE}[→]${NC} Starting CATO JARVIS..."
     cd "$INSTALL_DIR/hermus-agent-free"
     source venv/bin/activate
     python3 -m gateway.gateway

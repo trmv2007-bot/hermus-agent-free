@@ -1,13 +1,13 @@
-"""Typed error taxonomy for Hermus.
+"""Typed error taxonomy for Cato.
 
 Every domain error in the codebase derives (directly or indirectly) from
-:class:`HermusError`, which carries:
+:class:`CatoError`, which carries:
 
 * ``code`` — stable machine-readable string (``"provider_error"``, ...),
 * ``status`` — the HTTP status the gateway maps it to,
 * ``retryable`` — whether retrying the same operation could succeed,
 * ``details`` — JSON-serializable context (never secrets),
-* :meth:`HermusError.to_dict` — the canonical error envelope shared by the
+* :meth:`CatoError.to_dict` — the canonical error envelope shared by the
   gateway handlers, so API consumers see one shape for all failures::
 
       {"success": False, "error": code, "message": msg,
@@ -31,8 +31,8 @@ from __future__ import annotations
 from typing import Any
 
 
-class HermusError(Exception):
-    """Base class for all Hermus domain errors."""
+class CatoError(Exception):
+    """Base class for all Cato domain errors."""
 
     code: str = "internal"
     status: int = 500
@@ -69,44 +69,44 @@ class HermusError(Exception):
 
 # ---------------------------------------------------------------------------
 # Generic errors (raised by new code; existing subsystems keep their own
-# subclasses below / re-based onto HermusError in their home modules)
+# subclasses below / re-based onto CatoError in their home modules)
 # ---------------------------------------------------------------------------
-class ConfigError(HermusError):
+class ConfigError(CatoError):
     """Local configuration is missing or invalid."""
 
     code = "config_error"
     status = 500
 
 
-class AuthError(HermusError):
+class AuthError(CatoError):
     """Caller is not authenticated (missing/invalid gateway token)."""
 
     code = "auth_error"
     status = 401
 
 
-class ForbiddenError(HermusError):
+class ForbiddenError(CatoError):
     """Caller is authenticated but not allowed to do this."""
 
     code = "forbidden"
     status = 403
 
 
-class NotFoundError(HermusError):
+class NotFoundError(CatoError):
     """The requested run/job/skill/model/... does not exist."""
 
     code = "not_found"
     status = 404
 
 
-class InvalidRequestError(HermusError):
+class InvalidRequestError(CatoError):
     """The request itself is malformed or missing required fields."""
 
     code = "invalid_request"
     status = 400
 
 
-class RateLimitError(HermusError):
+class RateLimitError(CatoError):
     """A rate limit was hit (local budget or provider 429)."""
 
     code = "rate_limited"
@@ -114,7 +114,7 @@ class RateLimitError(HermusError):
     retryable = True
 
 
-class OperationTimeoutError(HermusError):
+class OperationTimeoutError(CatoError):
     """An operation exceeded its deadline."""
 
     code = "timeout"
@@ -122,7 +122,7 @@ class OperationTimeoutError(HermusError):
     retryable = True
 
 
-class ProviderError(HermusError):
+class ProviderError(CatoError):
     """An upstream model/provider call failed."""
 
     code = "provider_error"
@@ -130,7 +130,7 @@ class ProviderError(HermusError):
     retryable = True
 
 
-class UnavailableError(HermusError):
+class UnavailableError(CatoError):
     """The service cannot take this work right now, but can later.
 
     Raised while the gateway is draining for shutdown (or before its lifespan
@@ -144,7 +144,7 @@ class UnavailableError(HermusError):
     retryable = True
 
 
-class ToolError(HermusError):
+class ToolError(CatoError):
     """A tool execution failed."""
 
     code = "tool_error"
@@ -158,7 +158,7 @@ class ToolNotFoundError(ToolError):
     status = 404
 
 
-class MissionError(HermusError):
+class MissionError(CatoError):
     """A mission failed (see the mission report for stage/reason)."""
 
     code = "mission_error"
@@ -172,7 +172,7 @@ class MissionBlockedError(MissionError):
     status = 409
 
 
-class VerificationError(HermusError):
+class VerificationError(CatoError):
     """Evidence/verification rejected a result."""
 
     code = "verification_error"
@@ -180,6 +180,7 @@ class VerificationError(HermusError):
 
 
 __all__ = [
+    "CatoError",
     "HermusError",
     "ConfigError",
     "AuthError",
@@ -196,3 +197,8 @@ __all__ = [
     "MissionBlockedError",
     "VerificationError",
 ]
+
+
+# Temporary compatibility alias, removed in a later release: an out-of-tree
+# skill or script that imports the old name keeps working.
+HermusError = CatoError

@@ -1,5 +1,5 @@
 /* ===========================================================================
-   HERMUS — HOLO visual interaction system.
+   CATO — HOLO visual interaction system.
 
    One voice: a JARVIS-grade holographic cockpit shared with FAIRY, the ZZZ
    companion — ice-cyan light over deep space, hairline rings, glass panels,
@@ -679,7 +679,7 @@ button.tag { height: 26px; cursor: pointer; }
 
 /* ============ conversation transcript ============
  * The command bar's answer surface. User lines align right in cyan glass,
- * HERMUS (Fairy) lines align left on holo surface; system/blocker answers
+ * CATO (Fairy) lines align left on holo surface; system/blocker answers
  * turn the border red and carry a one-click fix. */
 .transcript {
   margin-top: 16px;
@@ -730,13 +730,13 @@ button.tag { height: 26px; cursor: pointer; }
   border: 1px solid var(--accent-line);
 }
 .msg.user .msg-text { color: var(--accent-ink); }
-.msg.hermus {
+.msg.cato {
   align-self: flex-start;
   background: linear-gradient(180deg, rgba(63, 156, 255, 0.05), transparent 60%), var(--surface-2);
   border: 1px solid var(--line);
   box-shadow: 0 0 14px rgba(63, 156, 255, 0.05);
 }
-.msg.hermus .msg-who { color: var(--violet); }
+.msg.cato .msg-who { color: var(--violet); }
 .msg.error { border-color: var(--bad-line); }
 .msg.error .msg-who { color: var(--bad); }
 .msg .msg-actions { display: flex; gap: 8px; margin-top: 8px; }

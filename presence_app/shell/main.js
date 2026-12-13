@@ -1,4 +1,4 @@
-// HERMUS presence shell — a thin, always-on-top, click-through window that
+// CATO presence shell — a thin, always-on-top, click-through window that
 // hosts the served renderer page (`/presence/overlay`).
 //
 // The window covers the whole virtual desktop so one canvas can draw the
@@ -15,8 +15,8 @@
 const path = require("path");
 const { app, BrowserWindow, ipcMain, powerMonitor, screen } = require("electron");
 
-const PRESENCE_URL = process.env.HERMUS_PRESENCE_URL || "http://127.0.0.1:8000/presence/overlay";
-const TOKEN = process.env.HERMUS_PRESENCE_TOKEN || "";
+const PRESENCE_URL = process.env.CATO_PRESENCE_URL || "http://127.0.0.1:8000/presence/overlay";
+const TOKEN = process.env.CATO_PRESENCE_TOKEN || "";
 const INPUT_POLL_MS = 1000;
 const INPUT_POST_MS = 2000;
 

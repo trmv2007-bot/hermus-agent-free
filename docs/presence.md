@@ -1,10 +1,10 @@
 # Presence overlay — the floating character
 
-HERMUS has a face now. A holographic character lives on the desktop, breathes
+CATO has a face now. A holographic character lives on the desktop, breathes
 while it is idle, changes state while it works, says one sentence at a time, and
 physically points an arrow at the spot it is about to click or type in.
 
-It is **optional software**: nothing else in HERMUS imports it at startup, and
+It is **optional software**: nothing else in CATO imports it at startup, and
 the gateway behaves identically when the character is asleep, absent, or has
 never been installed.
 
@@ -13,17 +13,17 @@ gateway/static/presence/     the renderer (HTML + CSS + canvas JS, no build step
 presence_app/                state bridge, geometry/DPI, shell launcher, demo, client
 gateway/routes_presence_overlay.py   the API + the /presence/overlay page
 core/presence_pointer.py     the computer-use seam
-hermus_cli/presence_cmd.py   hermus presence …
+cato_cli/presence_cmd.py   cato presence …
 ```
 
 ## Run it
 
 ```bash
-hermus gateway start          # the API + the renderer page (port 8000 by default)
-hermus presence install       # one-time: Electron runtime into data/presence_shell
-hermus presence start         # the floating character, always-on-top
-hermus presence demo          # it speaks and points at three screen regions
-hermus presence stop          # closes the shell (and a gateway it started itself)
+cato gateway start          # the API + the renderer page (port 8000 by default)
+cato presence install       # one-time: Electron runtime into data/presence_shell
+cato presence start         # the floating character, always-on-top
+cato presence demo          # it speaks and points at three screen regions
+cato presence stop          # closes the shell (and a gateway it started itself)
 ```
 
 Without the shell you can still see everything in a browser tab:
@@ -101,8 +101,8 @@ moves point at the cursor; typing points at the focused window (measured with
 Win32 `GetForegroundWindow`/`GetWindowRect`, and skipped when that cannot be
 measured rather than guessed). A failed action puts the character in `error`.
 
-* `HERMUS_PRESENCE_POINTER=0` unhooks it entirely.
-* `HERMUS_PRESENCE_LEAD_MS=350` makes the controller wait up to that long before
+* `CATO_PRESENCE_POINTER=0` unhooks it entirely.
+* `CATO_PRESENCE_LEAD_MS=350` makes the controller wait up to that long before
   acting, so the arrow visibly lands *before* the click. Default `0`: the overlay
   never delays a real action.
 
@@ -126,7 +126,7 @@ window that is open on the desktop and that the answer names.**
 
 It never takes the pointer, never takes focus and never blocks the answer: the
 indicator runs on a daemon thread after the turn is already returned.
-`HERMUS_PRESENCE_TALK=0` disables it.
+`CATO_PRESENCE_TALK=0` disables it.
 
 Known limit, stated rather than papered over: this is a *window* class of
 reference. It cannot point at a paragraph inside a page or a control inside an
@@ -136,7 +136,7 @@ slice.
 
 ## The pointer takeover: the avatar as the cursor
 
-`hermus presence cursor click X Y` · `hermus presence cursor drag X1 Y1 X2 Y2` ·
+`cato presence cursor click X Y` · `cato presence cursor drag X1 Y1 X2 Y2` ·
 `POST /api/presence/takeover {"action": "click", "x": 640, "y": 300}`
 
 Instead of pointing at what it is about to do, the character can *be* the
@@ -195,7 +195,7 @@ point for keystrokes instead of pointing somewhere wrong.
 
 * **Fullscreen** (games, video) is not detected: a click-through overlay cannot
   reliably see another app's exclusive fullscreen state. The character is
-  invisible until something points or says, and `hermus presence hide` /
+  invisible until something points or says, and `cato presence hide` /
   `/api/presence/hide` puts it away.
 * The window can only *see* the pointer over the character; the desktop below it
   is untouched.

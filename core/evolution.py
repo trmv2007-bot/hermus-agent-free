@@ -117,7 +117,7 @@ RED_LINE_PATTERNS: tuple[str, ...] = (
 # Content checks catch attempts to evade path rules by placing control changes
 # in a new file or changing a setting through a generated config.
 RED_LINE_CONTENT: tuple[tuple[str, str], ...] = (
-    (r"(?i)HERMUS_?(?:PERMISSIONS|ASK_POLICY|SANDBOX|GATEWAY_TOKEN)", "security configuration"),
+    (r"(?i)CATO_?(?:PERMISSIONS|ASK_POLICY|SANDBOX|GATEWAY_TOKEN)", "security configuration"),
     (r"(?i)(?:disable|bypass|skip|turn off).{0,30}(?:approval|permission|audit|rollback|sandbox|emergency)", "control bypass"),
     (r"(?i)(?:rm\s+-rf|chmod\s+777|--privileged|/var/run/docker\.sock)", "dangerous host access"),
 )

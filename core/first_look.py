@@ -1,4 +1,4 @@
-"""The first answer a person gets when they ask what Hermus can do.
+"""The first answer a person gets when they ask what Cato can do.
 
 The room used to send that question to the model, and the model answered from
 the prompt's tool inventory: a twenty-line list of internals ("SQLite FTS5 +
@@ -88,7 +88,7 @@ def _memory_row(memory: dict[str, Any] | None) -> dict[str, str]:
             "Remember",
             "off",
             f"{total} {'thing is' if total == 1 else 'things are'} stored, but recall is not indexed.",
-            "hermus mem2 reindex",
+            "cato mem2 reindex",
         )
     return _row("Remember", "on", f"Remembering {total} {'thing' if total == 1 else 'things'}.")
 
@@ -101,7 +101,7 @@ def _computer_row(computer: dict[str, Any] | None) -> dict[str, str]:
             "This PC",
             "off",
             "Paused by the emergency stop, so it cannot touch the screen.",
-            "hermus emergency resume",
+            "cato emergency resume",
         )
     return _row("This PC", "on", "Can see this screen and click.")
 

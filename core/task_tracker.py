@@ -157,7 +157,7 @@ class TaskTracker:
 
         if not status["active_agents"] and not status["active_tasks"]:
             lines.append("💤 No active agents or tasks - idle")
-            lines.append("Try: 'Research Python async' or 'hermus subagent spawn ...' or 'hermus multiai debate ...'")
+            lines.append("Try: 'Research Python async' or 'cato subagent spawn ...' or 'cato multiai debate ...'")
 
         return "\n".join(lines)
 

@@ -144,7 +144,7 @@ class FreeLLM:
                 + f"\nRecommended provider: {diag.get('recommended_provider') or 'none'}"
             )
             if not usable:
-                err += f"\nAdd one: hermus multikey add --provider {self.provider} --key YOUR_KEY" + (
+                err += f"\nAdd one: cato multikey add --provider {self.provider} --key YOUR_KEY" + (
                     " --base-url https://..." if self.provider in ("custom", "vllm", "azure") else ""
                 )
         usage = token_counter.estimate_cost(prompt_tokens, token_counter.count_text(err), model=f"{self.provider}/{model}")
@@ -170,7 +170,7 @@ class FreeLLM:
                 + f"\nRecommended model: {diag.get('recommended_model') or 'none'}"
                 + "\nStart Ollama with: ollama serve && ollama pull "
                 + f"{self.model_name} — or add any key: "
-                + "hermus multikey add --provider custom --base-url https://... --key sk-...\n\n"
+                + "cato multikey add --provider custom --base-url https://... --key sk-...\n\n"
                 # Human words, not "Fallback mock for: …" — but the phrase
                 # "no model was reachable" stays stable: the dashboard detects
                 # it so a no-model reply is never presented as a real answer.
@@ -181,7 +181,7 @@ class FreeLLM:
             mock_content = (
                 f"⚠️ Ollama not running at {config.ollama_base_url} and no API keys configured. "
                 f"Start with: ollama serve && ollama pull {self.model_name} — or add any key: "
-                f"hermus multikey add --provider custom --base-url https://... --key sk-...\n\n"
+                f"cato multikey add --provider custom --base-url https://... --key sk-...\n\n"
                 "This reply came from the built-in helper because no model was reachable. "
                 f'Your message was: "{str(messages[-1].get("content", ""))[:100]}"'
             )
@@ -798,7 +798,7 @@ class FreeLLM:
         content = (
             f"[MOCK {self.model_name}] Echo: {last[:200]} - "
             "This is mock free LLM. Install Ollama or add any API key: "
-            "hermus multikey add --provider groq --key gsk_..."
+            "cato multikey add --provider groq --key gsk_..."
         )
         usage = token_counter.estimate_cost(prompt_tokens, token_counter.count_text(content), model="mock/mock")
         return LLMResponse(content, usage=usage)

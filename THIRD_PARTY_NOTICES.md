@@ -2,7 +2,7 @@
 
 ## public-apis catalog
 
-Hermus includes an offline snapshot derived from the
+Cato includes an offline snapshot derived from the
 [`public-apis/public-apis`](https://github.com/public-apis/public-apis)
 community-maintained API directory. The snapshot is stored at
 `resources/public_apis_catalog.json` and can be refreshed into an untracked
@@ -34,16 +34,16 @@ SOFTWARE.
 
 ## OmniVoice integration reference
 
-Hermus now includes an optional OmniVoice-compatible path inside the canonical
+Cato now includes an optional OmniVoice-compatible path inside the canonical
 `core.speech` owner. This work was informed by the public OmniVoice repository
-and API/README structure, but Hermus does not vendor the OmniVoice repository or
+and API/README structure, but Cato does not vendor the OmniVoice repository or
 ship its model weights.
 
 Upstream project: [`k2-fsa/OmniVoice`](https://github.com/k2-fsa/OmniVoice)
 
 License: Apache License 2.0
 
-Relevant Hermus files:
+Relevant Cato files:
 - `core/speech.py`
 - `tools/speech_tools.py`
 
@@ -58,35 +58,35 @@ Notes:
 
 ## handy integration reference
 
-Hermus reuses only small STT-side ideas inspired by the public
+Cato reuses only small STT-side ideas inspired by the public
 [`cjpais/handy`](https://github.com/cjpais/handy) repository: local model
 asset discovery conventions, transcript cleanup/normalization, and an offline-
-first posture. Hermus does not embed Handy's application/runtime architecture.
+first posture. Cato does not embed Handy's application/runtime architecture.
 
 License: MIT
 
-Relevant Hermus file:
+Relevant Cato file:
 - `tools/voice.py`
 
 ---
 
 ## HeyGem.ai integration reference
 
-Hermus includes a thin optional local connector that targets the documented
-localhost HTTP contract exposed by a HeyGem-style stack. Hermus does **not**
+Cato includes a thin optional local connector that targets the documented
+localhost HTTP contract exposed by a HeyGem-style stack. Cato does **not**
 vendor, redistribute, or reproduce HeyGem.ai's Electron/service application
 architecture.
 
 Upstream project reviewed for API shape only:
 [`suifeng9203/HeyGem.ai`](https://github.com/suifeng9203/HeyGem.ai)
 
-Relevant Hermus files:
+Relevant Cato files:
 - `core/avatar.py`
 - `tools/heygem.py`
 
 Notes:
 - The upstream HeyGem.ai repository uses a restrictive/non-standard license.
-- Because of that license and the architecture mismatch, Hermus intentionally
+- Because of that license and the architecture mismatch, Cato intentionally
   implements only a fresh connector against the local HTTP API shape instead of
   copying upstream source.
 
@@ -94,7 +94,7 @@ Notes:
 
 ## Scrapling (required base web acquisition backend)
 
-Hermus's canonical web acquisition subsystem (`core/web`) uses
+Cato's canonical web acquisition subsystem (`core/web`) uses
 [`D4Vinci/Scrapling`](https://github.com/D4Vinci/Scrapling) as a required base
 pip dependency — the fetch/parse engine behind `core.web.WebGateway`. No
 Scrapling source code is vendored, copied, or modified; the integration calls
@@ -109,7 +109,7 @@ separate data package), playwright (Apache-2.0), markdownify (MIT, optional
 `scrapling[ai]` extra). Install group: `pip install "scrapling[fetchers]"`,
 pinned `>=0.3.10,<0.5` (verified against 0.4.15).
 
-Relevant Hermus files:
+Relevant Cato files:
 - `core/web/*` (gateway, router, backend, security, sanitizer, crawl, sessions)
 - `tools/web_acquisition.py`
 - `core/web_status.py`, `core/diagnostics.py`, `core/doctor.py`

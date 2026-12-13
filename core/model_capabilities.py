@@ -25,7 +25,7 @@ Sources, in order of trust:
 3. live probing — ``GET /v1/models`` / ``GET /api/tags`` for Ollama — to learn
    whether the endpoint is reachable and the model is actually present.
 
-Probing is off by default in tests (``HERMUS_CAPABILITY_PROBE=0``) and always
+Probing is off by default in tests (``CATO_CAPABILITY_PROBE=0``) and always
 best-effort: an unreachable endpoint yields ``unknown``, never a crash.
 """
 
@@ -446,7 +446,7 @@ def negotiate(model: str, *, probe: bool | None = None) -> CapabilityReport:
 
     # 3. live probing (best effort, opt-out via env)
     if probe is None:
-        probe = _env_flag("HERMUS_CAPABILITY_PROBE", True)
+        probe = _env_flag("CATO_CAPABILITY_PROBE", True)
     if probe:
         if provider == "ollama":
             reachable, present = probe_ollama(name)
@@ -527,7 +527,7 @@ def select_compatible_model(
             pool.append(current)
     # Providers configured only through .env (OpenRouter, Gemini, NVIDIA, ...)
     # must be candidates even when they are not in the static list below and
-    # nothing was added through `hermus multikey add`.
+    # nothing was added through `cato multikey add`.
     configured_hosted: set[str] = set()
     try:
         from .provider_resolver import discover_runtime_bundles
@@ -630,7 +630,7 @@ def mission_capability_gate(
     }
     if result["blocked"] or report.present is False:
         if auto_select is None:
-            auto_select = _env_flag("HERMUS_AUTO_SELECT_MODEL", True)
+            auto_select = _env_flag("CATO_AUTO_SELECT_MODEL", True)
         if auto_select:
             pick, info = select_compatible_model(required)
             result["recommended_model"] = pick

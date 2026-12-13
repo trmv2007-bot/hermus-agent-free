@@ -20,7 +20,7 @@ class _Presence:
 
 class _Brain:
     def active_goals(self, *, limit=8):
-        return [{"title": "Ship HERMUS"}]
+        return [{"title": "Ship CATO"}]
 
 
 class _ModelGateway:
@@ -46,5 +46,5 @@ def test_context_fabric_builds_bounded_packet(monkeypatch):
     assert packet["version"] == 1
     assert packet["project"] == "demo"
     assert packet["memory"][0]["content"] == "Known project convention"
-    assert packet["goals"][0]["title"] == "Ship HERMUS"
+    assert packet["goals"][0]["title"] == "Ship CATO"
     assert packet["attention"] == [{"id": "x"}]

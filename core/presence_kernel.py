@@ -1,10 +1,10 @@
-"""Unified HERMUS presence kernel.
+"""Unified CATO presence kernel.
 
 The presence kernel is a read-model over the existing canonical subsystems:
 PresenceManager, ExecutiveBrain, WorldModel, RunBus/JobQueue and EventBus.
 It owns no execution, tool, model, memory or safety lifecycle.
 
-Its job is to make HERMUS feel like one continuously coherent intelligence:
+Its job is to make CATO feel like one continuously coherent intelligence:
 observe canonical events, derive an honest operational state, prioritize
 attention, and expose one compact snapshot for clients.
 """
@@ -73,7 +73,7 @@ def _event_id(event: Any) -> str:
 
 
 class PresenceKernel:
-    """One live, deterministic presence projection for HERMUS."""
+    """One live, deterministic presence projection for CATO."""
 
     def __init__(
         self,
@@ -316,7 +316,7 @@ class PresenceKernel:
                     "approvals",
                     "high",
                     f"{len(pending)} approval request(s) waiting",
-                    "HERMUS is waiting for an explicit authorization decision.",
+                    "CATO is waiting for an explicit authorization decision.",
                     "permissions",
                 )
         except Exception:
@@ -347,7 +347,7 @@ class PresenceKernel:
                     "distributed-stale",
                     "medium",
                     f"{stale} device/node(s) are stale",
-                    "A distributed HERMUS node has missed its freshness window.",
+                    "A distributed CATO node has missed its freshness window.",
                     "distributed",
                 )
         except Exception:
@@ -419,7 +419,7 @@ class PresenceKernel:
                         "world-changed",
                         "low",
                         "Your environment changed",
-                        "HERMUS detected a new workspace or runtime state change.",
+                        "CATO detected a new workspace or runtime state change.",
                         "world",
                     )
         except Exception:

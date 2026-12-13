@@ -1,4 +1,4 @@
-"""Transactional Rollback & Checkpoint Manager for Hermus.
+"""Transactional Rollback & Checkpoint Manager for Cato.
 
 Provides deterministic recovery points and transaction boundaries for agent development,
 refactoring, and autonomous tasks. Features an explicit Git transaction state machine
@@ -104,7 +104,7 @@ class RollbackManager:
         if exclude_file.parent.exists():
             try:
                 existing = exclude_file.read_text(encoding="utf-8") if exclude_file.exists() else ""
-                needed = ["checkpoints/", "git_tx_active.json", "artifacts/", "missions/", ".hermus/"]
+                needed = ["checkpoints/", "git_tx_active.json", "artifacts/", "missions/", ".cato/"]
                 to_add = [item for item in needed if item not in existing]
                 if to_add:
                     exclude_file.write_text(existing.rstrip() + "\n" + "\n".join(to_add) + "\n", encoding="utf-8")
@@ -124,7 +124,7 @@ class RollbackManager:
             ".tox",
             "dist",
             "build",
-            ".hermus",
+            ".cato",
             "checkpoints",
             "artifacts",
             "missions",
@@ -330,7 +330,7 @@ class RollbackManager:
         root = repo_dir or self.workspace_dir
         self._ensure_git_exclude(root)
         tx_id = transaction_name or f"tx_{int(time.time())}_{os.urandom(2).hex()}"
-        branch_name = f"hermus/{tx_id}"
+        branch_name = f"cato/{tx_id}"
 
         try:
             res = subprocess.run(
@@ -376,7 +376,7 @@ class RollbackManager:
 
     def commit_git_transaction(
         self,
-        message: str = "Apply verified changes from Hermus agent",
+        message: str = "Apply verified changes from Cato agent",
     ) -> dict[str, Any]:
         if not self._active_git_tx:
             return {"success": False, "error": "No active git transaction"}

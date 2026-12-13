@@ -76,12 +76,12 @@ def test_a_refusal_is_a_sentence_a_person_can_act_on():
     denied = approval_sentence("shell_execute", decision="deny")
     assert "shell" in denied.lower()
     assert "read" in denied.lower(), "it must name the read-only route that needs no permission"
-    assert "hermus perms set" not in denied, "the CLI incantation is not a person's answer"
+    assert "cato perms set" not in denied, "the CLI incantation is not a person's answer"
     assert len(denied) < 220
 
     asked = approval_sentence("shell_execute", decision="ask", pending=True)
     assert "approve" in asked.lower() and "approvals" in asked.lower()
-    assert "hermus perms set" not in asked
+    assert "cato perms set" not in asked
 
 
 def test_a_refusal_builds_a_blocked_receipt_that_is_not_repaired():
@@ -113,7 +113,7 @@ def test_a_refusal_builds_a_blocked_receipt_that_is_not_repaired():
 
 
 def test_a_denied_shell_listing_is_answered_by_the_file_tool(tmp_path):
-    from core.agent import HermusAgent, _listing_target, _refusal_of
+    from core.agent import CatoAgent, _listing_target, _refusal_of
 
     folder = tmp_path / "Downloads"
     folder.mkdir()
@@ -129,7 +129,7 @@ def test_a_denied_shell_listing_is_answered_by_the_file_tool(tmp_path):
     assert refusal is not None and refusal["decision"] == "deny"
     assert _refusal_of({"error_code": "FILE_NOT_FOUND", "error": "File not found: x"}) is None
 
-    agent = HermusAgent.__new__(HermusAgent)
+    agent = CatoAgent.__new__(CatoAgent)
 
     def execute_tool(name, args):
         from tools.file_tools import file_read

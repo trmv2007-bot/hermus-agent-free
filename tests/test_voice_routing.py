@@ -204,7 +204,7 @@ def test_voice_falls_back_to_the_cpu_and_says_why(monkeypatch, audio):
     monkeypatch.setattr(accel, "cached_plan", lambda refresh=False: _plan_with_background("nollama"))
     monkeypatch.setattr(nl, "nollama_manager", _FakeManager({"success": False, "error": "NoLlama is not running"}))
     monkeypatch.setattr(voice, "FASTER_WHISPER_AVAILABLE", False)
-    monkeypatch.delenv("HERMUS_STT_BACKEND", raising=False)
+    monkeypatch.delenv("CATO_STT_BACKEND", raising=False)
 
     result = voice.transcribe_audio(audio)
     assert result["success"] is False
@@ -215,7 +215,7 @@ def test_voice_falls_back_to_the_cpu_and_says_why(monkeypatch, audio):
 def test_pinning_the_engine_never_touches_the_cpu_path(monkeypatch, audio):
     monkeypatch.setattr(accel, "cached_plan", lambda refresh=False: _plan_with_background("nollama"))
     monkeypatch.setattr(nl, "nollama_manager", _FakeManager({"success": False, "error": "engine has no transcription route"}))
-    monkeypatch.setenv("HERMUS_STT_BACKEND", "nollama")
+    monkeypatch.setenv("CATO_STT_BACKEND", "nollama")
 
     def no_cpu(*a, **k):  # pragma: no cover - must not be reached
         raise AssertionError("faster-whisper must not be used when the engine is pinned")

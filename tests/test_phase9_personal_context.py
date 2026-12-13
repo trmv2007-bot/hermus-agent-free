@@ -34,7 +34,7 @@ class FakeMemory:
 def test_explicit_turn_facts_are_persisted_without_inference():
     memory = FakeMemory()
     context = PersonalContext(memory)
-    changes = context.observe_turn("I prefer pytest.", session_id="s1", project="hermus")
+    changes = context.observe_turn("I prefer pytest.", session_id="s1", project="cato")
     assert changes
     assert "pytest" in memory.model["preferences"]["explicit_preferences"]
     assert any("pytest" in content for _, content, _ in memory.remembered)
@@ -43,9 +43,9 @@ def test_explicit_turn_facts_are_persisted_without_inference():
 def test_goals_and_projects_are_structured_and_upserted():
     memory = FakeMemory()
     context = PersonalContext(memory)
-    first = context.add_goal("Ship Phase 9", priority="high", project="hermus")
-    second = context.add_goal("Ship Phase 9", status="done", project="hermus")
-    project = context.upsert_project("Hermus", language="Python")
+    first = context.add_goal("Ship Phase 9", priority="high", project="cato")
+    second = context.add_goal("Ship Phase 9", status="done", project="cato")
+    project = context.upsert_project("Cato", language="Python")
 
     assert first["replaced"] is False
     assert second["replaced"] is True
@@ -58,11 +58,11 @@ def test_snapshot_combines_profile_and_relevant_runtime_context():
     memory = FakeMemory()
     memory.model["preferences"] = {"style": "concise"}
     memory.model["goals"] = [{"title": "Ship Phase 9", "status": "active"}]
-    memory.model["projects"] = [{"name": "Hermus"}]
+    memory.model["projects"] = [{"name": "Cato"}]
     memory.model["current_focus"] = "personal context"
     context = PersonalContext(memory)
 
-    snap = context.snapshot(query="phase 9", project="hermus")
+    snap = context.snapshot(query="phase 9", project="cato")
     assert snap.preferences["style"] == "concise"
     assert snap.goals[0]["title"] == "Ship Phase 9"
     assert snap.current_focus == "personal context"
@@ -73,6 +73,6 @@ def test_snapshot_combines_profile_and_relevant_runtime_context():
 def test_prompt_block_is_bounded_and_contains_context():
     memory = FakeMemory()
     context = PersonalContext(memory)
-    block = context.prompt_block(query="testing", project="hermus", max_chars=700)
+    block = context.prompt_block(query="testing", project="cato", max_chars=700)
     assert len(block) <= 700
     assert "relevant_memories" in block

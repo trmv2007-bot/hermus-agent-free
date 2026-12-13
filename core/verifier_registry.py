@@ -1,4 +1,4 @@
-"""Domain-Specific Verification Subsystem for Hermus.
+"""Domain-Specific Verification Subsystem for Cato.
 
 Separates verification into Structural Verification (files, AST, configurations)
 and Behavioral Verification (test execution, server responses, process liveness, artifacts).

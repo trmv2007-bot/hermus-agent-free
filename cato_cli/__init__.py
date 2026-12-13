@@ -1,16 +1,17 @@
-"""Hermus CLI — grouped command modules behind one dispatch table.
+"""Cato CLI — grouped command modules behind one dispatch table.
 
 The CLI used to be one module per command (43 files, each with its own docstring,
 import shim and ``TYPE_CHECKING`` block). Commands now live in
-``hermus_cli/g_<group>.py`` — one module per capability group, the same groups
+``cato_cli/g_<group>.py`` — one module per capability group, the same groups
 the control room console uses (``core/console.py``) — and declare themselves as
-:class:`hermus_cli._spec.Command` objects. ``build_parser()`` and ``main()`` read
+:class:`cato_cli._spec.Command` objects. ``build_parser()`` and ``main()`` read
 that one list, so the parser can no longer disagree with the dispatcher.
 """
 
 from __future__ import annotations
 
 import argparse
+import sys
 
 from core.config import config
 from core.log import setup_logging
@@ -42,7 +43,7 @@ class Parser(argparse.ArgumentParser):
 
     Argument parsing is argparse's; only ``--help`` is ours, because the flat
     list of every command the repository owns is a developer index, not a way
-    in. See :mod:`hermus_cli._help`.
+    in. See :mod:`cato_cli._help`.
     """
 
     def __init__(self, *args, specs: tuple[Command, ...] = (), **kwargs) -> None:
@@ -55,8 +56,8 @@ class Parser(argparse.ArgumentParser):
 
 def build_parser() -> argparse.ArgumentParser:
     parser = Parser(
-        description="Hermus - a free companion that runs on your own computer.",
-        prog="hermus",
+        description="Cato - a free companion that runs on your own computer.",
+        prog="cato",
         specs=SPECS,
     )
     # The usage line names one placeholder instead of every command, since the
@@ -78,7 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--profile",
         default=None,
-        help="Persona profile (hermus profile list) - gives the agent an independent memory + system prompt",
+        help="Persona profile (cato profile list) - gives the agent an independent memory + system prompt",
     )
     parser.add_argument(
         "--port",
@@ -94,12 +95,21 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> None:
     setup_logging()
+    # The first run under the new name says what it is running on: a legacy
+    # HERMUS_ variable, or data copied out of the old home. One line each.
+    from core.env_alias import print_legacy_notice
+    from core.home_migration import notice as migration_notice
+
+    print_legacy_notice()
+    line = migration_notice()
+    if line:
+        sys.stderr.write(line + "\n")
     # The interactive product may drive the real pointer and keyboard; every
     # other process (tests, CI, imports) keeps the fake controller.
     try:
         from core.computer.input_guard import declare_interactive
 
-        declare_interactive("hermus-cli")
+        declare_interactive("cato-cli")
     except Exception:
         pass
     parser = build_parser()

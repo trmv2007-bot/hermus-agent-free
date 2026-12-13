@@ -181,7 +181,7 @@ async def speech_audio(audio_id: str):
     return FileResponse(
         str(path),
         media_type="audio/wav",
-        filename=f"hermus-{audio_id[:8]}.wav",
+        filename=f"cato-{audio_id[:8]}.wav",
         headers={"Cache-Control": "private, max-age=3600"},
     )
 

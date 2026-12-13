@@ -1,7 +1,7 @@
-"""``hermus --help`` — three commands first, everything else under Developers.
+"""``cato --help`` — three commands first, everything else under Developers.
 
 The parser knows fifty-odd commands because the repository can do that much. A
-person who types ``hermus --help`` needs three of them, so the first section is
+person who types ``cato --help`` needs three of them, so the first section is
 exactly those three and the rest sits under an explicitly labelled developer
 heading. ``docs/DEVELOPERS.md`` carries the long form of the same list, and
 ``tests/test_cli_help.py`` holds both sections still.
@@ -13,12 +13,12 @@ import argparse
 import textwrap
 
 #: The only commands a person ever needs, in the order they meet them. The first
-#: entry is ``hermus`` itself: the launcher installs when the runtime is missing,
+#: entry is ``cato`` itself: the launcher installs when the runtime is missing,
 #: and the CLI starts the gateway and opens the room.
 START_HERE: tuple[tuple[str, str], ...] = (
-    ("hermus", "install it, or start it and open the room"),
-    ("hermus undo", "undo the last thing it changed"),
-    ("hermus understand", "say what it can and cannot do on this machine"),
+    ("cato", "install it, or start it and open the room"),
+    ("cato undo", "undo the last thing it changed"),
+    ("cato understand", "say what it can and cannot do on this machine"),
 )
 
 DEVELOPERS_HEADING = "Developers - the rest of this repository, for people changing the code (docs/DEVELOPERS.md)"

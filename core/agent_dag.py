@@ -1,4 +1,4 @@
-"""Dependency-Aware Agent DAG for Hermus.
+"""Dependency-Aware Agent DAG for Cato.
 
 Orchestrates multi-agent teams via a structured Directed Acyclic Graph (DAG) with
 dependency resolution, parallel stage execution, artifact passing, retry tracking,

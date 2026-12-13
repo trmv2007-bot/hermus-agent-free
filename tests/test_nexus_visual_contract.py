@@ -13,7 +13,7 @@ def test_nexus_visible_interactions_have_wiring():
         "voiceButton",
         "modelRefresh",
         "modelSave",
-        "hermusLogo",
+        "catoLogo",
         "workshopClose",
         "workshopRefresh",
         "workshopSave",

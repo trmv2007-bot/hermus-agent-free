@@ -1,4 +1,4 @@
-"""Async foundation for the Hermus core.
+"""Async foundation for the Cato core.
 
 The gateway event loop must never be stalled by sync blocking work, and
 parallel LLM fan-out should use structured concurrency instead of ad-hoc

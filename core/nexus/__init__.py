@@ -1,4 +1,4 @@
-"""Nexus interaction architecture for HERMUS.
+"""Nexus interaction architecture for CATO.
 
 Nexus is the product-facing orchestration model: missions, commands, state,
 and events. Existing subsystems remain execution providers behind this layer.

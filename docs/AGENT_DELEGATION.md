@@ -1,6 +1,6 @@
 # Executive Agent Delegation
 
-HERMUS now has a bounded delegation planner in `core.agent_delegation`.
+CATO now has a bounded delegation planner in `core.agent_delegation`.
 
 The planner selects specialist roles from mission intent and builds an `AgentDAG` for the existing MissionEngine to execute. It does not call providers, create agents, or execute tools itself.
 
