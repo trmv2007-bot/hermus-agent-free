@@ -12,7 +12,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from core import mic_devices
-from core.mic_devices import CaptureDevice, MicInventory, DISABLED
+from core.mic_devices import DISABLED, CaptureDevice, MicInventory
 
 INVENTORY = MicInventory(
     supported=True,

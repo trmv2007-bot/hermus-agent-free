@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from core import mic_selftest
-from core.mic_devices import ACTIVE, CaptureDevice, MicInventory
+from core.mic_devices import ACTIVE, DISABLED, CaptureDevice, MicInventory
 from core.mic_selftest import (
     MATCH_MAX_WER,
     PHRASE,
@@ -30,6 +30,14 @@ from core.mic_selftest import (
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / "gateway" / "static" / "mic-selftest.html"
+
+#: A machine whose only recording device is a disabled Stereo Mix. Held here so
+#: the failure sentence is asserted against a known inventory instead of whatever
+#: the machine running the suite happens to have (CI has no audio hardware).
+NO_DEVICE = MicInventory(
+    supported=True,
+    devices=(CaptureDevice("Stereo Mix (Realtek(R) Audio)", DISABLED, "loopback", "loop"),),
+)
 
 
 def payload(**overrides) -> dict:
@@ -86,7 +94,10 @@ def test_all_four_answers_are_yes_on_a_working_path():
 
 
 def test_a_device_that_cannot_open_is_named_and_the_rest_is_not_run():
-    result = judge(payload(device={"opened": False, "error": "NotFoundError", "message": "Requested device not found"}))
+    result = judge(
+        payload(device={"opened": False, "error": "NotFoundError", "message": "Requested device not found"}),
+        inventory=NO_DEVICE,
+    )
     assert not result.ok
     device, audio, transcription, reply = result.checks
     assert device.ok is False

@@ -159,11 +159,13 @@ def _number(value, default: float | None = None) -> float | None:
     return number
 
 
-def judge(payload: dict, phrase: str = PHRASE) -> SelfTestResult:
+def judge(payload: dict, phrase: str = PHRASE, inventory: MicInventory | None = None) -> SelfTestResult:
     """Turn the page's measurements into the four answers.
 
     Every branch states what was measured; none of them can turn a failure into
-    a pass by leaving a field empty.
+    a pass by leaving a field empty. ``inventory`` is the one the run already
+    read, so the sentence a failed device gets describes the machine the run is
+    on rather than whatever a second read happens to answer.
     """
     payload = payload or {}
     phrase = str(payload.get("phrase") or phrase)
@@ -182,7 +184,7 @@ def judge(payload: dict, phrase: str = PHRASE) -> SelfTestResult:
         seconds = _number(device.get("seconds"), 0) or 0
         device_detail = f"{label}, {int(rate)} Hz, {seconds:.2f} s captured"
     else:
-        device_detail = failure_line(error_name, error_message)
+        device_detail = failure_line(error_name, error_message, inventory=inventory)
 
     peak = _number(audio.get("peak_dbfs"))
     rms = _number(audio.get("rms_dbfs"))
@@ -399,7 +401,7 @@ class _Handler(BaseHTTPRequestHandler):
         except json.JSONDecodeError:
             self._json({"ok": False, "error": "result must be JSON"}, status=400)
             return
-        judged = judge(payload, phrase=self.session.phrase)
+        judged = judge(payload, phrase=self.session.phrase, inventory=self.session.inventory)
         self.session.finish(payload)
         # The verdict comes back with the POST, so the page can show the four
         # lines even though the process that served it exits a moment later.
@@ -486,7 +488,7 @@ def run(
         if payload is None:
             outcome.timed_out = True
             return outcome
-        outcome.result = judge(payload, phrase=phrase)
+        outcome.result = judge(payload, phrase=phrase, inventory=inventory)
         outcome.transcript_backend = str((payload.get("transcript") or {}).get("backend") or "")
         outcome.speak_backend = str((payload.get("reply") or {}).get("backend") or "")
         return outcome
