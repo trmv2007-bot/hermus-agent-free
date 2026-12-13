@@ -148,20 +148,45 @@ def spawn_gateway(port: int) -> subprocess.Popen:
     return subprocess.Popen(command, **kwargs)
 
 
-def wait_until_ready(port: int, timeout: float = READY_TIMEOUT_S, proc: subprocess.Popen | None = None) -> bool:
-    """Wait for the room, and stop waiting the moment the gateway it started dies.
+#: What waiting for a start ended with. ``FOREIGN`` is the race this launcher
+#: exists to lose safely: the port was free when it was chosen and another
+#: install took it before our gateway could bind.
+READY = "ready"
+FOREIGN = "foreign"
+EXITED = "exited"
+TIMEOUT = "timeout"
 
-    The old wait could spend three minutes on a process that had already exited,
-    so a port collision read as "did not come up" long after the reason was known.
+#: A port race is retried this many times before the launcher gives up. A
+#: machine with two installs and a supervisor can lose one race; it cannot
+#: lose five in the same second without something being wrong.
+START_ATTEMPTS = 5
+
+
+def wait_until_ready(
+    port: int, timeout: float = READY_TIMEOUT_S, proc: subprocess.Popen | None = None
+) -> str:
+    """Wait for *this install's* room, and say how the wait ended.
+
+    The old wait accepted any server on the port. During the trial that meant a
+    launcher whose own gateway had just failed to bind saw the other install's
+    healthy room answering and printed "Hermus is running at 8000" - claiming a
+    room it did not own. Only ``/healthz`` naming this checkout's install is
+    readiness; any other answer is somebody else's room, never ours.
     """
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        if my_room(port):
+            return READY
         if answering(port):
-            return True
+            return FOREIGN
         if proc is not None and proc.poll() is not None:
-            return False
+            # Our gateway stopped. If the port is now held, it stopped because
+            # somebody took it, which is the retry case, not a broken install.
+            from gateway import ports
+
+            return FOREIGN if ports.port_in_use(port) else EXITED
         time.sleep(0.5)
-    return False
+    return TIMEOUT
 
 
 def run(args, ctx: CLIContext) -> None:
@@ -175,19 +200,48 @@ def run(args, ctx: CLIContext) -> None:
         if note:
             print(note)
         print("Starting Hermus...")
-        proc = spawn_gateway(port)
-        if not wait_until_ready(port, proc=proc):
-            print(
-                f"Hermus did not come up at {room_url(port)}. Run it in a terminal to see why: hermus gateway start --port {port}"
+        for _attempt in range(START_ATTEMPTS):
+            proc = spawn_gateway(port)
+            ended = wait_until_ready(port, proc=proc)
+            if ended == READY:
+                break
+            if ended == TIMEOUT:
+                print(
+                    f"Hermus did not come up at {room_url(port)}. Run it in a terminal to see why: hermus gateway start --port {port}"
+                )
+                raise SystemExit(1)
+            if ended == EXITED:
+                print(
+                    f"Hermus did not come up at {room_url(port)}. Run it in a terminal to see why: hermus gateway start --port {port}"
+                )
+                raise SystemExit(1)
+            # FOREIGN: the port was taken between choosing it and binding it.
+            # A named port gets one sentence and a refusal; an unnamed one gets
+            # the next free port, named out loud, never the other install's room.
+            if explicit is not None:
+                raise SystemExit(
+                    f"Port {port} is already in use ({_holder(port)}). "
+                    f"Choose another one: hermus --port {port + 1} (or stop what holds it)."
+                )
+            port, note = choose_port(port, explicit=False)
+            if note:
+                print(note)
+        else:
+            raise SystemExit(
+                f"Ports {port}-{port + START_ATTEMPTS - 1} kept being taken; nothing was started. "
+                "Choose a free one: hermus --port <number>"
             )
-            raise SystemExit(1)
         print(f"Hermus is running at {room_url(port)}")
 
     url = room_url(port)
     link = room_link(port)
     print(f"The room is open in your browser, listening on {LOOPBACK} only.")
+    print("To stop it later: hermus stop")
     print("Close this window whenever you like; Hermus keeps running.")
-    try:
-        webbrowser.open(link)
-    except Exception:  # noqa: BLE001 - a headless machine has no browser to open
+    if os.environ.get("HERMUS_NO_BROWSER", "") in ("1", "true", "True", "yes"):
         print(f"Open {link} yourself.")
+    else:
+        try:
+            webbrowser.open(link)
+        except Exception:  # noqa: BLE001 - a headless machine has no browser to open
+            print(f"Open {link} yourself.")

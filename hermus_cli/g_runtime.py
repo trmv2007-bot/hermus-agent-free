@@ -143,6 +143,17 @@ def _run_gateway(args, ctx: CLIContext) -> None:
         no_action(ctx, "gateway")
 
 
+def _configure_stop(subparsers) -> None:
+    stop = subparsers.add_parser("stop", help="Stop the room this checkout started, and its floating window")
+    stop.add_argument("--port", type=int, default=None, help="Only look for the room on this port")
+
+
+def _run_stop(args, ctx: CLIContext):
+    from .stop import stop_room
+
+    return stop_room(port=getattr(args, "port", None))
+
+
 def _configure_bootstrap(subparsers) -> None:
     bootstrap_parser = subparsers.add_parser(
         "bootstrap", help="One-command idempotent setup: venv, deps, layout, migration, health"
@@ -1350,6 +1361,12 @@ COMMANDS: tuple[Command, ...] = (
         run=_run_bootstrap,
     ),
     Command(name="doctor", help="Health/installation check for Hermus", configure=_configure_doctor, run=_run_doctor),
+    Command(
+        name="stop",
+        help="Stop the room this checkout started, and its floating window",
+        configure=_configure_stop,
+        run=_run_stop,
+    ),
     Command(
         name="check",
         help="One-command offline selfcheck (env + always-on suites on mock, scoreboard, CI exit code)",

@@ -136,3 +136,80 @@ def test_healthz_names_the_install_this_gateway_serves():
     import gateway.gateway as gw
 
     assert TestClient(gw.app, base_url="http://testserver").get("/healthz").json()["install"] == install_id(ROOT)
+
+
+# ------------------------------------------------------------------ the race
+
+
+def test_waiting_for_a_room_never_accepts_another_install():
+    """The trial's restart printed the other install's address as its own.
+
+    ``/readyz`` alone used to mean "ready". It now means ready only when
+    ``/healthz`` names this checkout; any other answer is somebody else's room.
+    """
+    with health_server({"status": "ok", "pid": 4242, "install": "000000000000"}) as port:
+        assert start.wait_until_ready(port, timeout=1.0) == start.FOREIGN
+
+
+def test_the_race_opens_the_next_port_and_never_claims_the_other_room(monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    monkeypatch.delenv("HERMUS_GATEWAY_PORT", raising=False)
+    monkeypatch.delenv("HERMUS_GATEWAY_TOKEN", raising=False)
+    monkeypatch.delenv("HERMUS_NO_BROWSER", raising=False)
+    preferred = free_port()
+    opened: list[str] = []
+    spawned: list[int] = []
+
+    class _Proc:
+        pid = 1
+
+        def poll(self):
+            return None
+
+    def choose(port, explicit):
+        if not spawned:
+            return preferred, ""
+        return preferred + 1, (
+            f"Port {preferred} is already in use (pid 9), so the room opened on {preferred + 1}. "
+            f"Pin it with: hermus --port {preferred + 1}"
+        )
+
+    monkeypatch.setattr(start, "my_room", lambda port: False)
+    monkeypatch.setattr(start, "choose_port", choose)
+    monkeypatch.setattr(start, "spawn_gateway", lambda port: (spawned.append(port), _Proc())[1])
+    outcomes = iter([start.FOREIGN, start.READY])
+    monkeypatch.setattr(start, "wait_until_ready", lambda port, proc=None: next(outcomes))
+    monkeypatch.setattr(start.webbrowser, "open", lambda url: opened.append(url))
+
+    start.run(SimpleNamespace(port=None), None)
+
+    assert spawned == [preferred, preferred + 1], "the launcher did not retry on the next free port"
+    out = capsys.readouterr().out
+    assert "already in use" in out and f"opened on {preferred + 1}" in out
+    assert f"running at http://127.0.0.1:{preferred}/" not in out, "the launcher claimed the other room"
+    assert opened == [f"http://127.0.0.1:{preferred + 1}/"]
+
+
+def test_a_named_port_taken_in_the_race_is_one_sentence_and_a_refusal(monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    preferred = free_port()
+
+    class _Proc:
+        pid = 1
+
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(start, "my_room", lambda port: False)
+    monkeypatch.setattr(start, "choose_port", lambda port, explicit: (preferred, ""))
+    monkeypatch.setattr(start, "spawn_gateway", lambda port: _Proc())
+    monkeypatch.setattr(start, "wait_until_ready", lambda port, proc=None: start.FOREIGN)
+    monkeypatch.setattr(start.webbrowser, "open", lambda url: None)
+
+    with pytest.raises(SystemExit) as raised:
+        start.run(SimpleNamespace(port=preferred), None)
+
+    message = str(raised.value)
+    assert str(preferred) in message and "already in use" in message and "--port" in message

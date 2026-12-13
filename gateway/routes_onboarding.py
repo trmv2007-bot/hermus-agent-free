@@ -31,6 +31,7 @@ from fastapi import APIRouter
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 
 from core import brain as brain_mod
+from core import first_look as first_look_mod
 from core import free_tier, ladder, model_catalog, onboarding
 
 router = APIRouter(tags=["onboarding"])
@@ -169,6 +170,69 @@ def state_payload() -> dict[str, Any]:
         "smallest_model": brain_mod.SMALLEST_LOCAL_MODEL,
         "prepare": dict(_prepare),
     }
+
+
+# -- the first answer --------------------------------------------------------
+
+
+@router.get("/api/v1/room/first-look")
+async def room_first_look():
+    """The short, measured answer to "what can you help me with?".
+
+    Four rows: what answers, what it remembers, whether it can use this PC, and
+    whether it can hear. The privacy sentence is the resolver's own sentence —
+    the same fact the room's footer follows — so a pooled gateway is named as a
+    pooled gateway instead of being described as local by a model.
+
+    Each fact is fetched from the same handler Systems reads. A handler that
+    fails leaves its row "unknown" rather than inventing an answer; the first
+    screen must never be the one place a claim is not backed.
+    """
+    state = await asyncio.to_thread(state_payload)
+    voice = computer = memory = None
+    try:
+        from .routes_voice_live import voice_live_status
+
+        voice = await voice_live_status()
+    except Exception:  # noqa: BLE001 - an unavailable row is the honest answer
+        voice = None
+    try:
+        from .routes_computer import computer_status
+
+        computer = await computer_status()
+    except Exception:  # noqa: BLE001
+        computer = None
+    try:
+        from .realtime import memory_stats
+
+        memory = await memory_stats()
+    except Exception:  # noqa: BLE001
+        memory = None
+    resolved = state.get("resolved") or {}
+    kind = str(resolved.get("kind") or "")
+    return {
+        "lead": first_look_mod.LEAD,
+        "privacy": first_look_mod.privacy_sentence(str(state.get("privacy") or ""), kind),
+        "privacy_tag": state.get("privacy_tag") or first_look_mod.privacy_tag(kind),
+        "rows": first_look_mod.rows(
+            resolved,
+            fix=str(state.get("fix") or ""),
+            voice=voice,
+            computer=computer,
+            memory=memory,
+        ),
+        "model": {"name": resolved.get("name") or "", "kind": kind},
+    }
+
+
+@router.get("/api/v1/room/capabilities")
+async def room_capabilities():
+    """Every capability family, proved available or refused with its one fix.
+
+    Loaded only when a person opens "Everything" on the first answer, because
+    the probe is the expensive part and the first screen must not wait on it.
+    """
+    return await asyncio.to_thread(first_look_mod.capability_list)
 
 
 # -- pages ------------------------------------------------------------------

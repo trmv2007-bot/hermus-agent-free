@@ -18,6 +18,7 @@ get_agent_for_user` and `gateway.gateway.<attr>` monkeypatching keep working
 """
 
 import asyncio
+import atexit
 import os
 import sys
 import time
@@ -52,7 +53,7 @@ from gateway.channels import get_channel_status, set_agent_factory, start_all_ch
 #: This checkout's own root, and the opaque name the launcher compares to tell
 #: its room from another install's on the same port.
 ROOT = Path(__file__).resolve().parent.parent
-from gateway.ports import install_id  # noqa: E402
+from gateway.ports import clear_instance, install_id, record_instance  # noqa: E402
 
 # Realtime layer: async job queue + SSE/WebSocket streaming (see gateway/realtime.py)
 try:
@@ -1571,6 +1572,8 @@ def start(port: int = None, host: str = None):
     port = port or config.gateway_port
     host = host or os.getenv("HERMUS_GATEWAY_HOST") or DEFAULT_GATEWAY_HOST
     require_free(port, host)
+    record_instance(port, ROOT)
+    atexit.register(clear_instance, port, ROOT, pid=os.getpid())
     logger.info(f"[Gateway] Starting free gateway on port {port} - Single process for all platforms")
     logger.info("Endpoints: /webhook/telegram, /command, /platforms, /agents/status, /control")
     logger.info("Channels: /channels/status, /channels/start, /telegram/send")

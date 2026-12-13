@@ -42,6 +42,12 @@
   var abort = null;
   var sessionId = "";
   var paletteActive = 0;
+  /* The first contact answer is built by the product, not asked of the model.
+     It may only replace the model on the first turn of a session whose
+     conversation the room has actually read, so a reload with history never
+     turns a real question into a brochure. */
+  var restored = false;
+  var hadTurns = false;
 
   /* The gateway token, when the person set one. Same convention as the Control
      Room, so the room keeps working on a locked gateway. */
@@ -382,7 +388,9 @@
 
   function say(text) {
     if (!text || busy) return;
-    var reply = exchange(text).reply;
+    var firstContact = restored && !hadTurns && saidCount() === 0 && looksLikeFirstContact(text);
+    var made = exchange(text);
+    var reply = made.reply;
     clearPlan();
     routingNow = null;
     degradedNow = null;
@@ -391,6 +399,17 @@
     player.reset();
     speak.spoken = 0;
     speak.source = "";
+
+    /* "What can you help me with?" on first contact is answered from the
+       product's own measured state, not from the model. The model used to
+       answer it from the tool inventory: twenty lines of internals and a
+       privacy claim it could not verify. The card below says four things, the
+       resolver's own privacy sentence, and hides every other family behind
+       one word. */
+    if (firstContact) {
+      firstLook(made.row, reply);
+      return;
+    }
 
     /* The room heard you before the model did. Measured on this PC: the row
        is in the DOM 3 ms after Enter, the first model token often seconds
@@ -498,6 +517,17 @@
         }
         if (ev === "routing_decision") {
           routingNow = d;
+          /* The first answer's sentence follows the route that really ran,
+             the same rule the footer follows. A turn that lands somewhere
+             other than the resolver planned must not leave the card above it
+             claiming the old route. */
+          var look = $("#thread .first-look");
+          var privacy = look && look.querySelector(".first-look-privacy");
+          if (privacy && d && d.tier) {
+            var where = whereItAnswered(d.tier);
+            privacy.textContent = where.charAt(0).toUpperCase() + where.slice(1) + ".";
+            if (d.reason) privacy.title = String(d.reason);
+          }
           return;
         }
         if (ev === "mission_finished" && d.state === "failed") {
@@ -1398,11 +1428,13 @@
   /* ---------------------------------------------------------------- wiring */
 
   function restore() {
-    if (!sessionId) return;
+    if (!sessionId) { restored = true; return; }
     fetch("/conversation/" + encodeURIComponent(sessionId), { headers: headers() })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (snap) {
         var turns = (snap && snap.turns) || [];
+        hadTurns = turns.length > 0;
+        restored = true;
         if (!turns.length) { hello(); return; }
         hello();
         /* The turn's thinking is on the turn, so a reload redraws the plan and
@@ -1423,7 +1455,7 @@
         markSaid();
         toBottom(true);
       })
-      .catch(function () { hello(); });
+      .catch(function () { restored = true; hello(); });
   }
 
   function hello() {
@@ -1432,6 +1464,153 @@
     p.className = "hello";
     p.textContent = name === "Hermus" ? "Ask me anything." : "I am " + name + ". Ask me anything.";
     $("#thread").appendChild(p);
+  }
+
+  /* ------------------------------------------------------- the first contact */
+
+  /* A greeting or a capability question, on the first turn, is the one moment
+     the room answers without a model. Anything longer is a real request and
+     goes where it always went. */
+  function looksLikeFirstContact(text) {
+    var t = String(text || "").toLowerCase().trim();
+    if (!t || t.length > 240) return false;
+    if (/^(hi|hello|hey|yo|hiya|good (morning|afternoon|evening))\b/.test(t)) return true;
+    return /(what can you|what do you do|what are you|who are you|how can you help|what can i ask|help me with|what can i do with you)/.test(t);
+  }
+
+  function factRow(row) {
+    var li = document.createElement("li");
+    li.className = "first-look-row";
+    li.setAttribute("data-state", row.state || "unknown");
+    var label = document.createElement("span");
+    label.className = "first-look-label";
+    label.textContent = row.label || "";
+    var value = document.createElement("div");
+    value.className = "first-look-value";
+    var line = document.createElement("p");
+    line.className = "first-look-line";
+    line.textContent = row.text || "";
+    value.appendChild(line);
+    if (row.fix) {
+      var fix = document.createElement("p");
+      fix.className = "first-look-fix";
+      fix.textContent = row.fix;
+      value.appendChild(fix);
+    }
+    li.appendChild(label);
+    li.appendChild(value);
+    return li;
+  }
+
+  function capabilityRow(cap, state) {
+    var li = document.createElement("li");
+    li.className = "first-look-cap";
+    li.setAttribute("data-state", state);
+    var name = document.createElement("span");
+    name.className = "first-look-cap-name";
+    name.textContent = cap.label || cap.key || "";
+    var note = document.createElement("span");
+    note.className = "first-look-cap-note";
+    note.textContent = cap.blurb || (state === "off" ? "not available on this machine" : "");
+    li.appendChild(name);
+    li.appendChild(note);
+    if (state === "off") {
+      var why = document.createElement("span");
+      why.className = "first-look-cap-fix";
+      why.textContent = (cap.enable || "no single command enables it") + (cap.reason ? " — " + cap.reason : "");
+      li.appendChild(why);
+    }
+    return li;
+  }
+
+  function loadEverything(host) {
+    if (host.dataset.loaded === "true" || host.dataset.loading === "true") return;
+    host.dataset.loading = "true";
+    host.textContent = "Checking what this machine can do…";
+    fetch("/api/v1/room/capabilities", { headers: headers() })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data) throw new Error("no capabilities");
+        while (host.firstChild) host.removeChild(host.firstChild);
+        var list = document.createElement("ul");
+        list.className = "first-look-caps";
+        (data.available || []).forEach(function (cap) { list.appendChild(capabilityRow(cap, "on")); });
+        (data.unavailable || []).forEach(function (cap) { list.appendChild(capabilityRow(cap, "off")); });
+        host.appendChild(list);
+        host.dataset.loaded = "true";
+      })
+      .catch(function () {
+        host.textContent = "The gateway did not answer, so this list would be a guess. Systems shows what is available on this machine.";
+      })
+      .then(function () { delete host.dataset.loading; });
+  }
+
+  function renderFirstLook(card, rows, privacy, data) {
+    var lead = card.querySelector(".first-look-lead");
+    if (lead) lead.textContent = data.lead || "Ask me anything.";
+    while (rows.firstChild) rows.removeChild(rows.firstChild);
+    (data.rows || []).forEach(function (row) { rows.appendChild(factRow(row)); });
+    privacy.textContent = data.privacy || "";
+    privacy.setAttribute("data-privacy", data.privacy || "");
+    card.setAttribute("data-model-kind", (data.model && data.model.kind) || "");
+  }
+
+  /* The first answer, drawn as the room's own card instead of model prose:
+     four capabilities, the route's sentence, and "Everything" one click away.
+     The card is removed with its exchange on a reload that has stored turns,
+     so it is never a second, stale claim beside the conversation. */
+  function firstLook(row, reply) {
+    if (reply && reply.parentNode) reply.parentNode.removeChild(reply);
+    var card = document.createElement("div");
+    card.className = "first-look";
+    card.setAttribute("role", "group");
+    card.setAttribute("aria-label", "What Hermus can do here");
+
+    var lead = document.createElement("p");
+    lead.className = "first-look-lead";
+    lead.textContent = "Ask me anything.";
+    card.appendChild(lead);
+
+    var rows = document.createElement("ul");
+    rows.className = "first-look-rows";
+    card.appendChild(rows);
+
+    var privacy = document.createElement("p");
+    privacy.className = "first-look-privacy";
+    card.appendChild(privacy);
+
+    var more = document.createElement("details");
+    more.className = "first-look-more";
+    var summary = document.createElement("summary");
+    summary.textContent = "Everything";
+    more.appendChild(summary);
+    var list = document.createElement("div");
+    list.className = "first-look-list";
+    more.appendChild(list);
+    card.appendChild(more);
+    row.appendChild(card);
+    more.addEventListener("toggle", function () {
+      if (more.open) loadEverything(list);
+    });
+
+    fetch("/api/v1/room/first-look", { headers: headers() })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data) throw new Error("no first look");
+        renderFirstLook(card, rows, privacy, data);
+        under(data.privacy_tag || modelLabel);
+        if (data.privacy) $("#under").title = data.privacy;
+      })
+      .catch(function () {
+        privacy.textContent = "The gateway did not answer, so this list would be a guess. Systems shows what is available on this machine.";
+        under("the gateway did not answer", "bad");
+      })
+      .then(function () {
+        setBusy(false);
+        mood("idle");
+        toBottom(true);
+        $("#say").focus();
+      });
   }
 
   window.addEventListener("DOMContentLoaded", function () {

@@ -312,7 +312,7 @@ class TestOneScreen:
             field = layout["inputs"][0]["box"]
             assert field["y"] + field["h"] <= layout["innerH"], "the input line is below the fold"
             assert layout["systems"]["box"]["y"] >= 0, "the Systems control is off-screen"
-            room.ask("what can you do?")
+            room.ask("tell me something")
             answer = room.wait_for_answer(_room_model.ANSWER_TEXT, timeout_ms=25000)
             assert _room_model.ANSWER_TEXT in answer, f"no answer at {width}px: {answer[:200]!r}"
             after = room.layout()
@@ -344,7 +344,7 @@ class TestOneScreen:
             };
         }"""
         try:
-            room.ask("what can you do?")
+            room.ask("tell me something")
             room.wait_for_answer(_room_model.ANSWER_TEXT, timeout_ms=25000)
             # The footer is written when the turn settles, which is after the
             # last token: wait for that, then measure what a person would read.
@@ -373,11 +373,84 @@ class TestOneScreen:
             room.close()
 
 
+class TestFirstContact:
+    """The first "what can you help me with?" is the product's answer, not the model's.
+
+    The cold trial's first answer was a twenty-line tool inventory ending
+    "Everything stays local unless you explicitly use a remote model/API" while
+    the footer said the words left through the pooled gateway. The card is now
+    four measured facts and the resolver's own sentence, and the model is not
+    called at all.
+    """
+
+    @pytest.mark.parametrize("width", [1440, 420])
+    def test_the_first_answer_is_four_facts_and_the_route(self, browser, gateway, width, shots):
+        room = room_at(browser, gateway, width)
+        try:
+            before = len(_room_model.REQUESTS)
+            room.ask("Hello. What can you help me with?")
+            room.page.wait_for_selector("#thread .first-look", timeout=60000)
+            room.page.wait_for_function(
+                """() => document.querySelectorAll('#thread .first-look-row').length === 4
+                    && (document.querySelector('#thread .first-look-privacy') || {}).textContent.trim().length > 0""",
+                timeout=60000,
+            )
+            card = room.page.inner_text("#thread .first-look")
+            rows = room.page.evaluate(
+                "() => [...document.querySelectorAll('#thread .first-look-row')].map((row) => row.innerText.trim())"
+            )
+            privacy = room.page.inner_text("#thread .first-look-privacy").strip()
+            footer = room.page.inner_text("#under").strip()
+            assert len(rows) == 4, f"{len(rows)} capability rows on first contact: {rows}"
+            assert rows[0].startswith("ANSWER") and "on this machine" in rows[0], rows
+            assert privacy == "Answers stay on this machine.", privacy
+            assert footer == "answers stay on this machine", footer
+            assert len(_room_model.REQUESTS) == before, "the first answer called a model"
+            for jargon in ("SQLite", "skill_use", "embeddings", "stays local"):
+                assert jargon not in card, f"the first answer still says {jargon!r}: {card[:300]}"
+            layout = room.layout()
+            assert layout["scrollW"] <= layout["innerW"] + 1, (
+                f"the first answer is {layout['scrollW']}px wide in a {layout['innerW']}px window"
+            )
+            room.page.screenshot(path=str(shots / f"first-contact-{width}.png"))
+        finally:
+            room.close()
+
+    @pytest.mark.parametrize("width", [1440, 420])
+    def test_everything_opens_every_family_with_its_fix(self, browser, gateway, width, shots):
+        room = room_at(browser, gateway, width)
+        try:
+            room.ask("what can you do?")
+            room.page.wait_for_selector("#thread .first-look-more summary", timeout=60000)
+            assert room.page.inner_text("#thread .first-look-more summary").strip().upper() == "EVERYTHING"
+            room.page.click("#thread .first-look-more summary")
+            room.page.wait_for_selector("#thread .first-look-cap", timeout=60000)
+            caps = room.page.evaluate(
+                "() => [...document.querySelectorAll('#thread .first-look-cap')].map((row) => row.innerText.trim())"
+            )
+            names = " | ".join(caps).lower()
+            for family in ("files", "commands", "web and research", "memory and skills",
+                           "missions and subagents", "browser automation", "desktop control", "voice transcription"):
+                assert family in names, f"{family} disappeared from Everything: {names}"
+            # The list is the doctor's answer, never a promise: an unavailable
+            # family carries the command that fixes it.
+            unavailable = room.page.evaluate(
+                "() => [...document.querySelectorAll('#thread .first-look-cap[data-state=\"off\"]')].map((row) => row.innerText.trim())"
+            )
+            for row in unavailable:
+                assert "—" in row or "not available" in row.lower(), row
+            layout = room.layout()
+            assert layout["scrollW"] <= layout["innerW"] + 1, "Everything pushed the page sideways"
+            room.page.screenshot(path=str(shots / f"first-contact-everything-{width}.png"))
+        finally:
+            room.close()
+
+
 class TestTheConversationIsThePage:
     def test_a_typed_message_streams_an_answer(self, browser, gateway):
         room = room_at(browser, gateway, 1440)
         try:
-            room.ask("what can you do?")
+            room.ask("tell me something")
             text = room.wait_for_answer(_room_model.ANSWER_TEXT)
             assert _room_model.ANSWER_TEXT in text, f"the answer never arrived: {text[:200]!r}"
             assert room.page.evaluate("() => document.querySelectorAll('#thread .exchange').length") == 1
@@ -419,7 +492,7 @@ class TestTheConversationIsThePage:
 
         room.page.route("**/stream/command", trim_to_nothing)
         try:
-            room.ask("what can you do?")
+            room.ask("tell me something")
             text = room.wait_for_answer(_room_model.ANSWER_TEXT, timeout_ms=30000)
             assert _room_model.ANSWER_TEXT in text, f"the stored answer was not recovered: {text[:200]!r}"
         finally:

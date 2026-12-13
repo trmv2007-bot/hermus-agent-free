@@ -140,7 +140,14 @@ def process_info(pid: int) -> dict | None:
         return None
     try:
         proc = psutil.Process(pid)
-        return {"pid": int(pid), "name": proc.name(), "cmdline": proc.cmdline()}
+        try:
+            cwd = proc.cwd()
+        except (psutil.Error, OSError):
+            # A process this account may not inspect is still a process; the
+            # command line is the part `hermus stop` needs, and cwd is only a
+            # second way to prove it belongs to this checkout.
+            cwd = None
+        return {"pid": int(pid), "name": proc.name(), "cmdline": proc.cmdline(), "cwd": cwd}
     except (psutil.Error, OSError):
         return None
 
@@ -280,3 +287,90 @@ def gateway_status(port: int) -> tuple[bool, str]:
     if port_in_use(port):
         return False, f"Hermus gateway: not answering on port {port}; the port is in use by a process we cannot name"
     return False, f"Hermus gateway: not running on port {port}"
+
+
+# ---------------------------------------------------------------------------
+# Which room this checkout started
+# ---------------------------------------------------------------------------
+#: One record per gateway, beside the data it serves. The launcher used to start
+#: a detached process and remember nothing, so the only way to stop a room was
+#: to match every Hermus process on the machine - which is how a second install
+#: took the first one's room down. The record is the scoped answer: pid, port,
+#: install id and checkout root, written by the gateway itself at startup.
+INSTANCE_PREFIX = "gateway-"
+
+
+def instance_path(port: int):
+    """The record for one gateway on ``port``, under this run's data directory."""
+    from core.config import config
+
+    return config.resolve_path(f"data/{INSTANCE_PREFIX}{int(port)}.json")
+
+
+def record_instance(port: int, root, *, pid: int | None = None) -> dict:
+    """Write this gateway's own record; called by the process that serves it."""
+    import time
+    from pathlib import Path as _Path
+
+    root = _Path(root).resolve()
+    payload = {
+        "pid": int(pid or os.getpid()),
+        "port": int(port),
+        "install": install_id(root),
+        "root": str(root),
+        "started_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+    }
+    path = instance_path(port)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(payload), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        # A read-only data directory must not stop a gateway from serving; the
+        # record is for `hermus stop`, not a precondition for the room.
+        pass
+    return payload
+
+
+def clear_instance(port: int, root, *, pid: int | None = None) -> None:
+    """Forget a record this process owns, and never one it does not."""
+    path = instance_path(port)
+    try:
+        body = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if pid is not None and int(body.get("pid") or 0) != int(pid):
+        return
+    try:
+        if body.get("install") == install_id(root):
+            path.unlink()
+    except OSError:
+        pass
+
+
+def instances() -> list[dict]:
+    """Every gateway record in this run's data directory, dead ones included.
+
+    ``alive`` is the kernel's answer, not the record's: a taskkill leaves the
+    file behind, and a stale pid must never be presented as a running room.
+    """
+    from core.config import config
+
+    data = config.resolve_path("data")
+    out: list[dict] = []
+    try:
+        paths = sorted(data.glob(f"{INSTANCE_PREFIX}*.json"))
+    except OSError:
+        return out
+    for path in paths:
+        try:
+            body = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(body, dict) or not body.get("pid") or not body.get("port"):
+            continue
+        body["path"] = str(path)
+        body["alive"] = pid_alive(int(body["pid"]))
+        out.append(body)
+    return out
