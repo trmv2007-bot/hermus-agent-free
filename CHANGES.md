@@ -7,6 +7,60 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-14 · Nothing can leave a mouse button down, even when the process dies
+
+`taskkill /F` — or a crash — while a button was held left `VK_LBUTTON`
+logically down system-wide. Measured on this PC: still down 8.9 s after the
+process died, with a real drag continuing under the cursor until something
+outside released it. `finally`, `atexit` and the hold watchdog are all code in
+the process that no longer exists, and `taskkill` runs none of them.
+
+**A parachute that is not in the process.** `core/hold_guard.py` is a small
+guard process, spawned and armed *before* any press, whose whole life is one
+`WaitForSingleObject` on the parent's handle. When the parent dies it sends a
+single mouse-up for the button the parent recorded as down, and exits. It cannot
+press anything: one `SendInput`, and its flags are the two mouse-up flags. If it
+cannot be armed, the takeover refuses in a plain sentence instead of pressing.
+
+**It is not in the kill tree.** `taskkill /T /F` reaches a detached,
+breakaway-job child too (measured). Lineage is fixed at creation, so the guard is
+born from a launcher that has already exited; the guard's inherited pid no
+longer exists and cannot be walked to. It survived a real `taskkill /T /F` of the
+whole tree at the press edge, mid-drag and on the return trip, with the button
+read back up from a separate process and no help given.
+
+**The release is narrowed, and its limit is stated.** A blind up would lift a
+drag the person is holding themselves. The guard releases only when it was told
+we pressed a button *and* that button is logically down, and it never sends an up
+it did not earn. What it cannot tell apart: a person who presses the left button
+inside that same window is indistinguishable from our own press, and their drag
+ends if we die. That is the accepted trade — a stuck button of ours corrupts
+every click that follows, a lifted press of theirs costs one gesture.
+
+**Two takeovers no longer cross.** A named mutex
+(`Global\hermus-pointer-takeover`) is held for one takeover. The second refuses
+— "someone else is using the pointer right now" — instead of claiming the
+person moved the mouse, and the start point is read only after the lock, so a
+winner can no longer restore a point it read while the loser was moving it.
+
+**A click Windows would discard is refused.** Input aimed at a
+higher-integrity window is dropped by UIPI with no error, so an elevated target
+used to report `done` for a click that never happened. The target's token is
+checked before the press and the takeover refuses, saying Windows would throw
+the click away.
+
+**A drag is judged at its drop point too.** The rules were given the start
+point, so a drag ending over a terminal with `git reset --hard` typed was
+allowed. Both ends are evaluated, and an unsafe drop is refused before the
+button is pressed.
+
+Two limits stay open and documented rather than half-fixed: a password field an
+app draws itself (no accessible name, `IsPassword` unavailable) cannot be
+classified; and the terminal rule matches the whole scrollback, so a destructive
+command typed earlier keeps that terminal refused until the screen is cleared.
+
+---
+
 ## 2026-12-14 · The pointer takeover stops only when it really has stopped
 
 An adversarial audit of the avatar-as-pointer feature (#149) ran real attacks

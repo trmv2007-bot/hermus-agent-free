@@ -59,6 +59,9 @@ REASON_TERMINAL_DESTRUCTIVE = "terminal_destructive"
 REASON_UNNAMEABLE = "unnameable_target"
 REASON_NO_FOREGROUND = "no_foreground_window"
 REASON_OUT_OF_BOUNDS = "outside_every_display"
+REASON_ELEVATED_TARGET = "elevated_target"
+REASON_POINTER_BUSY = "pointer_busy"
+REASON_NO_PARACHUTE = "no_parachute"
 
 #: What a person reads when it will not act, in their words. One sentence each,
 #: no jargon, no apology loop.
@@ -69,6 +72,15 @@ REFUSAL_SENTENCES = {
     REASON_UNNAMEABLE: "I won't click there: I can't tell you what that spot is, so I'd be guessing.",
     REASON_NO_FOREGROUND: "I won't click there: nothing has focus, so I can't tell you what I'd be clicking.",
     REASON_OUT_OF_BOUNDS: "I won't move there: that point is not on any of your screens.",
+    REASON_ELEVATED_TARGET: (
+        "I won't click there: that window belongs to a program running as administrator, "
+        "and Windows throws my click away without telling me."
+    ),
+    REASON_POINTER_BUSY: "I won't take the pointer: someone else is using it right now.",
+    REASON_NO_PARACHUTE: (
+        "I won't touch your pointer: I couldn't start the little process that lets go of the mouse "
+        "if I crash, and I don't press a button without it."
+    ),
 }
 
 #: A command that, if it were already typed and Enter landed, could not be taken
@@ -300,6 +312,9 @@ class Observation:
     point_title: str = ""
     point_process: str = ""
     point_class: str = ""
+    #: Whether the window under the point belongs to a higher-integrity process.
+    #: ``None`` means the question could not be answered.
+    point_elevated: bool | None = None
 
     def named_target(self) -> str:
         for candidate in (self.focused_name, self.point_title, self.window_title):
@@ -351,6 +366,12 @@ def refusal_for(obs: Observation, *, action: str = "click") -> Refusal | None:
     point_process = (obs.point_process or "").lower()
     if point_process in SECURE_PROCESSES:
         return Refusal(REASON_SECURE_DESKTOP, REFUSAL_SENTENCES[REASON_SECURE_DESKTOP], point_process)
+
+    if obs.point_elevated:
+        # UIPI drops injected input aimed at a higher-integrity window and
+        # reports nothing back, so a click here would be a report of something
+        # that did not happen.
+        return Refusal(REASON_ELEVATED_TARGET, REFUSAL_SENTENCES[REASON_ELEVATED_TARGET], obs.point_process[:80])
 
     if not obs.window_title and not obs.focused_name and not obs.point_title:
         return Refusal(REASON_NO_FOREGROUND, REFUSAL_SENTENCES[REASON_NO_FOREGROUND], obs.process)
@@ -491,7 +512,10 @@ __all__ = [
     "REFUSAL_SENTENCES",
     "RETURN_MS",
     "REASON_CREDENTIAL_FIELD",
+    "REASON_ELEVATED_TARGET",
     "REASON_NO_FOREGROUND",
+    "REASON_NO_PARACHUTE",
+    "REASON_POINTER_BUSY",
     "REASON_OUT_OF_BOUNDS",
     "REASON_SECURE_DESKTOP",
     "REASON_TERMINAL_DESTRUCTIVE",
