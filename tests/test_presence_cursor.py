@@ -27,8 +27,10 @@ class FakeBackend(presence_cursor._Backend):
         self.escape_after: int | None = None
         self.drift_after: int | None = None
         self.moves = 0
+        self.log: list = []
 
     def position(self) -> tuple[int, int]:
+        self.log.append("backend:position")
         return self._position
 
     def move(self, x: float, y: float) -> None:
@@ -41,9 +43,11 @@ class FakeBackend(presence_cursor._Backend):
 
     def down(self, button: str = "left") -> None:
         self.events.append(("down", button))
+        self.log.append("backend:down")
 
     def up(self, button: str = "left") -> None:
         self.events.append(("up", button))
+        self.log.append("backend:up")
 
     def escape_pressed(self) -> bool:
         return self.escape_after is not None and self.moves >= self.escape_after
@@ -83,6 +87,66 @@ HARMLESS = policy.Observation(
 )
 
 
+class FakeGuard:
+    """The parachute's parent end, recorded as a sequence of protocol writes.
+
+    ``log`` is a shared list so a test can prove *when* the guard was told
+    something relative to what the backend did.
+    """
+
+    def __init__(self, log: list | None = None):
+        self.log = log if log is not None else []
+        self.writes: list[str] = []
+        self.alive = True
+        self.disarmed = False
+
+    def ensure(self) -> None:
+        if not self.alive:
+            raise presence_cursor.hold_guard.GuardError("gone")
+
+    def press(self, button: str = "left") -> None:
+        self.ensure()
+        self.writes.append(f"press {button}")
+        self.log.append(f"guard:press {button}")
+
+    def released(self) -> None:
+        if self.alive:
+            self.writes.append("up")
+            self.log.append("guard:up")
+
+    def disarm(self) -> None:
+        self.disarmed = True
+        if self.alive:
+            self.writes.append("exit")
+
+
+@pytest.fixture(autouse=True)
+def fake_guard(monkeypatch):
+    """A real guard is spawned per takeover otherwise: this suite's seam."""
+    made: list[FakeGuard] = []
+
+    def factory():
+        guard = FakeGuard()
+        made.append(guard)
+        return guard
+
+    monkeypatch.setattr(presence_cursor, "_arm_guard", factory, raising=False)
+    monkeypatch.setattr(presence_cursor, "_takeover_lock", lambda: _FreeLock(), raising=False)
+    yield made
+
+
+class _FreeLock:
+    """A lock nobody else holds, so policy tests do not fight the real mutex."""
+
+    scope = "test"
+
+    def acquire(self) -> bool:
+        return True
+
+    def release(self) -> None:
+        pass
+
+
 @pytest.fixture(autouse=True)
 def fast_travel(monkeypatch):
     """Two tuning constants, so the suite does not wait a second per leg."""
@@ -92,17 +156,21 @@ def fast_travel(monkeypatch):
     monkeypatch.setattr(presence_cursor, "TICK_MS", 2)
 
 
-def run(action="click", *, backend=None, bridge=None, observation=HARMLESS, drag_to=None):
+def run(
+    action="click", *, backend=None, bridge=None, observation=HARMLESS, drag_to=None, to=(800.0, 600.0), drag_observation=None
+):
     backend = backend or FakeBackend()
     bridge = bridge or FakeBridge()
+    extra = {} if drag_observation is None else {"drag_observation_dep": drag_observation}
     result = presence_cursor.takeover(
         action,
-        (800.0, 600.0),
+        to,
         drag_to=drag_to,
         bridge_dep=bridge,
         backend_dep=backend,
         dry_run=False,
         observation_dep=observation,
+        **extra,
     )
     return result, backend, bridge
 
@@ -524,3 +592,180 @@ def test_an_interrupted_walk_leaves_the_pointer_where_the_person_put_it():
     assert result.report.outcome == policy.OUTCOME_INTERRUPTED
     assert backend.position() != (100, 100), "the person's own move must not be undone"
     assert result.pointer_returned is None, "nothing was put back, so nothing is claimed"
+
+
+# --------------------------------------------------------- the parachute (O1)
+def test_no_press_without_a_parachute(monkeypatch):
+    # If the guard cannot be armed, the takeover must refuse in a plain
+    # sentence rather than press: no press without something that can let go.
+    monkeypatch.setattr(presence_cursor, "_arm_guard", lambda: None)
+    result, backend, bridge = run()
+    assert result.report.outcome == policy.OUTCOME_REFUSED
+    assert result.extra["refusal"]["reason"] == policy.REASON_NO_PARACHUTE
+    assert "couldn't start the little process" in result.report.sentence
+    assert backend.moves == 0, "arming is refused before the pointer moves"
+    assert "down" not in [kind for kind, _ in backend.events]
+
+
+def test_the_parachute_is_told_about_the_press_before_the_button_goes_down(monkeypatch):
+    # The ordering is the whole guarantee: a kill between the record and the
+    # press costs one spurious mouse-up, a kill after the press with nothing
+    # recorded costs a button down for good.
+    log: list = []
+    backend = FakeBackend(position=(100, 100))
+    backend.log = log
+    monkeypatch.setattr(presence_cursor, "_arm_guard", lambda: FakeGuard(log))
+    result, backend, _ = run(backend=backend)
+    assert result.report.outcome == policy.OUTCOME_DONE
+    pressed = log.index("guard:press left")
+    down = log.index("backend:down")
+    assert pressed < down, "the guard learns of the press before it lands"
+    assert log.index("backend:up") < log.index("guard:up"), "and of the release only after it landed"
+
+
+def test_a_guard_that_dies_mid_action_stops_the_next_press(monkeypatch):
+    class DyingGuard(FakeGuard):
+        def press(self, button: str = "left") -> None:
+            if self.writes:
+                self.alive = False
+            super().press(button)
+
+    monkeypatch.setattr(presence_cursor, "_arm_guard", lambda: DyingGuard())
+    backend = FakeBackend(position=(100, 100))
+    result, backend, _ = run("double_click", backend=backend)
+    assert result.report.outcome == policy.OUTCOME_REFUSED
+    assert result.extra["refusal"]["reason"] == policy.REASON_NO_PARACHUTE
+    assert [kind for kind, _ in backend.events].count("down") == 1, "the second press never went out"
+    assert_no_button_left_down(backend.events)
+
+
+def test_one_guard_per_takeover_and_it_is_disarmed_afterwards(fake_guard):
+    result, _, _ = run()
+    assert result.report.outcome == policy.OUTCOME_DONE
+    assert len(fake_guard) == 1, "never a resident process, never pooled"
+    assert fake_guard[0].disarmed, "an armed guard left behind is an orphan"
+    assert fake_guard[0].writes[-1] == "exit"
+
+
+def test_a_refused_takeover_arms_no_parachute(fake_guard):
+    # A normal run arms exactly one; a refusal arms none, because it refuses
+    # before it touches anything.
+    run()
+    assert len(fake_guard) == 1
+    run(observation=policy.Observation(secure_desktop=True, window_title="User Account Control"))
+    assert len(fake_guard) == 1, "a refusal happens before anything is spawned"
+
+
+# ----------------------------------------------------------- one at a time (O2)
+class _BusyLock:
+    scope = "Global"
+
+    def acquire(self) -> bool:
+        return False
+
+    def release(self) -> None:
+        raise AssertionError("a lock that was never taken is never released")
+
+
+def test_a_second_takeover_refuses_instead_of_crossing(monkeypatch):
+    monkeypatch.setattr(presence_cursor, "_takeover_lock", lambda: _BusyLock())
+    result, backend, bridge = run("drag", drag_to=(1200.0, 500.0))
+    assert result.report.outcome == policy.OUTCOME_REFUSED
+    assert result.extra["refusal"]["reason"] == policy.REASON_POINTER_BUSY
+    assert "someone else is using it" in result.report.sentence
+    assert "you moved the mouse" not in result.report.sentence, "the loser does not blame a hand that never moved"
+    assert backend.moves == 0
+    assert bridge.said, "the person is told, in the bubble"
+
+
+def test_the_start_point_is_read_only_after_the_lock_is_held(monkeypatch):
+    # The old crossing put the pointer back to a start it read while the other
+    # takeover was already moving it; the lock must come first.
+    log: list = []
+    backend = FakeBackend(position=(100, 100))
+    backend.log = log
+
+    class CountingLock:
+        scope = "Global"
+
+        def acquire(self) -> bool:
+            log.append("lock:acquire")
+            return True
+
+        def release(self) -> None:
+            log.append("lock:release")
+
+    monkeypatch.setattr(presence_cursor, "_takeover_lock", lambda: CountingLock())
+    run(backend=backend)
+    assert log[0] == "lock:acquire"
+    first_read = log.index("backend:position")
+    assert log.index("lock:acquire") < first_read
+    assert log.index("lock:release") > first_read
+
+
+# ---------------------------------------------------- an elevated target (O3)
+def test_an_elevated_window_under_the_point_is_refused():
+    obs = policy.Observation(
+        window_title="notes.txt - Notepad",
+        process="notepad.exe",
+        focused_name="Text editor",
+        point_title="Task Manager",
+        point_process="Taskmgr.exe",
+        point_elevated=True,
+    )
+    refusal = policy.refusal_for(obs)
+    assert refusal is not None and refusal.reason == policy.REASON_ELEVATED_TARGET
+    assert "administrator" in refusal.sentence.lower()
+
+
+def test_an_elevated_target_is_refused_before_the_pointer_moves():
+    obs = policy.Observation(
+        window_title="Scratch Pad", focused_name="Scratch Pad", point_process="Taskmgr.exe", point_elevated=True
+    )
+    result, backend, _ = run(observation=obs)
+    assert result.report.outcome == policy.OUTCOME_REFUSED, "a click UIPI would drop is not a click"
+    assert backend.moves == 0
+    assert "administrator" in result.report.sentence.lower()
+
+
+def test_an_unelevated_target_is_still_clicked():
+    obs = policy.Observation(
+        window_title="Scratch Pad", focused_name="Scratch Pad", point_process="notepad.exe", point_elevated=False
+    )
+    result, _, _ = run(observation=obs)
+    assert result.report.outcome == policy.OUTCOME_DONE
+
+
+# ------------------------------------------------------- the drop point (O5)
+FORBIDDEN_END = policy.Observation(
+    window_title="notes.txt - Notepad",
+    process="notepad.exe",
+    class_name="Notepad",
+    focused_name="Text editor",
+    terminal=False,
+    point_title="Scratch Terminal",
+    point_process="WindowsTerminal.exe",
+    point_class="CASCADIA_HOSTING_WINDOW_CLASS",
+    terminal_text="PS C:/Users/rishi> git reset --hard origin/main",
+)
+
+
+def test_a_drag_that_ends_on_a_forbidden_target_is_refused_before_pressing():
+    result, backend, _ = run("drag", drag_to=(1200.0, 500.0), drag_observation=FORBIDDEN_END)
+    assert result.report.outcome == policy.OUTCOME_REFUSED
+    assert result.extra["refusal"]["reason"] == policy.REASON_TERMINAL_DESTRUCTIVE
+    assert [kind for kind, _ in backend.events].count("down") == 0, "no button is pressed for a drop we refuse"
+    assert backend.moves == 0
+
+
+def test_a_drag_that_ends_off_every_display_is_refused():
+    result, backend, _ = run("drag", drag_to=(99_999.0, 99_999.0))
+    assert result.report.outcome == policy.OUTCOME_REFUSED
+    assert result.extra["refusal"]["reason"] == policy.REASON_OUT_OF_BOUNDS
+    assert backend.moves == 0
+
+
+def test_a_drag_to_a_harmless_place_still_runs():
+    result, _, _ = run("drag", drag_to=(1200.0, 500.0), drag_observation=HARMLESS)
+    assert result.report.outcome == policy.OUTCOME_DONE
+    assert "Dragged" in result.report.sentence
