@@ -7,6 +7,30 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-14 · The health line follows the route that answered
+
+The cold retrial read two adjacent lines in Systems and found them disagreeing:
+the row said the install was answering through the pooled gateway, and the line
+under it said "install Ollama (free, no account) … or paste a free-tier key" —
+on a machine where Ollama was already serving six models. The Doctor had the
+sharper version of the same fault: a *verified* pooled model fell past both route
+checks and was told to "Start Ollama and pull the selected model, or configure a
+provider".
+
+`core/brain.speed_hint` is the one sentence the install's `Faster:` line, the
+room's Systems sheet and the Doctor's hint now all print, and it says what the
+resolver actually chose:
+
+- pooled — `answering through your pooled gateway — your words leave this machine`
+- local — `answering on this machine — nothing leaves it`
+- nothing answering — `nothing is answering yet — install Ollama (free, no account) and pull llama3.2:1b, or paste a free-tier key`
+
+Only the third sentence carries an install instruction, so a working route is
+never sent to install what may already be running. `core/diagnostics._model_hint`
+delegates to it instead of keeping a second copy, and
+`tests/test_health_route_text.py` pins each route plus the verified-pooled Doctor
+cell that lied.
+
 ## 2026-12-13 · The DAST scanner refuses a remote target; the counsel test runs offline
 
 The security scanner fetched whatever URL it was handed, and one counsel test

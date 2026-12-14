@@ -775,14 +775,16 @@ def test_a_pooled_install_is_not_told_to_configure_a_provider():
     pooled = _model_hint({"kind": "pooled"}, INSTALLED_UNVERIFIED)
     assert "answering" in pooled
     assert "configure a provider" not in pooled, pooled
+    assert "Ollama" not in pooled, "a pooled answer is not a reason to install Ollama"
 
     stub = _model_hint({"kind": "stub"}, INSTALLED_UNVERIFIED)
-    assert "Start Ollama" in stub, "a stub has no answer, so the setup hint is the right one"
+    assert "install Ollama" in stub, "a stub has no answer, so the setup hint is the right one"
 
 
-def test_the_speed_hint_does_not_call_a_working_answer_unreal():
+def test_the_speed_hint_follows_the_route_that_answered():
     from core import brain
 
     hint = brain.speed_hint({"kind": "pooled"})
     assert "real answer" not in hint, hint
-    assert "Ollama" in hint
+    assert hint.startswith("answering through your pooled gateway"), hint
+    assert "install Ollama" not in hint, "a working pooled route must not be sent to install one"
