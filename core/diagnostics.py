@@ -765,16 +765,18 @@ def _verify_voice() -> dict[str, Any]:
 def _model_hint(brain: dict[str, Any], status: str) -> str:
     """What to do about the model, in words the answer the install already gives can support.
 
-    A row that says "answering through your pooled gateway" and then tells the
-    person to configure a provider is a contradiction in two adjacent lines, and
-    the retrial read it as one.
+    The sentence is the resolver's own (:func:`core.brain.speed_hint`), so the
+    row above it and the hint under it name the same route. A verified pooled
+    model used to be told to start Ollama and configure a provider — the row
+    said the pooled gateway was answering and the fix line said nothing was —
+    and the retrial read the two adjacent lines as one contradiction.
     """
-    kind = str(brain.get("kind") or "")
-    if status == INSTALLED_UNVERIFIED and kind == "pooled":
-        return "It is already answering through your pooled gateway; install Ollama to answer on this machine instead"
-    if status == INSTALLED_UNVERIFIED and kind in ("local", "keyless", "freekey"):
-        return "It is already answering; no provider has to be configured"
-    return "Start Ollama and pull the selected model, or configure a provider in .env / the Control Room"
+    from core.brain import speed_hint
+
+    if status in (MISSING_BROKEN, OPTIONAL_UNAVAILABLE):
+        return speed_hint({"kind": "stub"})
+    hint = speed_hint(brain)
+    return f"It is {hint}" if hint.startswith("answering") else hint
 
 
 def _verify_model_provider() -> dict[str, Any]:

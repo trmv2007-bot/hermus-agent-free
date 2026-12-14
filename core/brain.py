@@ -358,19 +358,27 @@ def privacy_tag(provider: str) -> str:
 
 
 def speed_hint(brain: dict[str, Any]) -> str:
-    """One line on what would make this brain faster, for the first screen."""
-    if brain.get("kind") == "local":
-        return "already answering on your machine, with nothing leaving it"
-    if brain.get("kind") == "keyless":
-        return (
-            "install Ollama to answer on your machine with no rate limit, or paste a free Groq key "
-            "for a much larger allowance than the anonymous tier gives"
-        )
-    if brain.get("kind") == "freekey":
-        return "install Ollama to answer on your machine, or stay on the free plan you already have"
+    """The health line under a model row, in the route the resolver chose.
+
+    The install, the room's Systems sheet and the Doctor all print this one
+    sentence, so they cannot disagree about where the answer comes from. It used
+    to answer "what would be better" before saying what was already answering: a
+    pooled install was told to install Ollama on a machine where Ollama was
+    already serving six models. The sentence now follows the route — pooled,
+    local, or nothing answering — and only the route with nothing answering
+    carries an install instruction.
+    """
+    kind = str(brain.get("kind") or "")
+    if kind == "local":
+        return "answering on this machine — nothing leaves it"
+    if kind == "pooled":
+        return "answering through your pooled gateway — your words leave this machine"
+    if kind in ("keyless", "freekey"):
+        provider = str(brain.get("provider") or "")
+        where = f"the {tier_label(provider)} free tier" if provider else "a hosted free tier"
+        return f"answering from {where} — your words leave this machine"
     return (
-        "install Ollama (free, no account) to answer on this machine with nothing leaving it, "
-        "or paste a free-tier key for a larger allowance"
+        f"nothing is answering yet — install Ollama (free, no account) and pull {SMALLEST_LOCAL_MODEL}, or paste a free-tier key"
     )
 
 
