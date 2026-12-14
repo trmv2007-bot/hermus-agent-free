@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from core import presence_pointer
 from gateway import routes_presence_overlay
 from presence_app import geometry
-from presence_app.bridge import get_presence_bridge, reset_presence_bridge
+from presence_app.bridge import TURN_POINT_TTL_MS, get_presence_bridge, reset_presence_bridge
 from presence_app.states import resolve_transition, transition_duration_ms
 
 # A 1080p primary at 100 % beside a 2560x1440 panel at 150 %. Physical
@@ -190,6 +190,40 @@ def test_point_and_say_expire_on_their_own_ttl(clocked_bridge):
     snapshot = bridge.snapshot()
     assert snapshot["point"] is None
     assert snapshot["say"] is None
+
+
+def test_an_action_point_holds_until_the_turn_ends(clocked_bridge):
+    bridge, clock = clocked_bridge
+    bridge.begin_turn()
+    bridge.point({"x": 10, "y": 10, "w": 20, "h": 20}, source="computer", ttl_ms=600)
+    snapshot = bridge.snapshot()
+    assert snapshot["turn_active"] is True
+    assert snapshot["point"]["turn"] is True
+    assert snapshot["point"]["ttl_ms"] == TURN_POINT_TTL_MS
+    clock.advance(30)
+    assert bridge.snapshot()["point"] is not None
+    bridge.end_turn()
+    snapshot = bridge.snapshot()
+    assert snapshot["turn_active"] is False
+    assert snapshot["point"] is None
+
+
+def test_a_point_outside_a_turn_keeps_its_short_ttl(clocked_bridge):
+    bridge, clock = clocked_bridge
+    bridge.point({"x": 10, "y": 10, "w": 20, "h": 20}, source="computer", ttl_ms=600)
+    assert bridge.snapshot()["point"]["turn"] is False
+    clock.advance(0.7)
+    assert bridge.snapshot()["point"] is None
+
+
+def test_an_api_point_is_never_held_by_a_turn(clocked_bridge):
+    bridge, clock = clocked_bridge
+    bridge.begin_turn()
+    bridge.point({"x": 10, "y": 10, "w": 20, "h": 20}, source="api", ttl_ms=600)
+    assert bridge.snapshot()["point"]["turn"] is False
+    clock.advance(0.7)
+    assert bridge.snapshot()["point"] is None
+    bridge.end_turn()
 
 
 def test_pointing_wakes_a_sleeping_character(clocked_bridge):

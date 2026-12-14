@@ -30,6 +30,28 @@ Without the shell you can still see everything in a browser tab:
 `http://localhost:8000/presence/overlay`. The page is the same renderer the
 shell hosts, so screenshots, theming and testing all work without Electron.
 
+The shell keeps its Electron profile inside the install:
+`data/presence_shell/profile` (`CATO_DATA_DIR`; a `HERMUS_DATA_DIR` from an
+older install is still read for this release). That is what makes the
+single-instance lock per install: two installs on two ports can each show a
+character. The launcher passes its resolved data
+directory to the shell even when the caller never exported one, so a normal
+install gets its own profile without extra environment setup.
+
+### Clicking and moving it
+
+- **Click** the character and it opens the room URL in the browser. That is the
+  one deliberate focus change in this feature; the character never takes focus
+  on its own.
+- **Drag** it anywhere inside the primary display. It stays there across a
+  restart: the position is saved as `dock.json` in the install's shell profile.
+- While the character is acting as the pointer, the click/drag handlers stand
+  down (see the takeover section); the person's hand must not fight it.
+- The shell's main process polls the real pointer every 80 ms and decides
+  whether the character is under it. Renderer `mousemove` is still used, but it
+  is not trusted on its own: Windows stops forwarding it while another app owns
+  the foreground (Electron #33281), which is the normal state for a companion.
+
 ## The seven states
 
 | state       | what it reads as                                  |
@@ -101,6 +123,10 @@ moves point at the cursor; typing points at the focused window (measured with
 Win32 `GetForegroundWindow`/`GetWindowRect`, and skipped when that cannot be
 measured rather than guessed). A failed action puts the character in `error`.
 
+While a turn is running, an action point is held until the turn ends rather than
+expiring in 4 s while the model is still working; `end_turn` clears it before
+the answer's own point is drawn. A point made outside a turn keeps its short TTL.
+
 * `CATO_PRESENCE_POINTER=0` unhooks it entirely.
 * `CATO_PRESENCE_LEAD_MS=350` makes the controller wait up to that long before
   acting, so the arrow visibly lands *before* the click. Default `0`: the overlay
@@ -110,7 +136,9 @@ measured rather than guessed). A failed action puts the character in `error`.
 
 When a room turn ends, the character can show you the thing the answer is about.
 One class of reference is resolved today, and it needs no screen reading: **a
-window that is open on the desktop and that the answer names.**
+window that is open on the desktop and that the answer names.** Both the inline
+`/command` path and the queued `/stream/command` path the room uses call the
+same indicator.
 
 - Names come from the accessibility window list: the process stem
   (`notepad`, `chrome`) and the segments of the title (`notes.txt`,

@@ -245,7 +245,35 @@ def make_runtime_turn_handler(agent_getter: Callable[..., Any]):
         if prefer not in ("auto", "chat", "mission"):
             prefer = "auto"
         ctx.emit("turn_started", {"prefer": prefer, "text": str(payload.get("text") or "")[:200]})
-        return _runtime_execute(ctx, prefer=prefer, agent_getter=agent_getter)
+        bridge = None
+        try:
+            # An action point made during the turn is held until the answer
+            # exists, instead of expiring in 4 s while the model is still
+            # working. end_turn drops it before the talk slice points anew.
+            from presence_app.bridge import get_presence_bridge
+
+            bridge = get_presence_bridge()
+            bridge.begin_turn()
+        except Exception:
+            bridge = None
+        try:
+            result = _runtime_execute(ctx, prefer=prefer, agent_getter=agent_getter)
+        finally:
+            if bridge is not None:
+                try:
+                    bridge.end_turn()
+                except Exception:
+                    pass
+        try:
+            # The room's queued path needs the same talk slice the inline
+            # /command path already had (#150).
+            from core.presence_talk import after_answer
+
+            answer = str((result or {}).get("response") or (result or {}).get("final_answer") or "")
+            after_answer(answer)
+        except Exception:
+            pass
+        return result
 
     return turn
 

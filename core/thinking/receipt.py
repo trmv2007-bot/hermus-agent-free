@@ -43,6 +43,24 @@ WEB_TOOLS = frozenset(
     {"web_search", "web_fetch", "web_read", "web_crawl", "web_extract", "web_search_and_extract", "research_deep"}
 )
 
+#: computer_action actions that really moved something, as opposed to a
+#: read-only probe such as find_on_screen or computer_capability.
+DESKTOP_ACTIONS = frozenset(
+    {
+        "move_mouse",
+        "click",
+        "double_click",
+        "right_click",
+        "scroll",
+        "type",
+        "press_key",
+        "hotkey",
+        "open_application",
+        "close_application",
+        "focus_window",
+    }
+)
+
 #: verbs that assert a change happened ("I wrote …", "the file is created")
 _CLAIM_RE = re.compile(
     r"\b(?:i|we|it)\b[^.\n]{0,40}?\b(?:wrote|written|created|saved|updated|edited|modified|renamed|moved|"
@@ -168,6 +186,23 @@ def _web_evidence(name: str, result: dict) -> Evidence:
     return Evidence(kind="web", substantiated=ok, detail=detail, data={"tool": name, "url": url})
 
 
+def _action_evidence(name: str, args: dict, result: dict) -> Evidence | None:
+    """A real desktop action is its own receipt: the result names what moved."""
+    action = str(result.get("action") or args.get("action") or "")
+    if action not in DESKTOP_ACTIONS:
+        return None
+    if result.get("ok") is False or result.get("error") or result.get("dry_run") is True:
+        return None
+    backend = str(result.get("backend") or result.get("decision") or "controller")
+    detail = f"computer_action {action} -> {backend}"
+    return Evidence(
+        kind="action",
+        substantiated=True,
+        detail=detail,
+        data={"tool": name, "action": action, "backend": backend, "risk": result.get("risk")},
+    )
+
+
 def collect_evidence(tool_results: list[dict[str, Any]] | None, *, base_dir: Path | None = None) -> list[Evidence]:
     """Turn a turn's tool results into facts someone else could re-check."""
     base = Path(base_dir) if base_dir is not None else Path.cwd()
@@ -186,6 +221,10 @@ def collect_evidence(tool_results: list[dict[str, Any]] | None, *, base_dir: Pat
                 evidence.append(_command_evidence(name, result))
         elif name == "shell_execute":
             evidence.append(_command_evidence(name, result))
+        elif name == "computer_action":
+            action = _action_evidence(name, dict(entry.get("args") or {}), result)
+            if action is not None:
+                evidence.append(action)
         elif name in WEB_TOOLS and "error" not in result:
             evidence.append(_web_evidence(name, result))
     return evidence
@@ -304,7 +343,7 @@ def build_receipt(
             changed=False,
             repair_required=False,
         )
-    changed = any(e.kind in ("file", "command") and e.substantiated for e in evidence) or any(
+    changed = any(e.kind in ("file", "command", "action") and e.substantiated for e in evidence) or any(
         str((tr or {}).get("tool") or "") in MUTATING_TOOLS
         and isinstance((tr or {}).get("result"), dict)
         and "error" not in (tr or {}).get("result", {})

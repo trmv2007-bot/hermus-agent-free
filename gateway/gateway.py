@@ -1252,20 +1252,35 @@ async def command_endpoint(request: Request):
             # cooperative cancellation and mid-run steering from the run bus.
             from core.runtime import execute as runtime_execute
 
-            out = runtime_execute(
-                text,
-                agent=agent,
-                prefer=prefer,
-                on_event=_bus_event,
-                stream=stream_tokens,
-                should_cancel=lambda: _run_bus.is_cancelled(run_id),
-                steer_source=lambda: _run_bus.pending_steers(run_id),
-                max_repairs=int(payload.get("max_repairs") or 2),
-                preflight=payload.get("preflight"),
-                allow_preflight_planning=bool(
-                    str(payload.get("allow_preflight_planning", "false")).lower() in {"1", "true", "yes"}
-                ),
-            )
+            bridge = None
+            try:
+                from presence_app.bridge import get_presence_bridge
+
+                bridge = get_presence_bridge()
+                bridge.begin_turn()
+            except Exception:
+                bridge = None
+            try:
+                out = runtime_execute(
+                    text,
+                    agent=agent,
+                    prefer=prefer,
+                    on_event=_bus_event,
+                    stream=stream_tokens,
+                    should_cancel=lambda: _run_bus.is_cancelled(run_id),
+                    steer_source=lambda: _run_bus.pending_steers(run_id),
+                    max_repairs=int(payload.get("max_repairs") or 2),
+                    preflight=payload.get("preflight"),
+                    allow_preflight_planning=bool(
+                        str(payload.get("allow_preflight_planning", "false")).lower() in {"1", "true", "yes"}
+                    ),
+                )
+            finally:
+                if bridge is not None:
+                    try:
+                        bridge.end_turn()
+                    except Exception:
+                        pass
             if isinstance(out, dict):
                 out.setdefault("steps", out.get("steps", 0))
                 if autonomous:

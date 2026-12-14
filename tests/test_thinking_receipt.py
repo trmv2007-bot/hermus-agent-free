@@ -77,6 +77,56 @@ def test_a_claim_with_no_tool_behind_it_is_an_unproven_claim():
     assert "no tool changed anything" in receipt.problems[0]
 
 
+def test_an_allowed_computer_action_is_proved_by_its_own_result():
+    action = {
+        "tool": "computer_action",
+        "args": {"action": "move_mouse", "args": {"x": 320, "y": 240}},
+        "result": {
+            "ok": True,
+            "action": "move_mouse",
+            "backend": "pyautogui",
+            "risk": "low",
+            "decision": "allow",
+        },
+    }
+    receipt = build_receipt(
+        "move the mouse pointer to (320, 240)",
+        [action],
+        "I've successfully moved your mouse pointer to position (320, 240) on your screen.",
+    )
+    assert receipt.verified is True
+    assert receipt.changed is True
+    assert receipt.verdict == "verified"
+    assert receipt.repair_required is False
+    assert receipt.evidence[0].kind == "action"
+    assert "move_mouse" in receipt.evidence[0].detail
+
+
+def test_a_read_only_computer_probe_is_not_evidence_of_a_change():
+    action = {
+        "tool": "computer_action",
+        "args": {"action": "find_on_screen", "args": {"target": "Save"}},
+        "result": {"ok": True, "action": "find_on_screen", "backend": "pyautogui"},
+    }
+    assert collect_evidence([action]) == []
+
+
+def test_a_dry_run_computer_action_is_not_evidence_of_a_change():
+    action = {
+        "tool": "computer_action",
+        "args": {"action": "move_mouse", "args": {"x": 320, "y": 240}},
+        "result": {"ok": True, "action": "move_mouse", "backend": "dry_run", "dry_run": True},
+    }
+    assert collect_evidence([action]) == []
+    receipt = build_receipt(
+        "move the mouse pointer to (320, 240)",
+        [action],
+        "I've moved your mouse pointer to (320, 240).",
+    )
+    assert receipt.changed is False
+    assert receipt.verified is False
+
+
 def test_a_pure_answer_is_not_applicable_rather_than_unverified():
     receipt = build_receipt("what is 7 times 8?", [], "7 times 8 is 56.")
     assert receipt.verified is True

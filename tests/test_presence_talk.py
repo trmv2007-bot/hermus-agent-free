@@ -171,3 +171,36 @@ def test_after_answer_never_raises_on_a_broken_bridge(monkeypatch):
 
     monkeypatch.setattr(presence_talk, "_bridge", lambda: Broken())
     presence_talk.after_answer("Notepad is open.")  # must not raise
+
+
+def test_a_queued_turn_holds_points_until_the_answer_and_then_talks(monkeypatch):
+    from gateway import handlers
+
+    events: list[tuple[str, str]] = []
+
+    class TurnBridge:
+        def begin_turn(self):
+            events.append(("begin", ""))
+
+        def end_turn(self):
+            events.append(("end", ""))
+
+    class Ctx:
+        payload = {"text": "move the mouse pointer", "prefer": "auto"}
+
+        def emit(self, *_args, **_kwargs):
+            return None
+
+    monkeypatch.setattr("presence_app.bridge.get_presence_bridge", lambda: TurnBridge())
+    monkeypatch.setattr(
+        handlers,
+        "_runtime_execute",
+        lambda _ctx, **_kwargs: (events.append(("run", "")), {"response": "I moved the pointer."})[1],
+    )
+    monkeypatch.setattr(presence_talk, "after_answer", lambda answer: events.append(("answer", answer)))
+
+    result = handlers.make_runtime_turn_handler(lambda *_args, **_kwargs: None)(Ctx())
+
+    assert result["response"] == "I moved the pointer."
+    assert [name for name, _ in events] == ["begin", "run", "end", "answer"]
+    assert events[-1][1] == "I moved the pointer."
