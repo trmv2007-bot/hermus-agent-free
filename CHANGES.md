@@ -7,6 +7,32 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-14 · The registry, the scan reports and the safety report leave the checkout
+
+The same defect #156 fixed for the ledger, in the three stores that still
+resolved to the install directory.
+
+**The capability readiness registry wrote into the checkout.** `cato powers
+register` (and the setup/activation commands beside it) wrote
+`data/capabilities/registry.json` under the install root, so registering a power
+dirtied the tree that ships the code. It resolves under the resolved home now
+(`CATO_HOME`, default `~/.cato`, as `capabilities/registry.json`).
+
+**Local defense scan reports wrote into the checkout.** A saved scan wrote
+`data/local_defense_reports/` under the install root; it resolves under the home
+now, which is where the safety report and the gateway read it from.
+
+**The autonomy safety report wrote into the checkout.** `cato safety report
+--write` wrote `docs/safety_reports/` inside the install directory — a tracked
+documentation tree — and resolves under the home now.
+
+Each store copies what an install directory already collected into the home
+once, exactly as the ledger does: copy, never move, never overwrite, and a file
+that already exists in the home wins. Proven from a checkout with a temporary
+home: the whole tree — every file's size and mtime — is unchanged after
+`cato powers register`, `cato safety report --write` and a saved scan, and the
+registry row, the scan report and the safety report appear under the home.
+
 ## 2026-12-14 · State stays out of the checkout, and the decision log stops doubling
 
 Three state-file defects, found while measuring the room's per-event cost (#155).

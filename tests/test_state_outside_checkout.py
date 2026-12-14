@@ -108,3 +108,102 @@ def test_a_probe_turn_records_its_state_in_the_home_and_not_in_the_checkout(tmp_
     assert "Checkout purity probe" in text
     assert (home / "capability_proposals" / "agent-wallet.md").is_file()
     assert (home / "logs" / "capability_ledger.jsonl").is_file()
+
+
+def test_register_a_scan_and_a_safety_report_write_into_the_home(tmp_path):
+    """The three stores that still resolved to the checkout now resolve to the home.
+
+    ``cato powers register`` wrote ``data/capabilities/registry.json``, a saved
+    scan wrote ``data/local_defense_reports/``, and ``cato safety report --write``
+    wrote ``docs/safety_reports/`` — all inside the install directory. Each is
+    driven here from the checkout with a temporary home, and the whole tree must
+    be exactly what it was.
+    """
+    before = _snapshot(ROOT)
+    env = _probe_env(tmp_path)
+    scan_target = tmp_path / "scan-target"
+    scan_target.mkdir()
+    (scan_target / "note.txt").write_text("nothing suspicious\n", encoding="utf-8")
+
+    for argv in (
+        ["powers", "register", "Checkout purity capability", "--status", "configured"],
+        ["safety", "report", "--write"],
+    ):
+        done = _run(argv, env)
+        assert done.returncode == 0, (argv, done.stdout[-1500:], done.stderr[-1500:])
+
+    # ``cato safety scan-folder`` refuses without an approval in a cold home, so
+    # the report store is driven through the same call the CLI makes after the
+    # gate admits it.
+    probe = tmp_path / "probe_scan.py"
+    probe.write_text(
+        "import sys\n"
+        "from core.local_defense_scanner import scan_folder\n"
+        "result = scan_folder(sys.argv[1], save_report=True)\n"
+        "raise SystemExit(0 if result.get('report_saved') else 1)\n",
+        encoding="utf-8",
+    )
+    saved = subprocess.run(
+        [sys.executable, str(probe), str(scan_target)],
+        cwd=ROOT,
+        env={**env, "PYTHONPATH": str(ROOT)},
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert saved.returncode == 0, (saved.stdout[-1500:], saved.stderr[-1500:])
+    after = _snapshot(ROOT)
+
+    created = sorted(set(after) - set(before))
+    removed = sorted(set(before) - set(after))
+    modified = sorted(path for path in set(before) & set(after) if before[path] != after[path])
+    assert (created, modified, removed) == ([], [], []), (created, modified, removed)
+
+    home = tmp_path / "home"
+    registry = home / "capabilities" / "registry.json"
+    assert "Checkout purity capability" in registry.read_text(encoding="utf-8")
+    assert list((home / "local_defense_reports").glob("local-defense-scan-*.md"))
+    assert list((home / "safety_reports").glob("autonomy-safety-report-*.md"))
+
+
+def test_a_checkout_registry_is_copied_into_the_home_once(tmp_path):
+    from core.capability_registry import _migrate_checkout_registry
+
+    legacy = tmp_path / "checkout" / "data" / "capabilities" / "registry.json"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text('{"capabilities": [{"id": "cap_checkout"}]}', encoding="utf-8")
+    target = tmp_path / "home" / "capabilities" / "registry.json"
+
+    assert _migrate_checkout_registry(target, legacy) == target
+    assert "cap_checkout" in target.read_text(encoding="utf-8")
+    assert legacy.is_file()
+
+    target.write_text('{"capabilities": [{"id": "cap_home"}]}', encoding="utf-8")
+    assert _migrate_checkout_registry(target, legacy) is None
+    assert "cap_home" in target.read_text(encoding="utf-8")
+    assert "cap_checkout" not in target.read_text(encoding="utf-8")
+
+
+def test_checkout_reports_are_copied_into_the_home_without_overwriting(tmp_path):
+    from core.local_defense_scanner import _migrate_checkout_reports as migrate_scan_reports
+    from core.safety_report import _migrate_checkout_reports as migrate_safety_reports
+
+    legacy_scan = tmp_path / "checkout" / "data" / "local_defense_reports"
+    legacy_scan.mkdir(parents=True)
+    (legacy_scan / "local-defense-scan-manual-20260101-000000.md").write_text("scan\n", encoding="utf-8")
+    legacy_safety = tmp_path / "checkout" / "docs" / "safety_reports"
+    legacy_safety.mkdir(parents=True)
+    (legacy_safety / "autonomy-safety-report-20260101-000000.md").write_text("report\n", encoding="utf-8")
+
+    scan_home = tmp_path / "home" / "local_defense_reports"
+    safety_home = tmp_path / "home" / "safety_reports"
+    assert len(migrate_scan_reports(scan_home, legacy_scan)) == 1
+    assert len(migrate_safety_reports(safety_home, legacy_safety)) == 1
+    assert (scan_home / "local-defense-scan-manual-20260101-000000.md").is_file()
+    assert (safety_home / "autonomy-safety-report-20260101-000000.md").is_file()
+
+    # A report already in the home wins; the checkout copy is left untouched.
+    (scan_home / "local-defense-scan-manual-20260101-000000.md").write_text("home\n", encoding="utf-8")
+    assert migrate_scan_reports(scan_home, legacy_scan) == []
+    assert (scan_home / "local-defense-scan-manual-20260101-000000.md").read_text(encoding="utf-8") == "home\n"
+    assert (legacy_scan / "local-defense-scan-manual-20260101-000000.md").is_file()

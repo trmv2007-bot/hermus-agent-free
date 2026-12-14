@@ -8,6 +8,7 @@ only; generating a report never grants or activates a power.
 
 from __future__ import annotations
 
+import shutil
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,7 +17,7 @@ from typing import Any
 from .contracts import CommandStatus, EventEnvelope, EventType
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_REPORT_DIR = ROOT / "docs" / "safety_reports"
+REPORTS_DIR_NAME = "safety_reports"
 
 SAFETY_COMMAND_PREFIXES = (
     "permission.",
@@ -170,12 +171,50 @@ def generate_safety_report(*, event_limit: int = 80) -> SafetyReport:
 
 def write_safety_report(report: SafetyReport | None = None, *, output: Path | None = None) -> dict[str, Any]:
     report = report or generate_safety_report()
-    path = Path(output) if output is not None else DEFAULT_REPORT_DIR / f"autonomy-safety-report-{_stamp()}.md"
+    path = Path(output) if output is not None else reports_dir() / f"autonomy-safety-report-{_stamp()}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     markdown = report.to_markdown()
     path.write_text(markdown, encoding="utf-8")
     _publish_report_event(str(path), report)
     return {"success": True, "path": str(path), "report": report.to_dict(), "markdown": markdown}
+
+
+def reports_dir() -> Path:
+    """The report folder under the resolved home (``CATO_HOME``, default ``~/.cato``).
+
+    It used to resolve to ``docs/safety_reports`` inside the install directory, so
+    writing a report dirtied the checkout that ships the code.
+    """
+    from .home_migration import current_home
+
+    root = current_home() / REPORTS_DIR_NAME
+    _migrate_checkout_reports(root)
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def _migrate_checkout_reports(target: Path, legacy: Path | None = None) -> list[Path]:
+    """Copy reports that collected inside the install directory into the home.
+
+    Copy, never move, never overwrite: a report with the same name in the home
+    already exists, so it wins and the checkout copy stays where it is.
+    """
+    source = Path(legacy) if legacy is not None else ROOT / "docs" / REPORTS_DIR_NAME
+    if source == target or not source.is_dir():
+        return []
+    copied: list[Path] = []
+    for path in sorted(source.iterdir()):
+        dest = target / path.name
+        if not path.is_file() or dest.exists():
+            continue
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            with path.open("rb") as src, dest.open("xb") as dst:
+                shutil.copyfileobj(src, dst)
+        except (OSError, FileExistsError):
+            continue
+        copied.append(dest)
+    return copied
 
 
 def _safe_emergency_state() -> dict[str, Any]:
@@ -309,5 +348,6 @@ __all__ = [
     "SafetyReport",
     "generate_safety_report",
     "is_safety_event",
+    "reports_dir",
     "write_safety_report",
 ]

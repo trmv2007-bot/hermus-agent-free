@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -19,7 +20,7 @@ from typing import Any
 from .contracts import CommandStatus, EventEnvelope, EventType
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_REGISTRY_PATH = ROOT / "data" / "capabilities" / "registry.json"
+REGISTRY_NAME = "registry.json"
 
 READINESS_STATES = {"missing", "proposed", "planned", "implemented", "configured", "disabled", "ready", "active", "frozen"}
 ACTIVE_STATES = {"active"}
@@ -74,10 +75,43 @@ class CapabilityRecord:
         return asdict(self)
 
 
+def default_registry_path() -> Path:
+    """The readiness registry under the resolved home (``CATO_HOME``, default ``~/.cato``).
+
+    It used to resolve to ``data/capabilities/registry.json`` inside the install
+    directory, so ``cato powers register`` dirtied the checkout that ships the
+    code: invisible to backup, shared between two installs of the same tree, and
+    a merge obstacle on the next pull.
+    """
+    from .home_migration import current_home
+
+    target = current_home() / "capabilities" / REGISTRY_NAME
+    _migrate_checkout_registry(target)
+    return target
+
+
+def _migrate_checkout_registry(target: Path, legacy: Path | None = None) -> Path | None:
+    """Copy a registry that collected rows inside the install directory into the home.
+
+    Copy, never move, never overwrite: the checkout file keeps every row it had,
+    and an existing home registry is never replaced — a second copy would be a
+    silent merge.
+    """
+    source = Path(legacy) if legacy is not None else ROOT / "data" / "capabilities" / REGISTRY_NAME
+    if source == target or not source.is_file() or target.exists():
+        return None
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with source.open("rb") as src, target.open("xb") as dst:
+            shutil.copyfileobj(src, dst)
+    except (OSError, FileExistsError):
+        return None
+    return target
+
+
 class CapabilityRegistry:
-    def __init__(self, path: Path = DEFAULT_REGISTRY_PATH):
-        self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+    def __init__(self, path: Path | None = None):
+        self.path = Path(path) if path is not None else default_registry_path()
 
     def list(self, include_active: bool = True) -> list[dict[str, Any]]:
         records = self._read()
@@ -272,7 +306,7 @@ class CapabilityRegistry:
 
 
 def get_capability_registry(path: Path | None = None) -> CapabilityRegistry:
-    return CapabilityRegistry(path or DEFAULT_REGISTRY_PATH)
+    return CapabilityRegistry(path)
 
 
 def _key(value: object) -> str:
@@ -288,4 +322,4 @@ def _state(value: object) -> str:
     return state if state in READINESS_STATES else "missing"
 
 
-__all__ = ["CapabilityRecord", "CapabilityRegistry", "get_capability_registry"]
+__all__ = ["CapabilityRecord", "CapabilityRegistry", "default_registry_path", "get_capability_registry"]

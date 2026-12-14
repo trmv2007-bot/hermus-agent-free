@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 import os
 import re
+import shutil
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -159,9 +160,41 @@ def scan_folder(
 
 
 def reports_dir() -> Path:
-    root = ROOT / "data" / "local_defense_reports"
+    """The scan-report folder under the resolved home (``CATO_HOME``, default ``~/.cato``).
+
+    It used to resolve to ``data/local_defense_reports`` inside the install
+    directory, so a saved scan dirtied the checkout that ships the code.
+    """
+    from .home_migration import current_home
+
+    root = current_home() / "local_defense_reports"
+    _migrate_checkout_reports(root)
     root.mkdir(parents=True, exist_ok=True)
     return root
+
+
+def _migrate_checkout_reports(target: Path, legacy: Path | None = None) -> list[Path]:
+    """Copy reports that collected inside the install directory into the home.
+
+    Copy, never move, never overwrite: a report with the same name in the home
+    already exists, so it wins and the checkout copy stays where it is.
+    """
+    source = Path(legacy) if legacy is not None else ROOT / "data" / "local_defense_reports"
+    if source == target or not source.is_dir():
+        return []
+    copied: list[Path] = []
+    for path in sorted(source.iterdir()):
+        dest = target / path.name
+        if not path.is_file() or dest.exists():
+            continue
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            with path.open("rb") as src, dest.open("xb") as dst:
+                shutil.copyfileobj(src, dst)
+        except (OSError, FileExistsError):
+            continue
+        copied.append(dest)
+    return copied
 
 
 def list_scan_reports(limit: int = 50) -> list[dict[str, Any]]:
