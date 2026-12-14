@@ -38,6 +38,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from core import hold_guard
 from core.computer.input_guard import real_input_enabled
 from core.log import get_logger
 from presence_app import cursor as policy
@@ -217,6 +218,43 @@ class Win32Backend(_Backend):
         root = _user32.GetAncestor(hwnd, 2) if hwnd else 0  # GA_ROOT
         return int(root or hwnd or 0)
 
+    def process_elevated(self, hwnd: int) -> bool | None:
+        """Whether the window's process runs with more authority than ours.
+
+        UIPI drops injected input aimed at a higher-integrity window and gives
+        the sender no error, so a click there "succeeds" and does nothing. That
+        is why this is asked before the press, and why being unable to ask at
+        all counts as yes: an access-denied token query is the same barrier that
+        would swallow the input.
+        """
+        pid = wt.DWORD()
+        _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if not pid.value:
+            return None
+        handle = _kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return True if ctypes.get_last_error() == 5 else None  # ERROR_ACCESS_DENIED
+        try:
+            token = wt.HANDLE()
+            if not ctypes.windll.advapi32.OpenProcessToken(handle, 0x0008, ctypes.byref(token)):  # TOKEN_QUERY
+                return None
+            try:
+                elevated = wt.DWORD(0)
+                needed = wt.DWORD(0)
+                if not ctypes.windll.advapi32.GetTokenInformation(
+                    token,
+                    20,
+                    ctypes.byref(elevated),
+                    ctypes.sizeof(elevated),
+                    ctypes.byref(needed),  # TokenElevation
+                ):
+                    return None
+                return bool(elevated.value)
+            finally:
+                _kernel32.CloseHandle(token)
+        finally:
+            _kernel32.CloseHandle(handle)
+
     def input_desktop_name(self) -> str:
         """Name of the desktop that currently receives input ("Default" normally)."""
         hdesk = _user32.OpenInputDesktop(0, False, 0x0001)  # DESKTOP_READOBJECTS
@@ -349,6 +387,14 @@ def observe(backend_: _Backend | None = None, x: float | None = None, y: float |
         point_title = backend_.window_text(point_hwnd) if point_hwnd else ""
         point_class = backend_.class_name(point_hwnd) if point_hwnd else ""
         point_process = backend_.process_name(point_hwnd) if point_hwnd else ""
+        point_elevated = None
+        if point_hwnd:
+            probe_elevated = getattr(backend_, "process_elevated", None)
+            if probe_elevated is not None:
+                try:
+                    point_elevated = probe_elevated(point_hwnd)
+                except Exception:  # noqa: BLE001
+                    point_elevated = None
         probe = _uia_probe(x, y)
         terminal = policy.is_terminal(process, klass) or policy.is_terminal(point_process, point_class)
         text = _terminal_text(probe.get("_element")) if terminal else None
@@ -366,6 +412,7 @@ def observe(backend_: _Backend | None = None, x: float | None = None, y: float |
             point_title=point_title,
             point_process=point_process,
             point_class=point_class,
+            point_elevated=point_elevated,
         )
     except Exception as exc:  # noqa: BLE001
         logger.debug(f"[cursor] observation failed: {exc}")
@@ -486,6 +533,12 @@ class _Hold:
     ``release()`` is called from ``finally``, from ``atexit`` and from the
     watchdog. Sending a mouse-up when nothing is held is harmless; sending it
     late is the data-loss bug this class exists to prevent.
+
+    A guard makes the promise survive the process: ``press()`` records the press
+    with it *before* the button goes down, and ``release()`` clears it after the
+    up has landed, so a process that dies in between leaves the guard knowing a
+    button may be down. When the guard is gone, the press is refused —
+    ``GuardError`` — rather than sent without a parachute.
     """
 
     def __init__(self, backend_: _Backend):
@@ -495,6 +548,10 @@ class _Hold:
         self._since = 0.0
         self._watchdog: threading.Thread | None = None
         self._stop = threading.Event()
+        self._guard: Any = None
+
+    def attach(self, guard: Any) -> None:
+        self._guard = guard
 
     @property
     def held(self) -> bool:
@@ -502,6 +559,9 @@ class _Hold:
             return self._button is not None
 
     def press(self, button: str = "left") -> None:
+        guard = self._guard
+        if guard is not None:
+            guard.press(button)
         with self._lock:
             self._button = button
             self._since = time.perf_counter()
@@ -524,6 +584,9 @@ class _Hold:
                 self._backend.up(button)
             except Exception:  # noqa: BLE001
                 pass
+        guard = self._guard
+        if guard is not None:
+            guard.released()
         self._stop.set()
         self._watchdog = None
         return True
@@ -559,6 +622,68 @@ def _release_active_hold() -> None:
             pass
 
 
+# ------------------------------------------------------------- one at a time
+class _PointerLock:
+    """One takeover at a time across every process on the machine.
+
+    Two takeovers used to cross: each had its own hold and its own watcher, the
+    loser aborted with a reason that was not true ("you moved the mouse"), and a
+    winner could put the pointer back to a start it read while the other one was
+    already moving it. A named mutex is the smallest thing that arbitrates them,
+    and the loser refuses in its own words instead of lying about a hand.
+
+    ``Global\\`` covers every session on the machine; a person's two installs
+    share one anyway, and if a restricted token cannot create a Global object
+    the session-local ``Local\\`` name still arbitrates them.
+    """
+
+    NAMES = ("Global\\hermus-pointer-takeover", "Local\\hermus-pointer-takeover")
+
+    def __init__(self) -> None:
+        self._handle = 0
+        self.scope = ""
+
+    def acquire(self) -> bool:
+        if _kernel32 is None:
+            return True
+        for name in self.NAMES:
+            handle = _kernel32.CreateMutexW(None, False, name)
+            if not handle:
+                continue
+            result = _kernel32.WaitForSingleObject(ctypes.c_void_p(handle), 0)
+            # WAIT_ABANDONED means the process that held it died holding it; the
+            # mutex is ours and no other takeover is running.
+            if result in (0x00000000, 0x00000080):
+                self._handle = int(handle)
+                self.scope = name.split("\\", 1)[0]
+                return True
+            _kernel32.CloseHandle(ctypes.c_void_p(handle))
+            return False
+        return True
+
+    def release(self) -> None:
+        if not self._handle:
+            return
+        try:
+            _kernel32.ReleaseMutex(ctypes.c_void_p(self._handle))
+        finally:
+            _kernel32.CloseHandle(ctypes.c_void_p(self._handle))
+            self._handle = 0
+
+
+def _takeover_lock() -> _PointerLock:
+    return _PointerLock()
+
+
+def _arm_guard() -> Any:
+    """Spawn the parachute. ``None`` means there is none, so nothing may press."""
+    try:
+        return hold_guard.arm()
+    except Exception as exc:  # noqa: BLE001 - a missing parachute is a refusal, not a crash
+        logger.warning(f"[cursor] could not arm the hold guard: {exc}")
+        return None
+
+
 # ------------------------------------------------------------------- takeover
 @dataclass
 class _Leg:
@@ -571,6 +696,10 @@ class _AbortedError(Exception):
     def __init__(self, reason: str):
         super().__init__(reason)
         self.reason = reason
+
+
+class _ParachuteGoneError(_AbortedError):
+    """The guard died, so no button may be pressed for the rest of this action."""
 
 
 def _bridge(dependency: Any = None):
@@ -710,6 +839,7 @@ def takeover(
     dry_run: bool | None = None,
     interrupt_dep: Interrupt | None = None,
     observation_dep: policy.Observation | None = None,
+    drag_observation_dep: policy.Observation | None = None,
 ) -> policy.TakeoverResult:
     """Run one takeover end to end and report it.
 
@@ -752,14 +882,83 @@ def takeover(
     if refusal is not None:
         return _refused(refusal, bridge)
 
+    if drag_to is not None:
+        # A drag is judged at both ends: the rules are given a start point, but
+        # the drop decides where the button comes up, so the end point is the
+        # one that can land on something the rules forbid.
+        if not _point_ok(drag_to[0], drag_to[1], displays):
+            refusal = policy.Refusal(
+                policy.REASON_OUT_OF_BOUNDS,
+                policy.REFUSAL_SENTENCES[policy.REASON_OUT_OF_BOUNDS],
+                f"drop {drag_to[0]:.0f},{drag_to[1]:.0f}",
+            )
+            return _refused(refusal, bridge)
+        end_observation = drag_observation_dep
+        if end_observation is None:
+            # An injected start observation means a caller (a test) owns the
+            # machine's truth for this run, so the same one answers for the end;
+            # a real run always reads the drop point.
+            end_observation = observe(backend_, drag_to[0], drag_to[1]) if observation_dep is None else observation_dep
+        end_refusal = policy.refusal_for(end_observation, action=action)
+        if end_refusal is not None:
+            return _refused(end_refusal, bridge)
+
+    lock = _takeover_lock()
+    if not lock.acquire():
+        refusal = policy.Refusal(policy.REASON_POINTER_BUSY, policy.REFUSAL_SENTENCES[policy.REASON_POINTER_BUSY])
+        return _refused(refusal, bridge)
+
+    guard = None
+    try:
+        guard = _arm_guard()
+        if guard is None:
+            refusal = policy.Refusal(
+                policy.REASON_NO_PARACHUTE, policy.REFUSAL_SENTENCES[policy.REASON_NO_PARACHUTE], "guard did not arm"
+            )
+            return _refused(refusal, bridge)
+        return _run_locked(
+            action,
+            to,
+            drag_to=drag_to,
+            label=label,
+            bridge=bridge,
+            backend_=backend_,
+            observation=observation,
+            interrupt_dep=interrupt_dep,
+            guard=guard,
+            started=started,
+        )
+    finally:
+        if guard is not None:
+            guard.disarm()
+        lock.release()
+
+
+def _run_locked(
+    action: str,
+    to: tuple[float, float],
+    *,
+    drag_to: tuple[float, float] | None,
+    label: str,
+    bridge: Any,
+    backend_: _Backend,
+    observation: policy.Observation,
+    interrupt_dep: Interrupt | None,
+    guard: Any,
+    started: float,
+) -> policy.TakeoverResult:
+    """The action itself, with the lock held and the parachute armed."""
+    displays = _displays(bridge)
     primary = _primary(displays)
     home = policy.home_point(primary)
     radius = policy.cursor_radius(primary)
     start = backend_.position()
     hold = _hold_for(backend_)
+    hold.attach(guard)
     watcher = interrupt_dep or Interrupt(backend_)
     watcher.start()
     interrupted: str | None = None
+    parachute_gone = False
     changes: list[str] = []
     try:
         _cursor_visual(bridge, _Leg(start=home, end=to, duration_ms=policy.TRAVEL_MS), radius=radius, label=label, phase="take")
@@ -775,7 +974,10 @@ def takeover(
             # foreground, or the point moved under us). Pressing here would
             # click something we never chose.
             raise _AbortedError("I couldn't reach that spot")
-        hold.press("right" if action == "right_click" else "left")
+        try:
+            hold.press("right" if action == "right_click" else "left")
+        except hold_guard.GuardError as exc:
+            raise _ParachuteGoneError("the guard died") from exc
         # Apps start a drag on movement after the press, not on the press; a
         # 25 ms settle plus a 2 px nudge is what makes a text selection a
         # selection rather than a click.
@@ -790,7 +992,10 @@ def takeover(
         if action == "double_click":
             hold.release()
             time.sleep(0.04)
-            hold.press("left")
+            try:
+                hold.press("left")
+            except hold_guard.GuardError as exc:
+                raise _ParachuteGoneError("the guard died") from exc
             hold.release()
         elif drag_to is not None:
             _walk(_Leg(start=to, end=drag_to, duration_ms=DRAG_MS), backend_, watcher)
@@ -807,6 +1012,8 @@ def takeover(
             change = _click_change(observation)
             if change:
                 changes.append(change)
+    except _ParachuteGoneError:
+        parachute_gone = True
     except _AbortedError as abort:
         interrupted = abort.reason
     except Exception as exc:  # noqa: BLE001 - report, never raise
@@ -825,7 +1032,20 @@ def takeover(
         )
     finally:
         hold.release()
+        hold.attach(None)
         _settle(watcher)
+
+    if parachute_gone:
+        _return_home(backend_, bridge, start, home, radius, from_point=to)
+        return _refused(
+            policy.Refusal(
+                policy.REASON_NO_PARACHUTE,
+                policy.REFUSAL_SENTENCES[policy.REASON_NO_PARACHUTE],
+                "guard died before the press",
+            ),
+            bridge,
+            elapsed_ms=int((time.perf_counter() - started) * 1000),
+        )
 
     if interrupted:
         # The person's hand is on the pointer now: putting it back where they
@@ -930,7 +1150,7 @@ def _no_visible_change(obs: policy.Observation, action: str) -> str:
     return f"nothing I can see, because {name} reports no value there"
 
 
-def _refused(refusal: policy.Refusal, bridge: Any) -> policy.TakeoverResult:
+def _refused(refusal: policy.Refusal, bridge: Any, *, elapsed_ms: int = 0) -> policy.TakeoverResult:
     if bridge is not None:
         try:
             bridge.say(refusal.sentence, ttl_ms=5_200)
@@ -940,6 +1160,7 @@ def _refused(refusal: policy.Refusal, bridge: Any) -> policy.TakeoverResult:
     return policy.TakeoverResult(
         report=policy.ActionReport(outcome=policy.OUTCOME_REFUSED, sentence=refusal.sentence, detail=refusal.detail),
         extra={"refusal": refusal.as_dict()},
+        elapsed_ms=elapsed_ms,
     )
 
 
@@ -960,6 +1181,7 @@ def capability() -> dict[str, Any]:
         "supported": backend_ is not None,
         "real_input": bool(real_input_enabled()),
         "uia": _uia_probe(None, None).get("uia_available", False),
+        "guard": hold_guard.available(),
     }
 
 
