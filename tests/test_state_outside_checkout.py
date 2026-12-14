@@ -135,18 +135,18 @@ def test_register_a_scan_and_a_safety_report_write_into_the_home(tmp_path):
     # ``cato safety scan-folder`` refuses without an approval in a cold home, so
     # the report store is driven through the same call the CLI makes after the
     # gate admits it.
+    probe = tmp_path / "probe_scan.py"
+    probe.write_text(
+        "import sys\n"
+        "from core.local_defense_scanner import scan_folder\n"
+        "result = scan_folder(sys.argv[1], save_report=True)\n"
+        "raise SystemExit(0 if result.get('report_saved') else 1)\n",
+        encoding="utf-8",
+    )
     saved = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "import sys\n"
-            "from core.local_defense_scanner import scan_folder\n"
-            "result = scan_folder(sys.argv[1], save_report=True)\n"
-            "raise SystemExit(0 if result.get('report_saved') else 1)\n",
-            str(scan_target),
-        ],
+        [sys.executable, str(probe), str(scan_target)],
         cwd=ROOT,
-        env=env,
+        env={**env, "PYTHONPATH": str(ROOT)},
         capture_output=True,
         text=True,
         timeout=300,
