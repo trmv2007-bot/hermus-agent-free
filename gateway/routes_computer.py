@@ -13,10 +13,10 @@ from collections import deque
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, WebSocket
+from fastapi import APIRouter, Depends, Request, WebSocket
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from gateway.context import ws_token_ok
+from gateway.context import require_local_pointer, ws_token_ok
 
 router = APIRouter()
 
@@ -567,13 +567,15 @@ async def computer_benchmark_tasks(category: str = "", max_difficulty: int = 3):
 
 
 @router.post("/computer/benchmark/run")
-async def computer_benchmark_run(payload: dict = None):
+async def computer_benchmark_run(request: Request, payload: dict = None):
     """Run the benchmark and return results."""
     from core.computer.benchmark import run_benchmark
 
     payload = payload or {}
     dry_run = bool(payload.get("dry_run", True))
     if not dry_run:
+        # A real benchmark drives the pointer, so it answers on this machine only.
+        require_local_pointer(request)
         denied = _permission_guard("computer_task", {"task": "computer benchmark", **payload})
         if denied is not None:
             return denied
@@ -597,7 +599,7 @@ async def computer_benchmark_task(task_id: str):
     return task.to_dict()
 
 
-@router.post("/computer/run")
+@router.post("/computer/run", dependencies=[Depends(require_local_pointer)])
 async def computer_run(payload: dict = None):
     """Start a new autonomous computer task in the background (dry-run by default
     so the dashboard never moves the mouse unless the user opts in)."""
@@ -633,7 +635,7 @@ async def computer_run(payload: dict = None):
     }
 
 
-@router.post("/computer/resume/{task_id}")
+@router.post("/computer/resume/{task_id}", dependencies=[Depends(require_local_pointer)])
 async def computer_resume(task_id: str, payload: dict = None):
     """Resume a paused/interrupted task in the background."""
     from core.computer import TaskStore
@@ -913,7 +915,7 @@ async def computer_skill_profile(skill_name: str):
     return profile
 
 
-@router.post("/computer/delegate")
+@router.post("/computer/delegate", dependencies=[Depends(require_local_pointer)])
 async def computer_delegate(payload: dict = None):
     """Delegate a task across persistent agents (Phase C multi-agent delegation).
 
@@ -1003,7 +1005,7 @@ async def remote_approval_enable(payload: dict = None):
     return remote_approval.set_enabled(bool(payload.get("enabled", True)), required_risk=risk)
 
 
-@router.post("/remote/approve")
+@router.post("/remote/approve", dependencies=[Depends(require_local_pointer)])
 async def remote_approve(payload: dict = None):
     """Approve a pending action prompt (by prompt_id)."""
     payload = payload or {}
@@ -1030,7 +1032,7 @@ async def remote_reject(payload: dict = None):
 
 
 @router.post("/remote/control")
-async def remote_control_action(payload: dict = None):
+async def remote_control_action(request: Request, payload: dict = None):
     """Remote lifecycle control: pause / resume / cancel / emergency-stop / release."""
     payload = payload or {}
     from core.computer import remote_control
@@ -1038,6 +1040,10 @@ async def remote_control_action(payload: dict = None):
     action = str(payload.get("action", "")).lower()
     task_id = str(payload.get("task_id", "") or "")
     reason = str(payload.get("reason", "")) or f"remote {action}"
+    if action in ("resume", "release"):
+        # Resuming and releasing put the pointer back in play; stopping never does,
+        # so a device on the network may still stop Cato but never re-arm it.
+        require_local_pointer(request)
     if action == "pause":
         return remote_control.pause(task_id, reason)
     if action == "resume":

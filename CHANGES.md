@@ -7,6 +7,36 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-14 · A stranger who can reach the room cannot move the mouse
+
+A click is a different class of action from a chat message. The takeover route
+accepted one from anywhere the port was reachable, and the gateway's default
+bind is `0.0.0.0`, so any host on the network could make Cato walk a real
+pointer across this desktop and press a button.
+
+**The pointer answers on this machine only.** `/api/presence/takeover`,
+`/computer/run`, `/computer/resume`, `/computer/delegate`, `/remote/approve`, and
+the `resume`/`release` arms of `/remote/control` now refuse a caller whose TCP
+peer is not loopback — judged by the peer address, never by `X-Forwarded-For`,
+so a proxy cannot fake it — before any handler or pointer code runs. The
+refusal is one sentence naming the reason and the fix: *"Moving or clicking the
+mouse is local-only, and this request came from 192.168.1.57 rather than from
+this machine, so it is refused — run it on the PC itself (for example `hermus
+presence click`) and let other devices use chat."* A forwarded address can only
+tighten the rule, stopping a device from reaching the engine by presenting a
+loopback `X-Forwarded-For`. Stopping still answers from anywhere: taking the
+capability away is never the dangerous direction.
+
+**An open install says so out loud.** When `CATO_GATEWAY_TOKEN` is set, a
+loopback pointer request without it is refused as before. When it is not set,
+`/api/status` reports `security.pointer = local-only` and
+`security.gateway_token = unset`, and the room's status line says it once —
+"pointer local-only; no gateway token, so your network can chat here but never
+touch the mouse" — instead of leaving an open install silent.
+
+Chat, the overlay renderer, the SSE stream and every read route are unchanged,
+so the room still works from a phone on the LAN; only the mouse does not.
+
 ## 2026-12-14 · Nothing can leave a mouse button down, even when the process dies
 
 `taskkill /F` — or a crash — while a button was held left `VK_LBUTTON`

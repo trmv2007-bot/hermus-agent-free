@@ -27,11 +27,12 @@ import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 
 from core.config import config
 from core.log import get_logger
+from gateway.context import require_local_pointer
 from presence_app.bridge import get_presence_bridge
 from presence_app.geometry import PresencePayloadError
 
@@ -226,7 +227,7 @@ async def presence_cursor(payload: dict[str, Any] | None = None):
         return _bad(str(exc))
 
 
-@router.post("/api/presence/takeover")
+@router.post("/api/presence/takeover", dependencies=[Depends(require_local_pointer)])
 async def presence_takeover(payload: dict[str, Any] | None = None):
     """Let the character become the pointer and do one thing.
 

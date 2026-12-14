@@ -90,6 +90,79 @@ def _check_gateway_auth(request: Request, x_cato_token: str | None = None) -> No
     return None
 
 
+#: Addresses that mean "this machine". A dual-stack listener reports an IPv4
+#: loopback peer as ``::ffff:127.0.0.1``; ``localhost`` is what an in-process
+#: ASGI test client answers when it is asked for a peer.
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "0:0:0:0:0:0:0:1", "localhost"})
+
+#: The refusal a pointer route gives a caller that is not this machine. One
+#: sentence: what was refused, where the request came from, and what to do.
+POINTER_REFUSAL = (
+    "Moving or clicking the mouse is local-only, and this request came from {peer} rather than from this machine, "
+    "so it is refused — run it on the PC itself (for example `hermus presence click`) and let other devices use chat."
+)
+
+
+def _is_loopback(host: str | None) -> bool:
+    name = str(host or "").strip().strip("[]").lower()
+    if name.startswith("::ffff:"):
+        name = name[7:]
+    return name in _LOOPBACK_HOSTS
+
+
+def pointer_peer(request: Request) -> str:
+    """The address this request arrived from — the peer the kernel accepted.
+
+    A header is written by whoever sent it. The peer address is not, so the
+    pointer guard judges by this and never by ``X-Forwarded-For`` alone.
+    """
+    client = request.scope.get("client")
+    if isinstance(client, (tuple, list)) and client:
+        return str(client[0] or "unknown")
+    return "unknown"
+
+
+def require_local_pointer(request: Request) -> None:
+    """Dependency for every route that presses, moves or drags the real pointer.
+
+    Two rules, in this order:
+
+    1. **The peer must be this machine.** A click is a different class of action
+       from a chat message: a device that can reach the port may talk to the
+       room, never operate the mouse. Refused before any handler runs, so no
+       pointer call can be entered.
+    2. **The token, when one is configured.** Reuses :func:`_check_gateway_auth`,
+       so the token policy keeps exactly one owner: unset means an open local
+       install, set means a pointer request must carry it.
+
+    Forwarded addresses only ever tighten the rule: when a request that looks
+    loopback carries ``X-Forwarded-For`` naming another host, a proxy is in
+    front of the listener and the real caller is that host.
+    """
+    from fastapi import HTTPException
+
+    peer = pointer_peer(request)
+    forwarded = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    if not _is_loopback(peer) or (forwarded and not _is_loopback(forwarded)):
+        raise HTTPException(status_code=403, detail=POINTER_REFUSAL.format(peer=forwarded or peer))
+    _check_gateway_auth(request)
+
+
+def pointer_security() -> dict[str, str]:
+    """What pointer control answers for, in the words the room shows once.
+
+    An install with no token is open on purpose (local default), so it has to be
+    visible instead of silent: the room says it, and the mouse stays local either
+    way.
+    """
+    token_set = bool(config.gateway_api_token or os.getenv("CATO_GATEWAY_TOKEN"))
+    if token_set:
+        note = "pointer local-only; a gateway token is required"
+    else:
+        note = "pointer local-only; no gateway token, so your network can chat here but never touch the mouse"
+    return {"pointer": "local-only", "gateway_token": "set" if token_set else "unset", "note": note}
+
+
 def ws_token_ok(websocket) -> bool:
     """Authenticate a WebSocket upgrade against the optional gateway token.
 

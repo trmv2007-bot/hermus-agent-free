@@ -496,11 +496,27 @@
     raf = window.requestAnimationFrame(frame);
   }
 
+  // Once, in the status line: whether the mouse is local-only and whether a
+  // token guards the room. The server owns the sentence; the page never invents
+  // one, and a room whose /api/status fails is left exactly as it was.
+  function notePointerSecurity() {
+    if (!subEl) return;
+    fetch("/api/status")
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (body) {
+        var security = (body && body.security) || null;
+        if (!security || !security.note) return;
+        subEl.textContent = "personal agent runtime · online · " + security.note;
+      })
+      .catch(function () { /* the core still runs without the note */ });
+  }
+
   function start() {
     resize();
     requestDraw();
     pollCore();
     pollEvents();
+    notePointerSecurity();
     // One scheduler owns every timer in the room (scheduler.js). The core
     // registers its two cadences instead of keeping intervals of its own.
     if (window.CatoBus) {
