@@ -207,6 +207,17 @@ left alone.
 elevated application owns the foreground, so a takeover during that time reports
 an interrupt rather than pretending the click landed.
 
+**What the report proves.** It says what was sent and what changed afterwards; it
+does not prove the click landed. When the point sits over a window owned by a
+higher-integrity process while a normal window has focus, Windows can drop the
+click without telling us, and that is indistinguishable from an app that ignored
+it — so the sentence names what was under the pointer, not that it responded.
+
+**When the person takes over.** Esc or a hand on the mouse stops it between any
+two steps, including a move that lands between two of its own 8 ms steps. On a
+hand interruption the pointer is left exactly where the person put it; the
+character walks home on its own.
+
 ## Platform support, honestly
 
 | platform | shell                    | what was actually verified                         |

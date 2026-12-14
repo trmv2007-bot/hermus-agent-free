@@ -351,3 +351,176 @@ def test_frame_stats_are_kept_one_leg_at_a_time(overlay_client):
     latest = overlay_client.get("/api/presence/frames").json()["last"]
     assert latest["leg"] == "home", "only the newest leg is kept"
     assert post("/api/presence/frames", json={"leg": "take", "frames": "many"}).status_code == 400
+
+
+# ------------------------------------------------- the person's hand, really
+class BlindWatcher:
+    """A watcher that never trips, so the engine's own hand check is under test."""
+
+    tolerance = 6
+    steps = 0
+
+    def start(self) -> None:
+        pass
+
+    def stop(self) -> None:
+        pass
+
+    def expect(self, x, y) -> None:
+        self.steps += 1
+
+    def tripped(self):
+        return None
+
+
+def test_a_hand_between_steps_stops_the_walk_even_when_the_watcher_is_blind():
+    # The 8 ms watcher can sample either side of a fast move, and our own next
+    # step overwrites the pointer: the read before every step is what makes the
+    # person's hand win reliably.
+    backend = FakeBackend(position=(100, 100))
+    backend.drift_after = 25
+    result = presence_cursor.takeover(
+        "drag",
+        (800.0, 600.0),
+        drag_to=(1200.0, 500.0),
+        bridge_dep=FakeBridge(),
+        backend_dep=backend,
+        dry_run=False,
+        interrupt_dep=BlindWatcher(),
+        observation_dep=HARMLESS,
+    )
+    assert result.report.outcome == policy.OUTCOME_INTERRUPTED
+    assert result.extra["interrupted_by"] == "you moved the mouse"
+    assert_no_button_left_down(backend.events)
+
+
+def test_the_hold_watchdog_taking_the_button_back_stops_the_drag(monkeypatch):
+    class StolenHold(presence_cursor._Hold):
+        @property
+        def held(self) -> bool:
+            return False
+
+    monkeypatch.setattr(presence_cursor, "_hold_for", lambda backend: StolenHold(backend))
+    backend = FakeBackend(position=(100, 100))
+    result, backend, _ = run("drag", backend=backend, bridge=FakeBridge(), drag_to=(1200.0, 500.0))
+    assert result.report.outcome == policy.OUTCOME_INTERRUPTED
+    assert "busy" in result.report.sentence
+    assert_no_button_left_down(backend.events)
+
+
+def test_a_pointer_that_never_reaches_the_target_is_not_pressed():
+    class LazyBackend(FakeBackend):
+        def position(self):
+            x, y = self._position
+            return (x + 5, y + 5)
+
+    backend = LazyBackend(position=(100, 100))
+    result, backend, _ = run(backend=backend, bridge=FakeBridge())
+    assert result.report.outcome == policy.OUTCOME_INTERRUPTED
+    assert "reach that spot" in result.report.sentence
+    assert [kind for kind, _ in backend.events].count("down") == 0, "no press without the pointer on target"
+
+
+def test_the_watcher_accepts_a_step_it_commanded_a_moment_ago():
+    class Still:
+        pos = (0, 0)
+
+        def position(self):
+            return self.pos
+
+        def escape_pressed(self):
+            return False
+
+    watcher = presence_cursor.Interrupt(Still(), tick_ms=2)
+    watcher.expect(100, 100)
+    watcher.expect(108, 100)
+    watcher.expect(116, 100)
+    assert watcher._ours((100, 100)), "a step behind is still our own motion"
+    assert not watcher._ours((400, 400))
+
+
+# ------------------------------------------------ the window under the point
+def test_a_terminal_under_the_point_is_refused_even_when_another_app_has_focus():
+    obs = policy.Observation(
+        window_title="notes.txt - Notepad",
+        process="notepad.exe",
+        class_name="Notepad",
+        focused_name="Text editor",
+        point_title="Scratch Terminal",
+        point_process="WindowsTerminal.exe",
+        point_class="CASCADIA_HOSTING_WINDOW_CLASS",
+        terminal_text="PS C:/Users/rishi> git reset --hard origin/main",
+    )
+    refusal = policy.refusal_for(obs)
+    assert refusal is not None and refusal.reason == policy.REASON_TERMINAL_DESTRUCTIVE
+
+
+def test_the_window_under_the_point_can_name_the_target():
+    obs = policy.Observation(window_title="", focused_name="", point_title="Scratch Pad 7", point_process="python.exe")
+    assert obs.named_target() == "Scratch Pad 7"
+    assert policy.refusal_for(obs) is None
+
+
+def test_a_secure_process_under_the_point_is_refused():
+    obs = policy.Observation(
+        window_title="notes.txt - Notepad",
+        process="notepad.exe",
+        focused_name="Text editor",
+        point_process="LogonUI.exe",
+    )
+    refusal = policy.refusal_for(obs)
+    assert refusal is not None and refusal.reason == policy.REASON_SECURE_DESKTOP
+
+
+# ------------------------------------------------------- reading a terminal
+class _TextRange:
+    def __init__(self, text):
+        self.text = text
+
+    def GetText(self, limit=-1):  # noqa: N802 - the COM method's real name
+        return self.text
+
+
+class _TextPattern:
+    def __init__(self, text):
+        self.DocumentRange = _TextRange(text)
+
+
+def test_the_terminal_text_is_read_from_the_text_pattern():
+    text = presence_cursor._terminal_text(object(), pattern_of=lambda element: _TextPattern("PS> git reset --hard"))
+    assert text == "PS> git reset --hard"
+    assert policy.destructive_command(text) == "git reset --hard"
+
+
+def test_a_terminal_that_was_read_and_is_empty_is_allowed():
+    assert presence_cursor._terminal_text(object(), pattern_of=lambda element: _TextPattern("")) == ""
+    obs = policy.Observation(window_title="Command Prompt", process="cmd.exe", terminal=True, terminal_text="")
+    assert policy.refusal_for(obs) is None
+
+
+def test_an_unreadable_terminal_still_fails_closed():
+    assert presence_cursor._terminal_text(None) is None
+    assert presence_cursor._terminal_text(object(), pattern_of=lambda element: None) is None
+
+    def boom(element):
+        raise RuntimeError("no pattern")
+
+    assert presence_cursor._terminal_text(object(), pattern_of=boom) is None
+
+
+def test_an_interrupted_walk_leaves_the_pointer_where_the_person_put_it():
+    backend = FakeBackend(position=(100, 100))
+    backend.drift_after = 25
+    result = presence_cursor.takeover(
+        "drag",
+        (800.0, 600.0),
+        drag_to=(1200.0, 500.0),
+        bridge_dep=FakeBridge(),
+        backend_dep=backend,
+        dry_run=False,
+        interrupt_dep=BlindWatcher(),
+        observation_dep=HARMLESS,
+    )
+    assert result.report.outcome == policy.OUTCOME_INTERRUPTED
+    assert backend.position() != (100, 100), "the person's own move must not be undone"
+    assert result.pointer_returned is None, "nothing was put back, so nothing is claimed"

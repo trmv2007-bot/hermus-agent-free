@@ -7,6 +7,49 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-14 · The pointer takeover stops only when it really has stopped
+
+An adversarial audit of the avatar-as-pointer feature (#149) ran real attacks
+against a scratch room on this PC. Six defects were found and fixed; each new
+test fails on the shipped commit and passes here.
+
+**The person's own hand now always wins.** The 8 ms watcher could sample either
+side of a fast move, and the next 8 ms step overwrote the pointer before a
+second vote, so a move-and-click during a drag was swallowed two times in
+three. Every step now reads the pointer first and aborts if it is off the
+commanded curve — and an interrupted takeover leaves the pointer where the
+person put it instead of yanking it back to the old position.
+
+**A watchdog release is reported, not ignored.** When the four-second hold
+watchdog takes the button back (sleep, a frozen machine, a blocked desktop) the
+action used to keep walking and report a completed drag. It stops now and says
+the machine was busy.
+
+**No press without the pointer on target.** A failed `_settle_at` was ignored,
+so a click could be pressed when the pointer had never reached the spot.
+
+**The target is the window under the point.** Refusal rules read the foreground
+window only, so a click into an *unfocused* terminal with `git reset --hard`
+typed (or over an elevated window, whose input Windows then discards) was
+allowed and reported as done. The window under the point is resolved with
+`WindowFromPoint` and judged too: a secure process, a terminal, or a name.
+
+**The terminal rule actually reads the terminal.** `_terminal_text` went through
+a pywinauto wrapper that always raised, so every terminal was refused as
+unreadable and `DESTRUCTIVE_PATTERNS` never ran. It reads through the UIA
+TextPattern now: a terminal with `git reset --hard` typed is refused for that
+reason, a clean terminal is allowed, and an unreadable one still fails closed.
+
+**A step that lags is not a hand.** The watcher accepts any point it commanded
+in the last 60 ms, so a stalled action thread that lets SendInput fall two steps
+behind no longer aborts a legitimate drag (1 in 3 drags aborted under load
+before).
+
+Still open and recorded in the audit report: a hard kill mid-hold leaves the
+left button logically down (no code can run in a killed process), two takeovers
+in flight are not arbitrated, and a custom-drawn password field that the
+accessibility tree cannot describe is still clicked.
+
 ## 2026-12-14 · The parallel-chat overlap test proves overlap instead of timing the machine
 
 `test_parallel_achat_calls_overlap_in_time` asserted that four 0.25 s calls
