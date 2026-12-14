@@ -7,6 +7,19 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-14 · The parallel-chat overlap test proves overlap instead of timing the machine
+
+`test_parallel_achat_calls_overlap_in_time` asserted that four 0.25 s calls
+finished inside 0.95 of their serial cost. That measures scheduler pressure, not
+overlap: one loaded run took 2.68 s for work that really was concurrent, and the
+suite went red for it. The test now forces every call into the handler at the
+same moment through a rendezvous (a call that never arrives fails on the
+deadline), then asserts the shared window from each call's enter/exit instants —
+about 0.5 s when concurrent, impossible when serial, and unaffected by how slow
+the machine is. Both directions were checked: with the room and Ollama running
+four calls shared a 0.51 s window, and the same calls awaited serially never got
+past one entry.
+
 ## 2026-12-14 · The registry, the scan reports and the safety report leave the checkout
 
 The same defect #156 fixed for the ledger, in the three stores that still

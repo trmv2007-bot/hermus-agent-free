@@ -235,14 +235,43 @@ def test_achat_ollama_down_message_matches_sync(monkeypatch):
 
 
 def test_parallel_achat_calls_overlap_in_time():
-    delay = 0.25
-    n = 4
+    """Overlap is proved by a rendezvous and by intervals, never by a stopwatch.
 
-    async def handler(request: httpx.Request) -> httpx.Response:
-        await asyncio.sleep(delay)
-        return httpx.Response(200, json=_chat_payload("p"))
+    Every call has to be inside the handler at the same moment for the rendezvous
+    to release, so a serial implementation — or one that never runs four at once —
+    waits out the deadline and fails, whatever the machine's speed.
+
+    The interval assertion then measures the shared window directly: the last call
+    enters before the rendezvous releases and the first exits only after its own
+    sleep, so a concurrent run holds a window of about ``delay``. A busy machine
+    can stretch every call, but it cannot make two calls share an instant, and a
+    serial implementation has no shared window at all. Four 0.25 s calls took
+    2.68 s under load once and this test called that a failure; that measured
+    scheduler pressure rather than overlap.
+    """
+    delay = 0.5
+    n = 4
+    rendezvous_deadline = 5.0
+    entered: list[float] = []
+    exited: list[float] = []
 
     async def main():
+        in_flight = 0
+        everyone_inside = asyncio.Event()
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal in_flight
+            in_flight += 1
+            entered.append(time.monotonic())
+            if in_flight == n:
+                everyone_inside.set()
+            try:
+                await asyncio.wait_for(everyone_inside.wait(), timeout=rendezvous_deadline)
+                await asyncio.sleep(delay)
+            finally:
+                exited.append(time.monotonic())
+            return httpx.Response(200, json=_chat_payload("p"))
+
         client = _mock_client(handler)
         try:
             llm = FreeLLM("custom/m", api_key="k", base_url="http://mock/v1")
@@ -252,12 +281,18 @@ def test_parallel_achat_calls_overlap_in_time():
         finally:
             await client.aclose()
 
-    # Cache isolation: other tests must not poison these prompts.
-    started = time.monotonic()
-    resps = _drive(main())
-    wall = time.monotonic() - started
+    try:
+        resps = _drive(main())
+    except asyncio.TimeoutError:
+        raise AssertionError(
+            f"the {n} calls never overlapped: only some of them reached the handler before the "
+            f"{rendezvous_deadline:.0f}s deadline"
+        ) from None
+
     assert [r.content for r in resps] == ["p"] * n
-    assert wall < n * delay * 0.95, f"no overlap: {wall:.2f}s for {n}x{delay}s"
+    assert len(entered) == n, entered
+    shared = min(exited) - max(entered)
+    assert shared > delay * 0.5, f"calls did not share time: {shared:.2f}s shared across {n} calls"
 
 
 def test_gather_limit_bounds_concurrency():
