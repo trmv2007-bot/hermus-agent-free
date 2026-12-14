@@ -7,7 +7,35 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
-## 2026-12-14 · The health line follows the route that answered
+## 2026-12-14 · The room is not slower while it works
+
+Presence rewrote its whole state file on the publisher's thread once per bus
+event — including every `tool_call` and `tool_result`, because an event carrying
+`status: "running"` counts as a start transition — and the sentinel appended a
+decision line per event with an `open`/`write`/`close` around it. A 300-event
+burst therefore cost 300 file rewrites and 600 file opens on the threads that
+were also running the turn:
+
+- per-event work on the publisher: **2.28 ms → 0.43 ms**
+- presence rewrites in that burst: **300 → 1**
+- wall time to publish 300 events: **0.89 s → 0.46 s**
+- `/readyz` under a 40-tool burst: p95 **19.6 → 13.8 ms**, p50 unchanged
+
+What is coalesced is only in-turn churn (`thinking`, `working`, `verifying`,
+`learning`), at most 250 ms late. `idle`, `error`, `waiting_approval`, `sleeping`
+and `offline` are still written synchronously before `set_state` returns, so a
+finished turn is durable the moment it finishes, and a hard kill can lose at most
+the last in-turn state — proven by killing the gateway mid-turn (`idle` after a
+completed turn survives; the restart shows the same resumed room as before).
+
+The decision log keeps its ordering and its durability: one handle instead of
+open/close per row, still written and flushed before the recorder returns. A
+queued writer was tried and rejected — it lost 200 of 200 rows on an abrupt exit.
+
+Salience also stops re-reading the user's focus from the memory store per event
+(5 s cache), and `_save_locked` no longer `mkdir`s on every write.
+
+
 
 The cold retrial read two adjacent lines in Systems and found them disagreeing:
 the row said the install was answering through the pooled gateway, and the line

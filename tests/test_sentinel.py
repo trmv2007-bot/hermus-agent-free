@@ -161,3 +161,48 @@ def test_cli_sentinel_test_prints_decision(capsys):
     g_runtime._run_sentinel(parser.parse_args(["sentinel", "test", ev]), ctx)
     out = capsys.readouterr().out
     assert '"action": "alert"' in out and "salience" in out
+
+
+# --------------------------------------------------------------------------- decision log
+
+
+def test_kept_open_recorder_is_durable_before_it_returns(tmp_path):
+    """A decision must be on disk by the time the recorder returns.
+
+    The daemon keeps the log open instead of opening and closing it per event;
+    that is only acceptable while the durability of a recorded decision is the
+    same as before, so an abrupt exit right after a row must not lose it.
+    """
+    from core.sentinel import default_recorder
+
+    path = tmp_path / "decisions.jsonl"
+    rec = default_recorder(path, keep_open=True)
+    rec({"i": 1, "action": "ignore"})
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 1
+    rec({"i": 2, "action": "note"})
+    assert [json.loads(line)["i"] for line in path.read_text(encoding="utf-8").splitlines()] == [1, 2]
+    rec.close()
+
+
+def test_kept_open_recorder_keeps_order_across_threads(tmp_path):
+    import threading
+
+    from core.sentinel import default_recorder
+
+    path = tmp_path / "decisions.jsonl"
+    rec = default_recorder(path, keep_open=True)
+
+    def write(tag):
+        for i in range(20):
+            rec({"tag": tag, "i": i})
+
+    threads = [threading.Thread(target=write, args=(tag,)) for tag in ("a", "b", "c")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    assert len(rows) == 60
+    for tag in ("a", "b", "c"):
+        assert [row["i"] for row in rows if row["tag"] == tag] == list(range(20))
+    rec.close()

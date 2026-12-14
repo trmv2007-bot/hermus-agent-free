@@ -233,6 +233,11 @@ class PresenceKernel:
                 user_id=user_id,
                 goal=payload.get("goal"),
                 last_error=payload.get("error") if state == "error" else None,
+                # This is a projection of the event stream, one call per bus
+                # event; letting an in-turn state land a beat late keeps the
+                # publisher's thread (and the room) responsive, while settled
+                # states still reach the disk synchronously.
+                coalesce=True,
             )
         except Exception:
             pass
