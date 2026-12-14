@@ -205,7 +205,8 @@ def client():
 
     from gateway.gateway import app
 
-    with TestClient(app) as c:
+    # The dashboard is local; the pointer routes judge a caller by its peer.
+    with TestClient(app, client=("127.0.0.1", 51000)) as c:
         yield c
 
 

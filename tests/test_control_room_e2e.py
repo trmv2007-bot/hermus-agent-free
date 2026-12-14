@@ -21,7 +21,9 @@ def _client():
 
     from gateway.gateway import app
 
-    return TestClient(app)
+    # The room is served to the person's own browser, so the dashboard's own
+    # requests arrive from this machine. The pointer routes say so by peer.
+    return TestClient(app, client=("127.0.0.1", 51000))
 
 
 # ---------------------------------------------------------------------------

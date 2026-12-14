@@ -87,6 +87,7 @@ from gateway.context import (  # noqa: F401
     _check_gateway_auth,
     _token_matches,
     get_agent_for_user,
+    pointer_security,
 )
 
 logger = get_logger(__name__)
@@ -872,6 +873,7 @@ async def api_status():
         "presence": presence_snapshot,
         "optimized": True,
         "cache_stats": get_cache_stats(),
+        "security": pointer_security(),
         "local_engine": local_engine,
         "features": [
             "multi_step_agent_loop",
