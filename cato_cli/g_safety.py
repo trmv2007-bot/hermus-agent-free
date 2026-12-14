@@ -174,7 +174,7 @@ def _configure_powers(subparsers) -> None:
     powers_add.add_argument("--status", default="not_granted")
     powers_propose = powers_sub.add_parser("propose", help="Generate a safe setup proposal for a missing/not-granted power")
     powers_propose.add_argument("power")
-    powers_propose.add_argument("--write", action="store_true", help="Write docs/capability_proposals/<power>.md")
+    powers_propose.add_argument("--write", action="store_true", help="Write the proposal beside the ledger in the Cato home")
     powers_sub.add_parser("registry", help="List capability readiness/activation registry")
     powers_register = powers_sub.add_parser("register", help="Register/update capability readiness")
     powers_register.add_argument("power")

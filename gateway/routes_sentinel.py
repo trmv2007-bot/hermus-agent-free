@@ -55,7 +55,9 @@ async def sentinel_status() -> JSONResponse:
 
 @router.get("/api/sentinel/decisions")
 async def sentinel_decisions(limit: int = 50) -> JSONResponse:
-    return JSONResponse({"decisions": _tail_jsonl("data/sentinel/decisions.jsonl", max(1, min(limit, 500)))})
+    from core.sentinel import read_decisions_tail
+
+    return JSONResponse({"decisions": read_decisions_tail(max(1, min(limit, 500)))})
 
 
 @router.get("/api/sentinel/alerts")

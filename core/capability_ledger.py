@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+LEDGER_NAME = "CAPABILITY_LEDGER.md"
 DISCOVERED_HEADER = "## Discovered possible powers"
 REQUESTED_HEADER = "## Requested powers"
 
@@ -24,12 +26,46 @@ def _default_ledger_path() -> Path:
 
     ``CATO_CAPABILITY_LEDGER_PATH`` redirects the ledger to a caller-chosen file
     (used by the test suite so runtime side effects never write into the tracked
-    ``CAPABILITY_LEDGER.md``); otherwise the repository-root ledger is used.
+    ``CAPABILITY_LEDGER.md``); otherwise the ledger lives in the resolved home
+    (``CATO_HOME``, default ``~/.cato``) beside the rest of the person's state.
+
+    It used to resolve to the install directory, so a probe turn appended rows to
+    a file that belongs to the repository: the checkout is code, and the ledger it
+    ships is documentation of the shape a row takes.
     """
     env = os.environ.get("CATO_CAPABILITY_LEDGER_PATH", "").strip()
     if env:
         return Path(env).expanduser()
-    return ROOT / "CAPABILITY_LEDGER.md"
+    return ledger_home_path()
+
+
+def ledger_home_path() -> Path:
+    """The ledger under the resolved home, with any checkout rows copied over once."""
+    from .home_migration import current_home
+
+    target = current_home() / LEDGER_NAME
+    _migrate_checkout_ledger(target)
+    return target
+
+
+def _migrate_checkout_ledger(target: Path, legacy: Path | None = None) -> Path | None:
+    """Copy a ledger that collected rows inside the install directory into the home.
+
+    Same rule as the home migration: copy, never move, never overwrite. The
+    checkout file keeps every row it already had (it is not deleted, not
+    rewritten, and still tracked as it was), and a home ledger that already
+    exists is never replaced — a second copy would be a silent merge.
+    """
+    source = Path(legacy) if legacy is not None else ROOT / LEDGER_NAME
+    if source == target or not source.is_file() or target.exists():
+        return None
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with source.open("rb") as src, target.open("xb") as dst:
+            shutil.copyfileobj(src, dst)
+    except (OSError, FileExistsError):
+        return None
+    return target
 
 
 @dataclass(frozen=True)
@@ -198,7 +234,7 @@ class CapabilityLedger:
         markdown = proposal.to_markdown()
         path = None
         if write:
-            out_dir = Path(output_dir) if output_dir is not None else (ROOT / "docs" / "capability_proposals")
+            out_dir = Path(output_dir) if output_dir is not None else (self.path.parent / "capability_proposals")
             out_dir.mkdir(parents=True, exist_ok=True)
             path = out_dir / f"{_slug(power)}.md"
             path.write_text(markdown, encoding="utf-8")

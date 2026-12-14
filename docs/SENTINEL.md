@@ -63,7 +63,22 @@ cato sentinel rules                    # rule proposals + existing proactive rul
 cato sentinel approve <proposal_id>    # approve a proposal -> durable enabled proactive rule
 ```
 
-Decisions are appended to `data/sentinel/decisions.jsonl`.
+Decisions are appended to `data/sentinel/decisions.jsonl`: one row per decision,
+and a decision is not re-decided. The sentinel publishes `sentinel.decision` on
+the bus for every decision it makes, and the gateway consumes those events for
+its check-in handoff — but a decision event arriving back on the bus is the audit
+trail's own output, so it gets no row of its own. Half of a real install's log
+used to be that echo (6,114 of 12,229 rows).
+
+The log rotates by size rather than growing without bound: at 8 MiB the whole
+file is renamed to `decisions.jsonl.1` (older generations shift one place) and
+writing continues in a fresh file, keeping 8 generations, about 72 MB. Nothing is
+ever truncated, so a reader never sees a half-written row and a turn that is
+appending when the file rotates re-opens the live path instead of writing into
+the archive. `CATO_SENTINEL_DECISIONS_MAX_BYTES` and
+`CATO_SENTINEL_DECISIONS_KEEP` change the cap and the retention.
+`cato sentinel status` and `GET /api/sentinel/decisions` read across the
+rotations, so "the last decisions" stay the last decisions after a rotation.
 
 Gateway extras: `GET /api/healthz` (bus/sentinel/cron/watchdog/queue rollup)
 and, with `CATO_PRESENCE_PROACTIVE_CHECKINS=1`, every sentinel alert queues

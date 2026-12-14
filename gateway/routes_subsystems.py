@@ -405,7 +405,7 @@ async def capabilities_ledger():
     from core.capability_ledger import get_capability_ledger
 
     ledger = get_capability_ledger()
-    return {"path": "CAPABILITY_LEDGER.md", "markdown": ledger.read(), "discovered": ledger.list_discovered()}
+    return {"path": str(ledger.path), "markdown": ledger.read(), "discovered": ledger.list_discovered()}
 
 
 @router.post("/capabilities/ledger/discover")

@@ -85,6 +85,17 @@ SEVERITY_BONUS = {"critical": 0.3, "high": 0.2, "warn": 0.1, "warning": 0.1, "in
 FAILED_STATUS_BONUS = 0.15
 FOCUS_BOOST = 0.2
 
+#: The type the sentinel publishes for each decision it makes.
+DECISION_EVENT_TYPE = "sentinel.decision"
+
+#: Decisions log rotation: a size cap and the generations kept behind it. The log
+#: is the person's audit trail and nothing else reads it for volume, so the cap is
+#: generous - one machine produced ~0.35 MB a day of real decisions, and a
+#: duplicate row per decision doubled that: 8 MiB is about a month per file and
+#: 8 kept files are most of a year, for a capped ~72 MB.
+DECISIONS_MAX_BYTES = 8 * 1024 * 1024
+DECISIONS_KEEP = 8
+
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
@@ -149,7 +160,155 @@ def focus_keywords() -> list[str]:
         return []
 
 
-def default_recorder(path: str | Path, *, keep_open: bool = False) -> Callable[[dict], None]:
+def _decisions_rotation() -> tuple[int, int]:
+    """(max bytes before rotation, generations kept), overridable from the env."""
+
+    def _positive(name: str, default: int) -> int:
+        raw = (os.environ.get(name) or "").strip()
+        try:
+            value = int(raw)
+        except ValueError:
+            return default
+        return value if value > 0 else default
+
+    return (
+        _positive("CATO_SENTINEL_DECISIONS_MAX_BYTES", DECISIONS_MAX_BYTES),
+        _positive("CATO_SENTINEL_DECISIONS_KEEP", DECISIONS_KEEP),
+    )
+
+
+def rotate_decisions_log(path: str | Path, keep: int) -> Path | None:
+    """Rename a full decisions log aside, keeping ``keep`` generations.
+
+    The live file is renamed whole, never truncated, so a reader tailing it and a
+    writer mid-append both keep an intact file. Numbered names make "the newest
+    rotation" and "the oldest one still kept" unambiguous: ``.1`` is the newest.
+    Returns where the rows went, or ``None`` when the rename cannot happen right
+    now (Windows refuses to rename a file another process holds open) - the rows
+    stay in the live file and the next write tries again.
+    """
+    p = Path(path)
+    if keep < 1 or not p.is_file():
+        return None
+    try:
+        p.with_name(f"{p.name}.{keep}").unlink(missing_ok=True)
+        for i in range(keep - 1, 0, -1):
+            older = p.with_name(f"{p.name}.{i}")
+            if older.is_file():
+                os.replace(older, p.with_name(f"{p.name}.{i + 1}"))
+        os.replace(p, p.with_name(f"{p.name}.1"))
+    except OSError:
+        return None
+    return p.with_name(f"{p.name}.1")
+
+
+def rotated_decisions_paths(path: str | Path, keep: int) -> list[Path]:
+    """The kept rotations, newest first (``.1`` holds the most recent rows)."""
+    p = Path(path)
+    return [p.with_name(f"{p.name}.{i}") for i in range(1, keep + 1)]
+
+
+def read_decisions_tail(limit: int, path: str | Path | None = None) -> list[dict[str, Any]]:
+    """The newest decision rows, oldest first, carried across rotated files.
+
+    Rotation must not blank the Control Room's "last decisions" view the moment a
+    file fills, so a tail that runs out of the live file continues into the
+    rotations, newest first, until the caller has what it asked for.
+    """
+    p = Path(path) if path is not None else config.resolve_path("data/sentinel/decisions.jsonl")
+    rows: list[dict[str, Any]] = []
+    for candidate in [p, *rotated_decisions_paths(p, _decisions_rotation()[1])]:
+        if len(rows) >= limit:
+            break
+        try:
+            lines = [ln for ln in candidate.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        except (OSError, UnicodeDecodeError):
+            continue
+        for line in reversed(lines):
+            try:
+                rows.append(json.loads(line))
+            except ValueError:
+                rows.append({"raw": line[:200]})
+            if len(rows) >= limit:
+                break
+    rows.reverse()
+    return rows
+
+
+class _OpenRecorder:
+    """A decisions recorder that keeps its log open and rotates it by size.
+
+    Two things a long-lived handle has to survive: this log being rotated by
+    another process (a CLI `sentinel run` beside the daemon), and this process
+    filling it. The first is detected by file identity - our handle to an
+    archived file is re-opened on the live path - and the second closes the
+    handle, renames the file whole and re-opens, because Windows will not let us
+    rename a file we are holding open.
+    """
+
+    def __init__(self, path: Path, *, max_bytes: int, keep: int):
+        self.path = path
+        self.max_bytes = max_bytes
+        self.keep = keep
+        self._lock = threading.Lock()
+        self._handle = path.open("a", encoding="utf-8")
+        self._identity = self._stat_identity()
+
+    def _stat_identity(self) -> tuple[int, int] | None:
+        try:
+            st = self.path.stat()
+        except OSError:
+            return None
+        return (st.st_dev, st.st_ino)
+
+    def _close_handle(self) -> None:
+        try:
+            self._handle.close()
+        except (OSError, ValueError):
+            pass
+
+    def _reopen(self) -> None:
+        self._close_handle()
+        self._handle = self.path.open("a", encoding="utf-8")
+        self._identity = self._stat_identity()
+
+    def _maintain(self) -> None:
+        try:
+            st = self.path.stat()
+        except OSError:
+            self._reopen()
+            return
+        if (st.st_dev, st.st_ino) != self._identity:
+            self._reopen()
+            return
+        if st.st_size >= self.max_bytes:
+            self._close_handle()
+            rotate_decisions_log(self.path, self.keep)
+            self._reopen()
+
+    def __call__(self, decision: dict) -> None:
+        line = json.dumps(decision, default=str) + "\n"
+        with self._lock:
+            try:
+                self._maintain()
+                self._handle.write(line)
+                self._handle.flush()
+            except (OSError, ValueError):
+                # A recorder is observability; it never breaks the event path.
+                pass
+
+    def close(self) -> None:
+        with self._lock:
+            self._close_handle()
+
+
+def default_recorder(
+    path: str | Path,
+    *,
+    keep_open: bool = False,
+    max_bytes: int | None = None,
+    keep: int | None = None,
+) -> Callable[[dict], None]:
     """Append JSON lines to a file (daemon default: data/sentinel/decisions.jsonl).
 
     ``keep_open`` holds one handle instead of opening and closing the file per
@@ -157,39 +316,32 @@ def default_recorder(path: str | Path, *, keep_open: bool = False) -> Callable[[
     landed on the thread that published the event. Each row is still written and
     flushed before the call returns, so an abrupt kill loses exactly what the
     per-decision open lost: nothing that was already recorded.
+
+    Past ``max_bytes`` the file is rotated: renamed whole to ``.1``, each older
+    generation shifted one place, only the generation past ``keep`` dropped. A
+    decision log that grows without bound stops being readable by the person it
+    is kept for, and it was 3.6 MB in eleven days of one machine's use.
     """
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
+    default_max, default_keep = _decisions_rotation()
+    limit = max_bytes if max_bytes is not None else default_max
+    retain = keep if keep is not None else default_keep
+
     if not keep_open:
 
         def _rec(decision: dict) -> None:
+            try:
+                if p.is_file() and p.stat().st_size >= limit:
+                    rotate_decisions_log(p, retain)
+            except OSError:
+                pass
             with p.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(decision, default=str) + "\n")
 
         return _rec
 
-    handle = p.open("a", encoding="utf-8")
-    write_lock = threading.Lock()
-
-    def _rec(decision: dict) -> None:
-        line = json.dumps(decision, default=str) + "\n"
-        with write_lock:
-            try:
-                handle.write(line)
-                handle.flush()
-            except (OSError, ValueError):
-                # A recorder is observability; it never breaks the event path.
-                pass
-
-    def _close() -> None:
-        with write_lock:
-            try:
-                handle.close()
-            except (OSError, ValueError):
-                pass
-
-    _rec.close = _close  # type: ignore[attr-defined]
-    return _rec
+    return _OpenRecorder(p, max_bytes=limit, keep=retain)
 
 
 def proposals_path() -> Path:
@@ -472,7 +624,26 @@ class Sentinel:
         The decision event is published AFTER the lock is released: bus.publish
         dispatches inline and this handler is itself a subscriber, so publishing
         under the lock can deadlock across threads.
+
+        A decision event coming back around the bus is not a decision. It is the
+        audit trail's own output, so it gets no second row: recording it once per
+        decision is what keeps the log an account of what the sentinel decided
+        rather than a copy of itself.
         """
+        if str(getattr(env, "type", "")) == DECISION_EVENT_TYPE:
+            return {
+                "event_id": getattr(env, "event_id", ""),
+                "type": str(getattr(env, "type", "")),
+                "command": getattr(env, "command", ""),
+                "status": getattr(env, "status", ""),
+                "salience": 0.0,
+                "reasons": ["own_decision_event"],
+                "action": "ignore",
+                "duplicate": False,
+                "model": self.model or "",
+                "ts": _now_iso(),
+                "recorded": False,
+            }
         to_publish = None
         with self._lock:
             fp = self._fingerprint(env)

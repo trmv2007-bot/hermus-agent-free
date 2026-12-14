@@ -131,3 +131,41 @@ def test_control_room_can_generate_setup_proposal():
     assert "/capabilities/ledger/propose" in src
     assert "Propose setup" in src
     assert "function proposePower" in src
+
+
+def test_default_ledger_path_lives_in_the_resolved_home(tmp_path, monkeypatch):
+    """State belongs under the home, not in the checkout that ships the code.
+
+    The ledger resolved to the install directory, so a probe turn appended a row
+    to a tracked file: the next `git pull` meets a dirty tree, and a second
+    install of the same checkout shares the first one's rows.
+    """
+    from core.capability_ledger import get_capability_ledger
+
+    monkeypatch.delenv("CATO_CAPABILITY_LEDGER_PATH", raising=False)
+    monkeypatch.setenv("CATO_HOME", str(tmp_path / "home"))
+    path = get_capability_ledger().path
+    assert path == tmp_path / "home" / "CAPABILITY_LEDGER.md"
+    assert path.parent == tmp_path / "home"
+
+
+def test_checkout_ledger_is_copied_into_the_home_and_never_moved(tmp_path):
+    """A real install already has rows in the checkout; none of them may vanish.
+
+    Same rule as the home migration: copy, never move, never overwrite.
+    """
+    from core.capability_ledger import _migrate_checkout_ledger
+
+    legacy = tmp_path / "checkout" / "CAPABILITY_LEDGER.md"
+    legacy.parent.mkdir()
+    legacy.write_text("## Discovered possible powers\n\n| Probe row |\n", encoding="utf-8")
+    target = tmp_path / "home" / "CAPABILITY_LEDGER.md"
+
+    assert _migrate_checkout_ledger(target, legacy) == target
+    assert target.read_text(encoding="utf-8") == legacy.read_text(encoding="utf-8")
+    assert legacy.is_file(), "the checkout copy stays exactly where it was"
+    assert legacy.read_text(encoding="utf-8").endswith("| Probe row |\n")
+
+    target.write_text("home rows\n", encoding="utf-8")
+    assert _migrate_checkout_ledger(target, legacy) is None
+    assert target.read_text(encoding="utf-8") == "home rows\n"
