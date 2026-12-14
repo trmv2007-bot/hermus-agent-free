@@ -27,14 +27,14 @@ class FakeDesktop(DesktopProvider):
 
     def __init__(self) -> None:
         self.focused_value = {
-            "title": "main.py — cato",
+            "title": "main.py — rover",
             "process": "Code.exe",
             "pid": 42,
             "rect": None,
             "fullscreen": False,
         }
         self.windows_value = [
-            {"title": "main.py — cato", "process": "Code.exe", "pid": 42},
+            {"title": "main.py — rover", "process": "Code.exe", "pid": 42},
             {"title": "Inbox (3) - Chrome", "process": "chrome.exe", "pid": 7},
         ]
         self.power_value = {"on_ac": False, "percent": 14, "seconds_left": 1800}
@@ -264,7 +264,7 @@ def test_context_is_chat_only_and_honours_the_env_flag(tmp_path, monkeypatch):
     assert service.context_block(mode="chat")
 
     service.renderer.reset()
-    monkeypatch.setenv("CATO_AWARENESS_CONTEXT", "0")
+    monkeypatch.setenv("ROVER_AWARENESS_CONTEXT", "0")
     assert service.context_block(mode="chat") == ""
 
 
@@ -511,7 +511,7 @@ def test_routes_expose_snapshot_settings_and_suggestions(tmp_path, monkeypatch):
     import core.awareness as awareness_pkg
     from gateway.gateway import app
 
-    monkeypatch.delenv("CATO_GATEWAY_TOKEN", raising=False)
+    monkeypatch.delenv("ROVER_GATEWAY_TOKEN", raising=False)
     service = _service(tmp_path)
     monkeypatch.setattr(awareness_pkg, "get_awareness", lambda: service)
 
@@ -541,7 +541,7 @@ def test_a_malformed_focus_field_renders_unavailable_instead_of_raising():
 
 def test_the_human_block_survives_scalar_fields():
     """A fuzzed snapshot must print as unreadable, not take the command down."""
-    from cato_cli.g_runtime import _awareness_human_block
+    from rover_cli.g_runtime import _awareness_human_block
 
     text = _awareness_human_block({"settings": 9, "unavailable": 3, "focused": 2, "windows": "", "clipboard": []})
 

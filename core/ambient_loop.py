@@ -1,4 +1,4 @@
-"""Ambient CATO observation loop.
+"""Ambient ROVER observation loop.
 
 Tier 2 keeps the existing canonical systems continuously reconciled without
 creating another executor. It periodically refreshes read-only world awareness,
@@ -37,7 +37,7 @@ def _fingerprint(items: list[dict[str, Any]]) -> str:
 
 
 class AmbientLoop:
-    """Bounded background observer for one CATO process."""
+    """Bounded background observer for one ROVER process."""
 
     def __init__(
         self,

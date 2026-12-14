@@ -1,4 +1,4 @@
-"""Executive-to-runtime bridge for CATO."""
+"""Executive-to-runtime bridge for ROVER."""
 
 from __future__ import annotations
 

@@ -18,7 +18,7 @@ reproduction before fixing:
 * ``FreeLLM._call_hf_free`` referenced a possibly-unbound ``current_token``
 
 Offline + dependency-light: no models or network required. A temporary
-CATO_HOME is set BEFORE importing modules that bind a global workspace.
+ROVER_HOME is set BEFORE importing modules that bind a global workspace.
 """
 
 import os
@@ -29,8 +29,8 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).parent.parent))
 
 # Isolate the workspace before importing anything that binds a global instance.
-_TMP = tempfile.mkdtemp(prefix="cato_test_bugfix_")
-os.environ["CATO_HOME"] = _TMP
+_TMP = tempfile.mkdtemp(prefix="rover_test_bugfix_")
+os.environ["ROVER_HOME"] = _TMP
 
 from core.config import config  # noqa: E402
 
@@ -60,11 +60,11 @@ def test_gateway_token_comparison_is_constant_time():
 
 
 def test_realtime_auth_ok(monkeypatch):
-    monkeypatch.delenv("CATO_GATEWAY_TOKEN", raising=False)
+    monkeypatch.delenv("ROVER_GATEWAY_TOKEN", raising=False)
     # No expected token configured → open gateway
     assert rt._auth_ok("anything", None) is True
 
-    monkeypatch.setenv("CATO_GATEWAY_TOKEN", "sekret")
+    monkeypatch.setenv("ROVER_GATEWAY_TOKEN", "sekret")
     assert rt._auth_ok("sekret", None) is True
     assert rt._auth_ok(None, "sekret") is True
     assert rt._auth_ok("wrong", None) is False

@@ -7,7 +7,7 @@ deliberately 5-20x above the observed value, so they fail on regressions, not
 on a slow CI box.
 
 Budgets:
-* CLI parser assembly — the cato_cli/ split imports 46 modules; a module
+* CLI parser assembly — the rover_cli/ split imports 46 modules; a module
   that starts importing something heavy at import time shows up here.
 * Gateway middleware — the Phase 4 stack is cross-cutting; it must stay cheap
   per request.
@@ -24,7 +24,7 @@ import pytest
 
 def test_cli_parser_assembly_is_within_budget():
     """Observed ~0.03s; budget 1.0s catches a heavy import creeping in."""
-    from cato_cli import build_parser
+    from rover_cli import build_parser
 
     start = time.perf_counter()
     parser = build_parser()
@@ -35,7 +35,7 @@ def test_cli_parser_assembly_is_within_budget():
 
 def test_cli_dispatch_table_is_complete():
     """A missing command is a silent CLI regression, not a perf issue."""
-    from cato_cli import COMMANDS
+    from rover_cli import COMMANDS
 
     assert len(COMMANDS) >= 43, f"expected >=43 command groups, got {len(COMMANDS)}"
 

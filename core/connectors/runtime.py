@@ -1,4 +1,4 @@
-"""Runtime/hardware connector backed by Cato' existing telemetry."""
+"""Runtime/hardware connector backed by Rover' existing telemetry."""
 
 from __future__ import annotations
 

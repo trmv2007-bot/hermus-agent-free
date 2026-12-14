@@ -1,4 +1,4 @@
-"""Runtime health and trace contract for CATO execution.
+"""Runtime health and trace contract for ROVER execution.
 
 This module is deliberately side-effect-light. It does not execute work or make
 policy decisions; it gives the canonical runtime a stable correlation/health

@@ -3,7 +3,7 @@
 > capability overview, CLI cheatsheet) were merged into [`QUICKSTART.md`](../../QUICKSTART.md);
 > this copy is kept for provenance.
 >
-# Cato — Simple Guide
+# Rover — Simple Guide
 
 **One sentence:** Free, autonomous multi-model AI agent that lives on your machine/server, remembers your work, auto-creates skills, writes & verifies code, executes browser automation, and connects to your phone over Tailscale — 100% free with zero paywalls.
 
@@ -21,9 +21,9 @@ bash setup.sh
 
 Then start the live gateway:
 ```bash
-./cato-gateway
+./rover-gateway
 ```
-*(Or `./bin/cato-gateway` or `source activate.sh && cato-gateway`)*
+*(Or `./bin/rover-gateway` or `source activate.sh && rover-gateway`)*
 
 Open **`http://localhost:8000/control`** in your browser!
 
@@ -43,7 +43,7 @@ assets were removed and folded into `/control`.
 
 ## 🧙‍♂️ The 4-Step Quickstart Setup Wizard
 
-On your first visit to the dashboard, Cato walks you through:
+On your first visit to the dashboard, Rover walks you through:
 1. **AI Brain:** Choose **⚡ Groq (Llama 3.3 70B)**, **🌪️ Mistral (`devstral-latest` Free Tier)**, **OpenAI**, or **Local Ollama**. Or click **`✨ Auto-Provision Free Fleet`** for 12+ free community models.
 2. **Mobile Remote:** Scan the vector QR Code with your phone camera to pair with Tailscale Mesh VPN (`100.x.y.z`) or local Wi-Fi.
 3. **Workspace Memory:** 1-click vector indexing of your workspace files into local SQLite (`data/memory2.db`).
@@ -51,7 +51,7 @@ On your first visit to the dashboard, Cato walks you through:
 
 ---
 
-## 🤖 What Can Cato Do?
+## 🤖 What Can Rover Do?
 
 ### 💬 Chat, Memory & Skill Forge
 * **Persistent Memory:** SQLite FTS5 + semantic vector embeddings store project context, code snippets, and user preferences with exponential decay.
@@ -74,20 +74,20 @@ On your first visit to the dashboard, Cato walks you through:
 
 ```bash
 # Chat in terminal
-./cato
+./rover
 
 # API keys in .env are auto-discovered (OPENROUTER_API_KEY, GEMINI_API_KEY,
 # NVIDIA_API_KEY, ...) — you do NOT have to add them again with `multikey add`.
-# Optional: show which providers Cato sees as configured/usable.
-./cato multikey providers
+# Optional: show which providers Rover sees as configured/usable.
+./rover multikey providers
 
 # Add API keys
-./cato multikey add --provider mistral --key YOUR_KEY --model devstral-latest
-./cato multikey add --provider groq --key YOUR_KEY
+./rover multikey add --provider mistral --key YOUR_KEY --model devstral-latest
+./rover multikey add --provider groq --key YOUR_KEY
 
 # Check fleet status
-./cato multikey health
+./rover multikey health
 
 # Run autonomous mission
-./cato mission start "Build a Python CLI for file search"
+./rover mission start "Build a Python CLI for file search"
 ```

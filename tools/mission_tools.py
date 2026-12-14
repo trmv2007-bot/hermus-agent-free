@@ -1,4 +1,4 @@
-"""Mission, SWE Mode, Verification, Artifact, and Rollback Tools for Cato Agent."""
+"""Mission, SWE Mode, Verification, Artifact, and Rollback Tools for Rover Agent."""
 
 from __future__ import annotations
 

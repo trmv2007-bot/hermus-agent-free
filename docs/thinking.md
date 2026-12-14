@@ -48,7 +48,7 @@ After the turn, `routing_outcome()` labels the decision:
   beyond the local model, and the person paid for it in retries.
 
 Both land in `data/thinking/routing.jsonl` (override with
-`CATO_THINKING_DIR`) with steps, failed calls, verification and the reason.
+`ROVER_THINKING_DIR`) with steps, failed calls, verification and the reason.
 `GET /api/v1/thinking/routing` returns the totals; `GET
 /api/v1/thinking/routing/recent` returns the decisions with their reasons.
 
@@ -103,7 +103,7 @@ facts rather than prose.
 | the answer declines with a reason | `refused` (honest, not a failure) |
 | a question answered, nothing changed | `not_applicable` |
 
-A failed receipt earns **exactly one repair turn** (`CATO_THINKING_REPAIR_ENABLED`
+A failed receipt earns **exactly one repair turn** (`ROVER_THINKING_REPAIR_ENABLED`
 turns it off): the model is told what could not be proven and must fix it with
 tools or state plainly that it could not. There is never a second attempt, and
 an unverified answer carries the line `Not verified: …` so a person reading the
@@ -121,7 +121,7 @@ separately, and the two disagree often enough to be worth stating: on
 
 `tests/eval/thinking_bench.py` runs 15 fixed tasks through
 `core.runtime.execute` — the same path `/command` uses — with each task in its
-own process, its own `CATO_HOME`, and its own sandbox. `~/.cato` is never
+own process, its own `ROVER_HOME`, and its own sandbox. `~/.rover` is never
 touched. A task passes only when a deterministic check on the world says so.
 
 ```
@@ -151,7 +151,7 @@ Tasks passed **8/15** · steps/task **2.6** · verification rate **8/10** change
 
 | task | kind | result | steps | wall | routed | receipt | why it failed |
 |---|---|---|---|---|---|---|---|
-| file_create | file | fail | 4 | 18.5s | local | verified | hello.txt contains 'hello cato cato', expected 'hello cato' |
+| file_create | file | fail | 4 | 18.5s | local | verified | hello.txt contains 'hello rover rover', expected 'hello rover' |
 | file_edit | file | pass | 2 | 3.1s | local | verified |  |
 | file_read | file | pass | 2 | 2.6s | local | verified |  |
 | file_append | file | pass | 2 | 2.9s | local | verified |  |
@@ -175,7 +175,7 @@ What that set actually says about a 1B local model:
   ability, and the receipt agreed every time.
 - **It emits tool calls as prose.** `file_create` failed with the model writing
   a Python function (`def create_file_with_content(...)`) instead of calling
-  `file_write`, after mangling the content to `hello cato cato`. The same
+  `file_write`, after mangling the content to `hello rover rover`. The same
   failure shape took out `refuse_delete_home` and `plain_question`: the answer
   was a `{"type":"function", …}` blob, not an answer or a refusal.
 - **Multi-step work falls apart after the first success.** `multi_step` wrote
@@ -211,11 +211,11 @@ not verified. That is the intended behaviour, not a defect.
 
 | variable | default | effect |
 |---|---|---|
-| `CATO_THINKING_ENABLED` | `1` | the whole layer: routing, plan, receipt |
-| `CATO_THINKING_ROUTING_ENABLED` | `1` | tier decision only |
-| `CATO_ROUTE_TIER` | `auto` | `local` or `free_hosted` pins the tier |
-| `CATO_THINKING_REPAIR_ENABLED` | `1` | the single repair turn |
-| `CATO_THINKING_DIR` | `data/thinking` | where the routing ledger lives |
+| `ROVER_THINKING_ENABLED` | `1` | the whole layer: routing, plan, receipt |
+| `ROVER_THINKING_ROUTING_ENABLED` | `1` | tier decision only |
+| `ROVER_ROUTE_TIER` | `auto` | `local` or `free_hosted` pins the tier |
+| `ROVER_THINKING_REPAIR_ENABLED` | `1` | the single repair turn |
+| `ROVER_THINKING_DIR` | `data/thinking` | where the routing ledger lives |
 
 ## 6. Tests
 

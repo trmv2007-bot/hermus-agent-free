@@ -181,7 +181,7 @@ def test_counsel_tool_registered():
 def test_agent_routes_to_council():
     from unittest import mock
 
-    from core.agent import CatoAgent
+    from core.agent import RoverAgent
 
     # The mock model's plan issues a real web_search; ddgs then blocks in a
     # socket read with no timeout, and the whole suite hangs. Patching the
@@ -204,7 +204,7 @@ def test_agent_routes_to_council():
             mock.patch("tools.web_search.web_search", offline_search),
             mock.patch("tools.web_search.DDGS", NoDdgs),
         ):
-            agent = CatoAgent(model="mock/mock", mode="agent")
+            agent = RoverAgent(model="mock/mock", mode="agent")
             # Long complex message -> council path (mock), returns a response
             result = agent.chat(
                 "Research the best free password manager, then outline a 3-step migration plan and list the top security risks in detail for a complete analysis."

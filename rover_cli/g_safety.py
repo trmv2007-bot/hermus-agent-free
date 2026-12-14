@@ -1,4 +1,4 @@
-"""safety commands — the Cato CLI's safety group.
+"""safety commands — the Rover CLI's safety group.
 
 Part of the grouped CLI: one module per capability group instead of one
 module per command. Each command keeps its own ``configure``/``run`` pair,
@@ -174,7 +174,7 @@ def _configure_powers(subparsers) -> None:
     powers_add.add_argument("--status", default="not_granted")
     powers_propose = powers_sub.add_parser("propose", help="Generate a safe setup proposal for a missing/not-granted power")
     powers_propose.add_argument("power")
-    powers_propose.add_argument("--write", action="store_true", help="Write the proposal beside the ledger in the Cato home")
+    powers_propose.add_argument("--write", action="store_true", help="Write the proposal beside the ledger in the Rover home")
     powers_sub.add_parser("registry", help="List capability readiness/activation registry")
     powers_register = powers_sub.add_parser("register", help="Register/update capability readiness")
     powers_register.add_argument("power")
@@ -259,7 +259,7 @@ def _configure_safety(subparsers) -> None:
     safety_parser = subparsers.add_parser("safety", help="Autonomy safety reports and audit exports")
     safety_sub = safety_parser.add_subparsers(dest="safety_action")
     safety_report_p = safety_sub.add_parser("report", help="Generate an Autonomy Safety Report")
-    safety_report_p.add_argument("--write", action="store_true", help="Write autonomy-safety-report-*.md in the Cato home")
+    safety_report_p.add_argument("--write", action="store_true", help="Write autonomy-safety-report-*.md in the Rover home")
     safety_report_p.add_argument("--output", help="Write report to this markdown path")
     safety_report_p.add_argument("--json", action="store_true", help="Print JSON instead of Markdown")
     safety_preflight_p = safety_sub.add_parser("preflight", help="Check a mission/action before starting it")

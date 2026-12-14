@@ -66,7 +66,7 @@ def test_preflight_green_zone_ask_does_not_block_a_normal_goal():
     """A coding goal must be able to start without an approval prompt.
 
     ``shell_execute`` is a green-zone ASK: it runs under the default
-    ``CATO_ASK_POLICY=allow`` and no grant can match it, so counting it as a
+    ``ROVER_ASK_POLICY=allow`` and no grant can match it, so counting it as a
     missing approval refused every ordinary build/test mission before it began.
     """
     report = preflight_goal("build me a small todo web app and run its tests until they pass")

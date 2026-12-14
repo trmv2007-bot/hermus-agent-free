@@ -24,7 +24,7 @@ def _source(name: str) -> str:
 def test_the_electron_profile_is_scoped_to_the_install_data_dir():
     main = _source("main.js")
     assert 'app.setPath("userData"' in main
-    assert "CATO_DATA_DIR" in main
+    assert "ROVER_DATA_DIR" in main
     assert "HERMUS_DATA_DIR" in main  # the one-release legacy fallback
     assert main.index('app.setPath("userData"') < main.index("requestSingleInstanceLock")
 
@@ -59,7 +59,7 @@ def test_the_launch_passes_the_install_data_dir_to_the_shell(monkeypatch, tmp_pa
     class _Proc:
         pid = 4242
 
-    monkeypatch.delenv("CATO_DATA_DIR", raising=False)
+    monkeypatch.delenv("ROVER_DATA_DIR", raising=False)
     monkeypatch.setattr(shell_mod, "electron_binary", lambda: tmp_path / "electron.exe")
     monkeypatch.setattr(shell_mod, "write_pid", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(
@@ -71,5 +71,5 @@ def test_the_launch_passes_the_install_data_dir_to_the_shell(monkeypatch, tmp_pa
     result = shell_mod.launch_shell("http://127.0.0.1:8643/presence/overlay")
 
     assert result == {"ok": True, "pid": 4242, "url": "http://127.0.0.1:8643/presence/overlay"}
-    assert captured["env"]["CATO_PRESENCE_URL"] == "http://127.0.0.1:8643/presence/overlay"
-    assert captured["env"]["CATO_DATA_DIR"] == str(shell_mod.config.data_dir)
+    assert captured["env"]["ROVER_PRESENCE_URL"] == "http://127.0.0.1:8643/presence/overlay"
+    assert captured["env"]["ROVER_DATA_DIR"] == str(shell_mod.config.data_dir)

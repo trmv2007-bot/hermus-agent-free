@@ -1,14 +1,14 @@
-"""One release of dual naming: ``CATO_*`` first, every ``HERMUS_*`` still honoured.
+"""Two releases of dual naming: ``ROVER_*`` first, ``CATO_*`` and ``HERMUS_*`` still honoured.
 
-The product used to read its settings from ``HERMUS_`` variables. It reads
-``CATO_`` now, and an existing machine is full of the old names - a shell
-profile, a service unit, a pooled API key the KeyPool was configured with. A
-rename that made those stop working would break an install that is working, so
-for one release both spellings are read:
+The product has been renamed twice. It reads ``ROVER_`` now; an existing machine
+carries earlier names in a shell profile, a service unit, or a pooled API key the
+KeyPool was configured with. A rename that made those stop working would break an
+install that is working, so for this release every spelling is read:
 
-* ``CATO_*`` always wins when both are set;
-* a ``HERMUS_*`` variable is copied to its ``CATO_`` name when that name is
-  unset, and its name is recorded;
+* ``ROVER_*`` always wins when it is set;
+* otherwise ``CATO_*`` is used, and failing that ``HERMUS_*``;
+* the legacy name that was actually used is copied to its ``ROVER_`` name and
+  recorded;
 * the recorded names become exactly one warning line, printed once per process.
 
 The copy happens in ``os.environ``, so everything downstream - pydantic
@@ -21,8 +21,10 @@ import os
 import sys
 from collections.abc import MutableMapping
 
-LEGACY_PREFIX = "HERMUS_"
-CURRENT_PREFIX = "CATO_"
+#: Newest first: the first prefix present for a setting is the one that counts.
+PREFIXES = ("ROVER_", "CATO_", "HERMUS_")
+CURRENT_PREFIX = PREFIXES[0]
+LEGACY_PREFIXES = PREFIXES[1:]
 
 #: Legacy names whose value the process is actually running on, oldest first.
 _legacy_in_effect: list[str] = []
@@ -30,23 +32,30 @@ _notice_printed = False
 
 
 def install_env_aliases(env: MutableMapping[str, str] | None = None) -> list[str]:
-    """Copy every unpaired ``HERMUS_*`` to its ``CATO_*`` name; return what was mapped.
+    """Copy every unpaired legacy variable to its ``ROVER_*`` name; return what was mapped.
 
-    Idempotent and cheap enough to call on every config read: a name already
-    paired with a ``CATO_*`` value is left alone, because the new name wins.
+    Idempotent and cheap enough to call on every config read: a setting the
+    newest prefix already carries is left alone, because the new name wins.
     """
     source = os.environ if env is None else env
+    candidates: dict[str, list[tuple[int, str]]] = {}
+    for key in list(source):
+        for rank, prefix in enumerate(LEGACY_PREFIXES):
+            if key.startswith(prefix) and len(key) > len(prefix):
+                candidates.setdefault(key[len(prefix) :], []).append((rank, key))
+                break
+
     mapped: list[str] = []
-    for key in sorted(source):
-        if not key.startswith(LEGACY_PREFIX):
-            continue
-        current = CURRENT_PREFIX + key[len(LEGACY_PREFIX) :]
+    for suffix, keys in sorted(candidates.items()):
+        current = CURRENT_PREFIX + suffix
         if current in source:
             continue
-        source[current] = source[key]
-        mapped.append(key)
-        if key not in _legacy_in_effect:
-            _legacy_in_effect.append(key)
+        # Rank 0 is CATO_, rank 1 is HERMUS_: the newer name is the one in effect.
+        legacy = min(keys)[1]
+        source[current] = source[legacy]
+        mapped.append(legacy)
+        if legacy not in _legacy_in_effect:
+            _legacy_in_effect.append(legacy)
     return mapped
 
 
@@ -61,9 +70,10 @@ def legacy_notice() -> str:
         return ""
     names = ", ".join(_legacy_in_effect)
     plural = "settings" if len(_legacy_in_effect) > 1 else "setting"
+    them = "them" if len(_legacy_in_effect) > 1 else "it"
     return (
-        f"Cato is reading {len(_legacy_in_effect)} {plural} under the old HERMUS_ prefix ({names}). "
-        "Rename it to CATO_ to silence this; the old name stops working in a later release."
+        f"Rover is reading {len(_legacy_in_effect)} {plural} under an older name ({names}). "
+        f"Rename {them} to the ROVER_ prefix to silence this; the old names stop working in a later release."
     )
 
 

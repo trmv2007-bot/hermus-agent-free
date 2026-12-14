@@ -13,7 +13,7 @@ readme = "README.md"
 include = [
   "core*",
   "gateway*",
-  "cato_cli*",
+  "rover_cli*",
   "backends*",
   "subagents*",
   "scheduler*",
@@ -27,7 +27,7 @@ include = [
 ]
 
 [tool.ruff]
-# Cato requires Python 3.10+ (see README); declaring it lets ruff apply
+# Rover requires Python 3.10+ (see README); declaring it lets ruff apply
 # PEP 585 (dict[str, x]) / PEP 604 (x | None) rewrites safely.
 target-version = "py310"
 line-length = 130

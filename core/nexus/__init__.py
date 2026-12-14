@@ -1,4 +1,4 @@
-"""Nexus interaction architecture for CATO.
+"""Nexus interaction architecture for ROVER.
 
 Nexus is the product-facing orchestration model: missions, commands, state,
 and events. Existing subsystems remain execution providers behind this layer.

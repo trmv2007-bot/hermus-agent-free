@@ -1,15 +1,15 @@
-# Phase 17 — Distributed CATO
+# Phase 17 — Distributed ROVER
 
 Status: **Complete**
 
-Phase 17 adds the distributed coordination foundation for CATO: an explicit
-registry of authorized CATO nodes, heartbeat/freshness tracking, capability
+Phase 17 adds the distributed coordination foundation for ROVER: an explicit
+registry of authorized ROVER nodes, heartbeat/freshness tracking, capability
 routing, durable assignments and gateway visibility.
 
 ## Architecture
 
 ```
-                 CATO control plane
+                 ROVER control plane
                         |
              DistributedCoordinator
                  /          \

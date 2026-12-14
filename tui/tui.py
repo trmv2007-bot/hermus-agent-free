@@ -22,12 +22,12 @@ try:
 except ImportError:
     RICH_AVAILABLE = False
 
-from core.agent import CatoAgent
+from core.agent import RoverAgent
 from core.config import config
 from core.skill_manager import skill_manager
 
 
-class CatoTUI:
+class RoverTUI:
     """Free TUI - Full terminal interface like original Hermes"""
 
     SLASH_COMMANDS = [
@@ -62,7 +62,7 @@ class CatoTUI:
     def __init__(self, model: str = None, mode: str = "agent"):
         self.model = model or config.model
         self.mode = mode or "agent"
-        self.agent = CatoAgent(model=self.model, mode=self.mode)
+        self.agent = RoverAgent(model=self.model, mode=self.mode)
         self.console = Console() if RICH_AVAILABLE else None
 
         # History file
@@ -104,7 +104,7 @@ class CatoTUI:
     def _print_banner(self):
         banner = f"""
 ╔════════════════════════════════════════════════════════════╗
-║  ☤ Cato - The agent that grows with you      ║
+║  ☤ Rover - The agent that grows with you      ║
 ║  100% Free, No Paywall, MIT                               ║
 ║  Model: {self.model:<50} ║
 ║  Mode: {self.mode:<51} ║
@@ -148,7 +148,7 @@ Tip: Type /mode multi-agent for difficult goals, /mode multi-chat for accurate i
             if len(parts) > 1:
                 new_model = parts[1]
                 self.model = new_model
-                self.agent = CatoAgent(model=new_model, mode=self.mode)
+                self.agent = RoverAgent(model=new_model, mode=self.mode)
                 print(f"Switched model to {new_model} (free: ollama/llama3.1:8b, groq/llama-3.1-70b-versatile, mock/mock)")
                 print(f"Current mode: {self.mode} - {self.agent.mode_config.name}: {self.agent.mode_config.description[:100]}")
             else:
@@ -157,7 +157,7 @@ Tip: Type /mode multi-agent for difficult goals, /mode multi-chat for accurate i
                     "Free options: ollama/llama3.1:8b, ollama/mistral, groq/llama-3.1-70b-versatile (free tier), hf/mistralai/Mistral-7B-Instruct-v0.3 (free), mock/mock"
                 )
                 print(
-                    "Custom URL + key: /model custom/<your-model>  (after: cato multikey add --provider custom --base-url https://... --key sk-...)"
+                    "Custom URL + key: /model custom/<your-model>  (after: rover multikey add --provider custom --base-url https://... --key sk-...)"
                 )
             return True
 
@@ -183,7 +183,7 @@ Tip: Type /mode multi-agent for difficult goals, /mode multi-chat for accurate i
             else:
                 for p in plans:
                     print(f"  {p['session_id'][:30]} | steps={p['steps']} done={p['done']} status={p['status']} | {p['goal']}")
-                print("Resume from CLI: cato plan resume <session_id>")
+                print("Resume from CLI: rover plan resume <session_id>")
             return True
 
         if cmd == "/eval":
@@ -200,7 +200,7 @@ Tip: Type /mode multi-agent for difficult goals, /mode multi-chat for accurate i
                     for r in s.get("recent", [])[-3:]:
                         print(f"  {r['timestamp'][:16]} {r['strategy']} rate={r['success_rate']} runs={r['runs']}")
                 else:
-                    print("No eval runs yet — `cato eval run --strategy reflexion`")
+                    print("No eval runs yet — `rover eval run --strategy reflexion`")
             except Exception as e:
                 print(f"Eval status error: {e}")
             return True
@@ -258,7 +258,7 @@ Tip: Type /mode multi-agent for difficult goals, /mode multi-chat for accurate i
                         print(f"Invalid mode {new_mode}. Valid: {', '.join(valid_modes)}")
                         return True
                     self.mode = new_mode
-                    self.agent = CatoAgent(model=self.model, mode=new_mode)
+                    self.agent = RoverAgent(model=self.model, mode=new_mode)
                     # Persist mode as requested
                     skin_engine.set_mode(new_mode)
                     print(f"Switched to {new_mode} mode: {self.agent.mode_config.name}")
@@ -321,8 +321,8 @@ Tip: Type /mode multi-agent for difficult goals, /mode multi-chat for accurate i
 
         if cmd == "/platforms":
             print("Platforms (free): Telegram (Bot API free), Discord (free), CLI, Slack webhook free")
-            print("Setup: cato gateway setup --platform telegram")
-            print("Start: cato gateway start")
+            print("Setup: rover gateway setup --platform telegram")
+            print("Start: rover gateway start")
             try:
                 from core.task_tracker import task_tracker
 
@@ -369,7 +369,7 @@ Tip: Type /mode multi-agent for difficult goals, /mode multi-chat for accurate i
                     )
                     print(f"Behind by: {result.get('behind_by', 1)} commit(s)")
                     print(f"Remote URL: {result.get('remote_url', '')}")
-                    print("\nTo update: Run 'cato update' or 'git pull' or dashboard Update button")
+                    print("\nTo update: Run 'rover update' or 'git pull' or dashboard Update button")
                     # Also check if in dashboard, it will show banner
                 elif result.get("up_to_date"):
                     print(f"\n✅ Up to date! {result.get('message')}")
@@ -457,7 +457,7 @@ Tip: Type /mode multi-agent for difficult goals, /mode multi-chat for accurate i
                         base = f" @ {k.get('base_url')}" if k.get("base_url") else ""
                         print(f"    {healthy} {provider}/{k.get('name', '')} | model={k.get('default_model', '—')}{base}")
                 if not found:
-                    print("    (none added — cato multikey add --provider custom --base-url https://... --key sk-...)")
+                    print("    (none added — rover multikey add --provider custom --base-url https://... --key sk-...)")
             except Exception as e:
                 print(f"    error listing keys: {e}")
 
@@ -467,7 +467,7 @@ Tip: Type /mode multi-agent for difficult goals, /mode multi-chat for accurate i
 
                 apis = custom_api_manager.list_apis()
                 if not apis:
-                    print("    (none — cato api add ...)")
+                    print("    (none — rover api add ...)")
                 for a in apis:
                     token = a.get("auth", {}).get("token") or a.get("auth", {}).get("value") or ""
                     tok = f"{token[:6]}...{token[-4:]}" if len(token) > 10 else ("no-token" if not token else "****")
@@ -480,7 +480,7 @@ Tip: Type /mode multi-agent for difficult goals, /mode multi-chat for accurate i
 
         if cmd in ("/help", "/?"):
             print("""
-Cato - Slash Commands (same as original Hermes):
+Rover - Slash Commands (same as original Hermes):
   /new or /reset - Start fresh conversation
   /model [model] - Change model: ollama/llama3.1:8b (free offline), groq/llama-3.1-70b-versatile (free tier), hf/... (free), custom/<model> (your URL+key), mock/mock (test)
   /mode [name] - agent | chat | multi-agent | multi-chat
@@ -502,7 +502,7 @@ Free stack: No API keys needed for ollama/ + DuckDuckGo search + SQLite FTS5
             return True
 
         if cmd in ("/exit", "/quit"):
-            print("Exiting Cato")
+            print("Exiting Rover")
             sys.exit(0)
 
         print(f"Unknown command {cmd}. Type /help")
@@ -529,7 +529,7 @@ Free stack: No API keys needed for ollama/ + DuckDuckGo search + SQLite FTS5
                     continue
 
                 # Streaming tool output simulation
-                print("\nCato> ", end="", flush=True)
+                print("\nRover> ", end="", flush=True)
 
                 # For free version, simple non-streaming but could stream via llm.chat_stream()
                 try:
@@ -581,8 +581,8 @@ Free stack: No API keys needed for ollama/ + DuckDuckGo search + SQLite FTS5
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser(description="Cato TUI")
+    parser = argparse.ArgumentParser(description="Rover TUI")
     parser.add_argument("--model", default=config.model)
     args = parser.parse_args()
-    tui = CatoTUI(model=args.model)
+    tui = RoverTUI(model=args.model)
     tui.run()

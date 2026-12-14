@@ -22,7 +22,7 @@ success rate, durations, failures, repairs, visual states). Added a
 glance:
 
 ```bash
-cato computer skills            # ranked list with reliability analytics
+rover computer skills            # ranked list with reliability analytics
 # API
 GET /computer/skills/{skill_name}/profile
 ```
@@ -47,7 +47,7 @@ GUI input stays serialized through a single `computer-operator`; non-GUI work
 can run in parallel.
 
 ```bash
-cato computer delegate "Find how to install X then install it"
+rover computer delegate "Find how to install X then install it"
 # API
 POST /computer/delegate        # {"task": "..."} or a custom {"plan": {"units": [...]}}
 GET  /computer/delegations     # persisted plans/results
@@ -86,9 +86,9 @@ GET  /remote/approvals         # pending + history
 ```
 
 **Security:** bind the gateway to localhost for local use; set
-`CATO_GATEWAY_TOKEN` (see `cato doctor`) before exposing `/remote` or
+`ROVER_GATEWAY_TOKEN` (see `rover doctor`) before exposing `/remote` or
 `/computer/dashboard` beyond localhost. The existing token auth
-(`X-Cato-Token` / `?token=`) protects every endpoint.
+(`X-Rover-Token` / `?token=`) protects every endpoint.
 
 ---
 
@@ -113,13 +113,13 @@ GET /computer/resources
 
 ### 14. Documentation + installation wizard ✅
 
-New `cato doctor` command runs a health/installation check (Python, required
+New `rover doctor` command runs a health/installation check (Python, required
 and recommended packages, FFmpeg, desktop-control backends, data-dir
 writability, gateway auth) and reports pass/fail per check:
 
 ```bash
-cato doctor          # human-readable report
-cato doctor --json   # machine-readable
+rover doctor          # human-readable report
+rover doctor --json   # machine-readable
 ```
 
 ### 15. Plugin / MCP ecosystem ✅

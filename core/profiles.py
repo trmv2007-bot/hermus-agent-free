@@ -2,11 +2,11 @@
 
 Each profile is a permanent agent with its own persona (system prompt), its own
 Memory 2.0 store, and optional per-profile model. Profiles live under
-``~/.cato/profiles/<name>/``.
+``~/.rover/profiles/<name>/``.
 
-    cato profile create code-reviewer --persona "You are a strict code reviewer"
-    cato profile use code-reviewer
-    cato profile list
+    rover profile create code-reviewer --persona "You are a strict code reviewer"
+    rover profile use code-reviewer
+    rover profile list
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from .memory import MemoryFacade
 from .workspace import workspace
 
 PRESETS: dict[str, str] = {
-    "assistant": "You are Cato, a helpful, general-purpose AI assistant.",
+    "assistant": "You are Rover, a helpful, general-purpose AI assistant.",
     "coder": "You are a senior software engineer. Prioritize correct, tested, maintainable code.",
     "researcher": "You are a meticulous researcher. Cite sources, note uncertainty, and cross-check claims.",
     "reviewer": "You are a strict code reviewer. Find bugs, risks, and improvements; be concise and actionable.",

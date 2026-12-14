@@ -1,4 +1,4 @@
-"""Dependency-aware delegation across persistent Cato agents.
+"""Dependency-aware delegation across persistent Rover agents.
 
 Desktop input is intentionally serialized through one ``computer-operator``;
 research/coding work may run in parallel.  This prevents multiple agents from
@@ -161,7 +161,7 @@ class MultiAgentDelegator:
 
     def _ensure_agent(self, role: str) -> str:
         safe_role = re.sub(r"[^a-z0-9-]+", "-", role.lower()).strip("-") or "generic"
-        name = f"cato-{safe_role}"
+        name = f"rover-{safe_role}"
         status = self.manager.status(name)
         if not status.get("success"):
             created = self.manager.create(

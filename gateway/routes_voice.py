@@ -20,7 +20,7 @@ acknowledgment costs roughly one local TTS pass instead of a full model turn.
 Why not just call the model with a smaller prompt? Because the acknowledgment
 does not need a model at all. "On it." carries the same information regardless
 of who wrote it, and the canned path removes model latency and the 20K-token
-prefill from the critical path entirely. Set ``CATO_VOICE_ACK_MODE=llm`` if
+prefill from the critical path entirely. Set ``ROVER_VOICE_ACK_MODE=llm`` if
 you want a personalised acknowledgment and are willing to pay for it.
 """
 
@@ -329,7 +329,7 @@ async def voice_command(
     work. The client plays the ack immediately and streams the answer later.
     """
     if not config.voice_enabled:
-        return JSONResponse({"success": False, "error": "voice mode disabled (set CATO_VOICE_ENABLED=1)"}, status_code=503)
+        return JSONResponse({"success": False, "error": "voice mode disabled (set ROVER_VOICE_ENABLED=1)"}, status_code=503)
     started = time.time()
     body = await request.body()
     if not body:

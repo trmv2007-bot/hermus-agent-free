@@ -23,7 +23,7 @@
   <circle cx="40" cy="30" r="13" fill="url(#orb)"/>
 
   <!-- Main Text -->
-  <text x="72" y="26" font-family="Arial, sans-serif" font-size="19" fill="#5fd8ff" font-weight="bold" letter-spacing="3">CATO</text>
+  <text x="72" y="26" font-family="Arial, sans-serif" font-size="19" fill="#5fd8ff" font-weight="bold" letter-spacing="3">ROVER</text>
 
   <!-- Subtext -->
   <text x="72" y="42" font-family="Arial, sans-serif" font-size="9" fill="#7e94b0" font-weight="normal" letter-spacing="4">HOLO AGENT</text>

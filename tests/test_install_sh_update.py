@@ -131,16 +131,16 @@ def _run_installer(tmp_path: Path, install_dir: Path, remote: Path) -> subproces
     env = dict(os.environ)
     env.update(
         {
-            "CATO_INSTALL_DIR": install_dir.as_posix(),
-            "CATO_REF": "main",
+            "ROVER_INSTALL_DIR": install_dir.as_posix(),
+            "ROVER_REF": "main",
             # A file:// URL keeps Git from taking its local-clone shortcut,
             # which ignores --depth; the installer's own shallow clone is then
             # observable exactly as it would be over https.
-            "CATO_REPO": _file_url(remote),
+            "ROVER_REPO": _file_url(remote),
             # install.sh itself never touches a home, but the rule is the same
             # for every process a batch starts: no run may reach the real one.
-            "CATO_HOME": (tmp_path / "home").as_posix(),
-            "CATO_DATA_DIR": (tmp_path / "home" / "data").as_posix(),
+            "ROVER_HOME": (tmp_path / "home").as_posix(),
+            "ROVER_DATA_DIR": (tmp_path / "home" / "data").as_posix(),
         }
     )
     return subprocess.run(

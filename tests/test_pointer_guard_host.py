@@ -1,7 +1,7 @@
 """The parachute, proved by killing the process for real.
 
 These are host tests: they drive the real pointer and kill real processes, so
-they are off unless ``CATO_GUARD_HOSTTEST=1`` is set out loud, and they are only
+they are off unless ``ROVER_GUARD_HOSTTEST=1`` is set out loud, and they are only
 run on Windows. The press always lands on a scratch window this test opens, at
 a place this test chooses, so nothing of the person's is clicked.
 
@@ -38,8 +38,8 @@ MOUSEEVENTF_LEFTUP = 0x0004
 pytestmark = [
     pytest.mark.skipif(sys.platform != "win32", reason="a Windows pointer and a Windows kill"),
     pytest.mark.skipif(
-        os.environ.get("CATO_GUARD_HOSTTEST") != "1",
-        reason="real kills and real button presses need CATO_GUARD_HOSTTEST=1",
+        os.environ.get("ROVER_GUARD_HOSTTEST") != "1",
+        reason="real kills and real button presses need ROVER_GUARD_HOSTTEST=1",
     ),
 ]
 

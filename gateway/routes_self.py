@@ -1,4 +1,4 @@
-"""The self surface: what Cato says is broken, and what it wants to add.
+"""The self surface: what Rover says is broken, and what it wants to add.
 
 * ``GET /api/v1/self/attention``   the bounded self-diagnosis the Systems row reads
 

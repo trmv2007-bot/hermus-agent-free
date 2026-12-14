@@ -1,4 +1,4 @@
-"""runtime commands — the Cato CLI's runtime group.
+"""runtime commands — the Rover CLI's runtime group.
 
 Part of the grouped CLI: one module per capability group instead of one
 module per command. Each command keeps its own ``configure``/``run`` pair,
@@ -96,10 +96,10 @@ def _configure_gateway(subparsers) -> None:
     gateway_start.add_argument(
         "--host",
         default=None,
-        help="Interface to bind (default 0.0.0.0, or CATO_GATEWAY_HOST). 127.0.0.1 keeps it on this machine.",
+        help="Interface to bind (default 0.0.0.0, or ROVER_GATEWAY_HOST). 127.0.0.1 keeps it on this machine.",
     )
     gateway_status = gateway_sub.add_parser("status", help="Is the gateway running, on which port, and its pid")
-    gateway_status.add_argument("--port", type=int, default=int(os.environ.get("CATO_GATEWAY_PORT") or config.gateway_port))
+    gateway_status.add_argument("--port", type=int, default=int(os.environ.get("ROVER_GATEWAY_PORT") or config.gateway_port))
     gateway_service = gateway_sub.add_parser(
         "service",
         help="Keep the gateway up: run it, and run it again whenever it exits (what the logon task runs)",
@@ -190,12 +190,12 @@ def _run_bootstrap(args, ctx: CLIContext) -> None:
 
 
 def _configure_doctor(subparsers) -> None:
-    doctor_parser = subparsers.add_parser("doctor", help="Health/installation check for Cato")
+    doctor_parser = subparsers.add_parser("doctor", help="Health/installation check for Rover")
     doctor_parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
     doctor_parser.add_argument(
         "--self-repair",
         action="store_true",
-        help="Run the Cato doctor: diagnose Cato itself, report what went wrong and how to manage it",
+        help="Run the Rover doctor: diagnose Rover itself, report what went wrong and how to manage it",
     )
     doctor_parser.add_argument("--no-internet", action="store_true", help="Do not look unknown failures up online")
     doctor_parser.add_argument("--no-llm", action="store_true", help="Deterministic triage only (no model call)")
@@ -207,12 +207,12 @@ def _configure_doctor(subparsers) -> None:
 
 def _run_doctor(args, ctx: CLIContext) -> None:
     if getattr(args, "self_repair", False):
-        # The Cato doctor's patient is Cato itself: runtime errors,
+        # The Rover doctor's patient is Rover itself: runtime errors,
         # stuck runs/jobs, engine health — explained with a management plan.
-        from core.doctor import doctor as cato_doctor
+        from core.doctor import doctor as rover_doctor
         from core.doctor import to_markdown
 
-        report = cato_doctor.run(
+        report = rover_doctor.run(
             ask_internet=not getattr(args, "no_internet", False),
             use_llm=not getattr(args, "no_llm", False),
             reap=bool(getattr(args, "reap", False)),
@@ -274,7 +274,7 @@ def _run_engine(args, ctx: CLIContext) -> None:
             print(f"note      : {note}")
         if info.get("recommended_model"):
             rec = info["recommended_model"]
-            print(f"missing   : {rec['name']} (~{rec['est_size_gb']} GB) — cato engine download {rec['id']}")
+            print(f"missing   : {rec['name']} (~{rec['est_size_gb']} GB) — rover engine download {rec['id']}")
         raise SystemExit(0)
     if action == "install":
         result = nollama_manager.install()
@@ -402,7 +402,7 @@ def _run_update(args, ctx: CLIContext) -> None:
             )
             print(f"Behind by: {result.get('behind_by', 1)} commit(s)")
             print(f"Remote URL: {result.get('remote_url', '')}")
-            print("\nTo update: Run 'cato update' without --check or 'git pull' - shows in dashboard and CLI")
+            print("\nTo update: Run 'rover update' without --check or 'git pull' - shows in dashboard and CLI")
             print("Dashboard will show banner if update available at http://localhost:8000/control")
         elif result.get("up_to_date"):
             print(f"\n✅ Up to date! {result.get('message')}")
@@ -614,7 +614,7 @@ def _run_sentinel(args, ctx: CLIContext) -> None:
                 else:
                     print(f" - {d.get('ts')} {d.get('action')} salience={d.get('salience')} type={d.get('type')}")
         else:
-            print("no decisions recorded yet (run: cato sentinel run)")
+            print("no decisions recorded yet (run: rover sentinel run)")
         return
     if action == "install":
         import os
@@ -622,7 +622,7 @@ def _run_sentinel(args, ctx: CLIContext) -> None:
         from pathlib import Path
 
         root = Path(__file__).resolve().parents[1]
-        entry = f'"{sys.executable}" "{root / "cato.py"}" sentinel run --model auto'
+        entry = f'"{sys.executable}" "{root / "rover.py"}" sentinel run --model auto'
         if os.name == "nt":
             # Creates the launcher and the logon task, then proves the sentinel is
             # actually running; an entry that does not come up is undone rather
@@ -637,19 +637,19 @@ def _run_sentinel(args, ctx: CLIContext) -> None:
         elif os.path.exists("/run/systemd/system"):
             unit_dir = os.path.expanduser("~/.config/systemd/user")
             os.makedirs(unit_dir, exist_ok=True)
-            unit = os.path.join(unit_dir, "cato-sentinel.service")
+            unit = os.path.join(unit_dir, "rover-sentinel.service")
             with open(unit, "w", encoding="utf-8") as f:
                 f.write(
-                    "[Unit]\nDescription=CATO sentinel (always-alert core)\nAfter=network-online.target\n\n"
+                    "[Unit]\nDescription=ROVER sentinel (always-alert core)\nAfter=network-online.target\n\n"
                     "[Service]\nType=simple\nExecStart=" + entry + "\nRestart=always\nRestartSec=5\n\n"
                     "[Install]\nWantedBy=default.target\n"
                 )
             print(f"wrote {unit}")
-            print("enable with:  systemctl --user enable --now cato-sentinel")
+            print("enable with:  systemctl --user enable --now rover-sentinel")
         elif "com.termux" in os.environ.get("PREFIX", ""):
             boot = os.path.expanduser("~/.termux/boot")
             os.makedirs(boot, exist_ok=True)
-            script = os.path.join(boot, "cato-sentinel")
+            script = os.path.join(boot, "rover-sentinel")
             with open(script, "w", encoding="utf-8") as f:
                 f.write("#!/data/data/com.termux/files/usr/bin/sh\n" + entry + " &\n")
             os.chmod(script, 0o755)
@@ -686,12 +686,12 @@ def _run_sentinel(args, ctx: CLIContext) -> None:
             return
         job = cron_manager.add_job(
             f"every day at {args.at}",
-            task="cato sentinel consolidate --deep",
+            task="rover sentinel consolidate --deep",
             platform="automation",
             user_id="sentinel",
             respect_quiet_hours=True,
         )
-        print(f"registered night-shift job {job['id']}: every day at {args.at} -> cato sentinel consolidate --deep")
+        print(f"registered night-shift job {job['id']}: every day at {args.at} -> rover sentinel consolidate --deep")
         return
     if action == "rules":
         from core.proactive import ProactiveAutomation
@@ -702,7 +702,7 @@ def _run_sentinel(args, ctx: CLIContext) -> None:
         for pr in props:
             print(
                 f" - {pr['id']} | pattern={pr['pattern']} seen {pr.get('count')}x | approved={pr.get('approved')}"
-                f" | enable: cato sentinel approve {pr['id']}"
+                f" | enable: rover sentinel approve {pr['id']}"
             )
         rules = ProactiveAutomation().list_rules()
         print(f"Proactive rules ({len(rules)}):")
@@ -962,7 +962,7 @@ def _run_harness(args, ctx: CLIContext) -> None:
             print(
                 f" - {m['ref']:<44} provider={m['provider']:<12} source={src:<18} ctx={m.get('context_tokens') or '-'}{reach} caps={caps}"
             )
-        print("\nRun one with: cato harness run smoke --model <ref>   (or: auto | role | bare provider | mock/mock)")
+        print("\nRun one with: rover harness run smoke --model <ref>   (or: auto | role | bare provider | mock/mock)")
         return
     if args.harness_action == "ping":
         from core.harness.models import ping_model, resolve_model_spec
@@ -1093,7 +1093,7 @@ def _run_harness(args, ctx: CLIContext) -> None:
     if args.harness_action == "schedule":
         from scheduler.cron import cron_manager
 
-        cmd = f"cato harness run {args.suite} --model {args.model} --strict --tag nightly"
+        cmd = f"rover harness run {args.suite} --model {args.model} --strict --tag nightly"
         existing = [
             j
             for j in cron_manager.list_jobs()
@@ -1143,7 +1143,7 @@ CHECK_SUITES = ("sentinel", "watchdog", "ambient")
 
 
 def _print_harness_health() -> None:
-    """Always-on / harness section of `cato doctor --harness`."""
+    """Always-on / harness section of `rover doctor --harness`."""
     from core.harness.runner import HarnessRunner
     from core.harness.tasks import list_builtin_suites
     from core.sentinel import list_proposals, thresholds
@@ -1159,7 +1159,7 @@ def _print_harness_health() -> None:
                 f"  last {name} run: {last.get('passed')}/{last.get('runs')} ({float(last.get('success_rate', 0)):.0%}) {last.get('run_id')}"
             )
         else:
-            print(f"  last {name} run: none yet — run `cato check`")
+            print(f"  last {name} run: none yet — run `rover check`")
 
 
 def _configure_check(subparsers) -> None:
@@ -1241,7 +1241,7 @@ def _run_check(args, ctx: CLIContext) -> None:
 
 def _configure_awareness(subparsers) -> None:
     parser = subparsers.add_parser(
-        "awareness", help="Read-only PC awareness: what Cato sees, the pause switch, and the poll cost"
+        "awareness", help="Read-only PC awareness: what Rover sees, the pause switch, and the poll cost"
     )
     parser.add_argument("--json", action="store_true", help="Print the whole snapshot as JSON")
     parser.add_argument("--pause", action="store_true", help="Stop every desktop read until --resume")
@@ -1305,7 +1305,7 @@ def _awareness_human_block(snapshot: dict) -> str:
     settings = as_mapping(snapshot.get("settings"))
     if snapshot.get("paused"):
         reason = snapshot.get("reason") or "reading is switched off"
-        return f"Awareness is paused: {reason}.\nRun `cato awareness --resume` to turn reads back on."
+        return f"Awareness is paused: {reason}.\nRun `rover awareness --resume` to turn reads back on."
 
     lines = [render_snapshot(snapshot) or "Desktop (nothing readable):"]
     unavailable = as_mapping(snapshot.get("unavailable"))
@@ -1361,7 +1361,7 @@ COMMANDS: tuple[Command, ...] = (
         configure=_configure_bootstrap,
         run=_run_bootstrap,
     ),
-    Command(name="doctor", help="Health/installation check for Cato", configure=_configure_doctor, run=_run_doctor),
+    Command(name="doctor", help="Health/installation check for Rover", configure=_configure_doctor, run=_run_doctor),
     Command(
         name="stop",
         help="Stop the room this checkout started, and its floating window",

@@ -1,7 +1,7 @@
 """Canonical WorldState subsystem (Rebuild spec §5, §12; clean-slate §9).
 
 World state describes what is believed to be true **now**; it is distinct from
-memory (what CATO learned over time) and evidence (proof something happened).
+memory (what ROVER learned over time) and evidence (proof something happened).
 
 The state object itself is :class:`core.computer.world_state.WorldState` — the
 implementation the live computer stack drives (computer_agent, planner,

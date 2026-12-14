@@ -96,7 +96,7 @@ def run_node(
     The file is written UTF-8 with ``\\n`` newlines so it arrives byte-identical
     to what the tests assembled, and the temp directory is removed either way.
     """
-    with tempfile.TemporaryDirectory(prefix="cato-node-") as workdir:
+    with tempfile.TemporaryDirectory(prefix="rover-node-") as workdir:
         path = Path(workdir) / "harness.js"
         path.write_text(script, encoding="utf-8", newline="\n")
         child_env = dict(os.environ) if env is None else dict(env)

@@ -48,31 +48,31 @@ def test_the_hosted_job_installs_and_requires_the_pinned_browser():
     assert "--require-browser" in workflow
 
 
-def test_the_browser_batch_does_not_inherit_the_unit_jobs_cato_environment(tmp_path):
+def test_the_browser_batch_does_not_inherit_the_unit_jobs_rover_environment(tmp_path):
     inherited = {
         "PATH": "/bin",
-        "CATO_SANDBOX": "local",
-        "CATO_SANDBOX_NETWORK": "false",
-        "CATO_ASK_POLICY": "allow",
-        "CATO_POOLED_API_KEY": "a-developers-key",
-        "CATO_MODEL": "pooled/pooled-model",
+        "ROVER_SANDBOX": "local",
+        "ROVER_SANDBOX_NETWORK": "false",
+        "ROVER_ASK_POLICY": "allow",
+        "ROVER_POOLED_API_KEY": "a-developers-key",
+        "ROVER_MODEL": "pooled/pooled-model",
     }
     guard = tmp_path / "browser.db-guard.log"
 
     browser = runner.batch_environment("browser", tmp_path / "home", guard, db_guard=True, inherited=inherited)
     unit = runner.batch_environment("unit-1", tmp_path / "home", guard, db_guard=True, inherited=inherited)
 
-    assert "CATO_SANDBOX" not in browser
-    assert "CATO_SANDBOX_NETWORK" not in browser
-    assert "CATO_ASK_POLICY" not in browser
-    assert "CATO_POOLED_API_KEY" not in browser
-    assert "CATO_MODEL" not in browser
-    assert browser["CATO_HOME"] == str(tmp_path / "home")
-    assert browser["CATO_DATA_DIR"] == str(tmp_path / "home" / "data")
-    assert browser["CATO_DB_GUARD"] == "1"
-    assert unit["CATO_SANDBOX"] == "local"
-    assert unit["CATO_MODEL"] == "pooled/pooled-model"
-    assert "CATO_POOLED_API_KEY" in unit
+    assert "ROVER_SANDBOX" not in browser
+    assert "ROVER_SANDBOX_NETWORK" not in browser
+    assert "ROVER_ASK_POLICY" not in browser
+    assert "ROVER_POOLED_API_KEY" not in browser
+    assert "ROVER_MODEL" not in browser
+    assert browser["ROVER_HOME"] == str(tmp_path / "home")
+    assert browser["ROVER_DATA_DIR"] == str(tmp_path / "home" / "data")
+    assert browser["ROVER_DB_GUARD"] == "1"
+    assert unit["ROVER_SANDBOX"] == "local"
+    assert unit["ROVER_MODEL"] == "pooled/pooled-model"
+    assert "ROVER_POOLED_API_KEY" in unit
 
 
 def test_a_nonzero_batch_without_a_failing_case_is_named_with_its_log():
@@ -81,7 +81,7 @@ def test_a_nonzero_batch_without_a_failing_case_is_named_with_its_log():
         paths=["tests/test_example.py"],
         returncode=-11,
         duration=119,
-        log=Path("/tmp/cato-ci-results/unit-1.log"),
+        log=Path("/tmp/rover-ci-results/unit-1.log"),
         cases=[runner.Case(nodeid="tests/test_example.py::test_ok", outcome="passed")],
     )
 
@@ -102,7 +102,7 @@ def test_a_batch_that_times_out_is_a_failure_with_its_log():
         timeout=600,
         timed_out=True,
         error="the batch exceeded its 600s timeout; its process tree was stopped",
-        log=Path("/tmp/cato-ci-results/browser.log"),
+        log=Path("/tmp/rover-ci-results/browser.log"),
     )
 
     summary = runner.summary_markdown([result], 600, required_browser=True)
@@ -126,7 +126,7 @@ def test_require_browser_fails_when_every_browser_test_skipped_for_a_missing_run
         name="browser",
         paths=["tests/browser"],
         duration=4,
-        log=Path("/tmp/cato-ci-results/browser.log"),
+        log=Path("/tmp/rover-ci-results/browser.log"),
         cases=cases,
     )
 
@@ -152,7 +152,7 @@ def test_require_browser_accepts_a_real_run_and_counts_a_legitimate_skip():
         name="browser",
         paths=["tests/browser"],
         duration=212,
-        log=Path("/tmp/cato-ci-results/browser.log"),
+        log=Path("/tmp/rover-ci-results/browser.log"),
         cases=[
             runner.Case(nodeid="tests/browser/test_room.py::test_room", outcome="passed"),
             runner.Case(

@@ -20,7 +20,7 @@ import os
 
 import pytest
 
-os.environ.setdefault("CATO_NO_DOTENV", "1")
+os.environ.setdefault("ROVER_NO_DOTENV", "1")
 
 from fastapi import FastAPI  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
@@ -47,15 +47,15 @@ def _isolate_lifecycle():
 
 @pytest.fixture()
 def access_log():
-    """Capture ``cato.*`` records.
+    """Capture ``rover.*`` records.
 
-    ``core.log`` sets ``propagate = False`` on the ``cato`` logger, so
+    ``core.log`` sets ``propagate = False`` on the ``rover`` logger, so
     pytest's caplog (a root handler) never sees them — attach directly to the
     logger the gateway actually writes to.
     """
     import logging
 
-    logger = logging.getLogger("cato")
+    logger = logging.getLogger("rover")
     records: list[logging.LogRecord] = []
 
     class _Capture(logging.Handler):
@@ -74,16 +74,16 @@ def access_log():
 def _clean_rate_limits():
     """Rate-limit buckets are process-wide; never leak between tests."""
     middleware.reset_rate_limits()
-    saved = os.environ.pop("CATO_RATE_LIMIT_PER_MINUTE", None)
-    saved_exempt = os.environ.pop("CATO_RATE_LIMIT_EXEMPT", None)
+    saved = os.environ.pop("ROVER_RATE_LIMIT_PER_MINUTE", None)
+    saved_exempt = os.environ.pop("ROVER_RATE_LIMIT_EXEMPT", None)
     yield
     middleware.reset_rate_limits()
-    os.environ.pop("CATO_RATE_LIMIT_PER_MINUTE", None)
-    os.environ.pop("CATO_RATE_LIMIT_EXEMPT", None)
+    os.environ.pop("ROVER_RATE_LIMIT_PER_MINUTE", None)
+    os.environ.pop("ROVER_RATE_LIMIT_EXEMPT", None)
     if saved is not None:
-        os.environ["CATO_RATE_LIMIT_PER_MINUTE"] = saved
+        os.environ["ROVER_RATE_LIMIT_PER_MINUTE"] = saved
     if saved_exempt is not None:
-        os.environ["CATO_RATE_LIMIT_EXEMPT"] = saved_exempt
+        os.environ["ROVER_RATE_LIMIT_EXEMPT"] = saved_exempt
 
 
 # ---------------------------------------------------------------------------
@@ -262,7 +262,7 @@ def test_rate_limit_disabled_by_default(client):
 
 
 def test_rate_limit_rejects_with_canonical_429(client):
-    os.environ["CATO_RATE_LIMIT_PER_MINUTE"] = "5"
+    os.environ["ROVER_RATE_LIMIT_PER_MINUTE"] = "5"
     middleware.reset_rate_limits()
     codes = [client.get("/platforms").status_code for _ in range(8)]
     assert codes[:5] == [200] * 5
@@ -278,7 +278,7 @@ def test_rate_limit_rejects_with_canonical_429(client):
 
 
 def test_rate_limit_exempts_probe_paths(client):
-    os.environ["CATO_RATE_LIMIT_PER_MINUTE"] = "1"
+    os.environ["ROVER_RATE_LIMIT_PER_MINUTE"] = "1"
     middleware.reset_rate_limits()
     assert client.get("/platforms").status_code == 200
     assert client.get("/platforms").status_code == 429
@@ -291,21 +291,21 @@ def test_rate_limit_exempts_probe_paths(client):
 
 
 def test_rate_limit_bucket_is_per_token(client):
-    os.environ["CATO_RATE_LIMIT_PER_MINUTE"] = "1"
+    os.environ["ROVER_RATE_LIMIT_PER_MINUTE"] = "1"
     middleware.reset_rate_limits()
-    assert client.get("/platforms", headers={"X-Cato-Token": "one"}).status_code == 200
-    assert client.get("/platforms", headers={"X-Cato-Token": "one"}).status_code == 429
+    assert client.get("/platforms", headers={"X-Rover-Token": "one"}).status_code == 200
+    assert client.get("/platforms", headers={"X-Rover-Token": "one"}).status_code == 429
     # A different token is a different bucket (shared NAT must not starve it).
-    assert client.get("/platforms", headers={"X-Cato-Token": "two"}).status_code == 200
+    assert client.get("/platforms", headers={"X-Rover-Token": "two"}).status_code == 200
 
 
 def test_rate_limit_key_never_contains_the_token():
     """The bucket key is logged; it must not leak the credential."""
-    os.environ["CATO_RATE_LIMIT_PER_MINUTE"] = "1"
+    os.environ["ROVER_RATE_LIMIT_PER_MINUTE"] = "1"
     middleware.reset_rate_limits()
     with TestClient(app) as c:
-        c.get("/platforms", headers={"X-Cato-Token": "supersecret"})
-        c.get("/platforms", headers={"X-Cato-Token": "supersecret"})
+        c.get("/platforms", headers={"X-Rover-Token": "supersecret"})
+        c.get("/platforms", headers={"X-Rover-Token": "supersecret"})
     assert "supersecret" not in " ".join(f"{k}" for k in middleware._BUCKETS._hits)
 
 
@@ -377,9 +377,9 @@ def test_restart_clears_the_drain_flag(client):
 
 
 def test_drain_timeout_is_configurable(monkeypatch):
-    monkeypatch.setenv("CATO_DRAIN_TIMEOUT", "7.5")
+    monkeypatch.setenv("ROVER_DRAIN_TIMEOUT", "7.5")
     assert lifecycle.drain_timeout_seconds() == 7.5
-    monkeypatch.setenv("CATO_DRAIN_TIMEOUT", "not-a-number")
+    monkeypatch.setenv("ROVER_DRAIN_TIMEOUT", "not-a-number")
     assert lifecycle.drain_timeout_seconds() > 0
 
 
@@ -436,7 +436,7 @@ def test_readiness_reports_queue_draining(client, monkeypatch):
 def test_ws_auth_helper_open_when_no_token(monkeypatch):
     from gateway.context import ws_token_ok
 
-    monkeypatch.delenv("CATO_GATEWAY_TOKEN", raising=False)
+    monkeypatch.delenv("ROVER_GATEWAY_TOKEN", raising=False)
     monkeypatch.setattr("core.config.config.gateway_api_token", None, raising=False)
 
     class _WS:
@@ -449,7 +449,7 @@ def test_ws_auth_helper_open_when_no_token(monkeypatch):
 def test_ws_auth_helper_requires_matching_token(monkeypatch):
     from gateway.context import ws_token_ok
 
-    monkeypatch.setenv("CATO_GATEWAY_TOKEN", "s3cret")
+    monkeypatch.setenv("ROVER_GATEWAY_TOKEN", "s3cret")
     monkeypatch.setattr("core.config.config.gateway_api_token", None, raising=False)
 
     class _WS:
@@ -460,7 +460,7 @@ def test_ws_auth_helper_requires_matching_token(monkeypatch):
     assert ws_token_ok(_WS()) is False
     assert ws_token_ok(_WS({"token": "wrong"})) is False
     assert ws_token_ok(_WS({"token": "s3cret"})) is True
-    assert ws_token_ok(_WS(headers={"X-Cato-Token": "s3cret"})) is True
+    assert ws_token_ok(_WS(headers={"X-Rover-Token": "s3cret"})) is True
 
 
 def test_ws_endpoints_use_the_shared_helper():

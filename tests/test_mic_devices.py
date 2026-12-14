@@ -129,7 +129,7 @@ def test_an_openable_device_is_named_even_when_others_are_unusable():
 def test_a_platform_without_the_registry_says_so_and_points_at_the_browser():
     inventory = MicInventory(supported=False)
     assert "cannot list recording devices" in inventory.sentence()
-    assert "cato mic selftest" in inventory.sentence()
+    assert "rover mic selftest" in inventory.sentence()
     assert inventory.fixes() == ()
 
 

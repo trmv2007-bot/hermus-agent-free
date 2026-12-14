@@ -1,6 +1,6 @@
-# 🤝 Contributing to CATO
+# 🤝 Contributing to ROVER
 
-Thank you for your interest in contributing to CATO! We welcome contributions from everyone.
+Thank you for your interest in contributing to ROVER! We welcome contributions from everyone.
 
 ## 📋 Table of Contents
 
@@ -29,11 +29,11 @@ Before you begin:
 ### Before Submitting a Bug Report
 
 1. **Check the existing issues** to see if the bug has already been reported
-2. **Verify the bug** on the latest version of CATO
+2. **Verify the bug** on the latest version of ROVER
 3. **Gather information** about your environment:
    - Operating System
    - Python version
-   - CATO version
+   - ROVER version
    - Browser (if web-related)
 
 ### How to Submit a Bug Report
@@ -51,7 +51,7 @@ Use the [Bug Report template](.github/ISSUE_TEMPLATE/bug_report.md) and include:
 ### Before Submitting a Feature Request
 
 1. **Check existing issues** to see if the feature has already been requested
-2. **Consider if the feature** aligns with CATO's goals and architecture
+2. **Consider if the feature** aligns with ROVER's goals and architecture
 3. **Think about alternatives** - could this be implemented as a plugin or skill?
 
 ### How to Submit a Feature Request
@@ -93,7 +93,7 @@ pip install -e .
 ./setup.sh
 
 # Verify installation
-cato --help
+rover --help
 ```
 
 ### Running Tests
@@ -109,7 +109,7 @@ pytest tests/test_file.py
 pytest --cov=core --cov-report=html
 ```
 
-**On Windows** — the platform CATO ships to — the same suite runs with the
+**On Windows** — the platform ROVER ships to — the same suite runs with the
 Python you already have (3.10 or newer):
 
 ```powershell
@@ -200,7 +200,7 @@ mypy core/
 ```python
 # tests/test_module.py
 import pytest
-from cato.core.module import some_function
+from rover.core.module import some_function
 
 
 class TestModule:
@@ -323,11 +323,11 @@ All contributors will be listed in:
 
 ## 📜 License
 
-By contributing to CATO, you agree that your contributions will be licensed under the **MIT License**.
+By contributing to ROVER, you agree that your contributions will be licensed under the **MIT License**.
 
 ## 🙏 Thank You!
 
-Your contributions help make CATO better for everyone. We appreciate your time, effort, and expertise!
+Your contributions help make ROVER better for everyone. We appreciate your time, effort, and expertise!
 
 ---
 

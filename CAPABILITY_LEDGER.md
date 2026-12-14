@@ -1,6 +1,6 @@
-# Cato Capability Ledger
+# Rover Capability Ledger
 
-This ledger is the visible place where Cato records powers it has, powers it
+This ledger is the visible place where Rover records powers it has, powers it
 lacks, powers it discovers it could gain, and what approval/setup would be
 required. It is intentionally human-readable so the owner can ask: "what powers
 do you have, what powers do you lack, and what would it take to add them?"
@@ -11,7 +11,7 @@ Status values:
 - `optional`: implemented as an optional connector/backend; external setup may be needed.
 - `not_granted`: possible, but not currently authorized.
 - `missing`: not implemented yet.
-- `blocked`: conflicts with red lines or requires authority Cato must not take.
+- `blocked`: conflicts with red lines or requires authority Rover must not take.
 
 ## Current powers
 
@@ -49,7 +49,7 @@ Status values:
 
 ## Discovered possible powers
 
-When Cato discovers a capability it could gain, it should append a row here or
+When Rover discovers a capability it could gain, it should append a row here or
 open a proposal that updates this table.
 
 | Power | Use | Risk | Needed approval/setup | Status |
@@ -76,6 +76,6 @@ open a proposal that updates this table.
 
 ## Update rule
 
-Cato may update this ledger to document possible powers, missing prerequisites,
+Rover may update this ledger to document possible powers, missing prerequisites,
 risks, and proposals. Updating this ledger is not itself permission to activate a
 power. Activation still requires the approval/setup described above.

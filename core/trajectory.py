@@ -19,7 +19,7 @@ class TrajectoryManager:
 
     def batch_generate(self, prompts: list[str], model: str = None, max_workers: int = 3) -> list[dict]:
         """Batch trajectory generation - generate thousands of tool-calling trajectories in parallel with checkpointing - free"""
-        from .agent import CatoAgent
+        from .agent import RoverAgent
 
         logger.info(f"[Trajectory] Batch generation: {len(prompts)} prompts, {max_workers} workers")
 
@@ -48,7 +48,7 @@ class TrajectoryManager:
             logger.error(f"[Trajectory] Parallel batch failed: {e}, falling back to sequential")
 
             # Fallback sequential
-            agent = CatoAgent(model=model or config.model)
+            agent = RoverAgent(model=model or config.model)
             for prompt in prompts[:10]:  # Limit for free
                 try:
                     result = agent.chat(prompt)

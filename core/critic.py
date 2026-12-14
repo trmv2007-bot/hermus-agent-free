@@ -1,4 +1,4 @@
-"""Independent Critic and Verification Agents for Cato.
+"""Independent Critic and Verification Agents for Rover.
 
 Provides unbiased multi-perspective code review, security auditing, and strictly evidence-grounded
 outcome verification. Requirements are only deemed satisfied when backed by executable verifier

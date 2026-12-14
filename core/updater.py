@@ -65,7 +65,7 @@ class Updater:
             # Use GITHUB_TOKEN if available
             token = os.getenv("GITHUB_TOKEN") or config.github_token if hasattr(config, "github_token") else None
             # For free version, try API without token first (public repo)
-            headers = {"User-Agent": "Cato Free Updater"}
+            headers = {"User-Agent": "Rover Free Updater"}
             if token:
                 headers["Authorization"] = f"token {token}"
 
@@ -172,7 +172,7 @@ class Updater:
                 "remote_commit": remote_commit,
                 "remote_message": remote.get("message", ""),
                 "remote_url": remote.get("url", ""),
-                "action": "Run 'cato update' or 'git pull' to update, shows in dashboard and CLI",
+                "action": "Run 'rover update' or 'git pull' to update, shows in dashboard and CLI",
             }
 
     def update(self) -> dict:

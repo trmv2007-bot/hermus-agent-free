@@ -17,9 +17,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 # The real home is never the test's data path (see tests/conftest.py).
-os.environ["CATO_HOME"] = tempfile.mkdtemp(prefix="cato_first_look_home_")
-os.environ["CATO_DATA_DIR"] = tempfile.mkdtemp(prefix="cato_first_look_data_")
-os.environ["CATO_NO_DOTENV"] = "1"
+os.environ["ROVER_HOME"] = tempfile.mkdtemp(prefix="rover_first_look_home_")
+os.environ["ROVER_DATA_DIR"] = tempfile.mkdtemp(prefix="rover_first_look_data_")
+os.environ["ROVER_NO_DOTENV"] = "1"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -108,21 +108,21 @@ def test_a_paused_computer_and_unindexed_memory_name_their_fix():
         "label": "Remember",
         "state": "off",
         "text": "3 things are stored, but recall is not indexed.",
-        "fix": "cato mem2 reindex",
+        "fix": "rover mem2 reindex",
     }
     assert rows[2] == {
         "label": "This PC",
         "state": "off",
         "text": "Paused by the emergency stop, so it cannot touch the screen.",
-        "fix": "cato emergency resume",
+        "fix": "rover emergency resume",
     }
 
 
 def test_voice_off_is_one_sentence_with_its_fix():
-    rows = _rows(voice=_voice(stt=False, reason="no microphone the browser can open.", fix="cato mic devices --fix"))
+    rows = _rows(voice=_voice(stt=False, reason="no microphone the browser can open.", fix="rover mic devices --fix"))
     assert rows[3]["state"] == "off"
     assert rows[3]["text"] == "Off: no microphone the browser can open."
-    assert rows[3]["fix"] == "cato mic devices --fix"
+    assert rows[3]["fix"] == "rover mic devices --fix"
 
 
 # --------------------------------------------------------------- everything else

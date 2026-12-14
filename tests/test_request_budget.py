@@ -28,7 +28,7 @@ from core.request_budget import (
 )
 
 OBJECTIVE = (
-    "Make me a note in a scratch folder with today's date and these words: CATO was here, then tell me how many bytes it is."
+    "Make me a note in a scratch folder with today's date and these words: ROVER was here, then tell me how many bytes it is."
 )
 
 
@@ -48,9 +48,9 @@ def _tool(name: str, description: str = "x") -> dict:
 
 def test_default_hosted_request_fits_the_16000_char_tier():
     """The test that must fail if the shipped default exceeds the free cap."""
-    from core.agent import CatoAgent
+    from core.agent import RoverAgent
 
-    agent = CatoAgent(model="pollinations/openai-fast", mode="agent")
+    agent = RoverAgent(model="pollinations/openai-fast", mode="agent")
     prompt = agent._build_system_prompt(OBJECTIVE)
     tools = agent._tools_for_turn(OBJECTIVE)
     size = measure_request(
@@ -71,10 +71,10 @@ def test_default_hosted_request_fits_the_16000_char_tier():
 
 
 def test_compact_prompt_is_smaller_and_keeps_the_honest_rules(monkeypatch):
-    from core.agent import CatoAgent
+    from core.agent import RoverAgent
     from core.config import config
 
-    agent = CatoAgent(model="pollinations/openai-fast", mode="agent")
+    agent = RoverAgent(model="pollinations/openai-fast", mode="agent")
     monkeypatch.setattr(config, "prompt_compact_mode", "off", raising=False)
     full = agent._build_system_prompt(OBJECTIVE)
     monkeypatch.setattr(config, "prompt_compact_mode", "on", raising=False)
@@ -82,9 +82,9 @@ def test_compact_prompt_is_smaller_and_keeps_the_honest_rules(monkeypatch):
 
     assert len(compact) < len(full)
     assert len(compact) < 6_000, f"the compact prompt is {len(compact):,} characters"
-    # What makes it Cato survives: the self-model, the no-false-action rule,
+    # What makes it Rover survives: the self-model, the no-false-action rule,
     # the date it must write, and the discovery route for hidden tools.
-    assert "You are Cato" in compact
+    assert "You are Rover" in compact
     assert "Only a tool result" in compact
     assert "Today is" in compact
     assert "expand_tools" in compact
@@ -202,7 +202,7 @@ def test_text_tool_calls_are_parsed_from_a_prose_reply():
     from core.openai_compat import _parse_text_tool_calls
 
     content = (
-        json.dumps({"tool": "file_write", "arguments": {"path": "note.txt", "content": "CATO was here"}})
+        json.dumps({"tool": "file_write", "arguments": {"path": "note.txt", "content": "ROVER was here"}})
         + json.dumps({"tool": "file_read", "arguments": {"path": "note.txt"}})
         + " It is 15 bytes."
     )
@@ -230,7 +230,7 @@ def test_a_chat_only_tier_completes_a_file_objective_end_to_end(monkeypatch, tmp
     answer must match the bytes on disk.
     """
     from core import ladder, openai_compat
-    from core.agent import CatoAgent
+    from core.agent import RoverAgent
     from core.config import config
 
     ladder.reset()
@@ -239,7 +239,7 @@ def test_a_chat_only_tier_completes_a_file_objective_end_to_end(monkeypatch, tmp
     monkeypatch.setattr(config, "skill_forge_enabled", False, raising=False)
 
     target = tmp_path / "note.txt"
-    content = "2026-12-04 CATO was here"
+    content = "2026-12-04 ROVER was here"
     replies = [
         json.dumps({"tool": "file_write", "arguments": {"path": str(target), "content": content}})
         + json.dumps({"tool": "file_read", "arguments": {"path": str(target)}})
@@ -264,9 +264,9 @@ def test_a_chat_only_tier_completes_a_file_objective_end_to_end(monkeypatch, tmp
         )
 
     monkeypatch.setattr(openai_compat, "chat_completions", fake_chat)
-    agent = CatoAgent(model="pollinations/openai-fast", mode="agent")
+    agent = RoverAgent(model="pollinations/openai-fast", mode="agent")
     result = agent.chat(
-        f"Make me a note at {target.as_posix()} with today's date and these words: CATO was here, "
+        f"Make me a note at {target.as_posix()} with today's date and these words: ROVER was here, "
         "then tell me how many bytes it is."
     )
 

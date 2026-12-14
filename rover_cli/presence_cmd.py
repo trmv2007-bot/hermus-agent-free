@@ -1,4 +1,4 @@
-"""``cato presence …`` — the floating character's command surface.
+"""``rover presence …`` — the floating character's command surface.
 
 Kept in its own module so the presence overlay can grow without touching the
 grouped CLI: :func:`configure_overlay_subcommands` adds the sub-commands to the
@@ -74,7 +74,7 @@ def configure_overlay_subcommands(presence_sub) -> None:
 def _base_url(explicit: str | None = None) -> str:
     if explicit:
         return explicit.rstrip("/")
-    env = os.getenv("CATO_PRESENCE_URL") or os.getenv("CATO_GATEWAY_URL")
+    env = os.getenv("ROVER_PRESENCE_URL") or os.getenv("ROVER_GATEWAY_URL")
     if env:
         return env.rstrip("/")
     return f"http://127.0.0.1:{config.gateway_port}"
@@ -83,7 +83,7 @@ def _base_url(explicit: str | None = None) -> str:
 def _client(url: str | None = None):
     from presence_app.client import PresenceClient
 
-    token = config.gateway_api_token or os.getenv("CATO_GATEWAY_TOKEN")
+    token = config.gateway_api_token or os.getenv("ROVER_GATEWAY_TOKEN")
     return PresenceClient(_base_url(url), token=token)
 
 
@@ -102,7 +102,7 @@ def _cmd_start(args) -> int:
     client = _client(getattr(args, "url", None))
     if not client.reachable():
         if getattr(args, "gateway", "auto") == "none":
-            print(f"No gateway at {client.base_url}. Start it with: cato gateway start")
+            print(f"No gateway at {client.base_url}. Start it with: rover gateway start")
             return 1
         print(f"No gateway at {client.base_url}; starting one…")
         spawned = shell.spawn_gateway(config.gateway_port)
@@ -111,7 +111,7 @@ def _cmd_start(args) -> int:
             return 1
         if not _wait_for_gateway(client):
             shell.stop_gateway()
-            print("The gateway did not answer in 20s. Run `cato gateway start` in a terminal to see why.")
+            print("The gateway did not answer in 20s. Run `rover gateway start` in a terminal to see why.")
             return 1
 
     status = shell.shell_status()
@@ -125,21 +125,21 @@ def _cmd_start(args) -> int:
 
     if not status.electron:
         print(status.reason or "The native shell is unavailable on this machine.")
-        print("Install it with: cato presence install")
+        print("Install it with: rover presence install")
         print(f"Until then the renderer still works in a browser: {client.base_url}/presence/overlay")
         return 1
 
     from presence_app.client import page_url
 
-    token = config.gateway_api_token or os.getenv("CATO_GATEWAY_TOKEN")
+    token = config.gateway_api_token or os.getenv("ROVER_GATEWAY_TOKEN")
     launched = shell.launch_shell(page_url(client.base_url, token), token=token)
     if not launched.get("ok"):
         print(f"Could not launch the shell: {launched.get('error')}")
         return 1
-    client.set_state(getattr(args, "state", "idle"), rationale="cato presence start")
+    client.set_state(getattr(args, "state", "idle"), rationale="rover presence start")
     print(f"Presence shell running (pid {launched['pid']}). It draws nothing until something asks it to.")
     print(f"Renderer: {client.base_url}/presence/overlay")
-    print("Try it: cato presence demo    ·    Stop it: cato presence stop")
+    print("Try it: rover presence demo    ·    Stop it: rover presence stop")
     return 0
 
 
@@ -188,7 +188,7 @@ def _cmd_demo(_args) -> int:
 
     client = _client()
     if not client.reachable():
-        print(f"No gateway at {client.base_url}. Start it with: cato gateway start")
+        print(f"No gateway at {client.base_url}. Start it with: rover gateway start")
         return 1
     try:
         sent = run_demo(client)
@@ -227,7 +227,7 @@ def _cmd_cursor(args) -> int:
 
     action = getattr(args, "cursor_action", None)
     if not action:
-        print("Usage: cato presence cursor {click|drag|status}")
+        print("Usage: rover presence cursor {click|drag|status}")
         return 2
     if action == "status":
         print(json.dumps(presence_cursor.capability(), indent=2))

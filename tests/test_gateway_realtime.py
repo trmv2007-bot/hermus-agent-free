@@ -4,7 +4,7 @@ Two things must be true: (1) an inbound webhook never waits on a tool loop —
 it gets a job id back and the work happens on a worker lane; (2) a client can watch
 that run live (SSE token/step events, replay after a reconnect) and stop it.
 
-Offline: mock model, isolated CATO_HOME, no network. Run:
+Offline: mock model, isolated ROVER_HOME, no network. Run:
   python tests/test_gateway_realtime.py  (or pytest tests/test_gateway_realtime.py)
 """
 
@@ -19,10 +19,10 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).parent.parent))
 
-_TMP = tempfile.mkdtemp(prefix="cato_rt_")
-os.environ["CATO_HOME"] = _TMP
-os.environ["CATO_MODEL"] = "mock/mock"
-os.environ.setdefault("CATO_EMBED_BACKEND", "hash")
+_TMP = tempfile.mkdtemp(prefix="rover_rt_")
+os.environ["ROVER_HOME"] = _TMP
+os.environ["ROVER_MODEL"] = "mock/mock"
+os.environ.setdefault("ROVER_EMBED_BACKEND", "hash")
 # NOTE: the gateway token is configured *inside* the auth test only. config/environ
 # are process-wide in pytest, so leaking a token here would break other test modules.
 
@@ -618,7 +618,7 @@ def test_sse_stream_delivers_tokens_and_replays():
             with c.stream("GET", f"/stream/run/{rid}") as resp:
                 assert resp.status_code == 200
                 assert resp.headers["content-type"].startswith("text/event-stream")
-                assert resp.headers["x-cato-run"] == rid
+                assert resp.headers["x-rover-run"] == rid
                 for line in resp.iter_lines():
                     if line.startswith("data: "):
                         frames.append(json.loads(line[6:]))
@@ -652,7 +652,7 @@ def test_websocket_duplex_chat_cancel_and_tool():
     with _client() as c:
         with c.websocket_connect("/ws/agent?token=test-token") as ws:
             hello = ws.receive_json()
-            assert hello["type"] == "hello" and hello["protocol"] == "cato.agent.v1"
+            assert hello["type"] == "hello" and hello["protocol"] == "rover.agent.v1"
             assert "agent.chat" in hello["kinds"]
             assert hello["sandbox"] in ("local", "docker", "podman", "bwrap", "off")
             assert "fts5" in hello["memory_index"]
@@ -715,7 +715,7 @@ def test_websocket_requires_token_when_configured():
 
     import gateway.gateway as g
 
-    os.environ["CATO_GATEWAY_TOKEN"] = "test-token"
+    os.environ["ROVER_GATEWAY_TOKEN"] = "test-token"
 
     def attempt(query: str) -> tuple:
         """Returns (closed_before_accept, close_code) for a socket connect attempt."""
@@ -736,7 +736,7 @@ def test_websocket_requires_token_when_configured():
     assert closed2 and code2 == 1008, (closed2, code2)
     closed3, code3 = attempt("/ws/agent?token=test-token")
     assert not closed3, (closed3, code3)  # the right token still works
-    del os.environ["CATO_GATEWAY_TOKEN"]  # leave the process clean
+    del os.environ["ROVER_GATEWAY_TOKEN"]  # leave the process clean
 
 
 def test_subsystem_http_endpoints():
@@ -870,10 +870,10 @@ def test_every_registered_kind_runs_end_to_end():
     getter_calls = []
 
     def agent_getter(platform, user_id, **kw):
-        from core.agent import CatoAgent
+        from core.agent import RoverAgent
 
         getter_calls.append((platform, user_id, kw))
-        return CatoAgent(model="mock/mock", max_steps=1)
+        return RoverAgent(model="mock/mock", max_steps=1)
 
     from gateway.handlers import register_handlers
 
@@ -1004,41 +1004,41 @@ if __name__ == "__main__":
 
 
 def test_http_routes_enforce_gateway_token_when_configured():
-    """The optional CATO_GATEWAY_TOKEN must actually be enforced on control-plane
+    """The optional ROVER_GATEWAY_TOKEN must actually be enforced on control-plane
     HTTP routes (not merely defined). When unset the gateway stays open; when set,
     gated routes reject a wrong/missing token with 401 and accept the right one."""
     from fastapi.testclient import TestClient
 
     import gateway.gateway as g
 
-    os.environ["CATO_GATEWAY_TOKEN"] = "unit-token"
+    os.environ["ROVER_GATEWAY_TOKEN"] = "unit-token"
     try:
         with TestClient(g.app) as c:
             # No token -> rejected on a gated route.
             assert c.get("/jobs").status_code in (401,), c.get("/jobs").status_code
             # Wrong token -> rejected.
-            assert c.get("/jobs", headers={"X-Cato-Token": "nope"}).status_code == 401
+            assert c.get("/jobs", headers={"X-Rover-Token": "nope"}).status_code == 401
             # Right token -> passes the auth gate (may still be 200 or a real response).
-            ok = c.get("/jobs", headers={"X-Cato-Token": "unit-token"})
+            ok = c.get("/jobs", headers={"X-Rover-Token": "unit-token"})
             assert ok.status_code != 401, ok.status_code
             # The inbound channel webhook must remain open (external service).
             assert c.post("/webhook/telegram", json={}).status_code != 401
             # Channel *control* actions are control-plane: gated like everything else.
             assert c.get("/channels/status").status_code == 401
             assert c.post("/telegram/send", json={}).status_code == 401
-            assert c.get("/channels/status", headers={"X-Cato-Token": "unit-token"}).status_code != 401
+            assert c.get("/channels/status", headers={"X-Rover-Token": "unit-token"}).status_code != 401
     finally:
-        del os.environ["CATO_GATEWAY_TOKEN"]
+        del os.environ["ROVER_GATEWAY_TOKEN"]
 
 
 def test_telegram_webhook_optional_secret():
-    """When CATO_TELEGRAM_WEBHOOK_SECRET is set, /webhook/telegram requires the
+    """When ROVER_TELEGRAM_WEBHOOK_SECRET is set, /webhook/telegram requires the
     matching X-Telegram-Bot-Api-Secret-Token header; when unset it stays open."""
     from fastapi.testclient import TestClient
 
     import gateway.gateway as g
 
-    os.environ["CATO_TELEGRAM_WEBHOOK_SECRET"] = "wh-1"
+    os.environ["ROVER_TELEGRAM_WEBHOOK_SECRET"] = "wh-1"
     try:
         with TestClient(g.app) as c:
             # Missing / wrong secret -> rejected before the handler runs.
@@ -1047,7 +1047,7 @@ def test_telegram_webhook_optional_secret():
             # Correct secret -> passes the gate (no message => skipped/no-op).
             assert c.post("/webhook/telegram", json={}, headers={"X-Telegram-Bot-Api-Secret-Token": "wh-1"}).status_code != 401
     finally:
-        del os.environ["CATO_TELEGRAM_WEBHOOK_SECRET"]
+        del os.environ["ROVER_TELEGRAM_WEBHOOK_SECRET"]
 
     # Unset secret => webhook stays open (legacy poll/webhook).
     with TestClient(g.app) as c:

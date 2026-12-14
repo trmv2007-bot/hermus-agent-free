@@ -148,7 +148,7 @@ def test_cpu_only_uses_nollama_for_doctor_when_minicpm_installed(monkeypatch):
 
     fake_row = {
         "id": "minicpm",
-        "name": "MiniCPM5 1B (INT4 g128) — Cato doctor",
+        "name": "MiniCPM5 1B (INT4 g128) — Rover doctor",
         "repo": "HarmenWessels/MiniCPM5-1B-int4-g128-ov",
         "roles": ["doctor", "background"],
         "devices": ["GPU", "CPU"],
@@ -241,7 +241,7 @@ def test_unknown_role_falls_back_to_reasoning_not_nothing():
 
 
 def test_nollama_never_uses_the_gateway_port():
-    """NoLlama defaults to 8000 — the Cato gateway already owns that port."""
+    """NoLlama defaults to 8000 — the Rover gateway already owns that port."""
     p = plan(snapshot(npu=npu_intel()))
     for assignment in p["roles"].values():
         if assignment["engine"] == ENGINE_NOLLAMA:

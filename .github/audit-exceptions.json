@@ -8,7 +8,7 @@
       "written": "2026-12-12",
       "review_by": "2027-03-12",
       "reason": "orjson.loads() caches object keys by a 64-bit hash and reuses a colliding cached key without comparing the strings, so a colliding key can put a value in the wrong field (up to hiding or overwriting an authorization field). Fetched bytes never reach orjson.loads() in this product.",
-      "evidence": "Measured on this PC, 2026-12-12: one real static fetch through CATO's own backend (core/web/scrapling_backend.py:131 fetch_static) makes 4 orjson.loads calls, all inside browserforge parsing its own packaged data while generating browser headers (bayesian_network.py:296, headers/generator.py:440 and :449). None of them parses a response body: CATO reads .body/.headers/.url/.history/.status/.reason and parses JSON with the stdlib (scrapling_backend.py:341). Scrapling's other loads call sites are not on this path - TextHandler.json() (never called by CATO), core/storage.py element relocation behind parser auto_match (unused), spiders/* and cli/shell.py (unused)."
+      "evidence": "Measured on this PC, 2026-12-12: one real static fetch through ROVER's own backend (core/web/scrapling_backend.py:131 fetch_static) makes 4 orjson.loads calls, all inside browserforge parsing its own packaged data while generating browser headers (bayesian_network.py:296, headers/generator.py:440 and :449). None of them parses a response body: ROVER reads .body/.headers/.url/.history/.status/.reason and parses JSON with the stdlib (scrapling_backend.py:341). Scrapling's other loads call sites are not on this path - TextHandler.json() (never called by ROVER), core/storage.py element relocation behind parser auto_match (unused), spiders/* and cli/shell.py (unused)."
     },
     {
       "id": "PYSEC-2026-4404",
@@ -17,7 +17,7 @@
       "written": "2026-12-12",
       "review_by": "2027-03-12",
       "reason": "orjson.dumps() writes numbers past the end of the output buffer when a list or tuple mixes strings and numbers in the default compact format: heap overflow, crash, exposure of another request's data, and possibly code execution. Nothing in this product calls orjson.dumps().",
-      "evidence": "Measured on this PC, 2026-12-12: the same real fetch through CATO's backend made 0 orjson.dumps calls. Scrapling 0.4.15's dumps call sites are AttributesHandler.json_string (unused), core/storage.py:124 SQLiteStorageSystem.save for element relocation behind auto_match (unused), and spiders/cache.py and spiders/result.py (unused). core/web/scrapling_backend.py only deserialises captured XHR bodies, with the stdlib."
+      "evidence": "Measured on this PC, 2026-12-12: the same real fetch through ROVER's backend made 0 orjson.dumps calls. Scrapling 0.4.15's dumps call sites are AttributesHandler.json_string (unused), core/storage.py:124 SQLiteStorageSystem.save for element relocation behind auto_match (unused), and spiders/cache.py and spiders/result.py (unused). core/web/scrapling_backend.py only deserialises captured XHR bodies, with the stdlib."
     },
     {
       "id": "PYSEC-2026-4405",
@@ -26,7 +26,7 @@
       "written": "2026-12-12",
       "review_by": "2027-03-12",
       "reason": "orjson.loads() reads the address and length of a C-contiguous memoryview without checking whether the view has been released, so a caller that passes a freed view reads freed memory. The precondition is a caller passing a released memoryview, which nothing here does.",
-      "evidence": "CATO passes nothing to orjson. The 4 loads calls a real fetch makes pass bytes from browserforge's own packaged data (see PYSEC-2026-4403); Scrapling's own call site passes str (TextHandler.json() calls loads(str(self))) and core/storage.py loads a sqlite TEXT column. No memoryview is constructed anywhere in the fetch path (core/web/scrapling_backend.py)."
+      "evidence": "ROVER passes nothing to orjson. The 4 loads calls a real fetch makes pass bytes from browserforge's own packaged data (see PYSEC-2026-4403); Scrapling's own call site passes str (TextHandler.json() calls loads(str(self))) and core/storage.py loads a sqlite TEXT column. No memoryview is constructed anywhere in the fetch path (core/web/scrapling_backend.py)."
     },
     {
       "id": "PYSEC-2026-4406",

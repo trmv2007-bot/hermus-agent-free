@@ -1,10 +1,10 @@
-/* CATO — HOLO CORE runtime. Cosmetic layer only, zero backend calls.
+/* ROVER — HOLO CORE runtime. Cosmetic layer only, zero backend calls.
  *
  * Four jobs, all additive — nexus.js still owns every real interaction:
  *   1. Boot sequence   — a short, honest "systems online" ceremony.
  *   2. Fairy avatar    — the ZZZ-style companion as an ice-blue hologram;
  *                        her moods mirror the REAL core state
- *                        (cato:core events + CatoNexus.state), with
+ *                        (rover:core events + RoverNexus.state), with
  *                        deadpan quips on transitions.
  *   3. Transcript skin — the assistant's rows speak as "FAIRY".
  *   4. Event ticker    — mirrors real feed rows along the bottom edge.
@@ -79,7 +79,7 @@
 
     var wrap = el("div", "hud-boot");
     wrap.setAttribute("role", "status");
-    wrap.appendChild(el("div", "boot-mark", "CATO"));
+    wrap.appendChild(el("div", "boot-mark", "ROVER"));
     wrap.appendChild(el("div", "boot-sub", "holo core // agent runtime"));
     var lines = el("div", "boot-lines");
     var bar = el("i");
@@ -220,7 +220,7 @@
     host.setAttribute("data-mood", "idle");
 
     // Real moods: the core canvas narrates its own state changes.
-    window.addEventListener("cato:core", function (e) {
+    window.addEventListener("rover:core", function (e) {
       var s = String((e.detail && e.detail.state) || "idle");
       if (s === "offline") setMood("offline");
       else if (s === "error") setMood("error");
@@ -232,11 +232,11 @@
     // No timer of its own: the room's one scheduler (scheduler.js) runs this
     // purely local mood sync, so a hidden tab spends nothing on it either.
     var syncMood = function () {
-      var nx = window.CatoNexus && window.CatoNexus.state;
+      var nx = window.RoverNexus && window.RoverNexus.state;
       if (nx && (nx.busy || nx.missionLive)) setMood("busy");
       else if (mood === "busy") setMood("idle");
     };
-    if (window.CatoBus) window.CatoBus.every("hud-mood", 1200, syncMood, {network: false});
+    if (window.RoverBus) window.RoverBus.every("hud-mood", 1200, syncMood, {network: false});
     else window.setInterval(syncMood, 1200);
   }
 
@@ -248,7 +248,7 @@
   function skinRow(row) {
     if (!row || row.dataset.fairySkinned) return;
     row.dataset.fairySkinned = "1";
-    if (row.classList.contains("cato")) {
+    if (row.classList.contains("rover")) {
       var who = row.querySelector(".msg-who");
       if (who) who.textContent = "FAIRY";
     }
@@ -258,7 +258,7 @@
     var body = $("#transcriptBody");
     if (!body) return;
     if (body.querySelector(".msg")) return; // history exists — stay quiet
-    var row = el("div", "msg cato");
+    var row = el("div", "msg rover");
     row.dataset.fairySkinned = "1";
     row.innerHTML =
       '<div class="msg-who">FAIRY</div>' +
@@ -276,7 +276,7 @@
         [].forEach.call(m.addedNodes, function (node) {
           if (node.nodeType !== 1 || !node.classList) return;
           skinRow(node);
-          if (node.classList.contains("cato")) {
+          if (node.classList.contains("rover")) {
             quip(node.classList.contains("error") ? "error" : "done");
           }
         });
@@ -296,7 +296,7 @@
     host = el("div", "ticker");
     host.id = "hudTicker";
     host.setAttribute("aria-hidden", "true");
-    var tag = el("div", "ticker-tag", "◤ CATO");
+    var tag = el("div", "ticker-tag", "◤ ROVER");
     var track = el("div", "ticker-track");
     host.appendChild(tag);
     host.appendChild(track);
@@ -373,7 +373,7 @@
     boot();
   }
 
-  window.CatoHUD = {
+  window.RoverHUD = {
     version: "1.0",
     quip: quip,
     setMood: setMood,

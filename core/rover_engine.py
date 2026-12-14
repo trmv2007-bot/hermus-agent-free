@@ -1,6 +1,6 @@
-"""Canonical CATO engine facade.
+"""Canonical ROVER engine facade.
 
-The engine is the product/backend boundary.  It models CATO in terms of
+The engine is the product/backend boundary.  It models ROVER in terms of
 intent, execution, conversation, capabilities and events instead of exposing
 UI-specific concepts.  Transport adapters (HTTP, WebSocket, CLI, voice) call
 this layer; the engine delegates execution to the existing queue/run bus.
@@ -25,8 +25,8 @@ class Intent:
     prefer: str | None = None
 
 
-class CatoEngine:
-    """Single backend interaction boundary for all CATO clients."""
+class RoverEngine:
+    """Single backend interaction boundary for all ROVER clients."""
 
     def submit(self, intent: Intent) -> dict[str, Any]:
         text = intent.text.strip()
@@ -147,4 +147,4 @@ class CatoEngine:
         return checks
 
 
-engine = CatoEngine()
+engine = RoverEngine()

@@ -1,4 +1,4 @@
-# CATO Architecture — Post-Consolidation Reference
+# ROVER Architecture — Post-Consolidation Reference
 
 This is the **canonical** architecture reference (replaces the historical
 `ARCHITECTURE_UPGRADES.md` narrative, now in `docs/archive/`). It describes ownership after the
@@ -68,10 +68,10 @@ The dashboard is only a projection (snapshot + replay) — it never owns truth.
 | **Red-line policy / approvals** | `RED_LINES.md` + `core.safety_policy` + `core.approval` | `policies/red_lines.json` + capability ledger + scoped approval grants | deterministic green/yellow/red classification plus scoped grants for yellow actions |
 | **Bootstrap** | `bootstrap.py` | venv + data layout | one command, idempotent |
 | **Config** | `core/config.py` | typed settings (`BaseSettings`) | one settings object, env-var validated |
-| **Logging** | `core/log.py` | `CATO_LOG_LEVEL` / `CATO_LOG_FORMAT` | `get_logger()` everywhere; `print` is for program output only |
-| **Errors** | `core.errors.CatoError` | — | one typed taxonomy (`code`/`status`/`retryable`) |
+| **Logging** | `core/log.py` | `ROVER_LOG_LEVEL` / `ROVER_LOG_FORMAT` | `get_logger()` everywhere; `print` is for program output only |
+| **Errors** | `core.errors.RoverError` | — | one typed taxonomy (`code`/`status`/`retryable`) |
 | **Async runtime** | `core/aio.py` | shared `httpx.AsyncClient` | `run_sync` / `gather_limit`; blocking core calls are wrapped in `asyncio.to_thread` at the gateway edge |
-| **CLI** | `cato_cli/` (dispatch) + `cato.py` (shim) | — | one module per command group; no command logic in the shim |
+| **CLI** | `rover_cli/` (dispatch) + `rover.py` (shim) | — | one module per command group; no command logic in the shim |
 | **Gateway** | `gateway/gateway.py` + `gateway/{envelope,middleware,lifecycle}.py` | — | transport + the cross-cutting HTTP contract (see §2.1) |
 
 Speech/media integration follows the same one-owner rule:
@@ -154,7 +154,7 @@ request ─► CORS ─► RequestContext ─► RateLimit ─► GZip ─► Er
   request is handled, and echoes it plus `X-Response-Time` back. A dashboard
   500 is traceable to the exact log lines that produced it.
 - **Rate limiting** — `RateLimitMiddleware` is a per-client sliding window,
-  off unless `CATO_RATE_LIMIT_PER_MINUTE` is set. Authenticated callers get
+  off unless `ROVER_RATE_LIMIT_PER_MINUTE` is set. Authenticated callers get
   a bucket keyed by a hash of their token; probe paths
   (`/healthz`, `/readyz`, `/api/status`) are always exempt.
 - **Envelope** — `ErrorEnvelopeMiddleware` is innermost so it normalizes the
@@ -235,7 +235,7 @@ Agent / Mission (tool: subagent_spawn, delegate_tasks)
                   ├─ retry (backoff), timeout, cancel, persistence, restart recovery
                   └─ handler: gateway.handlers.make_delegate_handler
                        └─ core.delegation.Delegation.fanout / decompose_and_run   (worker impl)
-                            └─ run_subagent_task → CatoAgent
+                            └─ run_subagent_task → RoverAgent
                                  ├─ ModelGateway      (model selection/completion/fallback)
                                  ├─ ToolGateway       (tool execution, permission gate)
                                  ├─ MemoryFacade      (recall/persist)
@@ -243,7 +243,7 @@ Agent / Mission (tool: subagent_spawn, delegate_tasks)
 ```
 * Correlation: the Job carries `mission_id`/`run_id`; the handler passes them into the
   delegation tree, a per-node `DelegationNode` carries `mission_id`/`run_id`/`job_id`/
-  `parent_task_id`, and the worker forwards them onto `CatoAgent` and every event.
+  `parent_task_id`, and the worker forwards them onto `RoverAgent` and every event.
   When an agent delegates from inside a queued turn, `current_job_context()` inherits the
   parent run/mission/task IDs automatically.
 * The sub-agent workers are the transport adapter of the delegation handler (subprocess
@@ -271,14 +271,14 @@ The final tree must not contain two competing implementations.
 | Tools | ✅ **single invocable boundary — agent routed through it** | `core.tools.ToolGateway` is the only legal invocation path; the agent runtime (`core/agent._execute_tool`) now delegates to it (policy gate + typed `ToolResult` + canonical event emission), with `ToolRegistry` as the shared implementation. Gates enforce no agent bypass. |
 | Verification / capability | ✅ **integration + behavioral gates** | Canonical owners (MissionEngine/ModelGateway/ToolGateway/JobQueue/MemoryFacade/EventBus) drive realistic offline flow tests (`tests/test_capability_flows.py`, Tasks 1-8) and 31 architecture gates (`test_architecture_gates.py`) + 3 behavioral proofs (`test_behavioral_boundary_proof.py`, which run a real agent turn and assert ModelGateway / ToolGateway / MemoryFacade were actually used) + the delegation-connectivity proof (`tests/test_delegation_connectivity.py`). Full suite: **684 passed, 2 skipped, 16 warnings (0 failures)**. |
 | Security | ✅ **CORS secure-by-default** | Replaced `allow_origins=['*'] + allow_credentials=True` with a restricted default allow-list, credentials OFF unless explicitly opted in, wildcard forcing credentials OFF. No test depended on the old behavior. |
-| Setup | 🟡 `setup.sh`/`activate.sh` thin wrappers → `./cato bootstrap` | one bootstrap. |
+| Setup | 🟡 `setup.sh`/`activate.sh` thin wrappers → `./rover bootstrap` | one bootstrap. |
 
 ### Deletion milestones (follow-ups)
 1. ~~Migrate world-state consumers → `WorldStateFacade`; delete v1.~~ ✅ done (deleted the dead `world_state_v2` duplicate; v1 is canonical).
 2. ~~Migrate run/dashboard/computer event producers + consumers to `EventEnvelope`; delete the legacy event modules.~~ ✅ **done** — the canonical `EventBus` is the authority; `dashboard_events` + `computer/events` mirror onto it; the dead `core/events/legacy.py` bridge was removed. `run_events.RunBus` retained as the genuine per-run live-stream/steer/cancel owner (mirrors onto canonical bus).
 3. Migrate legacy memory consumers → `core.memory.get_memory()` entirely; retire `core/compat/legacy_memory.py` as a public path (facade already owns the v1 backend).
 4. ~~Collapse `providers`/`model_fleet`/`router2`/`multi_key`/`provider_resolver` behind `ModelGateway`.~~ **resolved — no duplicate found.** Detect-first analysis verified these are ONE mutually-dependent provider stack, not competing implementations; `ModelGateway` is the single facade. No deletion warranted. (Future nicety, not a deletion: have the live runtime's model-selection path also go through `ModelGateway`.)
-5. ~~Rebuild the UI shell on `snapshot + replay`; replace the four `dashboard*.html` surfaces.~~ ✅ **done** — the single production control room is `/control`; root `/` → `/control`. Real feature depth is preserved through the backend APIs it drives (`/computer/*`, `/remote/*`, `/api/jarvis/status`, `/events/recent`, `/dashboard/status`, `/dashboard/events`, `/jobs`, `/api/v1/*`, `/doctor/*`, `/speech/*`). The four legacy HTML surfaces + the `living-deck.*`/`cato-client.js`/`jarvis-control.js` assets and the `/dashboard*`, `/jarvis`, `/dashboard-assets/*`, and the HTML-only `/computer/dashboard` + `/remote` routes were **deleted**.
+5. ~~Rebuild the UI shell on `snapshot + replay`; replace the four `dashboard*.html` surfaces.~~ ✅ **done** — the single production control room is `/control`; root `/` → `/control`. Real feature depth is preserved through the backend APIs it drives (`/computer/*`, `/remote/*`, `/api/jarvis/status`, `/events/recent`, `/dashboard/status`, `/dashboard/events`, `/jobs`, `/api/v1/*`, `/doctor/*`, `/speech/*`). The four legacy HTML surfaces + the `living-deck.*`/`rover-client.js`/`jarvis-control.js` assets and the `/dashboard*`, `/jarvis`, `/dashboard-assets/*`, and the HTML-only `/computer/dashboard` + `/remote` routes were **deleted**.
 6. ~~Delete duplicate agent managers / orchestration concepts with no distinct contract.~~ ✅ **done** — `AgentManager` is now a thin named-agent registry + delegation facade; its detached subprocess `worker_loop`, and its own `state.json` heartbeat + `jobs/*.json`/`results/*.json` lifecycle were removed. Background work is executed by the canonical Job queue.
 
 ### Remaining (Final One-Shot Spec §3/§7/§16)

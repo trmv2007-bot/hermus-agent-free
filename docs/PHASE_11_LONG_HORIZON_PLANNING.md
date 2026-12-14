@@ -2,7 +2,7 @@
 
 Status: Complete
 
-CATO now has an explicit planning layer for objectives that span multiple dependent stages.
+ROVER now has an explicit planning layer for objectives that span multiple dependent stages.
 
 ## Capabilities
 

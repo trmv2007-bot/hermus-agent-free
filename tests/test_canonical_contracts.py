@@ -1,4 +1,4 @@
-"""Contract tests for the canonical CATO rebuild (Rebuild spec §8, §9, §11, §12, §14).
+"""Contract tests for the canonical ROVER rebuild (Rebuild spec §8, §9, §11, §12, §14).
 
 These prove the consolidated canonical contracts, the single Tool/Model gateways,
 the unified event bus, the canonical memory/world-state facades and their
@@ -150,7 +150,7 @@ def test_canonical_publish_from_dict_envelope(tmp_path, monkeypatch):
     (it had no production consumers). Publishing an envelope dict directly to the
     one bus is the canonical replacement.
     """
-    monkeypatch.setenv("CATO_EVENTS_DIR", str(tmp_path))
+    monkeypatch.setenv("ROVER_EVENTS_DIR", str(tmp_path))
     from core.events import publish
     from core.events.bus import configure_bus, get_bus
 

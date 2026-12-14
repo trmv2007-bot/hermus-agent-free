@@ -65,18 +65,18 @@ BIND_REFUSALS = {
 def gateway_command(port: int, host: str) -> list[str]:
     """The gateway this install starts, on the interpreter that owns its packages."""
     root = Path(__file__).resolve().parents[1]
-    return [sys.executable, str(root / "cato.py"), "gateway", "start", "--port", str(port), "--host", host]
+    return [sys.executable, str(root / "rover.py"), "gateway", "start", "--port", str(port), "--host", host]
 
 
 def own_gateway(held: dict) -> bool:
-    """Is the holder a gateway started from this install's own ``cato.py``?
+    """Is the holder a gateway started from this install's own ``rover.py``?
 
     The keeper's child can outlive its supervision — a frozen gateway keeps its
     socket bound while answering nothing — and that orphan is the keeper's to
     replace. Another program on the port, or a gateway from a different checkout, is
     never touched. A launch by a relative path reads as foreign: the safe way.
     """
-    script = os.path.normcase(str(Path(__file__).resolve().parents[1] / "cato.py"))
+    script = os.path.normcase(str(Path(__file__).resolve().parents[1] / "rover.py"))
     argv = held.get("cmdline") or []
     return "gateway" in argv and any(os.path.normcase(arg) == script for arg in argv)
 

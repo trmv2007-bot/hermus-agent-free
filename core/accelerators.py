@@ -1,6 +1,6 @@
 """Accelerator detection + local engine routing (NPU / GPU / CPU).
 
-Cato can now drive two local engines at once and picks between them from the
+Rover can now drive two local engines at once and picks between them from the
 hardware it actually finds:
 
 ===========================  ==================================================
@@ -9,7 +9,7 @@ Detected                     Routing decision
 Intel NPU only               everything → **NoLlama** on the NPU
 Intel NPU + GPU              **pipelined**: NPU keeps the long, cheap
                              background work (Whisper, embedding/index passes,
-                             the Cato doctor), GPU takes the heavy
+                             the Rover doctor), GPU takes the heavy
                              generative reasoning
 NVIDIA / AMD GPU             reasoning → **Ollama** (llama.cpp's CUDA/ROCm
                              path is the mature one); NoLlama is Intel-only
@@ -17,7 +17,7 @@ Intel iGPU / Arc             **NoLlama** on the GPU (OpenVINO INT4 decodes
                              faster than Ollama's Vulkan path, and it is the
                              only local vision path for Intel)
 CPU only                     **NoLlama** if a downloaded OpenVINO model is
-                             present (MiniCPM doctors Cato itself), else
+                             present (MiniCPM doctors Rover itself), else
                              **Ollama** on the llama.cpp CPU backend
 ===========================  ==================================================
 
@@ -462,12 +462,12 @@ def plan(hw: HardwareSnapshot | None = None, mode: str | None = None) -> dict[st
 
     if mode == "off":
         roles = {
-            role: _role(role, ENGINE_NONE, "none", "", "local engines disabled (CATO_LOCAL_ENGINE=off)") for role in ALL_ROLES
+            role: _role(role, ENGINE_NONE, "none", "", "local engines disabled (ROVER_LOCAL_ENGINE=off)") for role in ALL_ROLES
         }
         return {
             "mode": MODE_DISABLED,
             "roles": roles,
-            "notes": ["Local engine routing disabled; Cato uses configured API keys only."],
+            "notes": ["Local engine routing disabled; Rover uses configured API keys only."],
             "hardware": hw.to_dict(),
         }
 
@@ -612,7 +612,7 @@ def plan(hw: HardwareSnapshot | None = None, mode: str | None = None) -> dict[st
     else:  # MODE_CPU_ONLY
         # A CPU-only box still has a working local option: downloaded OpenVINO
         # models served by NoLlama. If the user has e.g. MiniCPM on disk, the
-        # Cato doctor must use it instead of falling back to
+        # Rover doctor must use it instead of falling back to
         # ollama/llama3.1:8b. Ollama remains the fallback when NoLlama has
         # nothing to serve yet.
         nollama_catalog: dict[str, dict[str, Any]] = {}

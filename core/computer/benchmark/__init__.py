@@ -1,4 +1,4 @@
-"""Computer Control Benchmark — measure Cato's real ability on desktop tasks.
+"""Computer Control Benchmark — measure Rover's real ability on desktop tasks.
 
 Provides:
 - 30 curated computer tasks across 7 categories

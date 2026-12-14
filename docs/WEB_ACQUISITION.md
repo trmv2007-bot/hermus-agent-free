@@ -1,6 +1,6 @@
-# Web Acquisition — Scrapling integration in Cato
+# Web Acquisition — Scrapling integration in Rover
 
-Cato acquires web information through **one canonical subsystem**: `core/web`
+Rover acquires web information through **one canonical subsystem**: `core/web`
 (the *WebGateway*), backed by [Scrapling](https://github.com/D4Vinci/Scrapling)
 as the fetch/parse engine. This document is the source of truth for the
 architecture, capabilities, configuration, security model and limitations.
@@ -12,7 +12,7 @@ architecture, capabilities, configuration, security model and limitations.
 Scrapling (BSD-3-Clause, a required base web dependency installed from
 `requirements.txt`) provides:
 
-| Capability | What Cato uses it for |
+| Capability | What Rover uses it for |
 | --- | --- |
 | `Fetcher` (curl_cffi, browser TLS fingerprint) | **static** strategy — fast HTTP that looks like a real browser |
 | `DynamicFetcher` (Playwright Chromium) | **dynamic** strategy — JS-rendered pages, `wait_selector`, `network_idle` |
@@ -22,11 +22,11 @@ Scrapling (BSD-3-Clause, a required base web dependency installed from
 | `capture_xhr` | capturing the underlying JSON APIs a page calls |
 | `Response.markdown()` (`scrapling[ai]`) | clean Markdown for RAG/model input |
 | Parser (`css` / `xpath` / `find_all`) | all extraction, also on HTML fetched earlier |
-| Redirect safety (`follow_redirects="safe"`) | refuses redirects into private IPs (belt; Cato adds suspenders) |
+| Redirect safety (`follow_redirects="safe"`) | refuses redirects into private IPs (belt; Rover adds suspenders) |
 
 **Scrapling's MCP server is NOT the integration path.** The canonical flow is
 Agent → ToolGateway → WebGateway → Scrapling. Scrapling's MCP server can still
-be attached as *an external adapter* through Cato's generic MCP manager
+be attached as *an external adapter* through Rover's generic MCP manager
 (`data/mcp_servers.json`) for experimentation, but production web actions never
 detour through it — that would bypass permission gating, security checks and
 telemetry.
@@ -57,7 +57,7 @@ RawFetch (internal)        scrapling Response never crosses this line
 Normalizer                 core/web/normalizer.py — WebResult, secrets-free, size-bounded
   ├─ Sanitizer             core/web/sanitize.py — prompt-injection hygiene + labels
   ↓
-WebResult                  models.py — the only object the rest of Cato sees
+WebResult                  models.py — the only object the rest of Rover sees
   ↓
 Agent / ModelGateway / MemoryFacade
   + EventBus telemetry     redacted URLs, strategy, escalation trail, timings
@@ -90,7 +90,7 @@ Enforced structurally by `tests/test_architecture_gates.py`:
 A crawl runs each page through the **same** strategy router as single-page
 acquisition instead of forcing static:
 
-* `strategy="auto"` (default, from `CATO_WEB_STRATEGY`) — static first,
+* `strategy="auto"` (default, from `ROVER_WEB_STRATEGY`) — static first,
   escalate a discovered JS-heavy page to `dynamic`/`stealth` **where policy and
   capabilities permit**. Lightweight pages stay lightweight;
 * `strategy="static"` — every page stays on fast HTTP (no browser);
@@ -112,7 +112,7 @@ acquisition instead of forcing static:
   absolute join deadline, each thread joined only for the time left), so N
   simultaneously stuck fetches cannot multiply the effective timeout;
 * the configured per-domain politeness delay
-  (`CATO_WEB_CRAWL_DELAY_MS` → `web_crawl_per_domain_delay_ms`) is threaded
+  (`ROVER_WEB_CRAWL_DELAY_MS` → `web_crawl_per_domain_delay_ms`) is threaded
   Config → WebGateway → `plan_crawl` → `CrawlPlan` → `CrawlWorker` and is
   actually honored between same-host hits (bounded global concurrency preserved).
 
@@ -134,7 +134,7 @@ Escalation rules:
   text-rich article — even 100 KB with analytics scripts — stays **static**;
 * challenge markers (Cloudflare/CAPTCHA) classify the failure as `bot_challenge`;
 * on Android/Termux, browser strategies are restricted by default
-  (`CATO_WEB_TERMUX_RESTRICT=1`) — untested capability is never claimed.
+  (`ROVER_WEB_TERMUX_RESTRICT=1`) — untested capability is never claimed.
 
 ---
 
@@ -147,7 +147,7 @@ Escalation rules:
 | Adaptive extraction | `web_extract` with `adaptive=true` | same | ✅ unit tests (mocked DOM relocation); **live site drift not verified** |
 | Markdown output | `Response.markdown()` | `pip install "scrapling[ai]"` | ✅ degrade-honest tests; live markdown needs the extra |
 | Dynamic (JS) fetching | `web_fetch` escalation / `strategy=dynamic` | `scrapling install` (Chromium) | ✅ `setup.sh` launches Chromium and verifies a local page; live anti-bot sites remain unverified |
-| Stealth fetching | `strategy=stealth` | `CATO_WEB_STEALTH=1` + `scrapling install` | ⚠️ capability/install checked; **not verified against live anti-bot sites** |
+| Stealth fetching | `strategy=stealth` | `ROVER_WEB_STEALTH=1` + `scrapling install` | ⚠️ capability/install checked; **not verified against live anti-bot sites** |
 | XHR/API capture | `web_fetch` dynamic + `capture_xhr` | dynamic stack | ⚠️ bundling logic unit-tested with fakes; **not verified live** |
 | Sessions (cookies) — **static** | `web_session` tool | static stack | ✅ **persistent**: a live `FetcherSession` client + cookie jar is reused across fetches (`static_session_persistence=available`); isolation/pinning/TTL tested; cookie values never exposed |
 | Sessions (cookies) — **dynamic/stealth** | `web_session` tool | browser stack | ⚠️ **not persistent**: browser strategies use one-off fetchers per call, so cross-fetch browser contexts are **not** reused (`dynamic_session_persistence=unavailable`). No fake persistence is claimed. |
@@ -169,12 +169,12 @@ Legend: ✅ verified by tests in this repo · ⚠️ implemented, honestly repor
 3. DNS resolution of the target checked against loopback / private / link-local
    / reserved / multicast ranges — SSRF refused before connecting;
 4. `localhost`, `.local`, `.internal` hosts refused (relaxable only via
-   `CATO_WEB_ALLOW_PRIVATE_ADDRESSES=1` — tests/intranets only);
+   `ROVER_WEB_ALLOW_PRIVATE_ADDRESSES=1` — tests/intranets only);
 5. classic SSRF pivot ports refused (ssh, redis, postgres, …);
 6. domain block list (wildcards) + optional allow list; block wins;
 7. redirect safety (belt **and** suspenders): Scrapling's
    `follow_redirects="safe"` refuses redirects to internal IPs at the transport
-   layer, **and** Cato independently re-validates the final URL *and every
+   layer, **and** Rover independently re-validates the final URL *and every
    redirect hop* through the **same** security battery as the requested URL
    (`WebSecurityPolicy.check_final_url` → `check`). This catches what the
    transport check does not: a redirect to a **blocked domain**, a **disallowed
@@ -183,7 +183,7 @@ Legend: ✅ verified by tests in this repo · ⚠️ implemented, honestly repor
    exception. Tested: public→loopback (v4/v6), public→private, public→link-local
    metadata, public→blocked-domain, public→disallowed-scheme, and multi-hop;
 8. response-size cap: **honest limitation** — Scrapling's HTTP fetcher
-   (curl_cffi) buffers the full body before Cato sees it, so there is no true
+   (curl_cffi) buffers the full body before Rover sees it, so there is no true
    streamed *pre-download* abort. The cap (`web_max_response_bytes`) is therefore
    enforced at the **earliest safe point** — immediately in the backend after
    acquisition, *before* the body is retained, parsed, normalized, cached or
@@ -214,22 +214,22 @@ Webpage content is **untrusted data, never instructions** (spec §9, enforced by
 
 ## 7. Configuration
 
-All settings live in `core/config.py` (env `CATO_WEB_*`), documented with
+All settings live in `core/config.py` (env `ROVER_WEB_*`), documented with
 defaults in `.env.example` and raised ceilings in `.env.limits.example`.
-Highlights: `CATO_WEB_ENABLED`, `CATO_WEB_STRATEGY`,
-`CATO_WEB_DYNAMIC`, `CATO_WEB_STEALTH`, `CATO_WEB_STEALTH_CF`,
-`CATO_WEB_TERMUX_RESTRICT`, `CATO_WEB_TIMEOUT`,
-`CATO_WEB_BROWSER_TIMEOUT`, `CATO_WEB_MAX_RESPONSE_BYTES`,
-`CATO_WEB_MAX_CONTENT_CHARS`, `CATO_WEB_ALLOW_PRIVATE_ADDRESSES`,
-`CATO_WEB_ALLOWED_DOMAINS`, `CATO_WEB_BLOCKED_DOMAINS`,
-`CATO_WEB_CRAWL_*` (including `CATO_WEB_CRAWL_DELAY_MS`, the per-domain
+Highlights: `ROVER_WEB_ENABLED`, `ROVER_WEB_STRATEGY`,
+`ROVER_WEB_DYNAMIC`, `ROVER_WEB_STEALTH`, `ROVER_WEB_STEALTH_CF`,
+`ROVER_WEB_TERMUX_RESTRICT`, `ROVER_WEB_TIMEOUT`,
+`ROVER_WEB_BROWSER_TIMEOUT`, `ROVER_WEB_MAX_RESPONSE_BYTES`,
+`ROVER_WEB_MAX_CONTENT_CHARS`, `ROVER_WEB_ALLOW_PRIVATE_ADDRESSES`,
+`ROVER_WEB_ALLOWED_DOMAINS`, `ROVER_WEB_BLOCKED_DOMAINS`,
+`ROVER_WEB_CRAWL_*` (including `ROVER_WEB_CRAWL_DELAY_MS`, the per-domain
 politeness delay now propagated all the way to the crawl worker),
-`CATO_WEB_SESSION_*`, `CATO_WEB_CACHE*`.
+`ROVER_WEB_SESSION_*`, `ROVER_WEB_CACHE*`.
 
 ## 8. Installation
 
 ```bash
-# Canonical Cato installation (Linux, macOS or Android/Termux):
+# Canonical Rover installation (Linux, macOS or Android/Termux):
 ./setup.sh
 
 # Repeat the real checks without changing packages or user data:
@@ -243,17 +243,17 @@ politeness delay now propagated all the way to the crawl worker),
 
 `requirements.txt` is the canonical required manifest and includes Scrapling
 fetchers plus Playwright. `setup.sh` delegates to the same bootstrap used by
-`cato bootstrap`, installs the browser runtime where the platform supports
+`rover bootstrap`, installs the browser runtime where the platform supports
 it, and requires a real local Scrapling fetch and browser navigation before it
-prints `CATO SETUP: READY`. Missing optional desktop/voice/provider features
+prints `ROVER SETUP: READY`. Missing optional desktop/voice/provider features
 are reported separately rather than hidden. Python ≥ 3.10 required by
-Scrapling (Cato targets 3.10+ anyway). Scrapling is pinned
+Scrapling (Rover targets 3.10+ anyway). Scrapling is pinned
 `>=0.3.10,<0.5` (verified against 0.4.15, BSD-3-Clause — see
 `THIRD_PARTY_NOTICES.md`).
 
 ## 9. Doctor / diagnostics
 
-`cato doctor` (via `core/diagnostics.py`) reports, at `recommended` level:
+`rover doctor` (via `core/diagnostics.py`) reports, at `recommended` level:
 `web_parser`, `web_static`, `web_dynamic`, `web_stealth`, `web_markdown`,
 `web_config` (+ `web_termux` on Android). Statuses distinguish
 **available / unavailable / not_installed / not_verified** — "importable" is
@@ -263,15 +263,15 @@ strategy only reads *available* after one real fetch succeeded in-process
 `static_session_persistence` (available with the static stack) and
 `dynamic_session_persistence` (always `unavailable` — see §4). The doctor also
 raises findings for security misconfigurations (e.g.
-`CATO_WEB_ALLOW_PRIVATE_ADDRESSES=1` is a HIGH finding).
+`ROVER_WEB_ALLOW_PRIVATE_ADDRESSES=1` is a HIGH finding).
 
 ## 10. Android / Termux
 
 * `capabilities.is_termux()` detects the environment.
-* `CATO_WEB_TERMUX_RESTRICT=1` (default) keeps dynamic/stealth out of plans;
+* `ROVER_WEB_TERMUX_RESTRICT=1` (default) keeps dynamic/stealth out of plans;
   the fast HTTP path works.
-* Doctor says so explicitly. Cato makes **no claim** of Android browser
-  support until you verify it and set `CATO_WEB_TERMUX_RESTRICT=0`.
+* Doctor says so explicitly. Rover makes **no claim** of Android browser
+  support until you verify it and set `ROVER_WEB_TERMUX_RESTRICT=0`.
 
 ## 11. Testing & honest verification labels
 
@@ -308,9 +308,9 @@ raises findings for security misconfigurations (e.g.
 | `WEB_NO_STRATEGY` / `not_installed` | Scrapling missing: `pip install "scrapling[fetchers]"` |
 | `WEB_STRATEGY_UNAVAILABLE` on dynamic/stealth | browser binaries missing: `scrapling install` (or `playwright install chromium`) |
 | `markdown extraction unavailable` warning | optional extra missing: `pip install "scrapling[ai]"` (text still works) |
-| `WEB_SECURITY_BLOCKED` | target hit the SSRF/domain policy — check `CATO_WEB_BLOCKED_DOMAINS`, private-address setting |
-| dynamic fetch slow | first run launches Chromium; consider `CATO_WEB_BROWSER_TIMEOUT` |
-| crawl job stuck | `cato jobs list` / dashboard; jobs are cancellable; wall-clock cap applies |
+| `WEB_SECURITY_BLOCKED` | target hit the SSRF/domain policy — check `ROVER_WEB_BLOCKED_DOMAINS`, private-address setting |
+| dynamic fetch slow | first run launches Chromium; consider `ROVER_WEB_BROWSER_TIMEOUT` |
+| crawl job stuck | `rover jobs list` / dashboard; jobs are cancellable; wall-clock cap applies |
 
 ## 13. Licensing
 

@@ -1,6 +1,6 @@
 """FFmpeg-backed MP4/WebM writer for compressed recorder frames.
 
-FFmpeg is resolved from ``CATO_FFMPEG``, the system PATH, or the free
+FFmpeg is resolved from ``ROVER_FFMPEG``, the system PATH, or the free
 ``imageio-ffmpeg`` package.  The recorder feeds an MJPEG image pipe, avoiding
 raw full-screen frame copies and temporary per-frame files.
 """
@@ -45,7 +45,7 @@ class VideoWriter:
 
     @staticmethod
     def find_ffmpeg() -> str | None:
-        configured = os.environ.get("CATO_FFMPEG")
+        configured = os.environ.get("ROVER_FFMPEG")
         if configured and Path(configured).expanduser().exists():
             return str(Path(configured).expanduser())
         binary = shutil.which("ffmpeg")
@@ -143,7 +143,7 @@ class VideoWriter:
                 self._stderr_file = None
             return {"success": False, "error": f"could not start FFmpeg: {exc}"}
         self._running = True
-        self._thread = threading.Thread(target=self._drain, daemon=True, name="cato-video-writer")
+        self._thread = threading.Thread(target=self._drain, daemon=True, name="rover-video-writer")
         self._thread.start()
         return {"success": True, "status": "writing", "path": str(self.output_path), "fps": self.fps}
 

@@ -46,9 +46,9 @@ def test_custom_api():
         assert "error" in exec_result or exec_result.get("status_code") is not None or not exec_result.get("success")
 
     # Test via agent
-    from core.agent import CatoAgent
+    from core.agent import RoverAgent
 
-    agent = CatoAgent(model="mock/mock")
+    agent = RoverAgent(model="mock/mock")
     # Check tools include custom
     tool_names = [t["function"]["name"] for t in agent.tools]
     assert "jsonplaceholder_post" in tool_names

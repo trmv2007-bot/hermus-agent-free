@@ -1,4 +1,4 @@
-"""Executive-controlled specialist agent delegation for CATO.
+"""Executive-controlled specialist agent delegation for ROVER.
 
 This module converts high-level mission intent into a bounded specialist DAG.
 It only plans assignments; MissionEngine remains responsible for execution.

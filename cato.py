@@ -1,24 +1,22 @@
 #!/usr/bin/env python3
-"""Cato - CLI Entry Point.
+"""Temporary shim: the command is called `rover` now.
 
-Thin shim: the implementation lives in :mod:`cato_cli` (one module per
-command group). Kept at this path so ``./cato``, ``./bin/cato``,
-``python cato.py`` and existing muscle memory keep working.
+Kept so an existing shortcut or a script that still says `cato` keeps working
+for a release. The notice goes to stderr, so the command's own stdout stays the
+same for anything parsing it. Removed in a later release.
 """
 
 import sys
 from pathlib import Path
 
-# Ensure imports work when invoked as `python cato.py` (bin/cato also sets PYTHONPATH).
 sys.path.insert(0, str(Path(__file__).parent))
 
-# A HERMUS_* variable becomes its CATO_* name before any module can read a
-# setting, so nothing imports with half a configuration.
-from core.env_alias import install_env_aliases  # noqa: E402
+NOTICE = "The name changed: cato is now rover. This alias is temporary - use `rover`."
 
-install_env_aliases()
+sys.stderr.write(NOTICE + "
+")
 
-from cato_cli import main  # noqa: E402
+from rover_cli import main  # noqa: E402
 
 if __name__ == "__main__":
     main()

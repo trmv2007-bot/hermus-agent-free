@@ -1,4 +1,4 @@
-"""HTTP surface for CATO Personal Space."""
+"""HTTP surface for ROVER Personal Space."""
 
 from __future__ import annotations
 

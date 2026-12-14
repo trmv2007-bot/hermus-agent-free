@@ -4,7 +4,7 @@
 - `PlanBuilder`: one free LLM call (or deterministic fallback) that turns a goal
   into numbered steps with goals + actions + verification hints.
 - Plans are saved to data/plans/<session>.json so long tasks survive restarts
-  (`cato plan resume` comes in a later phase; the file is the contract).
+  (`rover plan resume` comes in a later phase; the file is the contract).
 
 Design note: small free models (llama3.1:8b) reason better against an explicit
 written plan than with an invisible chain-of-thought — the plan is scaffolded
@@ -108,7 +108,7 @@ class Plan:
             return None
 
 
-_PLAN_PROMPT = """You are Cato, a careful planner. Given a goal, produce a numbered plan.
+_PLAN_PROMPT = """You are Rover, a careful planner. Given a goal, produce a numbered plan.
 
 Return ONLY JSON, no markdown, no commentary:
 {"steps": [{"goal": "what this step achieves", "action": "concrete action e.g. web_search X / file_read Y / write code / ask user", "verify": "how to check this step succeeded"}]}
@@ -269,9 +269,9 @@ def resume_plan(session_id: str, model: str | None = None) -> dict:
     plan.status = "active"
     plan.save()
 
-    from ..agent import CatoAgent
+    from ..agent import RoverAgent
 
-    agent = CatoAgent(model=model or config.model, mode="agent")
+    agent = RoverAgent(model=model or config.model, mode="agent")
     agent.plan_override = plan
     instruction = (
         "Resume this plan and complete the remaining steps:\n"

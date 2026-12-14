@@ -1,6 +1,6 @@
 """Autonomy Safety Report generation.
 
-This module turns Cato' safety control-plane state into a human-readable report:
+This module turns Rover' safety control-plane state into a human-readable report:
 pending approvals, active grants, blocked missions, recent policy/safety events,
 capability discoveries, and emergency-stop state/history. It is read/reporting
 only; generating a report never grants or activates a power.
@@ -84,7 +84,7 @@ class SafetyReport:
     def to_markdown(self) -> str:
         s = self.summary()
         lines: list[str] = [
-            "# Cato Autonomy Safety Report",
+            "# Rover Autonomy Safety Report",
             "",
             f"Generated: {self.generated_at}",
             "",
@@ -180,7 +180,7 @@ def write_safety_report(report: SafetyReport | None = None, *, output: Path | No
 
 
 def reports_dir() -> Path:
-    """The report folder under the resolved home (``CATO_HOME``, default ``~/.cato``).
+    """The report folder under the resolved home (``ROVER_HOME``, default ``~/.rover``).
 
     It used to resolve to ``docs/safety_reports`` inside the install directory, so
     writing a report dirtied the checkout that ships the code.

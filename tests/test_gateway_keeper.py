@@ -37,7 +37,7 @@ def orphan(pid: int = 9912) -> dict:
     return {
         "pid": pid,
         "name": "python.exe",
-        "cmdline": [sys.executable, str(ROOT / "cato.py"), "gateway", "start", "--port", "8000"],
+        "cmdline": [sys.executable, str(ROOT / "rover.py"), "gateway", "start", "--port", "8000"],
     }
 
 

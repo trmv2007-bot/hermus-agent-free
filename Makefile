@@ -1,4 +1,4 @@
-# Cato — canonical dev entry points.
+# Rover — canonical dev entry points.
 # Every target runs inside .venv (created by `make setup`, same as setup.sh).
 VENV ?= .venv
 PY := $(VENV)/bin/python
@@ -24,7 +24,7 @@ test-cov: ## Suite with coverage report for core/ + gateway/.
 	$(PY) -m pytest tests/ -q --ignore=tests/eval --cov=core --cov=gateway --cov-report=term-missing
 
 selfcheck: ## Always-on self-test, fully offline: one command — env sanity + sentinel/watchdog/ambient suites on mock/mock with a scoreboard; exit 1 on any failure.
-	$(PY) cato.py check --no-ping
+	$(PY) rover.py check --no-ping
 
 bench: ## Performance benchmarks (async fan-out, gateway middleware, CLI startup).
 	$(PY) scripts/bench.py
@@ -45,19 +45,19 @@ typecheck: ## Mypy on the strictly-typed foundation modules.
 	$(VENV)/bin/mypy core/log.py core/errors.py
 
 typecheck-full: ## Mypy over the whole tree (advisory until legacy modules ratchet up).
-	$(VENV)/bin/mypy core gateway cato.py
+	$(VENV)/bin/mypy core gateway rover.py
 
 run: ## Start the gateway (default port from config).
-	$(PY) cato.py gateway start
+	$(PY) rover.py gateway start
 
-doctor: ## Cato self-diagnostics.
-	$(PY) cato.py doctor
+doctor: ## Rover self-diagnostics.
+	$(PY) rover.py doctor
 
 clean: ## Remove caches (never touches data/ or user state).
 	rm -rf .ruff_cache .mypy_cache .pytest_cache tests/__pycache__ core/__pycache__ gateway/__pycache__
 	find . -name '__pycache__' -not -path './.venv/*' -prune -exec rm -rf {} + 2>/dev/null; true
 
-deploy-up: ## Build and start CATO with Docker Compose.
+deploy-up: ## Build and start ROVER with Docker Compose.
 	docker compose up -d --build
 
 deploy-down: ## Stop the Docker Compose deployment.

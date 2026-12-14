@@ -3,7 +3,7 @@
 These tests pin the contract a real desktop run proved on 2026-12-04:
 
 * a keystroke, click or launch is a *yellow* GUI action and always waits for the
-  person, even under ``CATO_ASK_POLICY=allow``;
+  person, even under ``ROVER_ASK_POLICY=allow``;
 * an approval is bound to the exact arguments that were shown and is consumed
   once, so it cannot authorise a different action;
 * the controller re-reads the live foreground before every keyboard action and
@@ -26,7 +26,7 @@ from core.permissions import Decision, PermissionManager
 from core.safety_policy import assess_tool_action
 from core.undo import ABORTED, UndoJournal
 
-NOTE = "CATO gate 5 note 2026-12-04"
+NOTE = "ROVER gate 5 note 2026-12-04"
 DESKTOP_TYPE = {"action": "type", "args": {"text": NOTE, "expect": "note.txt"}}
 
 

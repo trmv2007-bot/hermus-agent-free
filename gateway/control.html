@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#040912">
-  <title>CATO — Holo Core</title>
+  <title>ROVER — Holo Core</title>
   <link rel="icon" type="image/svg+xml" href="/static/assets/favicon.svg">
   <link rel="stylesheet" href="/static/nexus.css">
   <link rel="stylesheet" href="/static/control.css">
@@ -14,10 +14,10 @@
 
   <!-- ================= topbar ================= -->
   <header class="topbar">
-    <a class="brand" href="/control" aria-label="CATO home">
+    <a class="brand" href="/control" aria-label="ROVER home">
       <span class="brand-mark" aria-hidden="true"></span>
       <span class="brand-copy">
-        <strong id="catoLogo">CATO</strong>
+        <strong id="roverLogo">ROVER</strong>
         <small>holo core · agent runtime</small>
       </span>
     </a>
@@ -51,7 +51,7 @@
 
     <!-- The real ARIA tablist: roving tabindex, arrow-key navigation.
          Eleven sections; the Doctor capability lives inside Diagnostics. -->
-    <nav class="tabrail" role="tablist" aria-label="CATO contextual surfaces">
+    <nav class="tabrail" role="tablist" aria-label="ROVER contextual surfaces">
       <button id="tabbtn-overview"     role="tab" aria-controls="tab-overview"     aria-selected="true"  tabindex="0"  data-tab="overview"     class="on" type="button"><span class="tab-ico" aria-hidden="true">◉</span>Overview</button>
       <button id="tabbtn-jobs"         role="tab" aria-controls="tab-jobs"         aria-selected="false" tabindex="-1" data-tab="jobs"         type="button"><span class="tab-ico" aria-hidden="true">≡</span>Jobs</button>
       <button id="tabbtn-missions"     role="tab" aria-controls="tab-missions"     aria-selected="false" tabindex="-1" data-tab="missions"     type="button"><span class="tab-ico" aria-hidden="true">▲</span>Missions</button>
@@ -76,11 +76,11 @@
             <div class="fairy-stage" id="fairyStage" aria-hidden="true"></div>
             <div class="core-stage" aria-hidden="true">
               <div class="core-rings" aria-hidden="true"><i></i><i></i><i></i></div>
-              <canvas id="catoCore" width="420" height="420" aria-hidden="true"></canvas>
+              <canvas id="roverCore" width="420" height="420" aria-hidden="true"></canvas>
             </div>
             <div class="hero-copy">
               <p class="eyebrow">HOLO CORE // snapshot · replay · projection</p>
-              <h1 id="coreName">CATO core</h1>
+              <h1 id="coreName">ROVER core</h1>
               <p class="hero-sub" id="coreSub">personal agent runtime · online</p>
               <div class="core-state">
                 <span class="tag ok" id="coreState">IDLE</span>
@@ -91,8 +91,8 @@
 
             <div class="command-shell">
               <span class="command-prefix" aria-hidden="true">›</span>
-              <input id="command" autocomplete="off" placeholder="Tell CATO what you need"
-                     aria-label="Command CATO" autofocus>
+              <input id="command" autocomplete="off" placeholder="Tell ROVER what you need"
+                     aria-label="Command ROVER" autofocus>
               <button id="voiceButton" class="btn voice" type="button" title="Voice command" aria-label="Voice command">
                 <span aria-hidden="true">🎙</span>
               </button>
@@ -111,8 +111,8 @@
                 <button id="transcriptClear" class="btn ghost" type="button"
                         title="Clear the conversation history kept in this browser">Clear</button>
               </div>
-              <div class="transcript-body" id="transcriptBody" aria-live="polite" aria-label="Conversation with CATO">
-                <div class="note">Ask CATO anything — answers stream here and are kept in this browser.</div>
+              <div class="transcript-body" id="transcriptBody" aria-live="polite" aria-label="Conversation with ROVER">
+                <div class="note">Ask ROVER anything — answers stream here and are kept in this browser.</div>
               </div>
             </div>
           </div>
@@ -147,7 +147,7 @@
             </div>
             <div class="model-toolbar">
               <label for="modelRole">Role</label>
-              <select id="modelRole" aria-label="CATO model role"><option value="default">Default</option><option value="reasoning">Reasoning</option><option value="vision">Vision</option><option value="coding">Coding</option><option value="background">Background</option><option value="doctor">Doctor</option><option value="voice">Voice</option></select>
+              <select id="modelRole" aria-label="ROVER model role"><option value="default">Default</option><option value="reasoning">Reasoning</option><option value="vision">Vision</option><option value="coding">Coding</option><option value="background">Background</option><option value="doctor">Doctor</option><option value="voice">Voice</option></select>
               <label for="modelSelect">Model</label>
               <select id="modelSelect"><option value="">loading…</option></select>
             </div>
@@ -194,7 +194,7 @@
               <h2 aria-label="PERSONAL SPACE">Personal Space</h2>
               <span class="tag" id="personalSpaceStatus">quiet</span>
             </div>
-            <p class="headline" id="personalSpaceHeadline">CATO has its own time.</p>
+            <p class="headline" id="personalSpaceHeadline">ROVER has its own time.</p>
             <p class="meta" id="personalSpaceDetail">Personal Space is a private curiosity loop — nothing here acts without your approval.</p>
             <div class="proposal" id="personalSpaceProposal"><span>No proposal waiting for you.</span></div>
             <button id="personalSpaceOpen" class="btn ghost" type="button">Open Personal Space</button>
@@ -202,7 +202,7 @@
         </div>
 
         <!-- quick surfaces -->
-        <nav class="dock" aria-label="CATO systems">
+        <nav class="dock" aria-label="ROVER systems">
           <button data-open="System health" type="button"><span aria-hidden="true">◌</span>System health</button>
           <button data-open="Capabilities" type="button"><span aria-hidden="true">◇</span>Capabilities</button>
           <button data-open="Dashboard state" type="button"><span aria-hidden="true">◈</span>State</button>
@@ -261,7 +261,7 @@
           <div class="card-head"><h2>New mission</h2></div>
           <div class="form-grid">
             <label for="missionGoal">Objective</label>
-            <input id="missionGoal" class="input" placeholder="What should CATO achieve?" aria-label="Mission objective">
+            <input id="missionGoal" class="input" placeholder="What should ROVER achieve?" aria-label="Mission objective">
           </div>
           <div class="btn-row">
             <button id="missionPreflight" class="btn ghost" type="button">Pre-flight mission</button>
@@ -496,7 +496,7 @@
       <section id="tab-memory" class="tab" role="tabpanel" aria-labelledby="tabbtn-memory" hidden>
         <div class="page-head">
           <h2>Memory</h2>
-          <p class="meta">What CATO remembers, how it recalls it, and the skills proven runs have distilled. Promotion is evidence-gated.</p>
+          <p class="meta">What ROVER remembers, how it recalls it, and the skills proven runs have distilled. Promotion is evidence-gated.</p>
         </div>
         <div class="card">
           <div class="card-head">
@@ -509,7 +509,7 @@
         <div class="card">
           <div class="card-head"><h2>Recall</h2></div>
           <div class="replay-row">
-            <input id="memoryRecallQuery" class="input" placeholder="Search what CATO remembers — e.g. “downloads scan result”" aria-label="Memory recall query">
+            <input id="memoryRecallQuery" class="input" placeholder="Search what ROVER remembers — e.g. “downloads scan result”" aria-label="Memory recall query">
             <button id="memoryRecallBtn" class="btn primary" type="button">Recall</button>
           </div>
           <div class="feed" id="memoryRecallOut"><div class="note">Type a query and press Recall — the matching memories appear here.</div></div>
@@ -529,7 +529,7 @@
       <section id="tab-presence" class="tab" role="tabpanel" aria-labelledby="tabbtn-presence" hidden>
         <div class="page-head">
           <h2>Presence &amp; continuity</h2>
-          <p class="meta">Who CATO is to you, what it is working toward, and the moments between.</p>
+          <p class="meta">Who ROVER is to you, what it is working toward, and the moments between.</p>
         </div>
         <div class="presence-grid">
           <div class="card presence-card">
@@ -562,7 +562,7 @@
           <div class="card">
             <div class="card-head"><h2>Goals</h2></div>
             <div class="replay-row">
-              <input id="presenceGoal" class="input" placeholder="A standing goal for CATO" aria-label="New presence goal">
+              <input id="presenceGoal" class="input" placeholder="A standing goal for ROVER" aria-label="New presence goal">
               <button id="presenceGoalAdd" class="btn primary" type="button">Add goal</button>
             </div>
             <ul class="goal-list" id="presenceGoals"></ul>
@@ -678,7 +678,7 @@
       <section id="tab-systems" class="tab" role="tabpanel" aria-labelledby="tabbtn-systems" hidden>
         <div class="page-head">
           <h2>Diagnostics</h2>
-          <p class="meta">Developer telemetry. Each panel reads one real endpoint of the gateway through the server-side manifest; nothing here is simulated, and nothing here is needed to use Cato.</p>
+          <p class="meta">Developer telemetry. Each panel reads one real endpoint of the gateway through the server-side manifest; nothing here is simulated, and nothing here is needed to use Rover.</p>
         </div>
 
         <div class="card console-toolbar">
@@ -695,7 +695,7 @@
         </div>
 
         <!-- the generated console mounts here (core/console.py manifest) -->
-        <section id="consolePanels" data-tab="systems" class="console-panels" aria-label="CATO systems console"></section>
+        <section id="consolePanels" data-tab="systems" class="console-panels" aria-label="ROVER systems console"></section>
 
         <div class="card">
           <div class="card-head"><h2>Typed command</h2></div>
@@ -712,20 +712,20 @@
           <div class="feed" id="consoleEvents"><div class="note">console events stream here</div></div>
         </div>
 
-        <p class="meta auth-note">Browser auth: HTTP calls send the <code>X-Cato-Token</code> header; stream and voice transports carry <code>__CATO_GATEWAY_TOKEN</code> as <code>?token=</code>. Telemetry sources: /events/recent?limit= · /jobs · /queue/status · /dashboard/events · /remote/status · /remote/approvals.</p>
+        <p class="meta auth-note">Browser auth: HTTP calls send the <code>X-Rover-Token</code> header; stream and voice transports carry <code>__ROVER_GATEWAY_TOKEN</code> as <code>?token=</code>. Telemetry sources: /events/recent?limit= · /jobs · /queue/status · /dashboard/events · /remote/status · /remote/approvals.</p>
       </section>
 
     </main>
   </div>
 
   <!-- ================= JARVIS workspace (second space) =================
-       Opened by triple-clicking the CATO mark. Everything here is a real
+       Opened by triple-clicking the ROVER mark. Everything here is a real
        surface: quick actions hit real commands, the roster reads
        /api/v1/agents/list, and the rail only links live capabilities. -->
   <section id="jarvisWorkspace" class="jarvis-workspace" aria-hidden="true">
     <header class="jw-top">
       <div class="jw-brand">
-        <span class="eyebrow">CATO · second space</span>
+        <span class="eyebrow">ROVER · second space</span>
         <strong id="heroGreeting">Good evening.</strong>
         <small>Build · Think · Explore · Orchestrate</small>
       </div>
@@ -752,7 +752,7 @@
         <section class="jw-hero">
           <span class="eyebrow">JARVIS workspace</span>
           <h1>READY</h1>
-          <p>Your private second workspace for orchestrating CATO — same runtime, same command contract, a quieter room.</p>
+          <p>Your private second workspace for orchestrating ROVER — same runtime, same command contract, a quieter room.</p>
           <div class="jw-hero-actions">
             <button type="button" data-command="Research the latest AI news">RESEARCH</button>
             <button type="button" data-command="Build a web component">BUILD</button>
@@ -770,7 +770,7 @@
           <article class="jw-card">
             <div class="jw-card-head"><span>PERSONAL SPACE</span><b>QUIET</b></div>
             <strong>Bounded curiosity</strong>
-            <small>CATO explores within safe limits and proposes useful discoveries.</small>
+            <small>ROVER explores within safe limits and proposes useful discoveries.</small>
             <button type="button" class="jw-card-button" data-open="Personal Space">OPEN PERSONAL SPACE ↗</button>
           </article>
           <article class="jw-card">
@@ -781,7 +781,7 @@
           </article>
         </section>
         <section class="jw-bottom">
-          <div class="jw-command-title"><span class="eyebrow">JARVIS command</span><strong>Tell CATO what to do.</strong></div>
+          <div class="jw-command-title"><span class="eyebrow">JARVIS command</span><strong>Tell ROVER what to do.</strong></div>
           <div class="jw-command">
             <span aria-hidden="true">›</span>
             <input id="jwCommand" autocomplete="off" placeholder="Research, build, analyze, automate…" aria-label="JARVIS command">
@@ -814,10 +814,10 @@
   <!-- ================= workshop ================= -->
   <div id="workshop" class="workshop" aria-hidden="true">
     <header class="workshop-top">
-      <div class="workshop-title"><span class="eyebrow">CATO WORKSHOP</span><strong id="workshopProject">No project</strong></div>
+      <div class="workshop-title"><span class="eyebrow">ROVER WORKSHOP</span><strong id="workshopProject">No project</strong></div>
       <div class="workshop-actions">
         <span id="workshopRunState" class="tag">READY</span>
-        <button id="workshopAsk" class="btn ghost" type="button">Ask CATO</button>
+        <button id="workshopAsk" class="btn ghost" type="button">Ask ROVER</button>
         <button id="workshopClose" class="btn ghost" type="button" aria-label="Close workshop">×</button>
       </div>
     </header>
@@ -834,7 +834,7 @@
         <div class="editor-foot"><span id="workshopFileMeta">Workspace files are policy-bound through ToolGateway.</span><span id="workshopDirty" class="warn-text"></span></div>
       </section>
       <aside class="workbench-pane context-pane">
-        <div class="pane-head"><span>CATO context</span><span class="tag ok">live</span></div>
+        <div class="pane-head"><span>ROVER context</span><span class="tag ok">live</span></div>
         <div id="workshopContext" class="workshop-context"><div class="empty-event">Loading context…</div></div>
         <div class="pane-head"><span>Mission</span><button id="workshopMissionOpen" class="btn ghost" type="button">Open</button></div>
         <div id="workshopMission" class="workshop-mission"><div class="empty-event">No active mission</div></div>
@@ -842,7 +842,7 @@
     </div>
     <footer class="workshop-command">
       <span class="command-prefix" aria-hidden="true">›</span>
-      <input id="workshopCommand" autocomplete="off" placeholder="Work on this project with CATO…">
+      <input id="workshopCommand" autocomplete="off" placeholder="Work on this project with ROVER…">
       <button id="workshopSend" class="btn primary" type="button">↗</button>
     </footer>
   </div>
@@ -850,8 +850,8 @@
   <!-- ================= command palette ================= -->
   <div id="palette" class="palette" aria-hidden="true">
     <section class="palette-box" role="dialog" aria-modal="true" aria-labelledby="paletteTitle">
-      <div class="palette-head"><span id="paletteTitle">CATO command</span><button id="paletteClose" class="btn ghost" type="button" aria-label="Close palette">×</button></div>
-      <input id="paletteInput" autocomplete="off" placeholder="Search a CATO surface or action…" aria-label="Search CATO commands">
+      <div class="palette-head"><span id="paletteTitle">ROVER command</span><button id="paletteClose" class="btn ghost" type="button" aria-label="Close palette">×</button></div>
+      <input id="paletteInput" autocomplete="off" placeholder="Search a ROVER surface or action…" aria-label="Search ROVER commands">
       <div id="paletteList" class="palette-list"></div>
     </section>
   </div>
@@ -860,7 +860,7 @@
   <div id="overlay" class="overlay" aria-hidden="true">
     <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
       <header class="modal-head">
-        <div><span class="eyebrow">CATO</span><h2 id="modalTitle">System</h2></div>
+        <div><span class="eyebrow">ROVER</span><h2 id="modalTitle">System</h2></div>
         <button data-close class="btn ghost" type="button" aria-label="Close modal">×</button>
       </header>
       <pre id="modalLog">Loading…</pre>
@@ -883,24 +883,24 @@
   <script>
     // Thin helpers over the shared client: every control maps to a real
     // backend route — the page never simulates success and never owns truth.
-    function resolveBundle(payload={}) { return window.CatoNexus?.api('/permissions/bundles/resolve',{method:'POST',body:JSON.stringify(payload)}); }
-    function approveRetry(id) { return window.CatoNexus?.api('/permissions/pending/resolve',{method:'POST',body:JSON.stringify({prompt_id:id,decision:'approve',retry:true})}); }
-    function refreshMissions() { return window.CatoNexus?.api('/missions'); }
-    function runPreflight(payload={}) { return window.CatoNexus?.api('/safety/preflight',{method:'POST',body:JSON.stringify(payload)}); }
-    function createPreflightApprovals(payload={}) { return window.CatoNexus?.api('/safety/preflight/approvals',{method:'POST',body:JSON.stringify(payload)}); }
-    function setupCapability(payload={}) { return window.CatoNexus?.api('/capabilities/registry/setup',{method:'POST',body:JSON.stringify(payload)}); }
-    function addPower(payload={}) { return window.CatoNexus?.api('/capabilities/ledger/discover',{method:'POST',body:JSON.stringify(payload)}); }
-    function proposePower(payload={}) { return window.CatoNexus?.api('/capabilities/ledger/propose',{method:'POST',body:JSON.stringify(payload)}); }
-    function startDownloadsScanMission(payload={}) { return window.CatoNexus?.api('/local-defense/missions',{method:'POST',body:JSON.stringify(payload)}); }
-    function missionPreflight(payload={}) { return window.CatoNexus?.api('/missions/preflight',{method:'POST',body:JSON.stringify(payload)}); }
-    function startMission(payload={}) { return window.CatoNexus?.api('/missions',{method:'POST',body:JSON.stringify(payload)}); }
-    function createMissionPrompts(payload={}) { return window.CatoNexus?.api('/safety/preflight/approvals',{method:'POST',body:JSON.stringify(payload)}); }
-    function remoteAction(act,payload={}) { return window.CatoNexus?.api("/remote/" + act,{method:"POST",body:JSON.stringify(payload)}); }
-    function runComputerTask(task) { return window.CatoNexus?.api('/computer/run',{method:'POST',body: JSON.stringify({ task: task })}); }
+    function resolveBundle(payload={}) { return window.RoverNexus?.api('/permissions/bundles/resolve',{method:'POST',body:JSON.stringify(payload)}); }
+    function approveRetry(id) { return window.RoverNexus?.api('/permissions/pending/resolve',{method:'POST',body:JSON.stringify({prompt_id:id,decision:'approve',retry:true})}); }
+    function refreshMissions() { return window.RoverNexus?.api('/missions'); }
+    function runPreflight(payload={}) { return window.RoverNexus?.api('/safety/preflight',{method:'POST',body:JSON.stringify(payload)}); }
+    function createPreflightApprovals(payload={}) { return window.RoverNexus?.api('/safety/preflight/approvals',{method:'POST',body:JSON.stringify(payload)}); }
+    function setupCapability(payload={}) { return window.RoverNexus?.api('/capabilities/registry/setup',{method:'POST',body:JSON.stringify(payload)}); }
+    function addPower(payload={}) { return window.RoverNexus?.api('/capabilities/ledger/discover',{method:'POST',body:JSON.stringify(payload)}); }
+    function proposePower(payload={}) { return window.RoverNexus?.api('/capabilities/ledger/propose',{method:'POST',body:JSON.stringify(payload)}); }
+    function startDownloadsScanMission(payload={}) { return window.RoverNexus?.api('/local-defense/missions',{method:'POST',body:JSON.stringify(payload)}); }
+    function missionPreflight(payload={}) { return window.RoverNexus?.api('/missions/preflight',{method:'POST',body:JSON.stringify(payload)}); }
+    function startMission(payload={}) { return window.RoverNexus?.api('/missions',{method:'POST',body:JSON.stringify(payload)}); }
+    function createMissionPrompts(payload={}) { return window.RoverNexus?.api('/safety/preflight/approvals',{method:'POST',body:JSON.stringify(payload)}); }
+    function remoteAction(act,payload={}) { return window.RoverNexus?.api("/remote/" + act,{method:"POST",body:JSON.stringify(payload)}); }
+    function runComputerTask(task) { return window.RoverNexus?.api('/computer/run',{method:'POST',body: JSON.stringify({ task: task })}); }
     function setPill(selector,value) { const node=document.querySelector(selector); if(node) node.textContent=String(value ?? 0); }
-    function refreshSafetyEvents() { return window.CatoNexus?.api('/safety/events?limit=80'); }
-    function updateSafetyCore() { return Promise.all([window.CatoNexus?.api('/permissions/pending'),window.CatoNexus?.api('/safety/events?limit=80')]).then(([pending,events])=>{setPill("#pendingCount",pending?.count ?? pending?.pending?.length ?? 0);setPill("#blockedMissionCount",events?.blockedMissionCount ?? 0);return {pending,events};}); }
-    function refreshSafetyReport() { return window.CatoNexus?.api('/safety/report?format=markdown'); }
+    function refreshSafetyEvents() { return window.RoverNexus?.api('/safety/events?limit=80'); }
+    function updateSafetyCore() { return Promise.all([window.RoverNexus?.api('/permissions/pending'),window.RoverNexus?.api('/safety/events?limit=80')]).then(([pending,events])=>{setPill("#pendingCount",pending?.count ?? pending?.pending?.length ?? 0);setPill("#blockedMissionCount",events?.blockedMissionCount ?? 0);return {pending,events};}); }
+    function refreshSafetyReport() { return window.RoverNexus?.api('/safety/report?format=markdown'); }
   </script>
 </body>
 </html>

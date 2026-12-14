@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
 #
-# CATO — one-shot repository installer for Linux, macOS and
+# ROVER — one-shot repository installer for Linux, macOS and
 # Android/Termux. It downloads/clones the repository when needed, then
 # delegates the actual environment setup to the canonical setup.sh.
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/trmv2007-bot/hermus-agent-free/main/install.sh -o /tmp/cato-install.sh
-#   bash /tmp/cato-install.sh
+#   curl -fsSL https://raw.githubusercontent.com/trmv2007-bot/hermus-agent-free/main/install.sh -o /tmp/rover-install.sh
+#   bash /tmp/rover-install.sh
 #
 # Optional environment variables:
-#   CATO_INSTALL_DIR   target directory (default: ~/hermus-agent-free)
-#   CATO_REF           branch/tag (default: main)
-#   CATO_REPO          repository URL (default: the upstream on GitHub)
+#   ROVER_INSTALL_DIR   target directory (default: ~/hermus-agent-free)
+#   ROVER_REF           branch/tag (default: main)
+#   ROVER_REPO          repository URL (default: the upstream on GitHub)
 #
 set -Eeuo pipefail
 
-# CATO_* first, then the HERMUS_* names an existing shell profile still exports.
-REPO="${CATO_REPO:-${HERMUS_REPO:-https://github.com/trmv2007-bot/hermus-agent-free}}"
-REF="${CATO_REF:-${HERMUS_REF:-main}}"
-DEST="${CATO_INSTALL_DIR:-${HERMUS_INSTALL_DIR:-$HOME/hermus-agent-free}}"
+# ROVER_* first, then CATO_*, then the HERMUS_* names an older profile still exports.
+REPO="${ROVER_REPO:-${CATO_REPO:-${HERMUS_REPO:-https://github.com/trmv2007-bot/hermus-agent-free}}}"
+REF="${ROVER_REF:-${CATO_REF:-${HERMUS_REF:-main}}}"
+DEST="${ROVER_INSTALL_DIR:-${CATO_INSTALL_DIR:-${HERMUS_INSTALL_DIR:-$HOME/hermus-agent-free}}}"
 
 # A mirror may be given either as a web URL or as a Git clone URL; the archive
 # fallback below always wants the web form, so the suffix is added once here.
@@ -28,8 +28,8 @@ case "$CLONE_URL" in
   *) CLONE_URL="$REPO.git" ;;
 esac
 
-say() { printf '[CATO] %s\n' "$*"; }
-fail() { printf '[CATO][FAIL] %s\n' "$*" >&2; exit 1; }
+say() { printf '[ROVER] %s\n' "$*"; }
+fail() { printf '[ROVER][FAIL] %s\n' "$*" >&2; exit 1; }
 
 is_shallow() {
   [ "$(git -C "$DEST" rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]
@@ -123,28 +123,28 @@ update_checkout() {
 if [ -d "$DEST/.git" ]; then
   update_checkout
 elif [ -e "$DEST" ]; then
-  fail "Install directory already exists but is not a Git checkout: $DEST. Use setup.sh there, or choose another CATO_INSTALL_DIR."
+  fail "Install directory already exists but is not a Git checkout: $DEST. Use setup.sh there, or choose another ROVER_INSTALL_DIR."
 else
   mkdir -p "$(dirname "$DEST")"
   TMP="$(mktemp -d)"
   trap 'rm -rf "$TMP"' EXIT
 
   if command -v git >/dev/null 2>&1; then
-    say "Cloning CATO into $DEST"
+    say "Cloning ROVER into $DEST"
     git clone --depth 1 --branch "$REF" "$CLONE_URL" "$DEST"
   else
     command -v tar >/dev/null 2>&1 || fail "tar is required when Git is not installed."
     ARCHIVE_REPO="${REPO%.git}"
     if command -v curl >/dev/null 2>&1; then
-      curl -fL --retry 3 "$ARCHIVE_REPO/archive/refs/heads/$REF.tar.gz" -o "$TMP/cato.tar.gz"
+      curl -fL --retry 3 "$ARCHIVE_REPO/archive/refs/heads/$REF.tar.gz" -o "$TMP/rover.tar.gz"
     elif command -v wget >/dev/null 2>&1; then
-      wget -q --tries=3 "$ARCHIVE_REPO/archive/refs/heads/$REF.tar.gz" -O "$TMP/cato.tar.gz"
+      wget -q --tries=3 "$ARCHIVE_REPO/archive/refs/heads/$REF.tar.gz" -O "$TMP/rover.tar.gz"
     else
-      fail "curl or wget is required to download CATO."
+      fail "curl or wget is required to download ROVER."
     fi
-    tar -xzf "$TMP/cato.tar.gz" -C "$TMP"
+    tar -xzf "$TMP/rover.tar.gz" -C "$TMP"
     EXTRACTED="$(find "$TMP" -mindepth 1 -maxdepth 1 -type d -name 'hermus-agent-free-*' | head -n 1)"
-    [ -n "$EXTRACTED" ] || fail "Could not locate the extracted CATO repository."
+    [ -n "$EXTRACTED" ] || fail "Could not locate the extracted ROVER repository."
     mv "$EXTRACTED" "$DEST"
   fi
 fi

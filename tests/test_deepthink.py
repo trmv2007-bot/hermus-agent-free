@@ -116,7 +116,7 @@ def test_governor_strategy_and_budget():
     assert governor.strategy_for("Research and compare three free vector databases.", mode="agent", council_used=True) == "none"
     # step budget: easy stays cheap, hard gets room, capped by config.
     # Pin every governor input this asserts on — a developer's local .env may
-    # raise CATO_MAX_TOOL_STEPS / _CHAT_MAX_STEPS / _STEP_BUDGET_FULL, and this
+    # raise ROVER_MAX_TOOL_STEPS / _CHAT_MAX_STEPS / _STEP_BUDGET_FULL, and this
     # test is about the default share-scaling behaviour, not ambient config.
     old = (config.max_tool_steps, config.step_budget_full, config.chat_max_steps)
     config.max_tool_steps = 32
@@ -152,14 +152,14 @@ def test_governor_budget_caps_are_liftable_without_code_edits():
         assert governor.step_budget("anything", mode="chat") == 2
         assert governor.step_budget("hi") < 200
 
-        # CATO_CHAT_MAX_STEPS lifts the chat ceiling, still clamped to budget.
+        # ROVER_CHAT_MAX_STEPS lifts the chat ceiling, still clamped to budget.
         config.chat_max_steps = 50
         assert governor.step_budget("anything", mode="chat") == 50
         assert governor.step_budget("anything", mode="multi-chat") == 50
         config.chat_max_steps = 9999
         assert governor.step_budget("anything", mode="chat") == 200
 
-        # CATO_STEP_BUDGET_FULL grants the whole budget at every difficulty.
+        # ROVER_STEP_BUDGET_FULL grants the whole budget at every difficulty.
         config.step_budget_full = True
         assert governor.step_budget("hi") == 200
         assert governor.step_budget("x" * 400) == 200
@@ -237,7 +237,7 @@ def test_strategy_unknown_degrades():
 
 
 def test_agent_lessons_in_prompt_and_chat():
-    from core.agent import CatoAgent
+    from core.agent import RoverAgent
     from core.reasoning.lessons import LessonsStore
 
     store = LessonsStore()
@@ -250,7 +250,7 @@ def test_agent_lessons_in_prompt_and_chat():
         source="test",
     )
 
-    agent = CatoAgent(model="mock/mock", mode="agent")
+    agent = RoverAgent(model="mock/mock", mode="agent")
     # system prompt includes relevant lessons
     prompt = agent._build_system_prompt("verify the correction i mentioned")
     assert "Lessons learned" in prompt

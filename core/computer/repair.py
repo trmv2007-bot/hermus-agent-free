@@ -509,7 +509,7 @@ class RepairEngine:
         last_action: dict[str, Any] | None,
     ) -> RepairPlan:
         spec, result, verification = self._context_parts(last_action)
-        prompt = f"""You are the Cato desktop Repair Planner.
+        prompt = f"""You are the Rover desktop Repair Planner.
 
 The original action failed. Create the smallest safe recovery plan that restores the UI so the ORIGINAL action can be retried. Do not repeat the original action in the repair. Do not invent screen coordinates. Never bypass a permission or emergency-stop denial.
 

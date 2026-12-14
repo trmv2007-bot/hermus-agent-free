@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Cato — safe, idempotent installer/orchestrator.
+# Rover — safe, idempotent installer/orchestrator.
 #
 # The shell layer owns only host/OS detection and host packages.  The canonical
 # Python bootstrap owns .venv, dependency files, runtime paths and Doctor/live
@@ -107,7 +107,7 @@ else
   esac
 fi
 
-say "${C_CYAN}${C_BOLD}CATO SETUP — ${PLATFORM_FAMILY}${C_RESET}"
+say "${C_CYAN}${C_BOLD}ROVER SETUP — ${PLATFORM_FAMILY}${C_RESET}"
 say "Repository: $SCRIPT_DIR"
 if [ "$VERIFY_ONLY" -eq 1 ]; then
   info "Verification-only mode: no package manager, venv, env file or optional install changes will be made."
@@ -239,7 +239,7 @@ if [ "$VERIFY_ONLY" -eq 0 ] && [ "$SKIP_SYSTEM" -eq 0 ]; then
       linux)
         if command_exists apt-get; then
           if ! privileged env DEBIAN_FRONTEND=noninteractive apt-get install -y nodejs npm; then
-            warn "Optional Node.js/npm install failed; Python Cato remains installable."
+            warn "Optional Node.js/npm install failed; Python Rover remains installable."
           fi
         else
           warn "Node.js/npm unavailable (optional: no Node package manifest is present)."
@@ -247,7 +247,7 @@ if [ "$VERIFY_ONLY" -eq 0 ] && [ "$SKIP_SYSTEM" -eq 0 ]; then
         ;;
       macos)
         if command_exists brew; then
-          if ! brew install node; then warn "Optional Node.js/npm install failed; Python Cato remains installable."; fi
+          if ! brew install node; then warn "Optional Node.js/npm install failed; Python Rover remains installable."; fi
         else
           warn "Node.js/npm unavailable (optional: no Node package manifest is present)."
         fi
@@ -271,7 +271,7 @@ fi
 # this only on ordinary Linux; Termux's package layout is different and the
 # Doctor will classify an unavailable browser as platform-optional.
 if [ "$VERIFY_ONLY" -eq 0 ] && [ "$SKIP_SYSTEM" -eq 0 ] && [ "$PLATFORM_FAMILY" = "linux" ]; then
-  export CATO_PLAYWRIGHT_WITH_DEPS=1
+  export ROVER_PLAYWRIGHT_WITH_DEPS=1
 fi
 
 # Keep the repository root on the bootstrap process path. The final delegation
@@ -284,18 +284,18 @@ if [ "$REPAIR" -eq 1 ]; then BOOTSTRAP_ARGS+=(--repair); fi
 if [ "$SKIP_BROWSER" -eq 1 ]; then BOOTSTRAP_ARGS+=(--skip-browser); fi
 if [ "$SKIP_OPTIONAL" -eq 1 ]; then BOOTSTRAP_ARGS+=(--skip-optional); fi
 
-if [ ! -x "$SCRIPT_DIR/bin/cato" ]; then
-  if ! chmod u+x "$SCRIPT_DIR/bin/cato"; then
-    fatal "bin/cato exists but cannot be made executable; fix its permissions and re-run setup.sh."
+if [ ! -x "$SCRIPT_DIR/bin/rover" ]; then
+  if ! chmod u+x "$SCRIPT_DIR/bin/rover"; then
+    fatal "bin/rover exists but cannot be made executable; fix its permissions and re-run setup.sh."
   fi
 fi
 
-say "${C_CYAN}➜${C_RESET} Delegating to canonical bootstrap/Doctor (same interpreter used by Cato launchers)"
+say "${C_CYAN}➜${C_RESET} Delegating to canonical bootstrap/Doctor (same interpreter used by Rover launchers)"
 # Keep this as the one canonical entry point. bootstrap.py re-execs into .venv
 # when setup was started with a system Python. It prints the readiness line and
-# leaves the model detail to `cato model`, so the first screen says one thing.
+# leaves the model detail to `rover model`, so the first screen says one thing.
 set +e
-"./bin/cato" bootstrap "${BOOTSTRAP_ARGS[@]}"
+"./bin/rover" bootstrap "${BOOTSTRAP_ARGS[@]}"
 BOOTSTRAP_STATUS=$?
 set -e
 

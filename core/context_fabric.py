@@ -1,4 +1,4 @@
-"""Bounded CATO context fabric.
+"""Bounded ROVER context fabric.
 
 A read-only aggregator for the handful of facts an interaction usually needs.
 It delegates to canonical owners: Workspace, Presence/Executive, WorldModel,

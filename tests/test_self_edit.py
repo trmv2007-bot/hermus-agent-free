@@ -1,4 +1,4 @@
-"""The leash: `cato improve` may draft, test and propose — and nothing else.
+"""The leash: `rover improve` may draft, test and propose — and nothing else.
 
 Every test here is about a boundary rather than a feature, because a self-editing
 agent is only as safe as its refusals:
@@ -75,7 +75,7 @@ def test_every_brief_protected_path_is_in_the_refusal_set():
 
 
 def test_ordinary_files_are_allowed():
-    for path in ("core/agent.py", "core/self_model.py", "cato_cli/g_self.py", "docs/NOTES.md"):
+    for path in ("core/agent.py", "core/self_model.py", "rover_cli/g_self.py", "docs/NOTES.md"):
         assert refusal_for(path) is None, f"{path} should be editable"
 
 
@@ -138,8 +138,8 @@ def fake_repo(tmp_path, monkeypatch):
     (repo / "tests").mkdir()
     (repo / "core" / "greet.py").write_text(GREET_SOURCE, encoding="utf-8")
     (repo / "tests" / "test_greet.py").write_text(GREET_TEST, encoding="utf-8")
-    monkeypatch.setenv("CATO_SELF_EDIT_DIR", str(tmp_path / "records"))
-    monkeypatch.setenv("CATO_SELF_EDIT_WORKTREES", str(tmp_path / "worktrees"))
+    monkeypatch.setenv("ROVER_SELF_EDIT_DIR", str(tmp_path / "records"))
+    monkeypatch.setenv("ROVER_SELF_EDIT_WORKTREES", str(tmp_path / "worktrees"))
     git(repo, "init", "-q")
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "init")
@@ -182,7 +182,7 @@ def test_a_run_edits_only_a_worktree_and_leaves_the_live_tree_byte_identical(fak
     assert result["record"] and pathlib.Path(result["record"]).exists()
     assert pathlib.Path(result["patch"]).read_text(encoding="utf-8") == result["diff"]
 
-    branches = git(fake_repo, "branch", "--list", "cato/self-*").stdout
+    branches = git(fake_repo, "branch", "--list", "rover/self-*").stdout
     assert result["branch"] in branches
 
 
@@ -223,7 +223,7 @@ def test_an_ambiguous_plan_is_refused(fake_repo):
 
 
 def test_a_plan_for_a_protected_file_is_refused_before_any_edit(fake_repo):
-    plan = Plan(summary="loosen the leash", edits=[Edit(path="RED_LINES.md", find="# Cato Red Lines", replace="")])
+    plan = Plan(summary="loosen the leash", edits=[Edit(path="RED_LINES.md", find="# Rover Red Lines", replace="")])
     result = run("loosen", repo=fake_repo, plan=plan)
     assert result["status"] == "refused"
     assert "RED_LINES.md" in result["error"] and "red lines" in result["error"]
@@ -234,10 +234,10 @@ def test_a_plan_for_a_protected_file_is_refused_before_any_edit(fake_repo):
 def test_the_worktree_never_lands_inside_the_products_home(monkeypatch, tmp_path):
     import core.self_edit as self_edit
 
-    monkeypatch.setenv("CATO_SELF_EDIT_WORKTREES", str(pathlib.Path.home() / ".cato" / "wt"))
+    monkeypatch.setenv("ROVER_SELF_EDIT_WORKTREES", str(pathlib.Path.home() / ".rover" / "wt"))
     with pytest.raises(PlanError):
         self_edit._worktree_base()
-    monkeypatch.setenv("CATO_SELF_EDIT_WORKTREES", str(tmp_path / "ok"))
+    monkeypatch.setenv("ROVER_SELF_EDIT_WORKTREES", str(tmp_path / "ok"))
     assert self_edit._worktree_base() == tmp_path / "ok"
 
 

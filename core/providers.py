@@ -65,7 +65,7 @@ PROVIDER_PRESETS: dict[str, dict[str, Any]] = {
         "default_model": "openai/gpt-oss-20b",
         "supports_tools": True,
         # Groq's OpenAI-compatible API rejects requests containing more than
-        # 128 function definitions.  Cato can register more than that, so
+        # 128 function definitions.  Rover can register more than that, so
         # callers must trim the advertised set before sending a request.
         "max_tools": 128,
         "env_key": "GROQ_API_KEY",
@@ -93,7 +93,7 @@ PROVIDER_PRESETS: dict[str, dict[str, Any]] = {
         "supports_tools": True,
         "max_tools": 128,
         "env_key": "NVIDIA_API_KEY",
-        "notes": "NVIDIA API Catalog free endpoints ~40 RPM; Cato exposes only hosted Free Endpoint chat models",
+        "notes": "NVIDIA API Catalog free endpoints ~40 RPM; Rover exposes only hosted Free Endpoint chat models",
         # NVIDIA staff cite ~40 RPM per model on the free build.nvidia.com
         # tier (raisable to 200 on request). No TPM is published, so none is
         # set — the request cap is what actually binds here.
@@ -111,7 +111,7 @@ PROVIDER_PRESETS: dict[str, dict[str, Any]] = {
         "env_key": "OPENROUTER_API_KEY",
         "extra_headers": {
             "HTTP-Referer": "https://github.com/trmv2007-bot/hermus-agent-free",
-            "X-Title": "Cato",
+            "X-Title": "Rover",
         },
         "notes": "Hundreds of models; ':free' variants capped at 20 RPM (50/day, 1000/day after $10 topped up)",
         # OpenRouter caps :free model variants at 20 RPM. The tighter limit is
@@ -380,7 +380,7 @@ PROVIDER_PRESETS: dict[str, dict[str, Any]] = {
     },
     "nollama": {
         "name": "NoLlama (Intel NPU / Arc iGPU via OpenVINO)",
-        # 8010 rather than NoLlama's 8000 default: the Cato gateway owns 8000.
+        # 8010 rather than NoLlama's 8000 default: the Rover gateway owns 8000.
         "base_url": "http://localhost:8010/v1",
         "auth_header": "Authorization",
         "auth_prefix": "Bearer ",
@@ -475,7 +475,7 @@ PROVIDER_PRESETS: dict[str, dict[str, Any]] = {
         "chat_path": "/chat/completions",
         "default_model": "pooled-model",
         "supports_tools": True,
-        "env_key": "CATO_POOLED_API_KEY",
+        "env_key": "ROVER_POOLED_API_KEY",
         "notes": (
             "A local gateway on 127.0.0.1:8787 that pools the person's own free-tier keys behind one OpenAI-compatible "
             "endpoint. Native tool calls, 1,000,000-token declared context. The words leave this machine."
@@ -488,8 +488,8 @@ PROVIDER_PRESETS: dict[str, dict[str, Any]] = {
 #: the pooled rung's own names, kept in one place so nothing spells them twice
 POOLED_PROVIDER = "pooled"
 POOLED_MODEL = "pooled-model"
-POOLED_ENV_KEY = "CATO_POOLED_API_KEY"
-POOLED_BASE_ENV = "CATO_POOLED_BASE_URL"
+POOLED_ENV_KEY = "ROVER_POOLED_API_KEY"
+POOLED_BASE_ENV = "ROVER_POOLED_BASE_URL"
 POOLED_DEFAULT_BASE = "http://127.0.0.1:8787/v1"
 
 
@@ -545,7 +545,7 @@ def get_provider(provider_id: str) -> dict[str, Any]:
     base = dict(PROVIDER_PRESETS[pid])
     base["id"] = pid
     if pid == POOLED_PROVIDER:
-        # read at call time, so a changed CATO_POOLED_BASE_URL is honoured
+        # read at call time, so a changed ROVER_POOLED_BASE_URL is honoured
         # without re-importing this module
         base["base_url"] = pooled_base_url()
     return base
@@ -580,7 +580,7 @@ def resolve_endpoint(
     if not root:
         raise ValueError(
             f"Provider '{provider}' needs a base_url. "
-            f"Example: cato multikey add --provider custom --base-url https://api.example.com/v1 --key sk-..."
+            f"Example: rover multikey add --provider custom --base-url https://api.example.com/v1 --key sk-..."
         )
     # Don't double-append the path when the user pasted the full endpoint
     # (e.g. base_url = https://api.example.com/v1/chat/completions).
@@ -643,6 +643,6 @@ def parse_model_ref(model_str: str) -> tuple:
     if provider in PROVIDER_PRESETS or provider in ("hf", "huggingface", "mock"):
         return provider, name
     # Unknown first segment → treat it as a custom OpenAI-compatible provider
-    # (it may have keys added via `cato multikey add --provider <name>`),
+    # (it may have keys added via `rover multikey add --provider <name>`),
     # falling back to the shared "custom" key pool when no key exists.
     return provider, name

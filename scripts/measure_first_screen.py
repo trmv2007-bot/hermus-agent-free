@@ -163,7 +163,7 @@ def measure(base: str, out: Path, prompt: str, answer_timeout: float) -> dict[st
         page.wait_for_timeout(1500)
         # Count the answers already in the conversation (the greeting), so the
         # latency below measures THIS command's answer and nothing else.
-        baseline = page.evaluate("() => document.querySelectorAll('#transcriptBody .msg.cato').length")
+        baseline = page.evaluate("() => document.querySelectorAll('#transcriptBody .msg.rover').length")
         page.fill("#command", prompt)
         started = time.time()
         page.press("#command", "Enter")
@@ -174,7 +174,7 @@ def measure(base: str, out: Path, prompt: str, answer_timeout: float) -> dict[st
             page.wait_for_timeout(250)
             row = page.evaluate(
                 """(baseline) => {
-                    const rows = [...document.querySelectorAll('#transcriptBody .msg.cato')];
+                    const rows = [...document.querySelectorAll('#transcriptBody .msg.rover')];
                     if (rows.length <= baseline) return '';
                     const last = rows[rows.length - 1];
                     return last ? (last.innerText || '').trim() : '';
@@ -216,7 +216,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--base", default="http://127.0.0.1:8211")
     ap.add_argument("--out", default="first-screen.json")
-    ap.add_argument("--prompt", default="Hello CATO, what can you do?")
+    ap.add_argument("--prompt", default="Hello ROVER, what can you do?")
     ap.add_argument("--answer-timeout", type=float, default=60.0)
     args = ap.parse_args()
     out = Path(args.out).expanduser()

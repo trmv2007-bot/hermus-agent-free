@@ -20,8 +20,8 @@ baseline + snapshot diff** confined to a mission-scoped set of roots:
     MissionFileScope  the roots one mission is allowed to see + diff helpers
 
 Roots always include the mission's own workspace
-(``<CATO_HOME>/missions/<mission_id>/workspace``) and, when
-``CATO_MISSION_SCAN_CWD`` is enabled (default), the process CWD — but never
+(``<ROVER_HOME>/missions/<mission_id>/workspace``) and, when
+``ROVER_MISSION_SCAN_CWD`` is enabled (default), the process CWD — but never
 another mission's directory, and never the standard skip-list
 (``.git``, ``node_modules``, caches, …).
 """
@@ -204,15 +204,15 @@ class MissionFileScope:
     ) -> MissionFileScope:
         """Create the scope and take the mission baseline snapshot.
 
-        ``include_cwd`` defaults to ``CATO_MISSION_SCAN_CWD`` (on): real
+        ``include_cwd`` defaults to ``ROVER_MISSION_SCAN_CWD`` (on): real
         coding missions write into the checked-out project, so the CWD must
         stay visible — but only files *this* mission created or modified there
         are reported, and other missions' directories are excluded.
         """
         roots: list[Path] = [cls.mission_workspace_root(mission_id)]
         if include_cwd is None:
-            include_cwd = _env_flag("CATO_MISSION_SCAN_CWD", True)
-        if include_cwd and _env_flag("CATO_MISSION_ISOLATION", True):
+            include_cwd = _env_flag("ROVER_MISSION_SCAN_CWD", True)
+        if include_cwd and _env_flag("ROVER_MISSION_ISOLATION", True):
             cwd = Path.cwd()
             if cwd not in roots:
                 roots.append(cwd)

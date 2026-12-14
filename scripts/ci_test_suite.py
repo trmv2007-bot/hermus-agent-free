@@ -13,7 +13,7 @@ and the job concluded success. The check could not fail.
 
 This runner removes the pipe entirely. Each batch writes a JUnit XML file and a
 plain log, and the process exits nonzero when any batch's pytest did. It also
-gives every batch a fresh ``CATO_HOME`` / ``CATO_DATA_DIR`` pair, created
+gives every batch a fresh ``ROVER_HOME`` / ``ROVER_DATA_DIR`` pair, created
 here in the job, because the suite cannot share one home: ``memory.db``,
 permission records and onboarding state written by one suite leak into another,
 and a shared home was how the malformed-database failures were produced.
@@ -263,26 +263,26 @@ def batch_environment(
     inherits them can answer from another endpoint and make the same tree pass
     on one machine and fail on the runner. The browser fixtures set the home,
     model and local endpoint they intend to use; nothing else from the caller's
-    ``CATO_*`` environment belongs in that decision. Unit batches keep the
+    ``ROVER_*`` environment belongs in that decision. Unit batches keep the
     job's values because some of them are the thing under test.
     """
     env = dict(os.environ if inherited is None else inherited)
     if name == "browser":
-        env = {key: value for key, value in env.items() if not key.startswith("CATO_")}
+        env = {key: value for key, value in env.items() if not key.startswith("ROVER_")}
     # Both variables are set in the same command, on purpose: a home without a
     # data dir falls back to the checkout's data/ and cross-contaminates runs.
-    env["CATO_HOME"] = str(home)
-    env["CATO_DATA_DIR"] = str(home / "data")
-    env["CATO_NO_DOTENV"] = "1"
+    env["ROVER_HOME"] = str(home)
+    env["ROVER_DATA_DIR"] = str(home / "data")
+    env["ROVER_NO_DOTENV"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUNBUFFERED"] = "1"
-    env.pop("CATO_ALLOW_REAL_HOME", None)
+    env.pop("ROVER_ALLOW_REAL_HOME", None)
     if db_guard:
-        env["CATO_DB_GUARD"] = "1"
-        env["CATO_DB_GUARD_LOG"] = str(guard_log)
+        env["ROVER_DB_GUARD"] = "1"
+        env["ROVER_DB_GUARD_LOG"] = str(guard_log)
     else:
-        env.pop("CATO_DB_GUARD", None)
-        env.pop("CATO_DB_GUARD_LOG", None)
+        env.pop("ROVER_DB_GUARD", None)
+        env.pop("ROVER_DB_GUARD_LOG", None)
     return env
 
 
@@ -296,7 +296,7 @@ def run_batch(
 ) -> BatchResult:
     """One pytest invocation with its own home, XML file, log and deadline."""
     result = BatchResult(name=name, paths=paths, timeout=timeout)
-    home = Path(tempfile.mkdtemp(prefix=f"cato-ci-{name}-"))
+    home = Path(tempfile.mkdtemp(prefix=f"rover-ci-{name}-"))
     log_path = results / f"{name}.log"
     xml_path = results / f"{name}.xml"
     guard_log = results / f"{name}.db-guard.log"
@@ -328,7 +328,7 @@ def run_batch(
     try:
         with log_path.open("w", encoding="utf-8", errors="replace") as log:
             log.write("$ " + " ".join(command) + "\n")
-            log.write(f"CATO_HOME={env['CATO_HOME']}\nCATO_DATA_DIR={env['CATO_DATA_DIR']}\n")
+            log.write(f"ROVER_HOME={env['ROVER_HOME']}\nROVER_DATA_DIR={env['ROVER_DATA_DIR']}\n")
             if timeout > 0:
                 log.write(f"timeout={timeout:.0f}s\n")
             log.write("\n")
@@ -549,10 +549,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--batches", type=int, default=3, help="groups for the non-browser test files (default: 3)")
     parser.add_argument(
         "--results-dir",
-        default=os.environ.get("CATO_CI_RESULTS") or "",
+        default=os.environ.get("ROVER_CI_RESULTS") or "",
         help="where JUnit XML and logs are written (default: a temporary directory)",
     )
-    parser.add_argument("--keep-homes", action="store_true", help="leave the per-batch CATO_HOME on disk for inspection")
+    parser.add_argument("--keep-homes", action="store_true", help="leave the per-batch ROVER_HOME on disk for inspection")
     parser.add_argument(
         "--db-guard",
         action="store_true",
@@ -584,7 +584,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.no_browser and args.require_browser:
         parser.error("--require-browser cannot be combined with --no-browser")
 
-    results_dir = Path(args.results_dir) if args.results_dir else Path(tempfile.mkdtemp(prefix="cato-ci-results-"))
+    results_dir = Path(args.results_dir) if args.results_dir else Path(tempfile.mkdtemp(prefix="rover-ci-results-"))
     results_dir.mkdir(parents=True, exist_ok=True)
     batches = build_batches(max(1, args.batches), include_browser=not args.no_browser)
     if not batches:

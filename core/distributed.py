@@ -1,6 +1,6 @@
 """Phase 17 distributed coordination layer.
 
-Provides a durable registry of authorized CATO nodes and a conservative
+Provides a durable registry of authorized ROVER nodes and a conservative
 dispatcher that selects a healthy node by declared capability. It coordinates
 jobs but never grants permissions: every node remains subject to its local
 approval, red-line, sandbox, verification and emergency-stop controls.
@@ -21,7 +21,7 @@ from .emergency_stop import get_emergency_stop
 
 
 @dataclass
-class CatoNode:
+class RoverNode:
     id: str
     name: str
     capabilities: list[str] = field(default_factory=list)
@@ -60,7 +60,7 @@ class DistributedCoordinator:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.heartbeat_timeout = float(heartbeat_timeout)
         self._lock = threading.RLock()
-        self.nodes: dict[str, CatoNode] = {}
+        self.nodes: dict[str, RoverNode] = {}
         self.assignments: dict[str, DistributedAssignment] = {}
         self._load()
 
@@ -76,7 +76,7 @@ class DistributedCoordinator:
         node_id = str(node_id or f"node_{uuid.uuid4().hex[:12]}")
         with self._lock:
             existing = self.nodes.get(node_id)
-            node = existing or CatoNode(id=node_id, name=str(name)[:120])
+            node = existing or RoverNode(id=node_id, name=str(name)[:120])
             node.name = str(name)[:120]
             node.capabilities = sorted({str(c)[:100] for c in (capabilities or []) if str(c).strip()})
             node.endpoint = str(endpoint)[:300]
@@ -208,7 +208,7 @@ class DistributedCoordinator:
             self._save()
             return {"success": True, "assignment": assignment.to_dict()}
 
-    def _select(self, capability: str) -> CatoNode | None:
+    def _select(self, capability: str) -> RoverNode | None:
         candidates = [n for n in self.nodes.values() if n.status == "online" and (not capability or capability in n.capabilities)]
         if not candidates:
             return None
@@ -232,7 +232,7 @@ class DistributedCoordinator:
             data = {}
         for row in data.get("nodes", []) if isinstance(data, dict) else []:
             if isinstance(row, dict) and row.get("id"):
-                self.nodes[row["id"]] = CatoNode(
+                self.nodes[row["id"]] = RoverNode(
                     **{
                         k: row[k]
                         for k in (
@@ -285,4 +285,4 @@ class DistributedCoordinator:
 
 distributed = DistributedCoordinator()
 
-__all__ = ["CatoNode", "DistributedAssignment", "DistributedCoordinator", "distributed"]
+__all__ = ["RoverNode", "DistributedAssignment", "DistributedCoordinator", "distributed"]

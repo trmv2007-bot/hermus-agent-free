@@ -1,1 +1,1 @@
-"""Cato - Core Package"""
+"""Rover - Core Package"""

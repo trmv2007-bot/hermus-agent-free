@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-DEFAULT_NAME = "Cato"
+DEFAULT_NAME = "Rover"
 STATE_VERSION = 1
 
 # Three answers to "what may it do", each one plain sentence, each mapped onto
@@ -96,12 +96,12 @@ def _same_path(left: Path, right: Path) -> bool:
 def state_path() -> Path:
     """Where the first-run record lives.
 
-    ``CATO_HOME`` is honoured when the workspace singleton is still parked in the
+    ``ROVER_HOME`` is honoured when the workspace singleton is still parked in the
     real default home. That is the shape of the incident this guards against: the
     singleton captures its base directory at import, so a process that imports
     almost anything before pointing the environment at a temporary home would
     otherwise keep reading — and writing, and deleting — the person's real
-    ``~/.cato``.
+    ``~/.rover``.
 
     A session that started on an explicit home keeps it. Reading the variable
     unconditionally would let whichever module sets it last at import time own the
@@ -111,10 +111,10 @@ def state_path() -> Path:
     from .workspace import workspace
 
     root = workspace.dirs["root"]
-    override = os.environ.get("CATO_HOME")
+    override = os.environ.get("ROVER_HOME")
     if override:
         candidate = Path(override).expanduser()
-        default_home = Path(os.path.expanduser("~")) / ".cato"
+        default_home = Path(os.path.expanduser("~")) / ".rover"
         if _same_path(root, default_home) and not _same_path(candidate, root):
             return candidate / "onboarding.json"
     return root / "onboarding.json"
@@ -369,7 +369,7 @@ def apply_profile(profile: str, *, source: str = "an unnamed caller") -> dict[st
 def ensure_defaults(*, source: str = "gateway startup") -> dict[str, Any]:
     """Give a fresh install the answers that have one obvious answer.
 
-    The first screen no longer asks for a name or an autonomy profile. Cato is
+    The first screen no longer asks for a name or an autonomy profile. Rover is
     the name, and "ask first" is the policy: both are written down and applied
     once at startup, so the tool path is enforcing the safe default before the
     first action. A person who later chooses a different profile changes the

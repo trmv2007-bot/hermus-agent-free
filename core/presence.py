@@ -1,13 +1,13 @@
-"""Cato presence: a small, durable continuity layer for the agent.
+"""Rover presence: a small, durable continuity layer for the agent.
 
 Presence is deliberately different from the model, memory and world state:
 
-* **identity** is the stable, user-editable description of who Cato is;
+* **identity** is the stable, user-editable description of who Rover is;
 * **presence** is the current operational state (idle, thinking, working, ...);
-* **goals** are the user's ongoing commitments that Cato can safely follow up;
+* **goals** are the user's ongoing commitments that Rover can safely follow up;
 * **moments** are short local-only continuity notes, not a second chat history.
 
-The module gives Cato a visible sense of continuity without pretending that an
+The module gives Rover a visible sense of continuity without pretending that an
 LLM is conscious. It is safe by default: the heartbeat updates status and emits
 check-in suggestions, but it never starts model calls or performs actions on its
 own. Any proactive work must still go through the normal queue, permissions and
@@ -152,7 +152,7 @@ class PresenceManager:
         return {
             "schema_version": 1,
             "identity": {
-                "name": "Cato",
+                "name": "Rover",
                 "role": "a local-first AI partner for coding, research and automation",
                 "tone": "warm, concise, honest and proactive only within approved boundaries",
                 "values": ["honesty", "continuity", "curiosity", "user control"],
@@ -264,7 +264,7 @@ class PresenceManager:
                         }
                     )
         except (OSError, ValueError, TypeError):
-            # Presence is helpful state, never a reason for Cato not to boot.
+            # Presence is helpful state, never a reason for Rover not to boot.
             return
 
     def _save_locked(self) -> None:
@@ -286,7 +286,7 @@ class PresenceManager:
         """Record that memory is ahead of the disk and make sure a flush is coming."""
         self._dirty = True
         if self._flush_thread is None or not self._flush_thread.is_alive():
-            self._flush_thread = threading.Thread(target=self._flush_loop, name="cato-presence-flush", daemon=True)
+            self._flush_thread = threading.Thread(target=self._flush_loop, name="rover-presence-flush", daemon=True)
             self._flush_thread.start()
 
     def _flush_loop(self) -> None:
@@ -332,7 +332,7 @@ class PresenceManager:
                 source="presence",
                 type=f"presence.{event_kind}",
                 command=f"presence.{event_kind}",
-                target=identity.get("name") or "Cato",
+                target=identity.get("name") or "Rover",
                 args_redacted=data,
                 status=str(state.get("state") or "idle"),
             )
@@ -816,8 +816,8 @@ class PresenceManager:
         goals = [g for g in snap.get("goals", []) if g.get("status") == "active"][:5]
         moments = list(reversed(snap.get("moments") or []))[:4]
         lines = [
-            "Cato identity and continuity (local operational state):",
-            f"- Name: {identity.get('name') or 'Cato'}",
+            "Rover identity and continuity (local operational state):",
+            f"- Name: {identity.get('name') or 'Rover'}",
             f"- Role: {identity.get('role') or 'AI partner'}",
             f"- Tone: {identity.get('tone') or 'warm and honest'}",
             f"- Values: {', '.join(identity.get('values') or [])}",

@@ -1,10 +1,10 @@
-"""Unified CATO presence kernel.
+"""Unified ROVER presence kernel.
 
 The presence kernel is a read-model over the existing canonical subsystems:
 PresenceManager, ExecutiveBrain, WorldModel, RunBus/JobQueue and EventBus.
 It owns no execution, tool, model, memory or safety lifecycle.
 
-Its job is to make CATO feel like one continuously coherent intelligence:
+Its job is to make ROVER feel like one continuously coherent intelligence:
 observe canonical events, derive an honest operational state, prioritize
 attention, and expose one compact snapshot for clients.
 """
@@ -73,7 +73,7 @@ def _event_id(event: Any) -> str:
 
 
 class PresenceKernel:
-    """One live, deterministic presence projection for CATO."""
+    """One live, deterministic presence projection for ROVER."""
 
     def __init__(
         self,
@@ -321,7 +321,7 @@ class PresenceKernel:
                     "approvals",
                     "high",
                     f"{len(pending)} approval request(s) waiting",
-                    "CATO is waiting for an explicit authorization decision.",
+                    "ROVER is waiting for an explicit authorization decision.",
                     "permissions",
                 )
         except Exception:
@@ -352,7 +352,7 @@ class PresenceKernel:
                     "distributed-stale",
                     "medium",
                     f"{stale} device/node(s) are stale",
-                    "A distributed CATO node has missed its freshness window.",
+                    "A distributed ROVER node has missed its freshness window.",
                     "distributed",
                 )
         except Exception:
@@ -424,7 +424,7 @@ class PresenceKernel:
                         "world-changed",
                         "low",
                         "Your environment changed",
-                        "CATO detected a new workspace or runtime state change.",
+                        "ROVER detected a new workspace or runtime state change.",
                         "world",
                     )
         except Exception:

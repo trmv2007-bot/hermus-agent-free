@@ -1,4 +1,4 @@
-"""Governed self-improvement control plane for CATO.
+"""Governed self-improvement control plane for ROVER.
 
 Turns reflection into bounded lessons, skill candidates and auditable change
 proposals. It can prepare and evaluate changes automatically, but protected

@@ -1,4 +1,4 @@
-"""Specialist capability registry for CATO.
+"""Specialist capability registry for ROVER.
 
 Profiles are explicit contracts: capabilities, input/output expectations,
 risk and resource limits. The registry selects capabilities; execution remains

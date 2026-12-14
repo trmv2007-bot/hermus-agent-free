@@ -1042,7 +1042,7 @@ async def remote_control_action(request: Request, payload: dict = None):
     reason = str(payload.get("reason", "")) or f"remote {action}"
     if action in ("resume", "release"):
         # Resuming and releasing put the pointer back in play; stopping never does,
-        # so a device on the network may still stop Cato but never re-arm it.
+        # so a device on the network may still stop Rover but never re-arm it.
         require_local_pointer(request)
     if action == "pause":
         return remote_control.pause(task_id, reason)
@@ -1127,7 +1127,7 @@ async def computer_events_ws(websocket: WebSocket):
             except asyncio.TimeoutError:
                 pass
 
-            # Cross-process events (e.g. `cato computer run` in a terminal)
+            # Cross-process events (e.g. `rover computer run` in a terminal)
             # arrive through the journal. Tail only the bytes appended since
             # the last cursor, so cost tracks new activity - not journal size -
             # and old rows are never replayed as live activity.

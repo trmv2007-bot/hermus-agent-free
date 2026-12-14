@@ -1,4 +1,4 @@
-"""Memory integration for the CATO executive loop.
+"""Memory integration for the ROVER executive loop.
 
 Turns mission outcomes into durable procedural/episodic memory while keeping
 secrets and raw runtime payloads out of the memory store. This module is an

@@ -42,7 +42,7 @@ SUSPICIOUS_EXTENSIONS = {
 }
 ARCHIVE_EXTENSIONS = {".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".iso"}
 TEXT_EXTENSIONS = {".txt", ".md", ".log", ".csv", ".json", ".xml", ".html", ".js", ".ps1", ".bat", ".cmd"}
-INDICATOR_PATTERNS = [
+INDIROVERR_PATTERNS = [
     ("powershell_download", re.compile(r"powershell.*(downloadstring|invoke-webrequest|iwr\s+http)", re.I | re.S)),
     ("curl_pipe_shell", re.compile(r"(curl|wget)\s+[^\n|;&]+\|\s*(sh|bash|powershell)", re.I)),
     ("encoded_powershell", re.compile(r"powershell[^\n]{0,120}-(enc|encodedcommand)\b", re.I)),
@@ -160,7 +160,7 @@ def scan_folder(
 
 
 def reports_dir() -> Path:
-    """The scan-report folder under the resolved home (``CATO_HOME``, default ``~/.cato``).
+    """The scan-report folder under the resolved home (``ROVER_HOME``, default ``~/.rover``).
 
     It used to resolve to ``data/local_defense_reports`` inside the install
     directory, so a saved scan dirtied the checkout that ships the code.
@@ -316,7 +316,7 @@ def _scan_file(root: Path, fpath: Path, report: LocalFolderScanReport, sample_by
         )
     if suffix in TEXT_EXTENSIONS and stat.st_size <= 2 * 1024 * 1024:
         sample = _read_sample(fpath, sample_bytes)
-        for label, pattern in INDICATOR_PATTERNS:
+        for label, pattern in INDIROVERR_PATTERNS:
             if pattern.search(sample):
                 report.findings.append(ScanFinding(rel, "high", "suspicious text indicator", label))
         if _high_entropy_line(sample):

@@ -176,7 +176,7 @@ def decide_route(
 ) -> RouteDecision:
     """Pick the tier for one turn. Pure, deterministic, zero-token.
 
-    ``forced_tier`` (``CATO_ROUTE_TIER``) pins the decision when a person wants
+    ``forced_tier`` (``ROVER_ROUTE_TIER``) pins the decision when a person wants
     it pinned; ``auto`` and empty fall through to the rules below. A forced tier
     that is unavailable is reported as such rather than silently overridden...
     except that a person who forced ``local`` gets local — the request is
@@ -440,8 +440,8 @@ def answering_hosted_ref(catalog_ref: str) -> str:
 
 
 def thinking_dir() -> Path:
-    """Where routing decisions live. ``CATO_THINKING_DIR`` overrides it."""
-    override = os.environ.get("CATO_THINKING_DIR")
+    """Where routing decisions live. ``ROVER_THINKING_DIR`` overrides it."""
+    override = os.environ.get("ROVER_THINKING_DIR")
     if override:
         return Path(override)
     try:
@@ -461,7 +461,7 @@ class RoutingLedger:
 
     @property
     def path(self) -> Path:
-        # Resolved per call, not at import: CATO_THINKING_DIR (tests, the
+        # Resolved per call, not at import: ROVER_THINKING_DIR (tests, the
         # benchmark) must apply to the process-wide ledger too.
         return self._override if self._override is not None else thinking_dir() / "routing.jsonl"
 

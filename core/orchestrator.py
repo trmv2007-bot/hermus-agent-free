@@ -1,6 +1,6 @@
-"""Compatibility entry point for CATO interaction orchestration.
+"""Compatibility entry point for ROVER interaction orchestration.
 
-The canonical backend boundary is ``core.cato_engine``. This facade keeps
+The canonical backend boundary is ``core.rover_engine``. This facade keeps
 existing integrations stable while they migrate away from UI-specific Nexus
 concepts.
 """
@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from core.cato_engine import Intent, engine
+from core.rover_engine import Intent, engine
 
 
 @dataclass(frozen=True)
@@ -31,8 +31,8 @@ class CommandResult:
         }
 
 
-class CATOOrchestrator:
-    """Compatibility facade over the canonical CATO engine."""
+class ROVEROrchestrator:
+    """Compatibility facade over the canonical ROVER engine."""
 
     def state(self, *, user_id: str = "default") -> dict[str, Any]:
         snapshot = engine.snapshot(user_id=user_id)
@@ -90,4 +90,4 @@ class CATOOrchestrator:
         return engine.capabilities()
 
 
-orchestrator = CATOOrchestrator()
+orchestrator = ROVEROrchestrator()

@@ -72,7 +72,7 @@ def test_chat_does_not_create_an_executive_goal(monkeypatch, tmp_path):
 
     monkeypatch.setattr("core.runtime.execute", fake_execute)
 
-    result = execute_with_executive("Hello CATO", brain=brain, prefer="chat")
+    result = execute_with_executive("Hello ROVER", brain=brain, prefer="chat")
 
     assert result["run_kind"] == "chat"
     assert brain.active_goals() == []

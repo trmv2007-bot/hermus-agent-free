@@ -124,8 +124,8 @@ class MicInventory:
         """One sentence: what exists, what is usable, what is not."""
         if not self.supported:
             return (
-                "Cato cannot list recording devices on this platform, so only the browser can say what it can "
-                "open — run `cato mic selftest` and it will report the browser's own answer."
+                "Rover cannot list recording devices on this platform, so only the browser can say what it can "
+                "open — run `rover mic selftest` and it will report the browser's own answer."
             )
         counts = self.counts
         if counts["total"] == 0:

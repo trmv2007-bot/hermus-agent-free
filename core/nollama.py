@@ -1,7 +1,7 @@
 """NoLlama — local LLM server for the Intel stack (NPU / Arc iGPU / CPU).
 
 `NoLlama <https://github.com/aweussom/NoLlama>`_ is an Ollama/OpenAI-compatible
-server built on OpenVINO.  Cato uses it for the devices Ollama cannot reach —
+server built on OpenVINO.  Rover uses it for the devices Ollama cannot reach —
 above all the Intel NPU — and keeps Ollama for NVIDIA/AMD GPUs and CPU-only
 boxes (see :mod:`core.accelerators` for the routing table).
 
@@ -18,7 +18,7 @@ This module owns the whole lifecycle so nothing is left half-configured:
 * :meth:`NollamaManager.status` — one dict for the dashboard: installed,
   running, models on disk, health, and what is still missing.
 
-The default OpenAI port is **8010**, not NoLlama's 8000, because the Cato
+The default OpenAI port is **8010**, not NoLlama's 8000, because the Rover
 gateway already serves 8000.  The Ollama shim is started with
 ``--ollama-port 0`` so it never fights a real Ollama on 11434.
 """
@@ -55,7 +55,7 @@ TERMINAL_STATES = (STATE_READY, STATE_FAILED, STATE_CANCELLED)
 
 @dataclass
 class ModelSpec:
-    """One downloadable OpenVINO model in the Cato catalog."""
+    """One downloadable OpenVINO model in the Rover catalog."""
 
     id: str
     name: str
@@ -86,13 +86,13 @@ class ModelSpec:
 MODEL_CATALOG: tuple[ModelSpec, ...] = (
     ModelSpec(
         id="minicpm",
-        name="MiniCPM5 1B (INT4 g128) — Cato doctor",
+        name="MiniCPM5 1B (INT4 g128) — Rover doctor",
         repo="HarmenWessels/MiniCPM5-1B-int4-g128-ov",
         roles=("doctor", "background"),
         devices=("GPU", "CPU"),
         est_size_gb=0.8,
         notes=(
-            "The small model Cato uses to triage and repair itself. OpenVINO IR "
+            "The small model Rover uses to triage and repair itself. OpenVINO IR "
             "(openvino_model.bin 755 MB), Apache-2.0, 128k context, no-think template. "
             "INT4 group-128 — the Intel NPU needs channel-wise INT4, so run this on "
             "GPU/CPU, not NPU."
@@ -236,17 +236,17 @@ class NollamaManager:
     """Install / serve / stop NoLlama and manage its model downloads."""
 
     def __init__(self, home: str | None = None, models_dir: str | None = None) -> None:
-        self.home = Path(home or getattr(config, "nollama_dir", "") or (Path.home() / ".cato" / "nollama")).expanduser()
+        self.home = Path(home or getattr(config, "nollama_dir", "") or (Path.home() / ".rover" / "nollama")).expanduser()
         self.models_dir = Path(models_dir or getattr(config, "nollama_models_dir", "") or (Path.home() / "models")).expanduser()
         self.port = int(getattr(config, "nollama_port", 8010) or 8010)
         # State lives beside the server it describes unless the user pinned a
         # path: two installs (or a test manager) must not read each other's pid.
-        pinned_state = os.getenv("CATO_NOLLAMA_STATE")
+        pinned_state = os.getenv("ROVER_NOLLAMA_STATE")
         if pinned_state:
             self.state_path = config.resolve_path(pinned_state)
         else:
             self.state_path = self.home / "state.json"
-        pinned_log = os.getenv("CATO_NOLLAMA_LOG")
+        pinned_log = os.getenv("ROVER_NOLLAMA_LOG")
         self.log_path = config.resolve_path(pinned_log) if pinned_log else (self.home / "nollama.log")
         self._lock = threading.RLock()
         self._downloads: dict[str, DownloadJob] = {}
@@ -593,7 +593,7 @@ class NollamaManager:
     # ------------------------------------------------------- speech-to-text
     # The NPU's job is the continuous background work: Whisper voice commands
     # and indexing passes.  NoLlama serves an OpenVINO Whisper model on the
-    # OpenAI-standard audio path, so Cato posts the microphone clip there and
+    # OpenAI-standard audio path, so Rover posts the microphone clip there and
     # keeps faster-whisper (CPU) as the fallback.
     def whisper_model(self) -> dict[str, Any] | None:
         """Installed Whisper IR, if the user downloaded one from the dashboard."""
@@ -725,10 +725,10 @@ class NollamaManager:
     ) -> dict[str, Any]:
         """Launch the server pinned to a device (defaults to auto-detect).
 
-        If ``model_dir``/``gpu_model_dir`` are omitted, Cato auto-resolves
+        If ``model_dir``/``gpu_model_dir`` are omitted, Rover auto-resolves
         them from the installed model catalog. This is what makes a downloaded
         MiniCPM/OpenVINO export usable without also knowing NoLlama's internal
-        registry — the server is pointed at the directory Cato downloaded.
+        registry — the server is pointed at the directory Rover downloaded.
         """
         if not self.installed():
             return {"success": False, "error": "NoLlama is not installed", "action": "install"}

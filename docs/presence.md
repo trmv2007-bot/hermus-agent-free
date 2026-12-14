@@ -1,10 +1,10 @@
 # Presence overlay — the floating character
 
-CATO has a face now. A holographic character lives on the desktop, breathes
+ROVER has a face now. A holographic character lives on the desktop, breathes
 while it is idle, changes state while it works, says one sentence at a time, and
 physically points an arrow at the spot it is about to click or type in.
 
-It is **optional software**: nothing else in CATO imports it at startup, and
+It is **optional software**: nothing else in ROVER imports it at startup, and
 the gateway behaves identically when the character is asleep, absent, or has
 never been installed.
 
@@ -13,17 +13,17 @@ gateway/static/presence/     the renderer (HTML + CSS + canvas JS, no build step
 presence_app/                state bridge, geometry/DPI, shell launcher, demo, client
 gateway/routes_presence_overlay.py   the API + the /presence/overlay page
 core/presence_pointer.py     the computer-use seam
-cato_cli/presence_cmd.py   cato presence …
+rover_cli/presence_cmd.py   rover presence …
 ```
 
 ## Run it
 
 ```bash
-cato gateway start          # the API + the renderer page (port 8000 by default)
-cato presence install       # one-time: Electron runtime into data/presence_shell
-cato presence start         # the floating character, always-on-top
-cato presence demo          # it speaks and points at three screen regions
-cato presence stop          # closes the shell (and a gateway it started itself)
+rover gateway start          # the API + the renderer page (port 8000 by default)
+rover presence install       # one-time: Electron runtime into data/presence_shell
+rover presence start         # the floating character, always-on-top
+rover presence demo          # it speaks and points at three screen regions
+rover presence stop          # closes the shell (and a gateway it started itself)
 ```
 
 Without the shell you can still see everything in a browser tab:
@@ -31,7 +31,7 @@ Without the shell you can still see everything in a browser tab:
 shell hosts, so screenshots, theming and testing all work without Electron.
 
 The shell keeps its Electron profile inside the install:
-`data/presence_shell/profile` (`CATO_DATA_DIR`; a `HERMUS_DATA_DIR` from an
+`data/presence_shell/profile` (`ROVER_DATA_DIR`; a `CATO_DATA_DIR` or `HERMUS_DATA_DIR` from an
 older install is still read for this release). That is what makes the
 single-instance lock per install: two installs on two ports can each show a
 character. The launcher passes its resolved data
@@ -127,8 +127,8 @@ While a turn is running, an action point is held until the turn ends rather than
 expiring in 4 s while the model is still working; `end_turn` clears it before
 the answer's own point is drawn. A point made outside a turn keeps its short TTL.
 
-* `CATO_PRESENCE_POINTER=0` unhooks it entirely.
-* `CATO_PRESENCE_LEAD_MS=350` makes the controller wait up to that long before
+* `ROVER_PRESENCE_POINTER=0` unhooks it entirely.
+* `ROVER_PRESENCE_LEAD_MS=350` makes the controller wait up to that long before
   acting, so the arrow visibly lands *before* the click. Default `0`: the overlay
   never delays a real action.
 
@@ -154,7 +154,7 @@ same indicator.
 
 It never takes the pointer, never takes focus and never blocks the answer: the
 indicator runs on a daemon thread after the turn is already returned.
-`CATO_PRESENCE_TALK=0` disables it.
+`ROVER_PRESENCE_TALK=0` disables it.
 
 Known limit, stated rather than papered over: this is a *window* class of
 reference. It cannot point at a paragraph inside a page or a control inside an
@@ -164,7 +164,7 @@ slice.
 
 ## The pointer takeover: the avatar as the cursor
 
-`cato presence cursor click X Y` · `cato presence cursor drag X1 Y1 X2 Y2` ·
+`rover presence cursor click X Y` · `rover presence cursor drag X1 Y1 X2 Y2` ·
 `POST /api/presence/takeover {"action": "click", "x": 640, "y": 300}`
 
 Instead of pointing at what it is about to do, the character can *be* the
@@ -234,7 +234,7 @@ point for keystrokes instead of pointing somewhere wrong.
 
 * **Fullscreen** (games, video) is not detected: a click-through overlay cannot
   reliably see another app's exclusive fullscreen state. The character is
-  invisible until something points or says, and `cato presence hide` /
+  invisible until something points or says, and `rover presence hide` /
   `/api/presence/hide` puts it away.
 * The window can only *see* the pointer over the character; the desktop below it
   is untouched.

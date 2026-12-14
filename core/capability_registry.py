@@ -1,6 +1,6 @@
 """Capability readiness and activation gates.
 
-The Capability Ledger records powers Cato has discovered or lacks. This module
+The Capability Ledger records powers Rover has discovered or lacks. This module
 tracks readiness for those powers and enforces a final activation gate: a
 capability may be documented, proposed, implemented or configured, but it is not
 usable until an approved activation request exists.
@@ -76,10 +76,10 @@ class CapabilityRecord:
 
 
 def default_registry_path() -> Path:
-    """The readiness registry under the resolved home (``CATO_HOME``, default ``~/.cato``).
+    """The readiness registry under the resolved home (``ROVER_HOME``, default ``~/.rover``).
 
     It used to resolve to ``data/capabilities/registry.json`` inside the install
-    directory, so ``cato powers register`` dirtied the checkout that ships the
+    directory, so ``rover powers register`` dirtied the checkout that ships the
     code: invisible to backup, shared between two installs of the same tree, and
     a merge obstacle on the next pull.
     """
@@ -158,7 +158,7 @@ class CapabilityRegistry:
             proposal = proposal_result.get("proposal") or {}
             rec.category = proposal.get("category") or rec.category
             rec.proposal_path = proposal_result.get("path") or rec.proposal_path
-            rec.planning_command = f"cato mission start 'Implement capability: {name}' --allow-planning-blocked"
+            rec.planning_command = f"rover mission start 'Implement capability: {name}' --allow-planning-blocked"
             rec.status = "proposed"
             rec.updated_at = datetime.now(timezone.utc).isoformat()
             self._replace(rec)

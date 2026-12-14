@@ -2,7 +2,7 @@
 
 Status: Complete
 
-CATO now represents specialist agents as explicit capability contracts rather than only role names.
+ROVER now represents specialist agents as explicit capability contracts rather than only role names.
 
 ## Capabilities
 

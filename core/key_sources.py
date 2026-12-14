@@ -68,10 +68,10 @@ def home_env_path() -> Path:
 def dotenv_allowed() -> bool:
     """Respect the same switch core.config uses, so a developer's file never leaks in.
 
-    ``CATO_NO_DOTENV=1`` is what the test suite sets; without this check a test
+    ``ROVER_NO_DOTENV=1`` is what the test suite sets; without this check a test
     run would read whatever keys the person happens to keep on that machine.
     """
-    return os.environ.get("CATO_NO_DOTENV", "") not in ("1", "true", "True")
+    return os.environ.get("ROVER_NO_DOTENV", "") not in ("1", "true", "True")
 
 
 def checkout_env_path() -> Path:
@@ -117,7 +117,7 @@ def env_key_for(provider: str) -> str:
 
     The free-tier table names most of them; a provider outside it (the pooled
     gateway is the one this exists for) names its own variable in its preset, so
-    ``CATO_POOLED_API_KEY`` is read from the environment and from ``.env``
+    ``ROVER_POOLED_API_KEY`` is read from the environment and from ``.env``
     exactly like ``GROQ_API_KEY`` is.
     """
     named = catalog.FREE_KEYS.get(provider, "")

@@ -54,7 +54,7 @@ def _model(**failures: dict) -> SelfModel:
 def test_section_is_capped_and_carries_the_essentials():
     text = _model().section()
     assert len(text) <= MAX_SECTION_CHARS, f"section is {len(text)} chars, cap is {MAX_SECTION_CHARS}"
-    assert "Cato" in text
+    assert "Rover" in text
     assert "file_read" in text and "shell_execute" in text, "the real tool names are the point"
     assert "Never break" in text
     assert "check your tool set" in text
@@ -191,7 +191,7 @@ def test_a_scripted_model_uses_a_tool_it_has_and_hears_what_is_missing(monkeypat
     explicit error rather than a silent nothing.
     """
     import core.self_model as self_model
-    from core.agent import CatoAgent
+    from core.agent import RoverAgent
 
     rendered = SelfModel(
         probe=_probe(faster_whisper={"name": "faster_whisper", "ok": False, "detail": "not installed", "level": "recommended"}),
@@ -199,7 +199,7 @@ def test_a_scripted_model_uses_a_tool_it_has_and_hears_what_is_missing(monkeypat
     ).section()
     monkeypatch.setattr(self_model, "section", lambda: rendered)
 
-    agent = CatoAgent(model="mock/mock", max_steps=4)
+    agent = RoverAgent(model="mock/mock", max_steps=4)
     prompts: list[str] = []
     results: list[tuple[str, dict]] = []
     state = {"n": 0}
@@ -239,7 +239,7 @@ def test_a_scripted_model_uses_a_tool_it_has_and_hears_what_is_missing(monkeypat
     assert [name for name, _ in results] == ["file_read", "ocr_screenshot"]
     held, missing = results[0][1], results[1][1]
     assert "error" not in held, f"a registered tool must run: {held}"
-    assert "cato" in json.dumps(held).lower(), "file_read should have returned the real file"
+    assert "rover" in json.dumps(held).lower(), "file_read should have returned the real file"
     # The unregistered tool fails loudly and names itself as unknown — never a
     # silent empty answer — while the prompt already held the fix for what it
     # asked for and could not have.

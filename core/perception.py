@@ -1,4 +1,4 @@
-"""Unified perception coordinator for CATO.
+"""Unified perception coordinator for ROVER.
 
 Perception is deliberately read-only: connectors publish observations into the
 WorldModel, while execution remains owned by MissionEngine and the safety

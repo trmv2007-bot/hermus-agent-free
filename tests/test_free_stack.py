@@ -57,9 +57,9 @@ def test_web_search_free():
 
 
 def test_agent_mock():
-    from core.agent import CatoAgent
+    from core.agent import RoverAgent
 
-    agent = CatoAgent(model="mock/mock", session_id="test_mock")
+    agent = RoverAgent(model="mock/mock", session_id="test_mock")
     result = agent.chat("Hello, what can you do?")
     assert result["response"]
     print(f"✅ Agent mock: {result['response'][:200]}")

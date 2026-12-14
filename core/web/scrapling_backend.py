@@ -1,4 +1,4 @@
-"""The one module in Cato allowed to import Scrapling (spec §3).
+"""The one module in Rover allowed to import Scrapling (spec §3).
 
 Every fetch — static, dynamic, stealth, session-scoped, or captured-XHR — is
 performed here, behind the typed errors of :mod:`core.web.models`. Scrapling
@@ -7,7 +7,7 @@ normalizer flattens into a :class:`core.web.models.WebResult`, and the
 normalizer deliberately drops cookies / request headers.
 
 Scrapling is an OPTIONAL dependency. Nothing in this module may be imported at
-Cato boot time; all scrapling imports are lazy and every failure mode is
+Rover boot time; all scrapling imports are lazy and every failure mode is
 mapped to a typed error so the rest of the subsystem never sees a raw
 ImportError or curl traceback.
 
@@ -294,7 +294,7 @@ class ScraplingBackend:
             # a private/loopback/blocked/disallowed target; refuse the *result*.
             self._revalidate_final_url(url, final_url, history, policy)
             # (2) Size cutoff — as early as the backend permits (curl_cffi has
-            # already buffered the body; we reject before Cato retains/parses
+            # already buffered the body; we reject before Rover retains/parses
             # it, so an oversized page never enters normalization/caching/memory).
             policy.check_response(size_bytes, content_type=content_type)
         return RawFetch(

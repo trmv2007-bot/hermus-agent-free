@@ -36,7 +36,7 @@ def test_presence_has_identity_and_survives_restart(tmp_path):
     path = tmp_path / "presence.json"
     first = PresenceManager(path)
     first.update_identity(
-        name="Cato Prime",
+        name="Rover Prime",
         role="A calm local engineering partner",
         tone="warm and direct",
         values=["honesty", "continuity"],
@@ -52,11 +52,11 @@ def test_presence_has_identity_and_survives_restart(tmp_path):
 
     second = PresenceManager(path)
     snapshot = second.snapshot()
-    assert snapshot["identity"]["name"] == "Cato Prime"
+    assert snapshot["identity"]["name"] == "Rover Prime"
     assert snapshot["presence"]["state"] == "idle"
     assert snapshot["presence"]["detail"] == "ready"
     assert any(m["kind"] == "turn_completed" for m in snapshot["moments"])
-    assert "Cato Prime" in second.prompt_block(session_id="s1")
+    assert "Rover Prime" in second.prompt_block(session_id="s1")
     assert "The checklist is ready" in second.prompt_block(session_id="s1")
 
 
@@ -167,7 +167,7 @@ def test_nested_moment_metadata_is_redacted_before_persistence(tmp_path):
 
 def test_public_status_excludes_private_continuity_content(tmp_path):
     manager = PresenceManager(tmp_path / "presence.json")
-    manager.update_identity(name="Private Cato")
+    manager.update_identity(name="Private Rover")
     manager.add_goal("Do not expose this title", user_id="alice")
     manager.begin_turn("private request", session_id="s", user_id="alice")
     manager.finish_turn(

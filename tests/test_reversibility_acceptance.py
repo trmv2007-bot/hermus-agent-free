@@ -23,7 +23,7 @@ Rows and the four shapes:
 A shape with no honest way to run here is not silently skipped: the test body
 records ``verdict="not_applicable"`` with the reason, and the report repeats it.
 
-Set ``CATO_ACCEPTANCE_LEDGER`` to a path to have every cell append one JSON
+Set ``ROVER_ACCEPTANCE_LEDGER`` to a path to have every cell append one JSON
 line naming its evidence; the report's matrix is generated from that file.
 """
 
@@ -47,7 +47,7 @@ from core.undo import UndoJournal, begin_tool, finish_tool
 HERE = Path(__file__).resolve().parent
 CHILD = HERE / "_acceptance_child.py"
 CRASH_CHILD = HERE / "_crash_classes_child.py"
-LEDGER = os.environ.get("CATO_ACCEPTANCE_LEDGER", "")
+LEDGER = os.environ.get("ROVER_ACCEPTANCE_LEDGER", "")
 
 
 # ---------------------------------------------------------------------------
@@ -168,7 +168,7 @@ def _force_undo(journal_root: Path, entry_id: str, out: Path, *, env: dict[str, 
 def _child_env(home: Path, **extra: str) -> dict[str, str]:
     home.mkdir(parents=True, exist_ok=True)
     (home / "data").mkdir(parents=True, exist_ok=True)
-    env = {**os.environ, "CATO_HOME": str(home), "CATO_DATA_DIR": str(home / "data")}
+    env = {**os.environ, "ROVER_HOME": str(home), "ROVER_DATA_DIR": str(home / "data")}
     env.update({key: str(value) for key, value in extra.items()})
     return env
 
@@ -386,7 +386,7 @@ def test_recording_crash_mid_write_the_scratch_is_named_and_removed(tmp_path, re
         "record-mid",
         recordings,
         "recording.mp4",
-        env=_child_env(home, CATO_ACCEPTANCE_RECORDING_ROOT=str(recordings)),
+        env=_child_env(home, ROVER_ACCEPTANCE_RECORDING_ROOT=str(recordings)),
     )
     try:
         _wait_until(lambda: _size(recordings / "recording.part.mp4") > 0)
@@ -397,7 +397,7 @@ def test_recording_crash_mid_write_the_scratch_is_named_and_removed(tmp_path, re
     assert (recordings / "recording.part.mp4").exists(), "the half-written scratch file is what the crash left"
 
     report = _recover(
-        journal_root, tmp_path / "recovery.json", env=_child_env(home, CATO_ACCEPTANCE_RECORDING_ROOT=str(recordings))
+        journal_root, tmp_path / "recovery.json", env=_child_env(home, ROVER_ACCEPTANCE_RECORDING_ROOT=str(recordings))
     )
     after = _listing(recordings)
 
@@ -431,7 +431,7 @@ def test_recording_crash_after_the_write_before_the_seal(tmp_path, recordings):
         "record-after",
         recordings,
         "recording.mp4",
-        env=_child_env(home, CATO_ACCEPTANCE_RECORDING_ROOT=str(recordings)),
+        env=_child_env(home, ROVER_ACCEPTANCE_RECORDING_ROOT=str(recordings)),
     )
     try:
         _wait_for(marker)
@@ -444,7 +444,7 @@ def test_recording_crash_after_the_write_before_the_seal(tmp_path, recordings):
     assert _is_mp4(target)
 
     report = _recover(
-        journal_root, tmp_path / "recovery.json", env=_child_env(home, CATO_ACCEPTANCE_RECORDING_ROOT=str(recordings))
+        journal_root, tmp_path / "recovery.json", env=_child_env(home, ROVER_ACCEPTANCE_RECORDING_ROOT=str(recordings))
     )
     after = _listing(recordings)
     recovered = report["recovered"][0]
@@ -1141,7 +1141,7 @@ def test_checkpoint_crash_before_the_seal_is_removed_on_restart(tmp_path):
     before_restart = _listing(store)
     assert any(state["id"] in name for name in before_restart), f"the checkpoint is on disk: {before_restart}"
 
-    env = _child_env(home, CATO_ACCEPTANCE_ROLLBACK_TREE=str(tree), CATO_ACCEPTANCE_ROLLBACK_STORE=str(store))
+    env = _child_env(home, ROVER_ACCEPTANCE_ROLLBACK_TREE=str(tree), ROVER_ACCEPTANCE_ROLLBACK_STORE=str(store))
     report = _recover(journal_root, tmp_path / "recovery.json", env=env)
     assert report["recovered"][0]["success"] is True, report
     assert not (store / state["id"]).exists()
@@ -1212,7 +1212,7 @@ def test_app_content_rejection_a_wrong_foreground_sends_nothing(journal, tmp_pat
         emergency=EmergencyStop(),
     )
 
-    record = controller.type_text("CATO did not type this", expect="note.txt")
+    record = controller.type_text("ROVER did not type this", expect="note.txt")
 
     assert record.get("error"), record
     assert keyboard.events == [], "no keystroke reached the host"
@@ -1240,8 +1240,8 @@ def _accept_hotkey(store, keys: list[str], expect: str) -> None:
 
 
 @pytest.mark.skipif(
-    os.environ.get("CATO_ACCEPTANCE_DESKTOP") != "1",
-    reason="real Notepad input needs an interactive desktop; set CATO_ACCEPTANCE_DESKTOP=1 and CATO_REAL_INPUT=on",
+    os.environ.get("ROVER_ACCEPTANCE_DESKTOP") != "1",
+    reason="real Notepad input needs an interactive desktop; set ROVER_ACCEPTANCE_DESKTOP=1 and ROVER_REAL_INPUT=on",
 )
 def test_app_content_real_notepad_type_and_save(tmp_path, journal):
     import pyautogui
@@ -1256,7 +1256,7 @@ def test_app_content_real_notepad_type_and_save(tmp_path, journal):
     note = tmp_path / "acceptance-note.txt"
     note.write_text("prior line\n", encoding="utf-8")
     prior = _sha(note)
-    text = "CATO acceptance matrix"
+    text = "ROVER acceptance matrix"
     process = subprocess.Popen(["notepad.exe", str(note)])
     try:
         deadline = time.monotonic() + 15
@@ -1306,8 +1306,8 @@ def test_app_content_real_notepad_type_and_save(tmp_path, journal):
 
 
 @pytest.mark.skipif(
-    os.environ.get("CATO_ACCEPTANCE_DESKTOP") != "1",
-    reason="real Notepad input needs an interactive desktop; set CATO_ACCEPTANCE_DESKTOP=1 and CATO_REAL_INPUT=on",
+    os.environ.get("ROVER_ACCEPTANCE_DESKTOP") != "1",
+    reason="real Notepad input needs an interactive desktop; set ROVER_ACCEPTANCE_DESKTOP=1 and ROVER_REAL_INPUT=on",
 )
 def test_app_content_real_notepad_killed_before_save_loses_the_buffer(tmp_path, journal):
     import pyautogui

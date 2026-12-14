@@ -214,25 +214,25 @@ class LockedConnection:
 
 def _vec0_available(conn: Any) -> bool:
     """Load the optional sqlite-vec extension into ``conn`` once."""
-    if getattr(conn, "_cato_vec0", None) is True:
+    if getattr(conn, "_rover_vec0", None) is True:
         return True
-    if getattr(conn, "_cato_vec0", None) is False:
+    if getattr(conn, "_rover_vec0", None) is False:
         return False
     try:
         import sqlite_vec  # type: ignore
 
         raw = conn.raw if isinstance(conn, LockedConnection) else conn
         if not hasattr(raw, "enable_load_extension"):
-            conn._cato_vec0 = False  # type: ignore[attr-defined]
+            conn._rover_vec0 = False  # type: ignore[attr-defined]
             return False
         raw.enable_load_extension(True)
         sqlite_vec.load(raw)
         raw.enable_load_extension(False)
-        conn._cato_vec0 = True  # type: ignore[attr-defined]
+        conn._rover_vec0 = True  # type: ignore[attr-defined]
         return True
     except Exception:
         try:
-            conn._cato_vec0 = False  # type: ignore[attr-defined]
+            conn._rover_vec0 = False  # type: ignore[attr-defined]
         except Exception:
             pass
         return False
@@ -414,8 +414,8 @@ class HybridRetriever:
     def _fts_supported(self) -> bool:
         if self._fts_ok is None:
             try:
-                self._ex("CREATE VIRTUAL TABLE IF NOT EXISTS _cato_fts_probe USING fts5(x)")
-                self._ex("DROP TABLE _cato_fts_probe")
+                self._ex("CREATE VIRTUAL TABLE IF NOT EXISTS _rover_fts_probe USING fts5(x)")
+                self._ex("DROP TABLE _rover_fts_probe")
                 self._fts_ok = True
             except Exception:
                 self._fts_ok = False

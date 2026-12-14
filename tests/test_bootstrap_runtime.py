@@ -77,7 +77,7 @@ def test_loopback_fixture_is_a_real_fetch_not_a_mock():
         with urlopen(url, timeout=3) as response:  # noqa: S310 - deterministic loopback fixture
             body = response.read().decode("utf-8")
     assert response.status == 200
-    assert "CATO_LOCAL_VERIFICATION_OK" in body
+    assert "ROVER_LOCAL_VERIFICATION_OK" in body
 
 
 def test_mocked_missing_chromium_is_not_reported_as_verified(monkeypatch):
@@ -112,5 +112,5 @@ def test_final_report_never_prints_ready_for_required_failure(capsys):
     }
     bootstrap.print_installation_report(report)
     output = capsys.readouterr().out
-    assert "CATO SETUP: INCOMPLETE — FIX REQUIRED" in output
-    assert "CATO SETUP: READY" not in output
+    assert "ROVER SETUP: INCOMPLETE — FIX REQUIRED" in output
+    assert "ROVER SETUP: READY" not in output

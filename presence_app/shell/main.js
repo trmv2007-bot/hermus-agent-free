@@ -1,4 +1,4 @@
-// CATO presence shell — a thin, always-on-top, click-through window that
+// ROVER presence shell — a thin, always-on-top, click-through window that
 // hosts the served renderer page (`/presence/overlay`).
 //
 // The window covers the whole virtual desktop so one canvas can draw the
@@ -20,15 +20,15 @@ const { app, BrowserWindow, ipcMain, powerMonitor, screen, shell: electronShell 
 // every other install on the machine: the profile carries the single-instance
 // lock, so a second install would quit before its window existed. The install's
 // own data directory already names every other durable byte it writes.
-const DATA_DIR = process.env.CATO_DATA_DIR || process.env.HERMUS_DATA_DIR;
+const DATA_DIR = process.env.ROVER_DATA_DIR || process.env.CATO_DATA_DIR || process.env.HERMUS_DATA_DIR;
 if (DATA_DIR) {
   const profile = path.join(DATA_DIR, "presence_shell", "profile");
   fs.mkdirSync(profile, { recursive: true });
   app.setPath("userData", profile);
 }
 
-const PRESENCE_URL = process.env.CATO_PRESENCE_URL || "http://127.0.0.1:8000/presence/overlay";
-const TOKEN = process.env.CATO_PRESENCE_TOKEN || "";
+const PRESENCE_URL = process.env.ROVER_PRESENCE_URL || process.env.CATO_PRESENCE_URL || "http://127.0.0.1:8000/presence/overlay";
+const TOKEN = process.env.ROVER_PRESENCE_TOKEN || "";
 const INPUT_POLL_MS = 1000;
 const INPUT_POST_MS = 2000;
 

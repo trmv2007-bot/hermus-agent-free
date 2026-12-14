@@ -7,7 +7,7 @@ These target two HIGH-priority audit findings:
   loopback / private / blocked / disallowed-scheme target must be REFUSED, and
   the tool surface must see a typed failed WebResult, never a raw exception.
 * The configured response-size limit must be enforced as early as the backend
-  permits (immediately after acquisition, before Cato retains/parses the body)
+  permits (immediately after acquisition, before Rover retains/parses the body)
   and must abort the plan (never escalate to a heavier strategy).
 
 The redirect tests drive the security policy directly (deterministic, no live

@@ -1,4 +1,4 @@
-"""Authenticated, expiring job-envelope primitives for distributed CATO."""
+"""Authenticated, expiring job-envelope primitives for distributed ROVER."""
 
 from __future__ import annotations
 

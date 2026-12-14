@@ -147,7 +147,7 @@ _STOPWORDS = frozenset(
         "when",
         "you",
         "your",
-        "cato",
+        "rover",
         "result",
         "results",
         "data",

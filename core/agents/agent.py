@@ -443,7 +443,7 @@ class Agent:
                     "role": "system",
                     "content": (
                         f"You are the persistent {self.role.value if hasattr(self.role, 'value') else self.role} "
-                        "specialist in a Cato team."
+                        "specialist in a Rover team."
                     ),
                 },
                 {"role": "user", "content": task},

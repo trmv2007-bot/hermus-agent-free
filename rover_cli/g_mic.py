@@ -1,10 +1,10 @@
 """Microphone commands — what the browser can open, and a self-test a person can run.
 
-``cato mic``             the recording devices, what the browser can open, and the fix for each one
-``cato mic devices``     the same, machine-readable with ``--json``
-``cato mic selftest``    record three seconds, play it back, transcribe it, speak, print four results
+``rover mic``             the recording devices, what the browser can open, and the fix for each one
+``rover mic devices``     the same, machine-readable with ``--json``
+``rover mic selftest``    record three seconds, play it back, transcribe it, speak, print four results
 
-The self-test is one command on purpose: the person who cannot talk to Cato is
+The self-test is one command on purpose: the person who cannot talk to Rover is
 the person least able to assemble a diagnostic, so the command has to do it for
 them and say which of the four layers failed.
 """
@@ -49,7 +49,7 @@ def _configure_mic(subparsers) -> None:
         help="Print the URL and wait for a browser to open it (for automation)",
     )
     selftest.add_argument("--phrase", default=None, help="What the person should say (default: a fixed pangram)")
-    selftest.add_argument("--stt-model", default=None, help="Transcription model (default: CATO_VOICE_STT_MODEL)")
+    selftest.add_argument("--stt-model", default=None, help="Transcription model (default: ROVER_VOICE_STT_MODEL)")
 
 
 def _page_path() -> Path:
@@ -59,7 +59,7 @@ def _page_path() -> Path:
 
 def _print_inventory(inventory, stream=None) -> None:
     stream = stream or sys.stdout
-    print("Cato microphone", file=stream)
+    print("Rover microphone", file=stream)
     print("", file=stream)
     print("  " + inventory.sentence(), file=stream)
     interesting = [d for d in inventory.devices if d.state != "not-present"]
@@ -80,7 +80,7 @@ def _print_inventory(inventory, stream=None) -> None:
             print(f"    {fix}", file=stream)
     if inventory.openable:
         print("", file=stream)
-        print("  Then: cato mic selftest", file=stream)
+        print("  Then: rover mic selftest", file=stream)
 
 
 def _open_sound_settings() -> str:
@@ -142,7 +142,7 @@ def _run_selftest(args) -> int:
 
     inventory = capture_inventory(refresh=True)
     phrase = str(getattr(args, "phrase", None) or mic_selftest.PHRASE)
-    print("Cato microphone self-test", flush=True)
+    print("Rover microphone self-test", flush=True)
     print("", flush=True)
     print("  " + inventory.sentence(), flush=True)
     fixes = inventory.fixes()

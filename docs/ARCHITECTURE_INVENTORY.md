@@ -5,7 +5,7 @@ then reported progress ("58/58 verified", "1354 passed") that no longer matched
 what a person can run. This version answers three questions per subsystem:
 **does it exist, does it run, and how do we know?** Every row was checked on
 2026-11-23 against `main` @ `3046846` with the gateway running on port 8123
-(isolated `CATO_HOME`, no `.env`, no model provider).
+(isolated `ROVER_HOME`, no `.env`, no model provider).
 
 Sizes are `git ls-files` line counts, not estimates.
 
@@ -21,8 +21,8 @@ Sizes are `git ls-files` line counts, not estimates.
 
 ## Runtime truth (measured on this machine)
 
-Started with `python cato.py gateway start --port 8123`,
-`CATO_MODEL=mock/mock`, `CATO_AUTO_CHANNELS=0`. Cold start to
+Started with `python rover.py gateway start --port 8123`,
+`ROVER_MODEL=mock/mock`, `ROVER_AUTO_CHANNELS=0`. Cold start to
 `/control` returning 200: ~12 s.
 
 | Surface | Endpoint | Measured | Verdict |
@@ -42,7 +42,7 @@ Started with `python cato.py gateway start --port 8123`,
 | Red lines / safety | `/red-lines/policy`, `/safety/*` | 11 red lines, `/reliability/status` healthy | real |
 | Computer control | `/computer/status` | `backends.mouse: pyautogui` once installed; dry-run otherwise | real, host-dependent |
 | Screen capture | `/screen/status` | `running:false, fps:10, buffer 128 MB` | real, opt-in |
-| Voice | `/voice/status` | `enabled:false` (needs `CATO_VOICE_ENABLED`), `ack_mode: canned` | partial: TTS unavailable without `pyttsx3` |
+| Voice | `/voice/status` | `enabled:false` (needs `ROVER_VOICE_ENABLED`), `ack_mode: canned` | partial: TTS unavailable without `pyttsx3` |
 | Models | `/models/catalog`, `/models/health` | catalog of providers; `models:{}` with no provider | real; nothing reachable by default |
 | MCP / tools | `/tools`, `/mcp/servers` | 203 tools registered | real |
 | Android | `/android/*` | `AndroidUnavailable` | contract only |
@@ -97,11 +97,11 @@ above is the accurate subset.
 
 ```
 python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt
-CATO_HOME=<scratch> CATO_DATA_DIR=<scratch> CATO_GATEWAY_PORT=8123 \
-  CATO_MODEL=mock/mock .venv/Scripts/python cato.py gateway start --port 8123
+ROVER_HOME=<scratch> ROVER_DATA_DIR=<scratch> ROVER_GATEWAY_PORT=8123 \
+  ROVER_MODEL=mock/mock .venv/Scripts/python rover.py gateway start --port 8123
 curl -s localhost:8123/api/v1/system/health
 python ../drive/audit.py <tag> 1440   # Playwright, writes renders + json
 ```
 
-Nothing above writes to `~/.cato`, and no route in this inventory mutates
+Nothing above writes to `~/.rover`, and no route in this inventory mutates
 state (all probes are GETs).

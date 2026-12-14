@@ -26,7 +26,7 @@ WINDOW = (140, 140, 300, 200)
 
 def _window() -> tk.Tk:
     root = tk.Tk()
-    root.title("cato-hold-guard-scratch")
+    root.title("rover-hold-guard-scratch")
     root.geometry(f"{WINDOW[2]}x{WINDOW[3]}+{WINDOW[0]}+{WINDOW[1]}")
     root.attributes("-topmost", True)
     tk.Label(root, text="scratch").pack(fill="both", expand=True)

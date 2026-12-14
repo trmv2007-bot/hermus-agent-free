@@ -130,7 +130,7 @@ def test_trim_silence_keeps_the_words_and_drops_the_quiet():
 
 
 def test_a_chunk_for_an_unknown_listen_is_refused(gateway):
-    response = gateway.post("/voice/live/chunk", content=b"\x00\x00" * 100, headers={"X-Cato-Listen": "nope"})
+    response = gateway.post("/voice/live/chunk", content=b"\x00\x00" * 100, headers={"X-Rover-Listen": "nope"})
     assert response.status_code == 404
 
 
@@ -271,9 +271,9 @@ def test_missing_voice_reports_the_one_command_that_installs_one(monkeypatch, tm
     import core.speech as speech_mod
 
     engine = speech_mod.SpeechEngine(root=tmp_path)
-    monkeypatch.setenv("CATO_TTS_BACKEND", "piper")
-    monkeypatch.setenv("CATO_PIPER_MODEL", "")
-    monkeypatch.setenv("CATO_PIPER_VOICE_DIR", str(tmp_path / "voices"))
+    monkeypatch.setenv("ROVER_TTS_BACKEND", "piper")
+    monkeypatch.setenv("ROVER_PIPER_MODEL", "")
+    monkeypatch.setenv("ROVER_PIPER_VOICE_DIR", str(tmp_path / "voices"))
     monkeypatch.setattr(speech_mod.shutil, "which", lambda name: "/usr/bin/piper" if name == "piper" else None)
     monkeypatch.setattr(speech_mod, "_module_available", lambda name: name == "piper")
     monkeypatch.setattr(speech_mod, "find_library", lambda name: None)
@@ -290,8 +290,8 @@ def test_a_voice_on_disk_is_found_without_a_setting(monkeypatch, tmp_path):
     voices = tmp_path / "voices"
     voices.mkdir()
     (voices / "en_US-lessac-medium.onnx").write_bytes(b"stub")
-    monkeypatch.setenv("CATO_PIPER_MODEL", "")
-    monkeypatch.setenv("CATO_PIPER_VOICE_DIR", str(voices))
+    monkeypatch.setenv("ROVER_PIPER_MODEL", "")
+    monkeypatch.setenv("ROVER_PIPER_VOICE_DIR", str(voices))
     engine = speech_mod.SpeechEngine(root=tmp_path)
     assert engine.piper_model() == voices / "en_US-lessac-medium.onnx"
 

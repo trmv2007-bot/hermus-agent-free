@@ -1,7 +1,7 @@
 """First run: the room, the model that answers, and the proof it does.
 
 Everything here is reachable without the control-plane token, exactly like
-``/control`` and its assets: a person who has just installed CATO has no
+``/control`` and its assets: a person who has just installed ROVER has no
 token yet, and the first screen they are supposed to see cannot be behind one.
 
 The contract this router implements:
@@ -578,7 +578,7 @@ def _warm_later(model: str) -> None:
         except Exception:  # noqa: BLE001 - warm-up is an optimisation, never a failure
             pass
 
-    threading.Thread(target=run, daemon=True, name="cato-onboarding-warm").start()
+    threading.Thread(target=run, daemon=True, name="rover-onboarding-warm").start()
 
 
 def _log(line: str) -> None:
@@ -594,7 +594,7 @@ def _start_prepare() -> None:
         if _prepare.get("phase") == "running":
             return
         _prepare.update({"phase": "running", "detail": "checking your machine", "done": False, "ok": False, "log": []})
-    threading.Thread(target=_prepare_worker, daemon=True, name="cato-onboarding-prepare").start()
+    threading.Thread(target=_prepare_worker, daemon=True, name="rover-onboarding-prepare").start()
 
 
 def _prepare_worker() -> None:

@@ -1,4 +1,4 @@
-"""workspace commands — the Cato CLI's workspace group.
+"""workspace commands — the Rover CLI's workspace group.
 
 Part of the grouped CLI: one module per capability group instead of one
 module per command. Each command keeps its own ``configure``/``run`` pair,
@@ -70,7 +70,7 @@ def _run_profile(args, ctx: CLIContext) -> None:
     elif args.profile_action == "list":
         profiles = profile_manager.list()
         if not profiles:
-            print("No profiles. Create one: cato profile create coder")
+            print("No profiles. Create one: rover profile create coder")
         for p in profiles:
             print(f" - {p.get('name')} | {p.get('persona', '')[:70]}")
     elif args.profile_action == "use":
@@ -80,10 +80,10 @@ def _run_profile(args, ctx: CLIContext) -> None:
 
 
 def _configure_presence(subparsers) -> None:
-    presence_parser = subparsers.add_parser("presence", help="Cato identity, live state, ongoing goals and heartbeat")
+    presence_parser = subparsers.add_parser("presence", help="Rover identity, live state, ongoing goals and heartbeat")
     presence_sub = presence_parser.add_subparsers(dest="presence_action")
     presence_sub.add_parser("status", help="Show identity, current state, goals and recent moments")
-    presence_identity = presence_sub.add_parser("identity", help="Update Cato identity")
+    presence_identity = presence_sub.add_parser("identity", help="Update Rover identity")
     presence_identity.add_argument("--name", default=None)
     presence_identity.add_argument("--role", default=None)
     presence_identity.add_argument("--tone", default=None)
@@ -146,7 +146,7 @@ COMMANDS: tuple[Command, ...] = (
     ),
     Command(
         name="presence",
-        help="Cato identity, live state, ongoing goals and heartbeat",
+        help="Rover identity, live state, ongoing goals and heartbeat",
         configure=_configure_presence,
         run=_run_presence,
     ),

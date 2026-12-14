@@ -78,7 +78,7 @@ def test_task2_tool_gateway_executes_and_emits_canonical_event():
 
     from core.events.bus import configure_bus, get_bus
 
-    bus = configure_bus(os.path.join(os.environ.get("CATO_EVENTS_DIR", "/tmp"), "t2_events.jsonl"), reset=True)
+    bus = configure_bus(os.path.join(os.environ.get("ROVER_EVENTS_DIR", "/tmp"), "t2_events.jsonl"), reset=True)
     gw = ToolGateway(reg, bus=bus)
     res = gw.execute("demo.add", {"a": 2, "b": 3}, trace_id="tr-t2")
     assert res.ok is True
@@ -214,7 +214,7 @@ def test_task4_agent_manager_delegates_to_canonical_queue(tmp_path):
     from core.agent_manager import AgentManager
     from core.workspace import workspace
 
-    # Isolate the workspace root so the test never touches the real ~/.cato.
+    # Isolate the workspace root so the test never touches the real ~/.rover.
     # Save and restore base_dir so it cannot leak into other tests in the run.
     prior_base = workspace.base_dir
     try:

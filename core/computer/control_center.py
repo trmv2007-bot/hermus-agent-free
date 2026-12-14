@@ -1,4 +1,4 @@
-"""Agent control center — one-line live status for ``cato computer``.
+"""Agent control center — one-line live status for ``rover computer``.
 
 Reads the shared controller state (last action, dry-run vs. real backends, and
 the global emergency stop) and renders a compact status panel.  It is purely
@@ -52,7 +52,7 @@ class ControlCenter:
         border = "┌" + "─" * inner + "┐"
         bottom = "└" + "─" * inner + "┘"
         divider = "├" + "─" * inner + "┤"
-        title = "│" + " CATO COMPUTER ".center(inner) + "│"
+        title = "│" + " ROVER COMPUTER ".center(inner) + "│"
 
         lines = [
             border,

@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# CATO JARVIS - ONE-SHOT MACOS INSTALLER
+# ROVER JARVIS - ONE-SHOT MACOS INSTALLER
 # RTX 3050 Optimized | 100% Free | Local-First AI Assistant
 # ============================================================
 
@@ -41,13 +41,13 @@ fi
 
 # Banner
 echo "╔════════════════════════════════════════════════════════════════╗"
-echo "║  CATO JARVIS - ONE-SHOT MACOS INSTALLER                     ║"
+echo "║  ROVER JARVIS - ONE-SHOT MACOS INSTALLER                     ║"
 echo "║  RTX 3050 Optimized | 100% Free | Local-First AI Assistant      ║"
 echo "╚════════════════════════════════════════════════════════════════╝"
 echo
 
 # Create installation directory
-INSTALL_DIR="$HOME/cato-jarvis"
+INSTALL_DIR="$HOME/rover-jarvis"
 if [ ! -d "$INSTALL_DIR" ]; then
     mkdir -p "$INSTALL_DIR"
     echo -e "${GREEN}[✓]${NC} Created installation directory: $INSTALL_DIR"
@@ -92,9 +92,9 @@ if [ "$MINOR" -lt 10 ]; then
     echo -e "${YELLOW}[!]${NC} Warning: Python 3.10+ recommended for best performance"
 fi
 
-# Clone CATO repository
+# Clone ROVER repository
 echo
-echo -e "${BLUE}[→]${NC} Cloning CATO JARVIS repository..."
+echo -e "${BLUE}[→]${NC} Cloning ROVER JARVIS repository..."
 cd "$INSTALL_DIR" || exit 1
 
 if [ -d "hermus-agent-free" ]; then
@@ -136,27 +136,27 @@ pip install -e .
 # Configure RTX 3050 settings
 echo
 echo -e "${BLUE}[→]${NC} Configuring for RTX 3050 (8GB VRAM, 7GB safe limit)..."
-echo "export CATO_VRAM_LIMIT=7" >> "$HOME/.zshrc"
-echo "export CATO_GPU_MEMORY=7GB" >> "$HOME/.zshrc"
-echo "export CATO_RECOMMENDED_MODEL='mistral:7b'" >> "$HOME/.zshrc"
+echo "export ROVER_VRAM_LIMIT=7" >> "$HOME/.zshrc"
+echo "export ROVER_GPU_MEMORY=7GB" >> "$HOME/.zshrc"
+echo "export ROVER_RECOMMENDED_MODEL='mistral:7b'" >> "$HOME/.zshrc"
 
 # For bash users
 if [ -f "$HOME/.bash_profile" ]; then
-    echo "export CATO_VRAM_LIMIT=7" >> "$HOME/.bash_profile"
-    echo "export CATO_GPU_MEMORY=7GB" >> "$HOME/.bash_profile"
-    echo "export CATO_RECOMMENDED_MODEL='mistral:7b'" >> "$HOME/.bash_profile"
+    echo "export ROVER_VRAM_LIMIT=7" >> "$HOME/.bash_profile"
+    echo "export ROVER_GPU_MEMORY=7GB" >> "$HOME/.bash_profile"
+    echo "export ROVER_RECOMMENDED_MODEL='mistral:7b'" >> "$HOME/.bash_profile"
 fi
 
 # Create startup script
 echo
 echo -e "${BLUE}[→]${NC} Creating startup script..."
-cat > "$HOME/Desktop/Start CATO JARVIS.command" << 'EOF'
+cat > "$HOME/Desktop/Start ROVER JARVIS.command" << 'EOF'
 #!/bin/bash
-cd "$HOME/cato-jarvis/hermus-agent-free"
+cd "$HOME/rover-jarvis/hermus-agent-free"
 source venv/bin/activate
 python3 -m gateway.gateway
 EOF
-chmod +x "$HOME/Desktop/Start CATO JARVIS.command"
+chmod +x "$HOME/Desktop/Start ROVER JARVIS.command"
 
 # Create launch script in installation directory
 cat > "$INSTALL_DIR/hermus-agent-free/start.sh" << 'EOF'
@@ -170,13 +170,13 @@ chmod +x "$INSTALL_DIR/hermus-agent-free/start.sh"
 # Completion banner
 echo
 echo "╔════════════════════════════════════════════════════════════════╗"
-echo "║  ✅ CATO JARVIS INSTALLATION COMPLETE!                     ║"
+echo "║  ✅ ROVER JARVIS INSTALLATION COMPLETE!                     ║"
 echo "╚════════════════════════════════════════════════════════════════╝"
 echo
 echo "Installation Directory: $INSTALL_DIR/hermus-agent-free"
 echo
-echo "To start CATO JARVIS:"
-echo "  1. Double-click 'Start CATO JARVIS' on your Desktop"
+echo "To start ROVER JARVIS:"
+echo "  1. Double-click 'Start ROVER JARVIS' on your Desktop"
 echo "  2. Or run: cd $INSTALL_DIR/hermus-agent-free && source venv/bin/activate && python3 -m gateway.gateway"
 echo
 echo "Access the Control Room at: http://localhost:8000/control"
@@ -198,11 +198,11 @@ echo "  ✓ Voice chat (type or speak)"
 echo "  ✓ 100% Free & Local-First"
 echo
 
-# Start CATO JARVIS (optional)
-read -p "Start CATO JARVIS now? [Y/n] " -n 1 -r
+# Start ROVER JARVIS (optional)
+read -p "Start ROVER JARVIS now? [Y/n] " -n 1 -r
 if [[ $REPLY =~ ^[Yy]$ ]] || [[ -z $REPLY ]]; then
     echo
-echo -e "${BLUE}[→]${NC} Starting CATO JARVIS..."
+echo -e "${BLUE}[→]${NC} Starting ROVER JARVIS..."
     cd "$INSTALL_DIR/hermus-agent-free"
     source venv/bin/activate
     python3 -m gateway.gateway

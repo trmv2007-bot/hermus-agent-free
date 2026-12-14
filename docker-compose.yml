@@ -1,5 +1,5 @@
 services:
-  cato:
+  rover:
     build: .
     restart: unless-stopped
     ports:
@@ -7,10 +7,10 @@ services:
     env_file:
       - .env
     environment:
-      CATO_GATEWAY_HOST: "0.0.0.0"
-      CATO_GATEWAY_PORT: "8000"
+      ROVER_GATEWAY_HOST: "0.0.0.0"
+      ROVER_GATEWAY_PORT: "8000"
     volumes:
-      - cato-data:/app/data
+      - rover-data:/app/data
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/system/health', timeout=3)"]
       interval: 30s
@@ -18,4 +18,4 @@ services:
       retries: 3
     stop_grace_period: 30s
 volumes:
-  cato-data:
+  rover-data:

@@ -1,4 +1,4 @@
-"""Universal mission runtime — the single execution core for Cato.
+"""Universal mission runtime — the single execution core for Rover.
 
 Every surface that runs work goes through :func:`execute`:
 
@@ -17,7 +17,7 @@ Every surface that runs work goes through :func:`execute`:
         ▼
    unified result contract (``response`` + chat fields or mission report)
 
-Callers wired today: ``CatoAgent.autonomous`` (→ prefer="mission"),
+Callers wired today: ``RoverAgent.autonomous`` (→ prefer="mission"),
 ``POST /command`` (inline + queued), ``POST /stream/command``, the gateway
 queue job kinds ``agent.chat`` / ``agent.autonomous`` / ``runtime.turn`` /
 ``channel.reply``, background agents, the cron scheduler and the SWE
@@ -112,7 +112,7 @@ DELIVERABLE_HINTS = (
 # A keyword match on an action verb + a deliverable word used to promote
 # "Can you explain how to fix my app?" (fix + app) and "What is the best way to
 # build an API?" (build + API) to full autonomous missions. The user asked to
-# *understand* something; launching a mission there makes Cato unpredictable.
+# *understand* something; launching a mission there makes Rover unpredictable.
 # The intent is therefore decided first, and only an ACTION intent can be
 # promoted to a mission.
 
@@ -294,11 +294,11 @@ def classify_request(text: str, *, with_intent: bool = False):
     * explicit markers (``mission:``, ``autonomously``, ``keep going until``…)
       always promote;
     * questions, explanations and analysis requests stay plain chat — they ask
-      Cato to *understand* or *report*, not to execute;
+      Rover to *understand* or *report*, not to execute;
     * imperative, deliverable-shaped goals ("build a web app with auth and
       tests, then run them until they pass") get the full mission lifecycle.
 
-    ``CATO_MISSION_AUTO_CLASSIFY=0`` disables auto-promotion (only explicit
+    ``ROVER_MISSION_AUTO_CLASSIFY=0`` disables auto-promotion (only explicit
     ``autonomous``/``mission`` requests run missions). With ``with_intent=True``
     a ``(kind, intent)`` tuple is returned.
     """
@@ -350,7 +350,7 @@ def _chat_fallback_allowed() -> bool:
 
     Off by default and for a good reason: a mission that crashes and quietly
     answers with advice hides the failure from the user. Flip
-    ``CATO_MISSION_FALLBACK_TO_CHAT=1`` only for interactive demos.
+    ``ROVER_MISSION_FALLBACK_TO_CHAT=1`` only for interactive demos.
     """
     return bool(getattr(config, "mission_fallback_to_chat", False))
 
@@ -359,7 +359,7 @@ def _emit_model_capability_warning(agent: Any, prefer: str, emit: Callable[[str,
     """Pre-flight capability check (tools/vision/context/…).
 
     Never blocks by itself: it publishes ``model_capability_warning`` (and a
-    recommendation when ``CATO_AUTO_SELECT_MODEL=1``) so the dashboard, the
+    recommendation when ``ROVER_AUTO_SELECT_MODEL=1``) so the dashboard, the
     CLI and the SSE stream can tell the user *why* a mission is struggling
     before it starts — instead of discovering it mid-run.
     """
@@ -408,9 +408,9 @@ def _resolve_agent(
         )
         if resolved is not None:
             return resolved
-    from .agent import CatoAgent
+    from .agent import RoverAgent
 
-    return CatoAgent(model=model, mode=mode or "agent", api_key=api_key, base_url=base_url)
+    return RoverAgent(model=model, mode=mode or "agent", api_key=api_key, base_url=base_url)
 
 
 def _repair_enabled() -> bool:
@@ -551,7 +551,7 @@ def _read_only_chat(
             agent._turn_selected_tools = None
         if original_expanded is not missing:
             agent._turn_tool_expanded = False
-        # Cato refreshes custom API tools at the start of a turn when its
+        # Rover refreshes custom API tools at the start of a turn when its
         # signature changes. Match the current signature temporarily so that
         # refresh cannot repopulate the read-only turn's tool list.
         if hasattr(agent, "_custom_api_signature"):
@@ -612,7 +612,7 @@ def mission_failure_result(
               "message":      exception text,
               "recoverable":  can this be fixed and retried?
               "resumable":    can resume_mission() pick it up?
-              "resume_command": "cato mission resume <id> --restart-failed",
+              "resume_command": "rover mission resume <id> --restart-failed",
               "resume_api":    "POST /missions/<id>/resume?restart_failed=true",
           },
           ...legacy autonomous fields (status/phases/steps/verified/repairs)
@@ -630,7 +630,7 @@ def mission_failure_result(
         "message": message,
         "recoverable": bool(recoverable),
         "resumable": bool(recoverable and bool(mid)),
-        "resume_command": (f"cato mission resume {mid}{resume_flag}" if mid else ""),
+        "resume_command": (f"rover mission resume {mid}{resume_flag}" if mid else ""),
         "resume_api": (f"POST /missions/{mid}/resume?restart_failed=true" if mid else ""),
         "mission_id": mid or None,
     }
@@ -685,7 +685,7 @@ def mission_failure_result(
 def mission_report_to_result(report: Any, *, legacy_task: str | None = None) -> dict[str, Any]:
     """Adapt a MissionReport into the unified (and legacy) result contract.
 
-    Keeps the fields ``CatoAgent.autonomous`` consumers have always read
+    Keeps the fields ``RoverAgent.autonomous`` consumers have always read
     (``status``, ``phases``, ``steps``, ``verified``, ``repairs``,
     ``final_answer``) while adding the full mission report fields, so the
     mission runtime can be the universal path without breaking anyone.
@@ -846,7 +846,7 @@ def execute(
         blocked = mission_failure_result(
             text,
             stage="blocked",
-            reason="CATO_MISSION_RUNTIME is disabled; the mission runtime is the only autonomy engine and cannot be downgraded.",
+            reason="ROVER_MISSION_RUNTIME is disabled; the mission runtime is the only autonomy engine and cannot be downgraded.",
             error_type="mission_runtime_disabled",
             recoverable=True,
         )
@@ -1012,7 +1012,7 @@ def execute(
         _emit("mission_finished", {"state": "failed", "failure": failure["failure"]})
         _emit("agent_response", {"text": failure["response"][:12000], "run_kind": "mission_failed"})
         if _chat_fallback_allowed():
-            # Opt-in escape hatch only (CATO_MISSION_FALLBACK_TO_CHAT=1).
+            # Opt-in escape hatch only (ROVER_MISSION_FALLBACK_TO_CHAT=1).
             # The result is still labelled as a degraded chat turn so no caller
             # can mistake it for mission output.
             degraded = _chat_with_compat(

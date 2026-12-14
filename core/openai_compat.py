@@ -17,7 +17,7 @@ from typing import Any
 import requests
 
 from .aio import get_async_client, run_sync
-from .errors import CatoError
+from .errors import RoverError
 from .providers import (
     build_auth_headers,
     get_provider,
@@ -740,10 +740,10 @@ def stream_chat_completions(
         raise CompatAPIError(str(e), status_code=0, latency_ms=int((time.time() - started) * 1000)) from e
 
 
-class CompatAPIError(CatoError):
+class CompatAPIError(RoverError):
     """An OpenAI-compatible provider call failed.
 
-    Re-based onto :class:`CatoError`. ``status_code`` is the *upstream*
+    Re-based onto :class:`RoverError`. ``status_code`` is the *upstream*
     provider status (0 when no HTTP response was received); the gateway
     envelope uses :attr:`status`, which falls back to 502 in that case.
     """

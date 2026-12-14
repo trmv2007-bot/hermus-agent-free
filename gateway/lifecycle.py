@@ -68,7 +68,7 @@ def uptime_seconds() -> float:
 
 def drain_timeout_seconds(default: float = 15.0) -> float:
     """How long a graceful shutdown waits for in-flight jobs (``0`` = skip)."""
-    raw = os.environ.get("CATO_DRAIN_TIMEOUT", "").strip()
+    raw = os.environ.get("ROVER_DRAIN_TIMEOUT", "").strip()
     try:
         return max(0.0, float(raw))
     except (TypeError, ValueError):

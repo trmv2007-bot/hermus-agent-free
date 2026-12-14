@@ -1,4 +1,4 @@
-"""CATO reliability, recovery and failure-containment control plane.
+"""ROVER reliability, recovery and failure-containment control plane.
 
 This layer observes and hardens existing canonical runtimes; it does not create
 a competing execution engine. It provides retry policy, circuit breakers,
