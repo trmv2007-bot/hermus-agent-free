@@ -33,6 +33,7 @@ import os
 import sys
 import threading
 import time
+from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -205,6 +206,17 @@ class Win32Backend(_Backend):
         finally:
             _kernel32.CloseHandle(handle)
 
+    def window_at(self, x: float, y: float) -> int:
+        """The top-level window under a screen point, whoever owns it and focus.
+
+        The click is delivered to the window under the point, not to the
+        foreground window, so the refusal rules must read the same window the
+        button would hit.
+        """
+        hwnd = _user32.WindowFromPoint(wt.POINT(int(x), int(y)))
+        root = _user32.GetAncestor(hwnd, 2) if hwnd else 0  # GA_ROOT
+        return int(root or hwnd or 0)
+
     def input_desktop_name(self) -> str:
         """Name of the desktop that currently receives input ("Default" normally)."""
         hdesk = _user32.OpenInputDesktop(0, False, 0x0001)  # DESKTOP_READOBJECTS
@@ -274,32 +286,37 @@ def _uia_probe(x: float | None, y: float | None) -> dict[str, Any]:
     return result
 
 
-def _terminal_text(element: Any) -> str | None:
+UIA_TEXT_PATTERN_ID = 10014
+
+
+def _uia_text_pattern(element: Any) -> Any:
+    """The UIA TextPattern of an element, through the type library."""
+    from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern  # type: ignore
+
+    pattern = element.GetCurrentPattern(UIA_TEXT_PATTERN_ID)
+    if not pattern:
+        return None
+    return pattern.QueryInterface(IUIAutomationTextPattern)
+
+
+def _terminal_text(element: Any, *, pattern_of: Any = None) -> str | None:
     """The readable text of a console window, or None when it cannot be read.
 
-    Windows Terminal and conhost both expose a Document control with a UIA text
-    pattern; pywinauto already knows how to ask for it. Anything unexpected
-    returns None, which the policy treats as "do not touch this terminal".
+    Windows Terminal and conhost both expose the screen text through the UIA
+    TextPattern; that is the only source that carries the command line, and
+    pywinauto's wrapper layer does not reach it from a raw element. Anything
+    unexpected returns None, which the policy treats as "do not touch this
+    terminal". An empty screen is *not* unreadable: it returns ``""``, so a
+    terminal that was read and has nothing in it is allowed.
     """
     if element is None:
         return None
     try:
-        from pywinauto.controls.uiawrapper import UIAWrapper  # type: ignore
-
-        wrapper = UIAWrapper(element)
-        for _ in range(6):
-            try:
-                chunks = wrapper.texts()
-            except Exception:  # noqa: BLE001
-                chunks = []
-            text = "\n".join(str(chunk) for chunk in chunks if chunk)
-            if text.strip():
-                return text
-            parent = wrapper.parent()
-            if parent is None or parent == wrapper:
-                break
-            wrapper = parent
-        return None
+        pattern = (pattern_of or _uia_text_pattern)(element)
+        if pattern is None:
+            return None
+        text = pattern.DocumentRange.GetText(-1)
+        return "" if text is None else str(text)
     except Exception as exc:  # noqa: BLE001
         logger.debug(f"[cursor] terminal text unavailable: {exc}")
         return None
@@ -317,8 +334,23 @@ def observe(backend_: _Backend | None = None, x: float | None = None, y: float |
         title = backend_.window_text(hwnd) if hwnd else ""
         klass = backend_.class_name(hwnd) if hwnd else ""
         process = backend_.process_name(hwnd) if hwnd else ""
+        # The button goes to the window under the point, not to the foreground
+        # one, so a takeover must read that window too: otherwise a click can
+        # land in an unfocused terminal or credential prompt that the rules
+        # never saw.
+        point_hwnd = 0
+        if x is not None and y is not None:
+            window_at = getattr(backend_, "window_at", None)
+            if window_at is not None:
+                try:
+                    point_hwnd = window_at(x, y)
+                except Exception:  # noqa: BLE001
+                    point_hwnd = 0
+        point_title = backend_.window_text(point_hwnd) if point_hwnd else ""
+        point_class = backend_.class_name(point_hwnd) if point_hwnd else ""
+        point_process = backend_.process_name(point_hwnd) if point_hwnd else ""
         probe = _uia_probe(x, y)
-        terminal = policy.is_terminal(process, klass)
+        terminal = policy.is_terminal(process, klass) or policy.is_terminal(point_process, point_class)
         text = _terminal_text(probe.get("_element")) if terminal else None
         return policy.Observation(
             window_title=title,
@@ -331,6 +363,9 @@ def observe(backend_: _Backend | None = None, x: float | None = None, y: float |
             focused_value=str(probe.get("focused_value") or ""),
             terminal=terminal,
             terminal_text=text,
+            point_title=point_title,
+            point_process=point_process,
+            point_class=point_class,
         )
     except Exception as exc:  # noqa: BLE001
         logger.debug(f"[cursor] observation failed: {exc}")
@@ -347,18 +382,32 @@ class Interrupt:
     somewhere we did not put it.
     """
 
-    def __init__(self, backend_: _Backend, *, tick_ms: int | None = None, tolerance: int = DRIFT_TOLERANCE_PX):
+    def __init__(
+        self,
+        backend_: _Backend,
+        *,
+        tick_ms: int | None = None,
+        tolerance: int = DRIFT_TOLERANCE_PX,
+        window_ms: int = 60,
+    ):
         self._backend = backend_
         self._tick = max(2, int(TICK_MS if tick_ms is None else tick_ms)) / 1000.0
         self._drift_votes = 0
         self._tolerance = tolerance
+        self._window = max(0, int(window_ms)) / 1000.0
         self._expected: tuple[float, float] | None = None
         self._expected_at = 0.0
+        self._recent: deque[tuple[float, tuple[float, float]]] = deque(maxlen=16)
         self._steps = 0
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self.reason: str | None = None
         self.escalate_on_esc = True
+
+    @property
+    def tolerance(self) -> int:
+        """How far the pointer may sit from where we put it and still be ours."""
+        return self._tolerance
 
     def start(self) -> None:
         self._stop.clear()
@@ -381,10 +430,28 @@ class Interrupt:
         """Tell the watcher where we just put the pointer."""
         self._expected = (float(x), float(y))
         self._expected_at = time.perf_counter()
+        self._recent.append((self._expected_at, self._expected))
         self._steps += 1
+
+    def _ours(self, actual: tuple[int, int]) -> bool:
+        """Whether the pointer is somewhere we commanded it, recently.
+
+        A stalled action thread can run several of its 8 ms steps in a burst, so
+        the newest commanded point can be two or three steps behind the real
+        pointer. Anything we sent in the last few ticks counts as ours; a hand
+        that moved the pointer elsewhere does not.
+        """
+        now = time.perf_counter()
+        for when, (x, y) in reversed(self._recent):
+            if now - when > self._window:
+                continue
+            if abs(actual[0] - x) <= self._tolerance and abs(actual[1] - y) <= self._tolerance:
+                return True
+        return False
 
     def clear_expected(self) -> None:
         self._expected = None
+        self._recent.clear()
 
     def tripped(self) -> str | None:
         return self.reason
@@ -400,7 +467,7 @@ class Interrupt:
                     actual = self._backend.position()
                 except Exception:  # noqa: BLE001
                     actual = expected
-                drifted = abs(actual[0] - expected[0]) > self._tolerance or abs(actual[1] - expected[1]) > self._tolerance
+                drifted = not self._ours(actual)
                 # One vote is the millisecond SendInput takes to land; two in a
                 # row is a hand on the mouse.
                 self._drift_votes = self._drift_votes + 1 if drifted else 0
@@ -532,15 +599,40 @@ def _primary(displays: list[Mapping[str, Any]]) -> Mapping[str, Any] | None:
     return displays[0] if displays else None
 
 
+def _near(point: tuple[float, float], candidates: Any, tolerance: float) -> bool:
+    for candidate in candidates:
+        if candidate is None:
+            continue
+        if abs(point[0] - candidate[0]) <= tolerance and abs(point[1] - candidate[1]) <= tolerance:
+            return True
+    return False
+
+
 def _walk(leg: _Leg, backend_: _Backend, interrupt: Interrupt, *, step_ms: int | None = None) -> int:
-    """Move the real pointer along ``leg``; raise :class:`_AbortedError` on an interrupt."""
+    """Move the real pointer along ``leg``; raise :class:`_AbortedError` on an interrupt.
+
+    Before each step the pointer is read. The feature's pointer is always on the
+    leg's curve, so a pointer that is off the curve by more than the drift
+    tolerance was moved by the person — even when the watcher's 8 ms sample
+    missed it and our own next step would overwrite it. Comparing against the
+    whole curve (rather than the previous step) keeps a busy machine that lets
+    SendInput lag two steps behind from being read as a hand.
+    """
     step_ms = int(TICK_MS if step_ms is None else step_ms)
     path = policy.travel(leg.start, leg.end, leg.duration_ms)
     steps = max(1, int(leg.duration_ms / max(1, step_ms)))
+    tolerance = getattr(interrupt, "tolerance", DRIFT_TOLERANCE_PX)
+    curve = [path.at(index * step_ms) for index in range(steps + 1)]
     begin = time.perf_counter()
     for index in range(steps + 1):
         deadline = begin + (index * step_ms) / 1000.0
-        point = path.at(index * step_ms)
+        point = curve[index]
+        try:
+            actual = backend_.position()
+        except Exception:  # noqa: BLE001
+            actual = None
+        if actual is not None and not _near((float(actual[0]), float(actual[1])), curve, tolerance):
+            raise _AbortedError("you moved the mouse")
         backend_.move(point[0], point[1])
         interrupt.expect(point[0], point[1])
         reason = interrupt.tripped()
@@ -678,7 +770,11 @@ def takeover(
                 pass
         _walk(_Leg(start=start, end=to, duration_ms=policy.TRAVEL_MS), backend_, watcher)
 
-        _settle_at(backend_, to)
+        if not _settle_at(backend_, to):
+            # The pointer never agreed with the target (another app owns the
+            # foreground, or the point moved under us). Pressing here would
+            # click something we never chose.
+            raise _AbortedError("I couldn't reach that spot")
         hold.press("right" if action == "right_click" else "left")
         # Apps start a drag on movement after the press, not on the press; a
         # 25 ms settle plus a 2 px nudge is what makes a text selection a
@@ -686,6 +782,11 @@ def takeover(
         time.sleep(0.025)
         backend_.move(to[0] + 2, to[1])
         watcher.expect(to[0] + 2, to[1])
+        if not hold.held:
+            # The hold watchdog took the button back while we were settling, so
+            # the machine was blocked; continuing would report an action that
+            # did not happen.
+            raise _AbortedError("the machine was busy, so I let go")
         if action == "double_click":
             hold.release()
             time.sleep(0.04)
@@ -693,6 +794,8 @@ def takeover(
             hold.release()
         elif drag_to is not None:
             _walk(_Leg(start=to, end=drag_to, duration_ms=DRAG_MS), backend_, watcher)
+            if not hold.held:
+                raise _AbortedError("the machine was busy, so I let go")
             hold.release()
             change = _selection_change(observation, backend_, drag_to)
             if change:
@@ -725,7 +828,18 @@ def takeover(
         _settle(watcher)
 
     if interrupted:
-        _return_home(backend_, bridge, start, home, radius, from_point=to)
+        # The person's hand is on the pointer now: putting it back where they
+        # left it would overwrite the move they just made, so the character
+        # walks home and the pointer stays under their hand.
+        _return_home(
+            backend_,
+            bridge,
+            start,
+            home,
+            radius,
+            from_point=to,
+            restore=interrupted != "you moved the mouse",
+        )
         report = policy.ActionReport(
             outcome=policy.OUTCOME_INTERRUPTED,
             sentence=policy.returned_home_sentence(policy.interrupted_sentence(interrupted)),
@@ -733,7 +847,7 @@ def takeover(
         )
         return policy.TakeoverResult(
             report=report,
-            pointer_returned=start,
+            pointer_returned=start if interrupted != "you moved the mouse" else None,
             steps=watcher.steps,
             elapsed_ms=int((time.perf_counter() - started) * 1000),
             extra={"interrupted_by": interrupted},
@@ -764,8 +878,14 @@ def _return_home(
     radius: float,
     *,
     from_point: tuple[float, float],
+    restore: bool = True,
 ) -> None:
-    """Put the pointer back where the person left it, and walk the character home."""
+    """Put the pointer back where the person left it, and walk the character home.
+
+    ``restore=False`` walks the character home and leaves the pointer alone:
+    used when the person took it back mid-action, because their newest move is
+    newer than the position recorded at the start.
+    """
     try:
         _cursor_visual(
             bridge,
@@ -774,7 +894,8 @@ def _return_home(
             label="",
             phase="home",
         )
-        backend_.move(float(start[0]), float(start[1]))
+        if restore:
+            backend_.move(float(start[0]), float(start[1]))
     except Exception as exc:  # noqa: BLE001
         logger.debug(f"[cursor] return failed: {exc}")
 

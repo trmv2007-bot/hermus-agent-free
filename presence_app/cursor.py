@@ -294,9 +294,15 @@ class Observation:
     focused_value: str = ""
     terminal: bool = False
     terminal_text: str | None = None
+    #: The window under the point, when it is not the foreground window. A
+    #: click is delivered here, so a terminal or credential prompt that is
+    #: merely unfocused is still the target.
+    point_title: str = ""
+    point_process: str = ""
+    point_class: str = ""
 
     def named_target(self) -> str:
-        for candidate in (self.focused_name, self.window_title):
+        for candidate in (self.focused_name, self.point_title, self.window_title):
             text = (candidate or "").strip()
             if text:
                 return text[:80]
@@ -329,7 +335,7 @@ def destructive_command(text: str | None) -> str | None:
 def _looks_credential(obs: Observation) -> bool:
     if obs.focused_is_password:
         return True
-    haystack = f"{obs.focused_name} {obs.window_title}".lower()
+    haystack = f"{obs.focused_name} {obs.point_title} {obs.window_title}".lower()
     return any(hint in haystack for hint in CREDENTIAL_TITLE_HINTS)
 
 
@@ -342,7 +348,11 @@ def refusal_for(obs: Observation, *, action: str = "click") -> Refusal | None:
     if obs.secure_desktop or (obs.process or "").lower() in SECURE_PROCESSES:
         return Refusal(REASON_SECURE_DESKTOP, REFUSAL_SENTENCES[REASON_SECURE_DESKTOP], obs.process)
 
-    if not obs.window_title and not obs.focused_name:
+    point_process = (obs.point_process or "").lower()
+    if point_process in SECURE_PROCESSES:
+        return Refusal(REASON_SECURE_DESKTOP, REFUSAL_SENTENCES[REASON_SECURE_DESKTOP], point_process)
+
+    if not obs.window_title and not obs.focused_name and not obs.point_title:
         return Refusal(REASON_NO_FOREGROUND, REFUSAL_SENTENCES[REASON_NO_FOREGROUND], obs.process)
 
     if _looks_credential(obs):
@@ -351,7 +361,7 @@ def refusal_for(obs: Observation, *, action: str = "click") -> Refusal | None:
         detail = "password field" if obs.focused_is_password else f"named {obs.focused_name or obs.window_title}"
         return Refusal(REASON_CREDENTIAL_FIELD, REFUSAL_SENTENCES[REASON_CREDENTIAL_FIELD], detail[:80])
 
-    if obs.terminal:
+    if obs.terminal or is_terminal(obs.point_process, obs.point_class):
         pattern = destructive_command(obs.terminal_text)
         if pattern:
             return Refusal(REASON_TERMINAL_DESTRUCTIVE, REFUSAL_SENTENCES[REASON_TERMINAL_DESTRUCTIVE], pattern)
