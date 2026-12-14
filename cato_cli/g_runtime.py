@@ -594,6 +594,8 @@ def _run_sentinel(args, ctx: CLIContext) -> None:
         print(_json.dumps(d, indent=2, default=str))
         return
     if action == "status":
+        from core.sentinel import read_decisions_tail
+
         th = thresholds()
         print("Sentinel thresholds: " + ", ".join(f"{k}={v}" for k, v in th.items()))
         try:
@@ -603,15 +605,14 @@ def _run_sentinel(args, ctx: CLIContext) -> None:
         except Exception as e:
             print(f"event bus: unavailable ({e})")
         p = config.resolve_path("data/sentinel/decisions.jsonl")
-        if p.is_file():
-            rows = [r for r in p.read_text(encoding="utf-8").splitlines() if r.strip()][-10:]
-            print(f"last {len(rows)} decisions ({p}):")
-            for r in rows:
-                try:
-                    d = _json.loads(r)
+        tail = read_decisions_tail(10)
+        if tail:
+            print(f"last {len(tail)} decisions ({p}):")
+            for d in tail:
+                if "raw" in d and len(d) == 1:
+                    print(f" - {str(d['raw'])[:120]}")
+                else:
                     print(f" - {d.get('ts')} {d.get('action')} salience={d.get('salience')} type={d.get('type')}")
-                except Exception:
-                    print(f" - {r[:120]}")
         else:
             print("no decisions recorded yet (run: cato sentinel run)")
         return

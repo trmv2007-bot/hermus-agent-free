@@ -56,8 +56,10 @@ def test_critical_incident_alerts_and_enqueues(tmp_path):
     # decision event published on the bus, and handling it does not recurse
     types = [getattr(e, "type", "") for e in bus.recent(limit=10)]
     assert "sentinel.decision" in types
-    assert len(s.decisions) == 2  # incident + its own decision event, then stops
-    assert s.decisions[1]["type"] == "sentinel.decision" and s.decisions[1]["action"] == "ignore"
+    # ...and the decision event coming back is not recorded as a decision of its
+    # own: one row per decision, not two
+    assert len(s.decisions) == 1
+    assert all(row["type"] != "sentinel.decision" for row in calls["recorded"])
 
 
 def test_heartbeat_ignored(tmp_path):
@@ -206,3 +208,112 @@ def test_kept_open_recorder_keeps_order_across_threads(tmp_path):
     for tag in ("a", "b", "c"):
         assert [row["i"] for row in rows if row["tag"] == tag] == list(range(20))
     rec.close()
+
+
+def test_a_decision_is_audited_once_not_twice(tmp_path):
+    """One row per decision, whatever the bus does with the decision event.
+
+    The daemon subscribes the sentinel to every bus event, and each decision
+    republishes ``sentinel.decision`` - which the sentinel then saw as an input
+    event and recorded again. On one install that was 6,114 of 12,229 rows: half
+    the audit trail telling itself it had ignored itself.
+    """
+    from core.sentinel import default_recorder
+
+    log = tmp_path / "decisions.jsonl"
+    bus = EventBus(log_path=tmp_path / "events.jsonl")
+    s = Sentinel(
+        bus=bus,
+        enqueue=lambda kind, payload: {"ok": True},
+        notify=lambda text, severity: {"ok": True},
+        recorder=default_recorder(log),
+        focus_provider=lambda: [],
+    )
+    s.subscribe()
+    s.handle_event(_ev(type="incident", command="circuit_open", status="failed", args={"severity": "critical"}))
+
+    rows = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert [row["type"] for row in rows] == ["incident"]
+    assert s.decisions and all(row["type"] != "sentinel.decision" for row in s.decisions)
+    # the event itself is still on the bus: the gateway's check-in consumer and
+    # the proactive trigger both read it there, and neither reads the log
+    assert any(getattr(e, "type", "") == "sentinel.decision" for e in bus.recent(limit=10))
+
+
+def _log_lines(path):
+    if not path.is_file():
+        return []
+    return [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def test_decisions_log_rotates_by_size_and_keeps_every_row_whole(tmp_path):
+    from core.sentinel import default_recorder, rotated_decisions_paths
+
+    log = tmp_path / "decisions.jsonl"
+    # ~100 bytes a row inside a 2 KB cap and 8 kept generations: every row these
+    # two hundred write fits inside the retention, so "no row lost" is a real claim
+    rec = default_recorder(log, keep_open=True, max_bytes=2048, keep=8)
+    for i in range(120):
+        rec({"i": i, "action": "note", "pad": "x" * 60})
+    rec.close()
+
+    files = [log, *rotated_decisions_paths(log, 8)]
+    sizes = {p.name: (p.stat().st_size if p.is_file() else 0) for p in files}
+    rotations = sum(1 for p in rotated_decisions_paths(log, 8) if p.is_file())
+    assert rotations >= 3, sizes
+    assert not (tmp_path / "decisions.jsonl.9").exists(), "retention is exactly `keep` files"
+    assert all(size <= 2048 + 200 for size in sizes.values()), sizes
+
+    seen = []
+    for path in files:
+        for line in _log_lines(path):
+            seen.append(json.loads(line)["i"])  # a spliced line would raise here
+    assert sorted(seen) == list(range(120)), "no row lost, none duplicated, none spliced"
+
+
+def test_rotation_while_a_turn_holds_the_log_open_loses_nothing(tmp_path):
+    """A running turn keeps one handle; sleep 8 MiB of decisions land beside it.
+
+    The turn's own appends must survive another writer rotating the file out from
+    under it: the handle is re-opened on the live path instead of continuing to
+    write into the archived generation.
+    """
+    from core.sentinel import default_recorder, read_decisions_tail, rotated_decisions_paths
+
+    log = tmp_path / "decisions.jsonl"
+    turn = default_recorder(log, keep_open=True, max_bytes=2048, keep=4)
+    turn({"i": "turn-before", "action": "note"})
+
+    # a second writer, the way `cato sentinel run --once` appends: open per row
+    other = default_recorder(log, keep_open=False, max_bytes=2048, keep=4)
+    for i in range(60):
+        other({"i": f"other-{i}", "action": "note", "pad": "y" * 50})
+    turn({"i": "turn-after", "action": "note"})
+    turn.close()
+
+    files = [log, *rotated_decisions_paths(log, 4)]
+    assert sum(1 for p in rotated_decisions_paths(log, 4) if p.is_file()) >= 1
+    rows = []
+    for path in files:
+        for line in _log_lines(path):
+            rows.append(json.loads(line))
+    ids = [row["i"] for row in rows]
+    assert len(ids) == len(set(ids)) == 62, ids
+    assert "turn-before" in ids and "turn-after" in ids
+    # the in-flight turn's last row is in the live file, not an archived one
+    assert "turn-after" in [json.loads(line)["i"] for line in _log_lines(log)]
+    tail = read_decisions_tail(3, path=log)
+    assert [row["i"] for row in tail][-1] == "turn-after"
+
+
+def test_decisions_tail_spans_rotated_files(tmp_path):
+    from core.sentinel import default_recorder, read_decisions_tail
+
+    log = tmp_path / "decisions.jsonl"
+    rec = default_recorder(log, keep_open=True, max_bytes=1024, keep=3)
+    for i in range(80):
+        rec({"i": i, "action": "note", "pad": "z" * 40})
+    rec.close()
+    tail = read_decisions_tail(12, path=log)
+    assert len(tail) == 12
+    assert [row["i"] for row in tail] == list(range(68, 80))

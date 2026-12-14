@@ -78,7 +78,7 @@ real user home, because a suite once deleted a person's setup record.
 | `cato understand [--json]` | The capability section the prompt carries, with the probe behind it |
 | `cato improve "<goal>" [--plan-only]` | Draft and test a change to itself in an isolated worktree; never applies it |
 | `cato presence status\|start\|stop\|install` | The desktop presence shell, its live state and its heartbeat |
-| `cato powers list\|registry` | The capability ledger: current, missing and discovered powers |
+| `cato powers list\|registry` | The capability ledger: current, missing and discovered powers (the runtime ledger is `<CATO_HOME>/CAPABILITY_LEDGER.md`; the tracked copy at the repo root is the shipped template) |
 | `cato profile create\|list\|use` | Agent personas with independent memory and system prompt |
 | `cato skill list`, `cato forge …` | Skills, and harvesting, validating and quarantining them |
 | `cato mem2 …`, `cato embed …` | Typed long-term memory and semantic indexing |

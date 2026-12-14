@@ -7,6 +7,46 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-14 · State stays out of the checkout, and the decision log stops doubling
+
+Three state-file defects, found while measuring the room's per-event cost (#155).
+
+**The capability ledger wrote into the checkout.** With a temporary `CATO_HOME`
+the ledger still resolved to the install directory, so one probe turn appended a
+row to a file the repository owns: a dirty tree on the next pull, shared between
+two installs of the same checkout, and invisible to backup. It now resolves under
+the resolved home (`CATO_HOME`, default `~/.cato`), and a ledger that already
+collected rows in an install directory is **copied** there once — the checkout
+file keeps every row it had, and an existing home ledger is never overwritten.
+Setup proposals, which had the same defect, follow the ledger into the home.
+Proven from a checkout with a temporary home: the whole tree — every file's size
+and mtime — is unchanged after `cato powers add` and `cato powers propose
+--write`, and the rows appear in the home.
+
+**The sentinel recorded each decision twice.** The daemon subscribes the sentinel
+to every bus event and each decision republishes `sentinel.decision`, which the
+sentinel then handled as an input event and logged again. On one real install
+that was 6,114 of 12,229 rows: half the audit trail telling itself it had ignored
+itself. A decision event arriving on the bus is now the audit trail's output, not
+a new decision — no row, and no change of salience bookkeeping. The event is
+still published, and the gateway's check-in handoff and the proactive trigger
+still consume it there; no reader of the log ever consumed the duplicate (the two
+readers are `cato sentinel status` and `GET /api/sentinel/decisions`). Six
+events through a live bus: **12 rows → 6**.
+
+**`decisions.jsonl` grew without bound**, 3.6 MB in eleven days on one machine.
+It now rotates by size: at 8 MiB the file is renamed whole to
+`decisions.jsonl.1`, older generations shift, 8 generations are kept (~72 MB
+cap), and writes continue in a fresh file. Nothing is truncated, so no reader
+ever meets a half-written row, and a recorder that was rotated out from under
+another process re-opens the live path instead of appending into the archive.
+Proven with a turn holding the log open while a second writer rotated it four
+times: 120,001 rows, 0 unparseable, 0 lost, 0 duplicated, and the in-flight row
+in the live file. `cato sentinel status` and `GET /api/sentinel/decisions` read
+across rotations, so a rotation does not blank the "last decisions" view.
+
+---
+
 ## 2026-12-14 · The room is not slower while it works
 
 Presence rewrote its whole state file on the publisher's thread once per bus
