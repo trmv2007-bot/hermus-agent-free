@@ -15,7 +15,10 @@ SHELL = ROOT / "presence_app" / "shell"
 
 
 def _source(name: str) -> str:
-    return (SHELL / name).read_text(encoding="utf-8")
+    path = SHELL / name
+    if path.parent != SHELL or not path.is_file():
+        return ""
+    return path.read_text(encoding="utf-8")
 
 
 def test_the_electron_profile_is_scoped_to_the_install_data_dir():

@@ -67,7 +67,9 @@ function readDock() {
     const y = Number(body.y);
     if (Number.isFinite(x) && Number.isFinite(y)) return { x, y };
   } catch (err) {
-    /* no saved dock, or the file is not ours to trust */
+    if (err.code !== "ENOENT") {
+      console.error("presence shell: could not read the saved dock", err);
+    }
   }
   return null;
 }
@@ -80,7 +82,7 @@ function writeDock(position) {
     fs.mkdirSync(path.dirname(dockPath()), { recursive: true });
     fs.writeFileSync(dockPath(), JSON.stringify({ x: Math.round(x), y: Math.round(y) }));
   } catch (err) {
-    /* a cosmetic position must never stop the shell */
+    console.error("presence shell: could not save the dock position", err);
   }
 }
 
