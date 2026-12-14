@@ -288,6 +288,9 @@ class IndependentCritic:
             "file",
             "command",
             "web",
+            # A gated desktop action's accepted result: the controller says
+            # what it did, with the backend and the policy decision.
+            "action",
         }
         positive_statuses = {"valid", "passed", "open", "clean", "true"}
         independent_proof = any(

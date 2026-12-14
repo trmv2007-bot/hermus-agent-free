@@ -36,6 +36,10 @@ from .geometry import (
 from .states import STATES, normalize_state, resolve_transition, transition_duration_ms
 
 DEFAULT_POINT_TTL_MS = 4_200
+#: A point made while a turn is running stays until that turn ends. The answer
+#: is the thing the person is waiting for; an arrow that left before it is a
+#: point that never meant anything.
+TURN_POINT_TTL_MS = 600_000
 DEFAULT_SAY_TTL_MS = 4_500
 DEFAULT_STATE_TTL_MS = 0  # 0 = the state stands until something replaces it
 MIN_TTL_MS = 300
@@ -75,6 +79,7 @@ class PresenceBridge:
         self._rationale = ""
         self._visible = True
         self._point: dict[str, Any] | None = None
+        self._turn_depth = 0
         self._cursor: dict[str, Any] | None = None
         self._say: dict[str, Any] | None = None
         self._input_idle_ms: int | None = None
@@ -131,6 +136,7 @@ class PresenceBridge:
                 "state_ttl_ms": self._state_ttl_ms,
                 "rationale": self._rationale,
                 "visible": self._visible,
+                "turn_active": self._turn_depth > 0,
                 "point": dict(self._point) if self._point else None,
                 "cursor": dict(self._cursor) if self._cursor else None,
                 "say": dict(self._say) if self._say else None,
@@ -186,6 +192,22 @@ class PresenceBridge:
                 self._touch()
             return self.snapshot()
 
+    # ------------------------------------------------------------- turn scope
+    def begin_turn(self) -> None:
+        """Mark a turn as running, so its action points outlive a short TTL."""
+        with self._lock:
+            self._turn_depth += 1
+            self._touch()
+
+    def end_turn(self) -> dict[str, Any]:
+        """Close a turn and drop the point that was only alive for its duration."""
+        with self._lock:
+            self._turn_depth = max(0, self._turn_depth - 1)
+            if self._turn_depth == 0 and self._point and self._point.get("turn"):
+                self._point = None
+            self._touch()
+            return self.snapshot()
+
     def point(
         self,
         rect: Any,
@@ -199,9 +221,12 @@ class PresenceBridge:
         parsed = parse_rect(rect)
         with self._lock:
             displays = list(self._displays)
+            turn_hold = self._turn_depth > 0 and str(source or "api") == "computer"
         dip, mapped = normalize_space(parsed, space, displays)
         now = self._clock()
         ttl = max(MIN_TTL_MS, min(MAX_TTL_MS, int(ttl_ms or DEFAULT_POINT_TTL_MS)))
+        if turn_hold:
+            ttl = TURN_POINT_TTL_MS
         entry = {
             "id": uuid.uuid4().hex[:12],
             "x": round(dip["x"], 2),
@@ -212,6 +237,7 @@ class PresenceBridge:
             "space": "dip",
             "mapped": bool(mapped),
             "source": str(source or "api")[:24],
+            "turn": bool(turn_hold),
             "created_at": round(now, 3),
             "expires_at": round(now + ttl / 1000.0, 3),
             "ttl_ms": ttl,
@@ -394,6 +420,7 @@ __all__ = [
     "DECAY_STATE",
     "DEFAULT_POINT_TTL_MS",
     "DEFAULT_SAY_TTL_MS",
+    "TURN_POINT_TTL_MS",
     "MAX_LABEL_CHARS",
     "MAX_SAY_CHARS",
     "PresenceBridge",

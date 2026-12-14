@@ -12,8 +12,20 @@
 // character itself. So the desktop underneath is fully usable — the overlay
 // never eats a click.
 
+const fs = require("fs");
 const path = require("path");
-const { app, BrowserWindow, ipcMain, powerMonitor, screen } = require("electron");
+const { app, BrowserWindow, ipcMain, powerMonitor, screen, shell: electronShell } = require("electron");
+
+// The shell is optional software and must not share one Electron profile with
+// every other install on the machine: the profile carries the single-instance
+// lock, so a second install would quit before its window existed. The install's
+// own data directory already names every other durable byte it writes.
+const DATA_DIR = process.env.CATO_DATA_DIR || process.env.HERMUS_DATA_DIR;
+if (DATA_DIR) {
+  const profile = path.join(DATA_DIR, "presence_shell", "profile");
+  fs.mkdirSync(profile, { recursive: true });
+  app.setPath("userData", profile);
+}
 
 const PRESENCE_URL = process.env.CATO_PRESENCE_URL || "http://127.0.0.1:8000/presence/overlay";
 const TOKEN = process.env.CATO_PRESENCE_TOKEN || "";
@@ -22,6 +34,10 @@ const INPUT_POST_MS = 2000;
 
 let win = null;
 let inputTimer = null;
+let cursorTimer = null;
+let character = null;
+let windowArea = { x: 0, y: 0 };
+let cursorIgnored = true;
 let lastPostedIdle = -1;
 let postedAt = 0;
 
@@ -37,6 +53,44 @@ function withToken(url) {
   if (!TOKEN) return url;
   const target = new URL(url);
   target.searchParams.set("token", TOKEN);
+  return target.toString();
+}
+
+function dockPath() {
+  return path.join(app.getPath("userData"), "dock.json");
+}
+
+function readDock() {
+  try {
+    const body = JSON.parse(fs.readFileSync(dockPath(), "utf8"));
+    const x = Number(body.x);
+    const y = Number(body.y);
+    if (Number.isFinite(x) && Number.isFinite(y)) return { x, y };
+  } catch (err) {
+    if (err.code !== "ENOENT") {
+      console.error("presence shell: could not read the saved dock", err);
+    }
+  }
+  return null;
+}
+
+function writeDock(position) {
+  const x = Number(position && position.x);
+  const y = Number(position && position.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  try {
+    fs.mkdirSync(path.dirname(dockPath()), { recursive: true });
+    fs.writeFileSync(dockPath(), JSON.stringify({ x: Math.round(x), y: Math.round(y) }));
+  } catch (err) {
+    console.error("presence shell: could not save the dock position", err);
+  }
+}
+
+function withDock(url) {
+  const dock = readDock();
+  if (!dock) return url;
+  const target = new URL(url);
+  target.searchParams.set("dock", `${Math.round(dock.x)},${Math.round(dock.y)}`);
   return target.toString();
 }
 
@@ -78,6 +132,7 @@ function virtualBounds() {
 
 function createWindow() {
   const area = virtualBounds();
+  windowArea = area;
   win = new BrowserWindow({
     x: area.x,
     y: area.y,
@@ -106,7 +161,8 @@ function createWindow() {
 
   win.setAlwaysOnTop(true, "screen-saver");
   win.setIgnoreMouseEvents(true, { forward: true });
-  win.loadURL(withToken(PRESENCE_URL));
+  cursorIgnored = true;
+  win.loadURL(withDock(withToken(PRESENCE_URL)));
   win.once("ready-to-show", () => win.showInactive());
   win.webContents.on("did-finish-load", () => {
     // The bridge owns the layout: the renderer and the API must agree on how a
@@ -116,6 +172,36 @@ function createWindow() {
   win.on("closed", () => {
     win = null;
   });
+}
+
+function setCursorIgnored(ignored) {
+  if (!win || win.isDestroyed() || cursorIgnored === ignored) return;
+  cursorIgnored = ignored;
+  win.setIgnoreMouseEvents(ignored, { forward: true });
+}
+
+// Forwarded mousemove stops arriving while another app holds the foreground on
+// Windows (Electron #33281), which is the normal case for a companion. The
+// main process can always read the real pointer, so the hit-testing decision
+// does not depend on the forwarding path.
+function startCursorWatch() {
+  cursorTimer = setInterval(() => {
+    if (!win || win.isDestroyed() || !character) return;
+    if (character.passthrough) {
+      setCursorIgnored(true);
+      return;
+    }
+    let point = null;
+    try {
+      point = screen.getCursorScreenPoint();
+    } catch (err) {
+      return;
+    }
+    const x = point.x - windowArea.x;
+    const y = point.y - windowArea.y;
+    const near = Math.hypot(x - character.x, y - character.y) < character.r * 1.35;
+    setCursorIgnored(!near);
+  }, 80);
 }
 
 // The person's keyboard quiet time, so a subtitle never appears mid-typing.
@@ -142,7 +228,18 @@ function startInputWatch() {
 
 ipcMain.on("presence:set-interactive", (_event, interactive) => {
   if (!win || win.isDestroyed()) return;
+  cursorIgnored = !interactive;
   win.setIgnoreMouseEvents(!interactive, { forward: true });
+});
+
+ipcMain.on("presence:character", (_event, entry) => {
+  if (!entry || typeof entry !== "object") return;
+  const x = Number(entry.x);
+  const y = Number(entry.y);
+  const r = Number(entry.r);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(r) || r <= 0) return;
+  character = { x, y, r, passthrough: Boolean(entry.passthrough) };
+  if (character.passthrough) setCursorIgnored(true);
 });
 
 ipcMain.on("presence:hide", () => {
@@ -154,7 +251,21 @@ ipcMain.on("presence:show", () => {
   if (!win.isVisible()) win.showInactive();
 });
 
-ipcMain.handle("presence:ready", () => ({ url: PRESENCE_URL, platform: process.platform }));
+ipcMain.on("presence:save-dock", (_event, position) => {
+  writeDock(position);
+});
+
+ipcMain.on("presence:open-room", () => {
+  // The click is the person's own action: opening the room and taking focus is
+  // the point of it. Nothing here fires on its own.
+  try {
+    electronShell.openExternal(withToken(`${apiBase()}/`));
+  } catch (err) {
+    /* an unavailable browser must not take the character down */
+  }
+});
+
+ipcMain.handle("presence:ready", () => ({ url: PRESENCE_URL, platform: process.platform, dock: readDock() }));
 
 const single = app.requestSingleInstanceLock();
 if (!single) {
@@ -167,9 +278,11 @@ if (!single) {
   app.whenReady().then(() => {
     createWindow();
     startInputWatch();
+    startCursorWatch();
   });
   app.on("window-all-closed", () => {
     if (inputTimer) clearInterval(inputTimer);
+    if (cursorTimer) clearInterval(cursorTimer);
     app.quit();
   });
 }

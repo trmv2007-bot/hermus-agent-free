@@ -40,6 +40,7 @@
   const labelEl = document.getElementById("point-label");
   const labelText = document.getElementById("point-label-text");
   const srEl = document.getElementById("sr");
+  const shell = window.presenceShell || null;
 
   const PALETTES = {
     idle: { core: [186, 246, 255], rim: [127, 227, 255], aura: [58, 148, 198] },
@@ -78,7 +79,11 @@
   let viewport = { w: window.innerWidth, h: window.innerHeight, dpr: 1 };
   let origin = { x: 0, y: 0 };
   let char = { x: 0, y: 0, r: 44 };
+  let charHome = { x: 0, y: 0, w: viewport.w, h: viewport.h };
   let interactive = false;
+  let drag = null;
+  const dockMatch = /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(params.get("dock") || "");
+  let customDock = dockMatch ? { x: Number(dockMatch[1]), y: Number(dockMatch[2]) } : null;
 
   // ------------------------------------------------------------- utilities
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -127,6 +132,20 @@
 
   const rgba = (triple, a) => `rgba(${triple[0]},${triple[1]},${triple[2]},${a})`;
 
+  // The shell polls the real cursor in its main process and takes the
+  // hit-testing decision there. Forwarded mousemove is not reliable while
+  // another app holds the foreground on Windows (Electron #33281), and the
+  // character has to be clickable in exactly the case where a person sees it.
+  function publishCharacter() {
+    if (!shell) return;
+    shell.character?.({
+      x: Math.round(char.x),
+      y: Math.round(char.y),
+      r: Math.round(char.r),
+      passthrough: Boolean(cursorLeg),
+    });
+  }
+
   // --------------------------------------------------------------- viewport
   function resize() {
     viewport = {
@@ -157,17 +176,27 @@
       : { x: 0, y: 0, w: viewport.w, h: viewport.h };
     const margin = viewport.w < 520 ? 44 : 62;
     const radius = clamp(Math.min(home.w, home.h) * 0.052, 30, 50);
-    char = {
-      r: radius,
-      x:
-        dockParam === "bl" ? home.x + margin + radius
-        : dockParam === "bc" ? home.x + home.w / 2
-        : dockParam === "br" ? home.x + home.w - margin - radius
-        : home.x + home.w - margin - radius,
-      y:
-        dockParam === "bc" ? home.y + home.h - margin - radius
-        : home.y + home.h - margin - radius,
-    };
+    charHome = home;
+    if (customDock) {
+      customDock = {
+        x: clamp(customDock.x, home.x + radius + 6, home.x + home.w - radius - 6),
+        y: clamp(customDock.y, home.y + radius + 6, home.y + home.h - radius - 6),
+      };
+      char = { r: radius, x: customDock.x, y: customDock.y };
+    } else {
+      char = {
+        r: radius,
+        x:
+          dockParam === "bl" ? home.x + margin + radius
+          : dockParam === "bc" ? home.x + home.w / 2
+          : dockParam === "br" ? home.x + home.w - margin - radius
+          : home.x + home.w - margin - radius,
+        y:
+          dockParam === "bc" ? home.y + home.h - margin - radius
+          : home.y + home.h - margin - radius,
+      };
+    }
+    publishCharacter();
     draw(performance.now() / 1000, true);
   }
 
@@ -724,6 +753,7 @@
       pos: { x: from[0], y: from[1] },
       done: false,
     };
+    publishCharacter();
   }
 
   function legAt(now) {
@@ -846,7 +876,9 @@
     if (state.cursor) {
       if (!cursorLeg || cursorLeg.id !== state.cursor.id) startLeg(state.cursor);
     } else {
+      const wasLeg = Boolean(cursorLeg);
       cursorLeg = null;
+      if (wasLeg) publishCharacter();
     }
     state.point = snapshot.point || null;
     setPoint(snapshot.point, now);
@@ -908,19 +940,70 @@
   }
 
   // ----------------------------------------------------------------- shell
-  const shell = window.presenceShell || null;
   if (shell) {
     shell.ready?.();
     shell.onInputIdle?.((idleMs) => {
       state.inputIdleMs = typeof idleMs === "number" ? idleMs * 1000 : idleMs;
     });
+    const nearPointer = (event) => Math.hypot(event.clientX - char.x, event.clientY - char.y) < char.r * 1.35;
     window.addEventListener("mousemove", (event) => {
-      if (cursorLeg) return; // the character is the pointer: the click must pass through
-      const near = Math.hypot(event.clientX - char.x, event.clientY - char.y) < char.r * 1.35;
+      if (cursorLeg || drag) return; // the character is the pointer or in the person's hand
+      const near = nearPointer(event);
       if (near !== interactive) {
         interactive = near;
         shell.setInteractive?.(near);
       }
+    });
+    window.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || cursorLeg || !nearPointer(event)) return;
+      drag = {
+        id: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        offsetX: char.x - event.clientX,
+        offsetY: char.y - event.clientY,
+        moved: false,
+      };
+      interactive = true;
+      shell.setInteractive?.(true);
+      try {
+        event.target.setPointerCapture?.(event.pointerId);
+      } catch (err) {
+        /* capture is an optimisation, not a condition */
+      }
+      event.preventDefault();
+    });
+    window.addEventListener("pointermove", (event) => {
+      if (!drag || event.pointerId !== drag.id) return;
+      if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) >= 4) {
+        drag.moved = true;
+      }
+      if (!drag.moved) return;
+      customDock = {
+        x: clamp(event.clientX + drag.offsetX, charHome.x + char.r + 6, charHome.x + charHome.w - char.r - 6),
+        y: clamp(event.clientY + drag.offsetY, charHome.y + char.r + 6, charHome.y + charHome.h - char.r - 6),
+      };
+      char = { ...char, x: customDock.x, y: customDock.y };
+      publishCharacter();
+      event.preventDefault();
+    });
+    window.addEventListener("pointerup", (event) => {
+      if (!drag || event.pointerId !== drag.id) return;
+      const moved = drag.moved;
+      drag = null;
+      try {
+        event.target.releasePointerCapture?.(event.pointerId);
+      } catch (err) {
+        /* already released */
+      }
+      if (moved) shell.saveDock?.([Math.round(char.x), Math.round(char.y)]);
+      else shell.openRoom?.();
+      const near = nearPointer(event);
+      interactive = near;
+      shell.setInteractive?.(near);
+    });
+    window.addEventListener("pointercancel", () => {
+      drag = null;
     });
   }
 

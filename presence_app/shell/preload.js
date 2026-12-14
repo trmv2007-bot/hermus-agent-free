@@ -10,8 +10,15 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("presenceShell", {
   ready: () => ipcRenderer.invoke("presence:ready"),
   setInteractive: (interactive) => ipcRenderer.send("presence:set-interactive", Boolean(interactive)),
+  character: (entry) => ipcRenderer.send("presence:character", entry),
   hide: () => ipcRenderer.send("presence:hide"),
   show: () => ipcRenderer.send("presence:show"),
+  openRoom: () => ipcRenderer.send("presence:open-room"),
+  saveDock: (position) => {
+    const x = Array.isArray(position) ? position[0] : position?.x;
+    const y = Array.isArray(position) ? position[1] : position?.y;
+    ipcRenderer.send("presence:save-dock", { x: Number(x), y: Number(y) });
+  },
   onInputIdle: (handler) => {
     ipcRenderer.on("presence:input-idle", (_event, idleSeconds) => handler(idleSeconds));
   },

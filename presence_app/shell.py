@@ -225,6 +225,9 @@ def launch_shell(url: str, token: str | None = None, extra_env: dict[str, str] |
     env["CATO_PRESENCE_URL"] = url
     if token:
         env["CATO_PRESENCE_TOKEN"] = token
+    # The shell keeps its Electron profile and dock under the install's data
+    # directory; hand it the resolved path even when the caller never exported it.
+    env.setdefault("CATO_DATA_DIR", str(config.data_dir))
     env.setdefault("ELECTRON_DISABLE_SECURITY_WARNINGS", "1")
     if extra_env:
         env.update(extra_env)

@@ -69,6 +69,35 @@ refusal sentences, the installer's prompts, and the documentation.
 - Internals that stayed: the repository name, the distribution name, the
   Android companion's package, and a `HermusError` alias kept for a release.
 
+## 2026-12-13 · The floating character is a window you can live with
+
+The shell opened, painted and pointed, and four things around it were still
+wrong on the real desktop.
+
+- **One Electron profile per install.** `CATO_DATA_DIR/presence_shell/profile`
+  is now the shell's `userData`, so the single-instance lock is per install and
+  two installs on two ports can both show a character. The launcher passes its
+  resolved data directory even when the caller never exported one. Before, every
+  install shared the default Electron profile (`cato-presence-shell` in
+  AppData) and the second `cato presence start` quit before its window existed.
+- **Click opens the room; drag moves the character and remembers it.** A click
+  on the character is the person's own action and opens the room URL in the
+  browser. A drag repositions the character inside the primary display, saves
+  `dock.json` beside the shell profile, and the next launch starts there. The
+  shell's main process polls the real pointer for hit-testing, because forwarded
+  `mousemove` stops arriving while another app owns the foreground (Electron
+  #33281).
+- **An action point waits for the turn.** While a turn is running, a
+  `computer_action` point is held until the answer exists instead of expiring in
+  4 s mid-model; `end_turn` retracts it before the talk slice points at the
+  window the answer names. The queued `/stream/command` path now runs the same
+  talk slice as the inline `/command` path.
+- **A completed desktop action is evidence.** The receipt treats an allowed
+  `move_mouse`/`click`/`type` result as an `action`, with the backend and policy
+  decision, so a true answer no longer reads "no tool changed anything" and no
+  repair council starts for work that did happen. A read-only
+  `find_on_screen` probe is still not a change.
+
 ## 2026-12-13 · The avatar points at what it is talking about
 
 The character never reacted to an answer: a chat turn left it `idle` from the
