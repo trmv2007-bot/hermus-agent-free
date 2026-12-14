@@ -259,7 +259,7 @@ def _configure_safety(subparsers) -> None:
     safety_parser = subparsers.add_parser("safety", help="Autonomy safety reports and audit exports")
     safety_sub = safety_parser.add_subparsers(dest="safety_action")
     safety_report_p = safety_sub.add_parser("report", help="Generate an Autonomy Safety Report")
-    safety_report_p.add_argument("--write", action="store_true", help="Write docs/safety_reports/autonomy-safety-report-*.md")
+    safety_report_p.add_argument("--write", action="store_true", help="Write autonomy-safety-report-*.md in the Cato home")
     safety_report_p.add_argument("--output", help="Write report to this markdown path")
     safety_report_p.add_argument("--json", action="store_true", help="Print JSON instead of Markdown")
     safety_preflight_p = safety_sub.add_parser("preflight", help="Check a mission/action before starting it")
