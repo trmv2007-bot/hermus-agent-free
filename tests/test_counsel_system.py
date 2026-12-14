@@ -179,21 +179,45 @@ def test_counsel_tool_registered():
 
 
 def test_agent_routes_to_council():
+    from unittest import mock
+
     from core.agent import CatoAgent
+
+    # The mock model's plan issues a real web_search; ddgs then blocks in a
+    # socket read with no timeout, and the whole suite hangs. Patching the
+    # module function (not the registry entry) survives tool_registry.load(),
+    # and refusing DDGS itself proves no path here can open a socket.
+    queries: list[str] = []
+
+    def offline_search(query, max_results=5):
+        queries.append(query)
+        return [{"title": "Free password managers", "href": "https://example.invalid/pm", "body": "An offline fixture."}]
+
+    class NoDdgs:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("this test must never reach DuckDuckGo")
 
     old_min = config.counsel_min_difficulty
     config.counsel_min_difficulty = 3  # lower threshold so the mock test hits the council path
-    agent = CatoAgent(model="mock/mock", mode="agent")
-    # Long complex message -> council path (mock), returns a response
-    result = agent.chat(
-        "Research the best free password manager, then outline a 3-step migration plan and list the top security risks in detail for a complete analysis."
-    )
+    try:
+        with (
+            mock.patch("tools.web_search.web_search", offline_search),
+            mock.patch("tools.web_search.DDGS", NoDdgs),
+        ):
+            agent = CatoAgent(model="mock/mock", mode="agent")
+            # Long complex message -> council path (mock), returns a response
+            result = agent.chat(
+                "Research the best free password manager, then outline a 3-step migration plan and list the top security risks in detail for a complete analysis."
+            )
+    finally:
+        config.counsel_min_difficulty = old_min
+
     assert result.get("response")
+    assert queries, "the turn should have searched offline rather than skipped the route"
     if result.get("council"):
         print(f"✅ Agent auto-routed to council: {result['council']['session_id']}")
     else:
         print("ℹ️ Agent used normal loop (council skipped) — still returned a response")
-    config.counsel_min_difficulty = old_min
 
 
 if __name__ == "__main__":
