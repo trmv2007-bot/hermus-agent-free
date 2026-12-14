@@ -562,7 +562,7 @@ def _run_sentinel(args, ctx: CLIContext) -> None:
             llm=llm,
             model=res.get("ref"),
             use_llm_triage=bool(getattr(config, "sentinel_llm_triage_enabled", True)),
-            recorder=default_recorder(config.resolve_path("data/sentinel/decisions.jsonl")),
+            recorder=default_recorder(config.resolve_path("data/sentinel/decisions.jsonl"), keep_open=True),
         )
         if args.once:
             s.subscribe()

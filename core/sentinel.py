@@ -149,15 +149,46 @@ def focus_keywords() -> list[str]:
         return []
 
 
-def default_recorder(path: str | Path) -> Callable[[dict], None]:
-    """Append JSON lines to a file (daemon default: data/sentinel/decisions.jsonl)."""
+def default_recorder(path: str | Path, *, keep_open: bool = False) -> Callable[[dict], None]:
+    """Append JSON lines to a file (daemon default: data/sentinel/decisions.jsonl).
+
+    ``keep_open`` holds one handle instead of opening and closing the file per
+    decision. The sentinel decides on every bus event, and the open/close pair
+    landed on the thread that published the event. Each row is still written and
+    flushed before the call returns, so an abrupt kill loses exactly what the
+    per-decision open lost: nothing that was already recorded.
+    """
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
+    if not keep_open:
+
+        def _rec(decision: dict) -> None:
+            with p.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(decision, default=str) + "\n")
+
+        return _rec
+
+    handle = p.open("a", encoding="utf-8")
+    write_lock = threading.Lock()
 
     def _rec(decision: dict) -> None:
-        with p.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(decision, default=str) + "\n")
+        line = json.dumps(decision, default=str) + "\n"
+        with write_lock:
+            try:
+                handle.write(line)
+                handle.flush()
+            except (OSError, ValueError):
+                # A recorder is observability; it never breaks the event path.
+                pass
 
+    def _close() -> None:
+        with write_lock:
+            try:
+                handle.close()
+            except (OSError, ValueError):
+                pass
+
+    _rec.close = _close  # type: ignore[attr-defined]
     return _rec
 
 
@@ -203,6 +234,9 @@ def approve_proposal(proposal_id: str) -> dict[str, Any]:
 class Sentinel:
     """Event-driven alert/act core. Injectable deps make it testable + harnessable."""
 
+    #: How long a focus-keyword read may be reused (see :meth:`_focus_words`).
+    FOCUS_CACHE_SECONDS = 5.0
+
     def __init__(
         self,
         *,
@@ -229,6 +263,7 @@ class Sentinel:
         self.use_llm_triage = use_llm_triage and llm is not None
         self._recorder = recorder
         self._focus_provider = focus_provider or focus_keywords
+        self._focus_cache: tuple[float, list[str]] | None = None
         th = thresholds()
         self.alert_threshold = alert_threshold if alert_threshold is not None else th["alert"]
         self.enqueue_threshold = enqueue_threshold if enqueue_threshold is not None else th["enqueue"]
@@ -251,6 +286,24 @@ class Sentinel:
     def _pattern(self, env) -> str:
         return f"{env.type}|{env.command}"
 
+    def _focus_words(self) -> list[str]:
+        """The user's focus keywords, refreshed at most every FOCUS_CACHE_SECONDS.
+
+        Salience runs once per bus event and reading a person's focus goes to the
+        memory store; the words change on a human timescale, so the read is
+        cached rather than repeated on the publisher's thread per event.
+        """
+        now = time.monotonic()
+        cached = self._focus_cache
+        if cached is not None and now - cached[0] < self.FOCUS_CACHE_SECONDS:
+            return cached[1]
+        try:
+            words = list(self._focus_provider())
+        except Exception:
+            words = []
+        self._focus_cache = (now, words)
+        return words
+
     def salience(self, env) -> dict[str, Any]:
         reasons: list[str] = []
         score = _base_weight(env.type)
@@ -264,7 +317,7 @@ class Sentinel:
             score += FAILED_STATUS_BONUS
             reasons.append(f"status[failed]=+{FAILED_STATUS_BONUS:.2f}")
         blob = json.dumps(args, default=str).lower()
-        hits = [k for k in self._focus_provider() if k and k in blob]
+        hits = [k for k in self._focus_words() if k and k in blob]
         if hits:
             score += FOCUS_BOOST
             reasons.append(f"focus_match={hits[:3]} +{FOCUS_BOOST:.2f}")
@@ -629,6 +682,12 @@ class Sentinel:
             try:
                 if self.bus is not None:
                     self.bus.unsubscribe(self.handle_event)
+            except Exception:
+                pass
+            # ...and close a recorder that holds its log open.
+            try:
+                if callable(getattr(self._recorder, "close", None)):
+                    self._recorder.close()  # type: ignore[union-attr]
             except Exception:
                 pass
 

@@ -16,11 +16,13 @@ emergency-stop paths.
 
 from __future__ import annotations
 
+import atexit
 import copy
 import json
 import os
 import re
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -41,6 +43,9 @@ PRESENCE_STATES = (
 )
 
 _ACTIVE_STATES = {"thinking", "working", "verifying", "learning", "waiting_approval"}
+#: The subset of active states that is pure in-turn churn: it may be coalesced on
+#: the way to disk. "waiting_approval" stays out because a person has to see it.
+_TRANSIENT_STATES = {"thinking", "working", "verifying", "learning"}
 
 _SECRET_PATTERNS = (
     (re.compile(r"(?i)(api[_ -]?key|access[_ -]?token|password|secret|token)\s*[:=]\s*[^\s,;]+"), r"\1=[redacted]"),
@@ -113,6 +118,15 @@ def _id(prefix: str) -> str:
 class PresenceManager:
     """Thread-safe, atomically persisted identity/presence/goal state."""
 
+    #: How long a transient presence change may wait before it reaches the disk.
+    #: Settled states (idle, error, waiting_approval, sleeping, offline) never
+    #: wait: they are written before ``set_state`` returns, so a finished turn
+    #: is durable the moment the turn is finished. Only the in-turn churn
+    #: (thinking/working/verifying/learning) is coalesced, and the whole reason
+    #: is that the room must stay responsive while it works: a bus event used to
+    #: rewrite this whole file on the publisher's thread, once per event.
+    COALESCE_SECONDS = 0.25
+
     def __init__(self, state_path: str | os.PathLike[str] | None = None):
         raw = state_path or getattr(config, "presence_state_path", "data/presence.json")
         path = Path(os.path.expanduser(str(raw)))
@@ -121,7 +135,15 @@ class PresenceManager:
         self.path = path
         self._lock = threading.RLock()
         self._data = self._defaults()
+        self._dirty = False
+        self._flush_thread: threading.Thread | None = None
+        self._closed = False
         self._load()
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            # A read-only disk still has a usable in-memory presence.
+            pass
 
     # ------------------------------------------------------------------ storage
     @staticmethod
@@ -247,8 +269,8 @@ class PresenceManager:
 
     def _save_locked(self) -> None:
         """Atomically replace the state file so a crash cannot leave half JSON."""
+        self._dirty = False
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_name(f".{self.path.name}.{os.getpid()}.tmp")
             tmp.write_text(json.dumps(self._data, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
             os.replace(tmp, self.path)
@@ -259,6 +281,38 @@ class PresenceManager:
                     tmp.unlink()
             except OSError:
                 pass
+
+    def _defer_save_locked(self) -> None:
+        """Record that memory is ahead of the disk and make sure a flush is coming."""
+        self._dirty = True
+        if self._flush_thread is None or not self._flush_thread.is_alive():
+            self._flush_thread = threading.Thread(target=self._flush_loop, name="cato-presence-flush", daemon=True)
+            self._flush_thread.start()
+
+    def _flush_loop(self) -> None:
+        time.sleep(self.COALESCE_SECONDS)
+        while True:
+            with self._lock:
+                if self._closed or not self._dirty:
+                    return
+                self._save_locked()
+            time.sleep(self.COALESCE_SECONDS)
+
+    def flush(self) -> None:
+        """Write coalesced state now, so a reader of the file sees what memory holds."""
+        with self._lock:
+            if self._dirty:
+                self._save_locked()
+
+    def shutdown(self) -> None:
+        """Stop the flusher with everything it holds already on disk."""
+        with self._lock:
+            self._closed = True
+            if self._dirty:
+                self._save_locked()
+        thread = self._flush_thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2.0)
 
     # ------------------------------------------------------------------ events
     def _emit(self, event_kind: str, payload: dict[str, Any], *, actor: str = "agent") -> None:
@@ -380,6 +434,7 @@ class PresenceManager:
         last_result: str | None = None,
         last_error: str | None = None,
         force_event: bool = False,
+        coalesce: bool = False,
     ) -> dict[str, Any]:
         state = str(state or "idle").strip().lower()
         if state not in PRESENCE_STATES:
@@ -408,7 +463,12 @@ class PresenceManager:
             current["last_seen"] = _now()
             if changed:
                 current["changed_at"] = current["last_seen"]
-            self._save_locked()
+            if coalesce and state in _TRANSIENT_STATES:
+                # A projection transition (see presence_kernel) may lag by
+                # COALESCE_SECONDS; a settled state below never does.
+                self._defer_save_locked()
+            else:
+                self._save_locked()
             result = _clone(current)
         if changed or force_event:
             self._emit("changed", result)
@@ -788,6 +848,10 @@ def get_presence() -> PresenceManager:
     with _manager_lock:
         if _manager is None:
             _manager = PresenceManager()
+            # A process that ends normally must not leave a coalesced window
+            # unwritten; a kill still cannot lose a settled state (those are
+            # written synchronously).
+            atexit.register(_manager.shutdown)
         return _manager
 
 

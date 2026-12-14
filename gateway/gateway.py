@@ -414,6 +414,7 @@ async def lifespan(app: FastAPI):
     ambient_task = None
     personal_space_task = None
     sentinel_stop = None
+    _sentinel = None
     if getattr(config, "sentinel_with_gateway", True):
         try:
             import threading as _threading
@@ -425,7 +426,7 @@ async def lifespan(app: FastAPI):
             _sentinel = Sentinel(
                 llm=_llm,
                 model=_res.get("ref"),
-                recorder=default_recorder(config.resolve_path("data/sentinel/decisions.jsonl")),
+                recorder=default_recorder(config.resolve_path("data/sentinel/decisions.jsonl"), keep_open=True),
             )
             _sentinel_thread = _threading.Thread(
                 target=_sentinel.serve, kwargs={"stop": sentinel_stop.is_set}, daemon=True, name="cato-sentinel"
@@ -517,6 +518,20 @@ async def lifespan(app: FastAPI):
             from core.presence_kernel import presence_kernel
 
             presence_kernel.stop()
+        except Exception:
+            pass
+        try:
+            # A coalesced presence write may still be in flight; a graceful stop
+            # puts it on disk instead of waiting out the coalescing window.
+            from core.presence import get_presence
+
+            get_presence().shutdown()
+        except Exception:
+            pass
+        try:
+            close_recorder = getattr(_sentinel, "_recorder", None)
+            if callable(getattr(close_recorder, "close", None)):
+                close_recorder.close()
         except Exception:
             pass
         if maintenance_task and not maintenance_task.done():
