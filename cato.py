@@ -13,8 +13,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 NOTICE = "The name changed: cato is now rover. This alias is temporary - use `rover`."
 
-sys.stderr.write(NOTICE + "
-")
+sys.stderr.write(NOTICE + "\n")
 
 from rover_cli import main  # noqa: E402
 

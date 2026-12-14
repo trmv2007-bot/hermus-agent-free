@@ -21,8 +21,8 @@ from core.doctor import (
     KNOWN_ERROR_FIXES,
     SEVERITY_HIGH,
     SEVERITY_INFO,
-    RoverDoctor,
     Finding,
+    RoverDoctor,
     to_markdown,
 )
 

@@ -21,8 +21,8 @@ os.environ["ROVER_HOME"] = tempfile.mkdtemp(prefix="rover_stop_home_")
 os.environ["ROVER_DATA_DIR"] = tempfile.mkdtemp(prefix="rover_stop_data_")
 os.environ["ROVER_NO_DOTENV"] = "1"
 
-from rover_cli import stop  # noqa: E402
 from gateway import ports  # noqa: E402
+from rover_cli import stop  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 

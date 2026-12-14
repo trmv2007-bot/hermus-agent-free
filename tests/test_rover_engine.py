@@ -1,4 +1,4 @@
-from core.rover_engine import RoverEngine, Intent
+from core.rover_engine import Intent, RoverEngine
 
 
 def test_engine_rejects_empty_intent():

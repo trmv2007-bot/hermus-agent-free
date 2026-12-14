@@ -150,5 +150,7 @@ COMMANDS = (
         _configure_improve,
         _run_improve,
     ),
-    Command("understand", "Show what Rover knows it can do right now, and what it cannot", _configure_understand, _run_understand),
+    Command(
+        "understand", "Show what Rover knows it can do right now, and what it cannot", _configure_understand, _run_understand
+    ),
 )

@@ -173,7 +173,7 @@ def test_gateway_handlers_render_canonical_envelope():
     from fastapi import FastAPI
     from starlette.testclient import TestClient
 
-    from core.errors import RoverError, NotFoundError
+    from core.errors import NotFoundError, RoverError
     from gateway.gateway import register_error_handlers
 
     probe = FastAPI()

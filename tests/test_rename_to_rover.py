@@ -133,6 +133,7 @@ def test_the_configured_home_is_the_new_folder(monkeypatch):
 
 # -- home migration -----------------------------------------------------
 
+
 def _legacy_home(parent: Path, name: str = "old-home", who: str = "cato") -> Path:
     old = parent / name
     (old / "memory").mkdir(parents=True)

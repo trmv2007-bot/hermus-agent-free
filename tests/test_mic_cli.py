@@ -12,10 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from rover_cli import build_parser, g_mic
 from core import mic_devices, mic_selftest
 from core.mic_devices import DISABLED, CaptureDevice, MicInventory
 from core.mic_selftest import Outcome, judge
+from rover_cli import build_parser, g_mic
 
 ROOT = Path(__file__).resolve().parents[1]
 

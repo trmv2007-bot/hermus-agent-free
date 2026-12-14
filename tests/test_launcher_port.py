@@ -20,8 +20,8 @@ import pytest
 
 sys.path.append(str(Path(__file__).parent.parent))
 
-from rover_cli import build_parser, start  # noqa: E402
 from gateway.ports import install_id  # noqa: E402
+from rover_cli import build_parser, start  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 

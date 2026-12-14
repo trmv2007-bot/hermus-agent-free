@@ -2,6 +2,10 @@
 set -Eeuo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"
+# Git-Bash hands a Windows Python an MSYS path (/c/Users/...) that it cannot open,
+# so the scripts below are named to the interpreter in native spelling.
+NATIVE="$ROOT"
+if command -v cygpath >/dev/null 2>&1; then NATIVE="$(cygpath -w "$ROOT")"; fi
 
 # `rover` on its own is the whole first impression: install it if the runtime
 # is missing, then let the CLI start the gateway and open the room. An install
@@ -14,26 +18,26 @@ fi
 
 # Setup/repair uses the live bootstrap wrapper so dependency, browser and
 # optional-package downloads remain visible instead of appearing frozen.
-if [ "${1:-}" = "bootstrap" ] && [ -f "$ROOT/bootstrap_live.py" ]; then
+if [ "${1:-}" = "bootstrap" ] && [ -f "$NATIVE/bootstrap_live.py" ]; then
   shift
   if [ -x "$ROOT/.venv/bin/python" ]; then
-    exec "$ROOT/.venv/bin/python" "$ROOT/bootstrap_live.py" "$@"
+    exec "$ROOT/.venv/bin/python" "$NATIVE/bootstrap_live.py" "$@"
   elif [ -x "$ROOT/.venv/Scripts/python.exe" ]; then
-    exec "$ROOT/.venv/Scripts/python.exe" "$ROOT/bootstrap_live.py" "$@"
+    exec "$ROOT/.venv/Scripts/python.exe" "$NATIVE/bootstrap_live.py" "$@"
   elif command -v python3 >/dev/null 2>&1; then
-    exec python3 "$ROOT/bootstrap_live.py" "$@"
+    exec python3 "$NATIVE/bootstrap_live.py" "$@"
   else
-    exec python "$ROOT/bootstrap_live.py" "$@"
+    exec python "$NATIVE/bootstrap_live.py" "$@"
   fi
 fi
 
 # Normal ROVER commands use the project venv whenever it exists.
 if [ -x "$ROOT/.venv/bin/python" ]; then
-  exec "$ROOT/.venv/bin/python" "$ROOT/rover.py" "$@"
+  exec "$ROOT/.venv/bin/python" "$NATIVE/rover.py" "$@"
 elif [ -x "$ROOT/.venv/Scripts/python.exe" ]; then
-  exec "$ROOT/.venv/Scripts/python.exe" "$ROOT/rover.py" "$@"
+  exec "$ROOT/.venv/Scripts/python.exe" "$NATIVE/rover.py" "$@"
 elif command -v python3 >/dev/null 2>&1; then
-  exec python3 "$ROOT/rover.py" "$@"
+  exec python3 "$NATIVE/rover.py" "$@"
 else
-  exec python "$ROOT/rover.py" "$@"
+  exec python "$NATIVE/rover.py" "$@"
 fi
