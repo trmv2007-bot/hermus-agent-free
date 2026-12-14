@@ -157,9 +157,9 @@ def pointer_security() -> dict[str, str]:
     """
     token_set = bool(config.gateway_api_token or os.getenv("CATO_GATEWAY_TOKEN"))
     if token_set:
-        note = "pointer local-only · a gateway token guards this room"
+        note = "pointer local-only; a gateway token is required"
     else:
-        note = "pointer local-only · no gateway token: your network can chat here, none of it can touch the mouse"
+        note = "pointer local-only; no gateway token, so your network can chat here but never touch the mouse"
     return {"pointer": "local-only", "gateway_token": "set" if token_set else "unset", "note": note}
 
 
