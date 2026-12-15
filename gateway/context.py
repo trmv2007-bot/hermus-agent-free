@@ -14,6 +14,7 @@ from fastapi import Request
 
 from core.agent import RoverAgent
 from core.config import config
+from core.turn_origin import LOOPBACK_HOSTS, REQUEST_POINTER_REFUSAL, is_loopback
 
 AGENTS: dict[str, RoverAgent] = {}
 
@@ -90,24 +91,12 @@ def _check_gateway_auth(request: Request, x_rover_token: str | None = None) -> N
     return None
 
 
-#: Addresses that mean "this machine". A dual-stack listener reports an IPv4
-#: loopback peer as ``::ffff:127.0.0.1``; ``localhost`` is what an in-process
-#: ASGI test client answers when it is asked for a peer.
-_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "0:0:0:0:0:0:0:1", "localhost"})
-
-#: The refusal a pointer route gives a caller that is not this machine. One
-#: sentence: what was refused, where the request came from, and what to do.
-POINTER_REFUSAL = (
-    "Moving or clicking the mouse is local-only, and this request came from {peer} rather than from this machine, "
-    "so it is refused — run it on the PC itself (for example `rover presence cursor click`) and let other devices use chat."
-)
-
-
-def _is_loopback(host: str | None) -> bool:
-    name = str(host or "").strip().strip("[]").lower()
-    if name.startswith("::ffff:"):
-        name = name[7:]
-    return name in _LOOPBACK_HOSTS
+#: What "this machine" means, and the sentence a pointer route refuses with, are
+#: owned by :mod:`core.turn_origin` — the same notion the turn-level pointer guard
+#: reads, so a route and a turn can never disagree about where a request came from.
+_LOOPBACK_HOSTS = LOOPBACK_HOSTS
+POINTER_REFUSAL = REQUEST_POINTER_REFUSAL
+_is_loopback = is_loopback
 
 
 def pointer_peer(request: Request) -> str:

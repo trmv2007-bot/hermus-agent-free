@@ -47,6 +47,7 @@ from core.config import config
 from core.contracts.jobs import Job as _ContractJob
 from core.log import get_logger
 from core.run_events import RunBus, run_bus
+from core.turn_origin import TurnOrigin, reset_turn_origin, set_turn_origin, turn_origin
 
 logger = get_logger(__name__)
 
@@ -152,6 +153,9 @@ class Job(_ContractJob):
 
     session_key: str = ""
     run_id: str = ""
+    #: Where the request that created this job came from (see core.turn_origin).
+    #: Captured at submit because a queued turn outlives the request that asked.
+    origin: dict[str, str] = field(default_factory=dict)
     max_attempts: int = 1
     timeout: float = 0.0
     # wall-clock epoch used for timing; the contract's ``created_at`` stays the
@@ -410,6 +414,7 @@ class JobQueue:
         dedupe_key: str = "",
         job_id: str | None = None,
         run_id: str | None = None,
+        origin: dict[str, str] | None = None,
     ) -> Job:
         """Enqueue a job. Synchronous on purpose: FastAPI handlers, channel
         callbacks and the CLI all share one entry point, and nothing here blocks.
@@ -437,6 +442,7 @@ class JobQueue:
             timeout=float(timeout if timeout is not None else self.default_timeout),
             max_attempts=max(1, int(max_attempts if max_attempts is not None else 1)),
             idempotency_key=dedupe_key,
+            origin=dict(origin) if origin is not None else turn_origin().as_dict(),
         )
         # Carry the parent mission/task correlation ID so lifecycle events are traceable.
         if payload.get("mission_id"):
@@ -1005,6 +1011,9 @@ def _call_with_context(handler: JobHandler, ctx: JobContext) -> Any:
     except (TypeError, ValueError):
         params = {}
     set_current_job_context(ctx.job)
+    # A turn that was queued keeps the origin of the request that queued it, so a
+    # pointer tool it calls still knows it was asked from another device.
+    origin_token = set_turn_origin(TurnOrigin.from_dict(getattr(ctx.job, "origin", None)))
     try:
         if "emit" in params and "ctx" not in params:
             return handler(ctx.payload, emit=ctx.emit)
@@ -1019,6 +1028,7 @@ def _call_with_context(handler: JobHandler, ctx: JobContext) -> Any:
                 return handler(ctx.payload)
         return handler(ctx)
     finally:
+        reset_turn_origin(origin_token)
         clear_current_job_context()
 
 

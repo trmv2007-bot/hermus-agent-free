@@ -20,6 +20,7 @@ from typing import Any
 
 from ..contracts import CommandStatus, EventEnvelope, EventType, ToolDescriptor, ToolResult
 from ..events import get_bus
+from ..turn_origin import pointer_refusal
 
 
 class ToolGateway:
@@ -147,6 +148,22 @@ class ToolGateway:
         """
         args = args or {}
         trace_id = trace_id or _new_token()
+
+        # A pointer tool asked for by a turn that started on another device never
+        # reaches a gate, an approval card or the mouse: the refusal comes first,
+        # so a stranger's chat turn cannot leave a click waiting to be approved.
+        refusal = pointer_refusal(name, args)
+        if refusal is not None:
+            blocked = ToolResult.error(
+                "POINTER_LOCAL_ONLY",
+                refusal,
+                retryable=False,
+                status="blocked",
+                next_action="run_it_on_the_pc",
+                trace_id=trace_id,
+            )
+            self._emit(name, args, blocked, trace_id, mission_id, run_id, actor)
+            return blocked
 
         # Policy gate (before execution so DENY tools are blocked even if absent)
         blocked = self._gate(name, args)

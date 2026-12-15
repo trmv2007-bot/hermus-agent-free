@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from core.turn_origin import pointer_refusal, pointer_refusal_result
+
 from .controller import ComputerActionController, detect_computer_capability
 
 # action -> (controller method, required keys); optional keys are passed through
@@ -102,6 +104,11 @@ def register_computer_tools(registry) -> None:
                 "error": "unknown_computer_action",
                 "reason": f"unknown action '{action}' (choose {sorted(_ACTIONS)})",
             }
+        # Whoever asked may not be the person at this PC. The origin of the turn
+        # decides, before the controller is built or the pointer is touched.
+        refusal = pointer_refusal("computer_action", {"action": action})
+        if refusal is not None:
+            return pointer_refusal_result(action)
         method_name, schema = _ACTIONS[action]
         if args is not None and not isinstance(args, dict):
             return {

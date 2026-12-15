@@ -29,6 +29,7 @@ from collections import defaultdict, deque
 from typing import Any
 
 from core.log import bind_request_id, get_logger
+from core.turn_origin import TurnOrigin, reset_turn_origin, set_turn_origin
 
 log = get_logger("gateway.access")
 ratelimit_log = get_logger("gateway.ratelimit")
@@ -73,6 +74,38 @@ def client_ip(scope: dict[str, Any]) -> str:
             if first:
                 return first
     return direct
+
+
+class TurnOriginMiddleware:
+    """Bind the peer of this request as the origin of any turn it starts.
+
+    A turn can be created from anywhere the port is reachable, and once created
+    it runs the agent's tools in this process with no memory of who asked. This
+    is where that memory is made: the TCP peer the kernel accepted the connection
+    from becomes the turn's origin, and every pointer tool inside the turn reads
+    it (see :mod:`core.turn_origin`).
+
+    The peer, never a header: ``X-Forwarded-For`` is written by whoever sent it.
+    A queued turn keeps this origin because the queue captures it at submit time.
+
+    WebSocket scopes are bound for the life of the connection, which is where a
+    socket-driven chat turn is created.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        client = scope.get("client")
+        peer = client[0] if isinstance(client, (tuple, list)) and client else None
+        token = set_turn_origin(TurnOrigin(peer=str(peer) if peer else None, channel=str(scope["type"])))
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            reset_turn_origin(token)
 
 
 class RequestContextMiddleware:

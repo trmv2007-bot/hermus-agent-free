@@ -50,6 +50,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import config
+from .turn_origin import carry_origin
 
 PROTOCOL_VERSION = "1.0"
 JSONRPC = "2.0"
@@ -972,7 +973,9 @@ class Delegation:
             with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="deleg") as pool:
                 futures = {
                     pool.submit(
-                        self._run_child,
+                        # A delegated child keeps the origin of the turn that
+                        # delegated it: a pool thread does not inherit context.
+                        carry_origin(self._run_child),
                         node,
                         model=model,
                         max_steps=max_steps,

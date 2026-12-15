@@ -89,10 +89,20 @@ class RedisStreamsConsumer:
                 pass
             self._redis = None
 
-    async def publish(self, job_id: str, kind: str, payload: dict[str, Any], session_key: str = "") -> str | None:
+    async def publish(
+        self, job_id: str, kind: str, payload: dict[str, Any], session_key: str = "", origin: dict[str, str] | None = None
+    ) -> str | None:
         if self._redis is None:
             return None
-        body = {"job_id": job_id, "kind": kind, "session_key": session_key, "payload": json.dumps(payload or {}, default=str)}
+        body = {
+            "job_id": job_id,
+            "kind": kind,
+            "session_key": session_key,
+            "payload": json.dumps(payload or {}, default=str),
+            # The turn's origin crosses processes too, so a worker in another
+            # process judges a pointer tool by where the person actually asked.
+            "origin": json.dumps(origin or {}, default=str),
+        }
         return await self._redis.xadd(self.stream, body, maxlen=10_000, approximate=True)
 
     async def _loop(self) -> None:
@@ -118,11 +128,16 @@ class RedisStreamsConsumer:
             payload = {}
         try:
             # Local lane executes it (keeps one execution path for both transports).
+            try:
+                origin = json.loads(fields.get("origin") or "{}")
+            except Exception:
+                origin = {}
             self.queue.submit(
                 str(fields.get("kind") or "agent.chat"),
                 payload,
                 session_key=str(fields.get("session_key") or "default"),
                 job_id=job_id or None,
+                origin=origin if isinstance(origin, dict) and origin else None,
             )
         except Exception as e:
             self.queue._record({"job_id": job_id, "event": "redis_dispatch_failed", "error": str(e)[:300]})
