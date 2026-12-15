@@ -7,6 +7,40 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-15 · A turn that came from another device cannot click
+
+#161 made every route that presses, moves or drags refuse a caller whose TCP peer
+is not loopback. It left the other half open: a chat turn creates its tool calls
+inside the gateway process, so a stranger who reaches the room and types "click
+the Start button" made the model emit a click that never knew who asked.
+
+**The origin travels with the turn.** A request's peer is now put into a
+turn-scoped context when the turn is created — once, by
+`gateway.middleware.TurnOriginMiddleware`, from the address the kernel accepted
+the connection from and never from `X-Forwarded-For`. A queued turn keeps it
+because the job captures the origin when it is submitted and the worker rebinds
+it, so a turn that outlives its request still knows where it began.
+
+**A pointer tool refuses on that origin, before anything else can run.**
+`computer_action` with `move_mouse`, `click`, `double_click`, `right_click`,
+`scroll` or `drag` is refused when the turn's origin is not this machine — in the
+ToolGateway ahead of the permission and approval gates, and again in the tool
+itself for a caller that reaches the executor directly. The order matters: a
+refusal after the approval gate would leave a card the person could approve into
+a real click. The refusal is one sentence naming the reason and the fix:
+*"Clicking or moving the mouse is local-only, and this turn started on
+192.168.1.57 rather than on this machine, so the action was refused — ask for it
+on the PC itself (for example `rover presence cursor click 400 300`); chat from
+other devices still works."*
+
+**A turn with no origin is local, on purpose.** A CLI invocation, a scheduled
+job, a mission the person started and a test all have no peer, and no peer means
+this machine. Treating unknown as remote would break the product's own tools,
+while this default only adds a fence where a network peer is known to have asked.
+
+Chat, reads and every non-pointer tool are untouched, so the room still works
+from a phone on the LAN — talking only.
+
 ## 2026-12-15 · A command finishes on the console it was run from, and two fetches say who may reach what
 
 Three defects, each found by the sweep that renamed the product, each one a

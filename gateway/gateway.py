@@ -680,6 +680,7 @@ from gateway.middleware import (  # noqa: E402
     ErrorEnvelopeMiddleware,
     RateLimitMiddleware,
     RequestContextMiddleware,
+    TurnOriginMiddleware,
 )
 
 # Every error response — including FastAPI's own {"detail": ...} — leaves with
@@ -688,6 +689,8 @@ app.add_middleware(ErrorEnvelopeMiddleware)
 app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(RateLimitMiddleware)
 app.add_middleware(RequestContextMiddleware)
+# Outermost: a turn's origin is known before any handler can start one.
+app.add_middleware(TurnOriginMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins(),
