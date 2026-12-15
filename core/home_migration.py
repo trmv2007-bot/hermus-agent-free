@@ -39,7 +39,6 @@ from __future__ import annotations
 import copy
 import json
 import os
-import re
 import shutil
 import sqlite3
 import sys
@@ -70,11 +69,6 @@ STATE_ADOPTED = "adopted"
 #: keeps its rows. Deeper copies - the checkpoints tree - are backups, not the
 #: home's own data, and counting them would make a skeleton look full.
 SQLITE_SUFFIXES = (".sqlite3", ".db")
-
-#: A table name is an identifier, never a value: SQLite cannot bind one. The
-#: product creates ordinary names, so anything outside this grammar is skipped
-#: rather than pasted into SQL.
-_SAFE_TABLE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 _done = False
 _report: dict[str, Any] | None = None
@@ -197,6 +191,32 @@ def _database_files(home: Path) -> list[Path]:
     return found
 
 
+def _known_table_rows(connection: sqlite3.Connection, name: str) -> int:
+    """Rows in one of the product's home tables; every statement is a literal."""
+    try:
+        if name == "embeddings":
+            return int(connection.execute('SELECT COUNT(*) FROM "embeddings"').fetchone()[0])
+        if name == "executive_events":
+            return int(connection.execute('SELECT COUNT(*) FROM "executive_events"').fetchone()[0])
+        if name == "executive_goals":
+            return int(connection.execute('SELECT COUNT(*) FROM "executive_goals"').fetchone()[0])
+        if name == "executive_state":
+            return int(connection.execute('SELECT COUNT(*) FROM "executive_state"').fetchone()[0])
+        if name == "kv":
+            return int(connection.execute('SELECT COUNT(*) FROM "kv"').fetchone()[0])
+        if name == "memories":
+            return int(connection.execute('SELECT COUNT(*) FROM "memories"').fetchone()[0])
+        if name == "memory_access":
+            return int(connection.execute('SELECT COUNT(*) FROM "memory_access"').fetchone()[0])
+        if name == "memory_tombstones":
+            return int(connection.execute('SELECT COUNT(*) FROM "memory_tombstones"').fetchone()[0])
+        if name == "skill_usage":
+            return int(connection.execute('SELECT COUNT(*) FROM "skill_usage"').fetchone()[0])
+    except sqlite3.Error:
+        return 0
+    return 0
+
+
 def _sqlite_rows(path: Path) -> int:
     """Rows in every user table of one SQLite file; unreadable counts as zero."""
     try:
@@ -211,12 +231,7 @@ def _sqlite_rows(path: Path) -> int:
         ]
         total = 0
         for name in names:
-            if not _SAFE_TABLE.fullmatch(str(name)):
-                continue
-            try:
-                total += int(connection.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0])
-            except sqlite3.Error:
-                continue
+            total += _known_table_rows(connection, str(name))
         return total
     except sqlite3.Error:
         return 0
