@@ -1660,6 +1660,17 @@
           mood("error");
           under("no model yet — Systems explains what to install", "bad");
         }
+        /* A copied home, a refused one, or a home that could not be published:
+           the migration's own sentence is shown exactly once, on the first
+           screen, before the person types. The page never invents one. */
+        var migration = s.home_migration || null;
+        if (migration && migration.attention && migration.notice) {
+          var homeNotice = $("#homeNotice");
+          if (homeNotice) {
+            homeNotice.textContent = migration.notice;
+            homeNotice.hidden = false;
+          }
+        }
         hello();
       })
       .catch(function () { hello(); });

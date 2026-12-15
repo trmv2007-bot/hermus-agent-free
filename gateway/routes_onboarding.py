@@ -32,7 +32,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 
 from core import brain as brain_mod
 from core import first_look as first_look_mod
-from core import free_tier, ladder, model_catalog, onboarding
+from core import free_tier, home_migration, ladder, model_catalog, onboarding
 
 router = APIRouter(tags=["onboarding"])
 
@@ -166,6 +166,9 @@ def state_payload() -> dict[str, Any]:
         },
         "defaults": {"name": onboarding.DEFAULT_NAME, "permissions": onboarding.DEFAULT_PROFILE},
         "detection": status,
+        # A home that could not take the older data is not a fresh install: the
+        # room repeats the migration's sentence instead of starting blank.
+        "home_migration": home_migration.status_payload(),
         "free_keys": brain_mod.free_key_status(),
         "smallest_model": brain_mod.SMALLEST_LOCAL_MODEL,
         "prepare": dict(_prepare),

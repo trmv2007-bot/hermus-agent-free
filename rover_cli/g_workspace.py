@@ -48,6 +48,51 @@ def _run_workspace(args, ctx: CLIContext) -> None:
         no_action(ctx, "workspace")
 
 
+def _configure_home(subparsers) -> None:
+    home_parser = subparsers.add_parser("home", help="Where your data lives - show it or choose an older home")
+    home_sub = home_parser.add_subparsers(dest="home_action")
+    home_sub.add_parser("status", help="Show the current home, the older one, and what the migration decided")
+    adopt = home_sub.add_parser("adopt", help="Copy an older home in, keeping the current one aside")
+    adopt.add_argument("--from", dest="source", required=True, help="The older home to use")
+
+
+def _run_home(args, ctx: CLIContext) -> None:
+    from core import home_migration
+
+    if args.home_action == "adopt":
+        print(home_migration.adopt_home(args.source))
+        return
+
+    report = home_migration.status()
+    if report["state"] == "pending":
+        home_migration.migrate_legacy_home()
+    report = home_migration.describe()
+    target = report.get("target") or {}
+    source = report.get("source") or {}
+    print(f"Current home: {report['homes'].get('target') or target.get('path') or 'unknown'}")
+    if target:
+        record = "onboarding record" if target.get("onboarding") else "no onboarding record"
+        print(
+            f"  {target.get('files', 0):,} files, {target.get('memory_rows', 0):,} memory rows, "
+            f"{target.get('sessions', 0):,} sessions, {record}"
+        )
+    if source.get("path"):
+        print(f"Older home: {source['path']}")
+        record = "onboarding record" if source.get("onboarding") else "no onboarding record"
+        print(
+            f"  {source.get('files', 0):,} files, {source.get('memory_rows', 0):,} memory rows, "
+            f"{source.get('sessions', 0):,} sessions, {record}"
+        )
+    # The CLI already printed a line the migration marked for attention before
+    # it dispatched this command; do not say the same sentence twice.
+    if not report.get("attention"):
+        print(report["notice"])
+    if report.get("degraded"):
+        print("This install is degraded: a fuller older home exists and was not copied.")
+    if report.get("command") and report.get("state") == "refused":
+        print(f"Choose it: {report['command']}")
+
+
 def _configure_profile(subparsers) -> None:
     profile_parser = subparsers.add_parser("profile", help="Agent profiles - personas with independent memory")
     profile_sub = profile_parser.add_subparsers(dest="profile_action")
@@ -140,6 +185,12 @@ def _run_presence(args, ctx: CLIContext) -> None:
 COMMANDS: tuple[Command, ...] = (
     Command(
         name="workspace", help="Workspace - per-project isolation (agent OS)", configure=_configure_workspace, run=_run_workspace
+    ),
+    Command(
+        name="home",
+        help="Where your data lives - show it or choose an older home",
+        configure=_configure_home,
+        run=_run_home,
     ),
     Command(
         name="profile", help="Agent profiles - personas with independent memory", configure=_configure_profile, run=_run_profile
