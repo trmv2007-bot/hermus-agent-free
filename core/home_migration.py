@@ -39,6 +39,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 import shutil
 import sqlite3
 import sys
@@ -69,6 +70,11 @@ STATE_ADOPTED = "adopted"
 #: keeps its rows. Deeper copies - the checkpoints tree - are backups, not the
 #: home's own data, and counting them would make a skeleton look full.
 SQLITE_SUFFIXES = (".sqlite3", ".db")
+
+#: A table name is an identifier, never a value: SQLite cannot bind one. The
+#: product creates ordinary names, so anything outside this grammar is skipped
+#: rather than pasted into SQL.
+_SAFE_TABLE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 _done = False
 _report: dict[str, Any] | None = None
@@ -161,13 +167,6 @@ def _count_files(path: Path) -> int:
     return total
 
 
-def _count_sessions(path: Path) -> int:
-    total = 0
-    for _, _, files in os.walk(path):
-        total += len(files)
-    return total
-
-
 def _has_onboarding(path: Path) -> bool:
     """A file that exists but says ``{}`` is not a record; unreadable data is."""
     candidate = path / "onboarding.json"
@@ -212,9 +211,10 @@ def _sqlite_rows(path: Path) -> int:
         ]
         total = 0
         for name in names:
-            quoted = str(name).replace('"', '""')
+            if not _SAFE_TABLE.fullmatch(str(name)):
+                continue
             try:
-                total += int(connection.execute(f'SELECT COUNT(*) FROM "{quoted}"').fetchone()[0])
+                total += int(connection.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0])
             except sqlite3.Error:
                 continue
         return total
@@ -238,7 +238,7 @@ def _read_home(path: Path | None, *, deep: bool = False) -> HomeReading:
         path=path,
         files=_count_files(path) if deep else None,
         memory_rows=rows,
-        sessions=_count_sessions(path / "sessions"),
+        sessions=_count_files(path / "sessions"),
         onboarding=_has_onboarding(path),
     )
 

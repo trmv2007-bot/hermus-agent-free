@@ -78,6 +78,27 @@ def _env(monkeypatch, source: Path, target: Path) -> None:
     monkeypatch.delenv("HERMUS_HOME", raising=False)
 
 
+def test_row_count_skips_a_table_name_that_is_not_an_identifier(tmp_path):
+    """Table names come from SQLite, so only an ordinary identifier is queried."""
+    home = tmp_path / "odd-home"
+    home.mkdir()
+    connection = sqlite3.connect(home / "executive.sqlite3")
+    try:
+        connection.execute('CREATE TABLE "odd name" (value TEXT)')
+        connection.execute('INSERT INTO "odd name" VALUES (?)', ("x",))
+        connection.execute(
+            "CREATE TABLE executive_state (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at REAL NOT NULL)"
+        )
+        connection.execute("INSERT INTO executive_state VALUES ('k', '{}', 1.0)")
+        connection.commit()
+    finally:
+        connection.close()
+
+    reading = home_migration._read_home(home)
+
+    assert reading.memory_rows == 1, "a non-identifier table name was pasted into SQL"
+
+
 def test_a_target_with_an_empty_database_is_migrated_into(tmp_path, monkeypatch):
     """An empty skeleton is not a reason to skip: migrate, keep what is newer."""
     source = _home(tmp_path / "old-home", rows=3, sessions=1)
