@@ -142,8 +142,8 @@ def test_default_ledger_path_lives_in_the_resolved_home(tmp_path, monkeypatch):
     """
     from core.capability_ledger import get_capability_ledger
 
-    monkeypatch.delenv("CATO_CAPABILITY_LEDGER_PATH", raising=False)
-    monkeypatch.setenv("CATO_HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("ROVER_CAPABILITY_LEDGER_PATH", raising=False)
+    monkeypatch.setenv("ROVER_HOME", str(tmp_path / "home"))
     path = get_capability_ledger().path
     assert path == tmp_path / "home" / "CAPABILITY_LEDGER.md"
     assert path.parent == tmp_path / "home"

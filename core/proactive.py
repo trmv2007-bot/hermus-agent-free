@@ -1,4 +1,4 @@
-"""Safe proactive automation layer for CATO.
+"""Safe proactive automation layer for ROVER.
 
 Proactive rules are explicit, durable, and opt-in. This layer reacts to
 canonical events and hands work to the existing queue/runtime; it never executes

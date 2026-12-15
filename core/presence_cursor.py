@@ -459,7 +459,7 @@ class Interrupt:
     def start(self) -> None:
         self._stop.clear()
         self.reason = None
-        self._thread = threading.Thread(target=self._run, name="cato-pointer-interrupt", daemon=True)
+        self._thread = threading.Thread(target=self._run, name="rover-pointer-interrupt", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
@@ -568,7 +568,7 @@ class _Hold:
         self._backend.down(button)
         if self._watchdog is None:
             self._stop.clear()
-            self._watchdog = threading.Thread(target=self._watch, name="cato-pointer-hold", daemon=True)
+            self._watchdog = threading.Thread(target=self._watch, name="rover-pointer-hold", daemon=True)
             self._watchdog.start()
 
     def release(self) -> bool:

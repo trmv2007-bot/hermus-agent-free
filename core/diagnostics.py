@@ -1,6 +1,6 @@
-"""Cato install / health diagnostics (Phase D).
+"""Rover install / health diagnostics (Phase D).
 
-``cato doctor`` owns the deterministic capability probes used by both the
+``rover doctor`` owns the deterministic capability probes used by both the
 CLI and :mod:`bootstrap`.  The fast mode is cheap and side-effect-light.  The
 installer asks for ``deep=True`` so the same Doctor boundary additionally
 exercises the real Scrapling, browser, gateway and storage paths instead of
@@ -101,7 +101,7 @@ def _ffmpeg_available() -> bool:
 def run_diagnostics(*, deep: bool = False) -> dict[str, Any]:
     """Run the existing Doctor checks.
 
-    ``deep=False`` preserves the inexpensive ``cato doctor`` behavior.  The
+    ``deep=False`` preserves the inexpensive ``rover doctor`` behavior.  The
     installer uses ``deep=True`` to add operational checks and to produce the
     subsystem report consumed by the final setup summary.
     """
@@ -167,13 +167,13 @@ def run_diagnostics(*, deep: bool = False) -> dict[str, Any]:
         checks.append(_check("data_dir", False, str(data_root), f"data/ not writable: {exc}"))
 
     # Gateway token (recommended when exposing the control room / remote control)
-    token = os.getenv("CATO_GATEWAY_TOKEN") or os.getenv("CATO_TOKEN")
+    token = os.getenv("ROVER_GATEWAY_TOKEN") or os.getenv("ROVER_TOKEN")
     checks.append(
         _check(
             "gateway_auth",
             bool(token),
             "gateway token configured" if token else "no gateway token (open local access)",
-            "Set CATO_GATEWAY_TOKEN before exposing /control (or /remote, /computer APIs) beyond localhost.",
+            "Set ROVER_GATEWAY_TOKEN before exposing /control (or /remote, /computer APIs) beyond localhost.",
             level="recommended",
         )
     )
@@ -356,13 +356,13 @@ def _dependency_runtime_check() -> tuple[bool, str, dict[str, Any]]:
 @contextmanager
 def _local_verification_page() -> Iterator[str]:
     """Serve a deterministic page for real HTTP/browser verification."""
-    marker = "CATO_LOCAL_VERIFICATION_OK"
+    marker = "ROVER_LOCAL_VERIFICATION_OK"
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802 - stdlib handler API
             body = (
-                "<!doctype html><html><head><title>Cato local verification</title></head>"
-                f"<body><main id='cato-verification'>{marker}</main></body></html>"
+                "<!doctype html><html><head><title>Rover local verification</title></head>"
+                f"<body><main id='rover-verification'>{marker}</main></body></html>"
             ).encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -375,7 +375,7 @@ def _local_verification_page() -> Iterator[str]:
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.daemon_threads = True
-    thread = threading.Thread(target=server.serve_forever, name="cato-doctor-page", daemon=True)
+    thread = threading.Thread(target=server.serve_forever, name="rover-doctor-page", daemon=True)
     thread.start()
     try:
         yield f"http://127.0.0.1:{server.server_address[1]}/"
@@ -419,7 +419,7 @@ def _verify_scrapling(local_url: str | None, *, required: bool) -> dict[str, Any
             use_cache=False,
         )
         text = result.text or ""
-        if not result.ok or "CATO_LOCAL_VERIFICATION_OK" not in text:
+        if not result.ok or "ROVER_LOCAL_VERIFICATION_OK" not in text:
             return _subsystem(
                 "Scrapling",
                 MISSING_BROKEN,
@@ -489,7 +489,7 @@ def _verify_browser(local_url: str | None, *, required: bool) -> tuple[dict[str,
     navigation = None
     close_result: dict[str, Any] = {"success": True}
     try:
-        # This is the existing Cato browser boundary, not a second browser
+        # This is the existing Rover browser boundary, not a second browser
         # implementation. It uses Playwright and exposes browser_close.
         from tools import browser as browser_module
 
@@ -499,7 +499,7 @@ def _verify_browser(local_url: str | None, *, required: bool) -> tuple[dict[str,
             navigation = browser_module.browser_navigate(local_url)
             if navigation.get("success"):
                 extracted = browser_module.browser_extract("body")
-                if not extracted.get("success") or "CATO_LOCAL_VERIFICATION_OK" not in str(extracted.get("text", "")):
+                if not extracted.get("success") or "ROVER_LOCAL_VERIFICATION_OK" not in str(extracted.get("text", "")):
                     navigation = {
                         "success": False,
                         "error": "browser reached the page but the expected content marker was not present",
@@ -556,7 +556,7 @@ def _verify_browser(local_url: str | None, *, required: bool) -> tuple[dict[str,
         _subsystem(
             "Browser navigation",
             INSTALLED_VERIFIED,
-            "existing Cato browser tool navigated to a local page and verified its content marker; shutdown was clean",
+            "existing Rover browser tool navigated to a local page and verified its content marker; shutdown was clean",
             required=True,
             evidence={"url": local_url, "title": navigation.get("title", ""), "content_verified": True},
         ),
@@ -639,11 +639,11 @@ def _verify_gateway_and_queue() -> tuple[dict[str, Any], dict[str, Any]]:
                     MISSING_BROKEN,
                     queue_detail,
                     required=True,
-                    hint="Check queue startup logs and CATO_QUEUE_* configuration",
+                    hint="Check queue startup logs and ROVER_QUEUE_* configuration",
                     evidence={"queue": queue_state, "handler_count": handler_count},
                 )
             elif not queue_enabled:
-                queue_result = _subsystem("JobQueue", OPTIONAL_UNAVAILABLE, "queue disabled by CATO_QUEUE_ENABLED=0")
+                queue_result = _subsystem("JobQueue", OPTIONAL_UNAVAILABLE, "queue disabled by ROVER_QUEUE_ENABLED=0")
             else:
                 queue_result = _subsystem(
                     "JobQueue",
@@ -755,7 +755,7 @@ def _verify_voice() -> dict[str, Any]:
             "Voice",
             INSTALLED_UNVERIFIED,
             detail,
-            hint="Select/download a voice model or configure CATO_TTS_BACKEND/Piper/eSpeak when desired",
+            hint="Select/download a voice model or configure ROVER_TTS_BACKEND/Piper/eSpeak when desired",
             evidence={"faster_whisper": True, "speech": speech, "models": models},
         )
     except Exception as exc:  # noqa: BLE001
@@ -885,7 +885,7 @@ def _verify_security() -> dict[str, Any]:
         if len(policy.rules) < 11:
             failures.append(f"red-line policy has {len(policy.rules)} rules; expected at least 11")
         if not bool(getattr(config, "permissions_enforce", True)):
-            failures.append("CATO_PERMISSIONS_ENFORCE is disabled")
+            failures.append("ROVER_PERMISSIONS_ENFORCE is disabled")
         try:
             web_policy.check("http://127.0.0.1:9/")
         except SecurityBlockedError:
@@ -910,7 +910,7 @@ def _verify_security() -> dict[str, Any]:
                 MISSING_BROKEN,
                 "; ".join(failures),
                 required=True,
-                hint="Restore the existing permission/SSRF/red-line protections before running Cato",
+                hint="Restore the existing permission/SSRF/red-line protections before running Rover",
             )
         return _subsystem(
             "Security",
@@ -1023,7 +1023,7 @@ def _deep_subsystems() -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
 
     py_detail = f"{sys.executable} · Python {platform.python_version()}"
-    if sys.version_info < (3, 10):  # noqa: UP036 - cato may run under a pre-3.10 system interpreter before .venv exists
+    if sys.version_info < (3, 10):  # noqa: UP036 - rover may run under a pre-3.10 system interpreter before .venv exists
         out["python_venv"] = _subsystem(
             "Python/venv",
             MISSING_BROKEN,
@@ -1037,7 +1037,7 @@ def _deep_subsystems() -> dict[str, dict[str, Any]]:
             MISSING_BROKEN,
             f"{py_detail}; process is not using {REPO_ROOT / '.venv'}",
             required=True,
-            hint="Run setup.sh or activate .venv before running Cato",
+            hint="Run setup.sh or activate .venv before running Rover",
         )
     else:
         pip_ok, pip_detail = _command_check(sys.executable, "-m", "pip", "--version")
@@ -1106,7 +1106,7 @@ def _deep_subsystems() -> dict[str, dict[str, Any]]:
     )
     import_errors = "; ".join(error for error in (capability_import_error, config_import_error) if error)
     core_detail = (
-        "Cato core, configuration, tool/gateway lifecycle, storage and security probes completed"
+        "Rover core, configuration, tool/gateway lifecycle, storage and security probes completed"
         if core_required
         else "one or more required runtime probes failed; see the detailed rows above"
     )
@@ -1148,13 +1148,13 @@ def _deep_subsystems() -> dict[str, dict[str, Any]]:
     )
     # Agent initialization is a real constructor call, not a mock response.
     try:
-        from core.agent import CatoAgent
+        from core.agent import RoverAgent
 
-        agent = CatoAgent(model=config.model, mode="chat", max_steps=1)
+        agent = RoverAgent(model=config.model, mode="chat", max_steps=1)
         out["agent_startup"] = _subsystem(
             "Core agent",
             INSTALLED_VERIFIED,
-            f"CatoAgent initialized through ModelGateway with {len(agent.tools)} registered tools",
+            f"RoverAgent initialized through ModelGateway with {len(agent.tools)} registered tools",
             required=True,
             evidence={"model": str(config.model), "tool_count": len(agent.tools)},
         )
@@ -1162,7 +1162,7 @@ def _deep_subsystems() -> dict[str, dict[str, Any]]:
         out["agent_startup"] = _subsystem(
             "Core agent",
             MISSING_BROKEN,
-            f"CatoAgent startup failed: {type(exc).__name__}: {exc}",
+            f"RoverAgent startup failed: {type(exc).__name__}: {exc}",
             required=True,
             hint="Repair model/tool imports; no model request was sent by setup",
         )
@@ -1173,7 +1173,7 @@ def _deep_subsystems() -> dict[str, dict[str, Any]]:
 def print_diagnostics(report: dict[str, Any]) -> None:
     """Print the normal Doctor report, plus deep subsystem statuses if present."""
     print("=" * 60)
-    print("Cato Doctor — health report")
+    print("Rover Doctor — health report")
     print("=" * 60)
     for check in report["checks"]:
         if "status" in check:

@@ -1,4 +1,4 @@
-/* CATO living core — a state projection, never a decoration.
+/* ROVER living core — a state projection, never a decoration.
  *
  * Every ring, arc and spoke is derived from something the gateway actually
  * reported: /readyz, /api/jarvis/status, /computer/status, /remote/approvals,
@@ -12,7 +12,7 @@
 (function () {
   "use strict";
 
-  var canvas = document.getElementById("catoCore");
+  var canvas = document.getElementById("roverCore");
   if (!canvas || !canvas.getContext) return;
 
   var ctx = canvas.getContext("2d");
@@ -221,7 +221,7 @@
       }
       burst = 1;
       try {
-        window.dispatchEvent(new CustomEvent("cato:core", { detail: { state: next, meta: m } }));
+        window.dispatchEvent(new CustomEvent("rover:core", { detail: { state: next, meta: m } }));
       } catch (e) { /* older browsers */ }
     }
     // Any state write can alter the canvas (colour, progress, readouts);
@@ -259,8 +259,8 @@
         timer = window.setTimeout(function () { try { controller.abort(); } catch (e) {} }, 4000);
       }
     } catch (e) { /* older browser */ }
-    var transport = window.CatoBus
-      ? window.CatoBus.get(url, options)
+    var transport = window.RoverBus
+      ? window.RoverBus.get(url, options)
       : fetch(url, options).then(function (r) {
         return r.text().then(function (text) {
           var body = null;
@@ -313,7 +313,7 @@
       }
       lastEventAt = Date.now();
       try {
-        window.dispatchEvent(new CustomEvent("cato:events", { detail: rows }));
+        window.dispatchEvent(new CustomEvent("rover:events", { detail: rows }));
       } catch (e) { /* ignore */ }
     }).then(function (value) {
       eventsBusy = false;
@@ -412,7 +412,7 @@
       var now = Date.now();
       // Single-writer rule: while a user command is live (nexus owns the hero
       // copy) or just answered, the queue-derived lines must not fight it.
-      var nx = (window.CatoNexus && window.CatoNexus.state) || null;
+      var nx = (window.RoverNexus && window.RoverNexus.state) || null;
       var nexusOwns = !!(nx && (nx.busy || nx.missionLive));
       var nexusAnswered = !!(nx && nx.answeredAt && (now - nx.answeredAt) < 12000);
       if (!ready || !ready.ok) {
@@ -519,9 +519,9 @@
     notePointerSecurity();
     // One scheduler owns every timer in the room (scheduler.js). The core
     // registers its two cadences instead of keeping intervals of its own.
-    if (window.CatoBus) {
-      window.CatoBus.every("core", 5000, pollCore, { immediate: false });
-      window.CatoBus.every("core-events", 2500, pollEvents, { immediate: false });
+    if (window.RoverBus) {
+      window.RoverBus.every("core", 5000, pollCore, { immediate: false });
+      window.RoverBus.every("core-events", 2500, pollEvents, { immediate: false });
     }
   }
 
@@ -538,7 +538,7 @@
   });
   window.addEventListener("pagehide", stopFrame);
 
-  window.CatoCore = {
+  window.RoverCore = {
     setState: setState,
     state: function () { return state; },
     burst: function () { burst = 1; requestDraw(); },

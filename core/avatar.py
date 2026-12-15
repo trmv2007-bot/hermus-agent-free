@@ -1,9 +1,9 @@
 """Optional local talking-avatar connector.
 
-This module integrates the useful HeyGem-style capability into Cato without
+This module integrates the useful HeyGem-style capability into Rover without
 pulling in HeyGem's application architecture: a single canonical service wraps
 its documented local HTTP pipeline (voice preparation -> cloned audio ->
-lip-synced avatar video) so the rest of Cato uses one owner.
+lip-synced avatar video) so the rest of Rover uses one owner.
 
 Design constraints honored here:
 * optional/local only — missing services degrade into explicit unavailable/error

@@ -404,7 +404,7 @@ def test_a_frozen_build_reports_why_it_cannot_read(monkeypatch):
     assert "frozen" in reason
 
 
-def test_the_child_script_is_importable_without_cato():
+def test_the_child_script_is_importable_without_rover():
     """The child is started by path, so importing it may not pull in the package."""
     source = Path(cr.__file__).with_name("clipboard_reader.py").read_text(encoding="utf-8")
     imports = [line for line in source.splitlines() if line.startswith(("import ", "from ")) and "core" in line]

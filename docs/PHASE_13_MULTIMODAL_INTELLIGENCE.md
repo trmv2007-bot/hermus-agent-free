@@ -2,7 +2,7 @@
 
 Status: Complete
 
-CATO now has a unified multimodal evidence layer above the existing vision, document-ingestion and browser capabilities.
+ROVER now has a unified multimodal evidence layer above the existing vision, document-ingestion and browser capabilities.
 
 ## Capabilities
 

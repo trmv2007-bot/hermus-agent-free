@@ -1,4 +1,4 @@
-# CATO — one-shot repository installer for Windows PowerShell.
+# ROVER — one-shot repository installer for Windows PowerShell.
 # Downloads the repository when needed, then delegates the full environment
 # setup to the canonical setup.ps1.
 [CmdletBinding()]
@@ -14,11 +14,11 @@ param(
 $ErrorActionPreference = "Stop"
 $repo = "https://github.com/trmv2007-bot/hermus-agent-free"
 $zipUrl = "$repo/archive/refs/heads/$Ref.zip"
-$temp = Join-Path $env:TEMP ("cato-" + [guid]::NewGuid().ToString("N"))
-$zip = Join-Path $temp "cato.zip"
+$temp = Join-Path $env:TEMP ("rover-" + [guid]::NewGuid().ToString("N"))
+$zip = Join-Path $temp "rover.zip"
 
-function Info($m) { Write-Host "[CATO] $m" -ForegroundColor Cyan }
-function Fail($m) { Write-Host "[CATO][FAIL] $m" -ForegroundColor Red; exit 1 }
+function Info($m) { Write-Host "[ROVER] $m" -ForegroundColor Cyan }
+function Fail($m) { Write-Host "[ROVER][FAIL] $m" -ForegroundColor Red; exit 1 }
 
 function Invoke-Git([string]$Dir, [string[]]$GitArgs) {
   $ErrorActionPreference = "Continue"
@@ -131,11 +131,11 @@ try {
   } elseif (Test-Path $InstallDir) {
     Fail "Install directory already exists but is not a Git checkout: $InstallDir. Use setup.ps1 there, or choose another InstallDir."
   } else {
-    Info "Downloading CATO $Ref"
+    Info "Downloading ROVER $Ref"
     Invoke-WebRequest -UseBasicParsing -Uri $zipUrl -OutFile $zip
     Expand-Archive -Path $zip -DestinationPath $temp -Force
     $extracted = Get-ChildItem -Path $temp -Directory | Where-Object { $_.Name -like "hermus-agent-free-*" } | Select-Object -First 1
-    if (-not $extracted) { Fail "Could not locate the extracted CATO repository." }
+    if (-not $extracted) { Fail "Could not locate the extracted ROVER repository." }
     Move-Item -Path $extracted.FullName -Destination $InstallDir
   }
 

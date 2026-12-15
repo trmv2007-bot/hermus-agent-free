@@ -473,8 +473,8 @@ def test_no_class_reports_a_crashed_action_as_applied_without_proof(tmp_path, jo
 def _spawn_isolated(home: Path, *args: str) -> subprocess.Popen:
     """A child with its own home, so its journal is not the session's."""
     env = dict(os.environ)
-    env["CATO_HOME"] = str(home)
-    env["CATO_DATA_DIR"] = str(home / "data")
+    env["ROVER_HOME"] = str(home)
+    env["ROVER_DATA_DIR"] = str(home / "data")
     return subprocess.Popen(
         [sys.executable, str(args[0]), *[str(a) for a in args[1:]]],
         stdout=subprocess.PIPE,

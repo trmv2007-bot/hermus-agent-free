@@ -1,4 +1,4 @@
-"""Dependency-Aware Agent DAG for Cato.
+"""Dependency-Aware Agent DAG for Rover.
 
 Orchestrates multi-agent teams via a structured Directed Acyclic Graph (DAG) with
 dependency resolution, parallel stage execution, artifact passing, retry tracking,

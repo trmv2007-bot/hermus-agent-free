@@ -1,4 +1,4 @@
-"""CATO Workshop workspace transport.
+"""ROVER Workshop workspace transport.
 
 This is a thin HTTP projection over the canonical Workspace + ToolGateway
 boundaries. It never becomes a second filesystem or execution owner.

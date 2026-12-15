@@ -1,6 +1,6 @@
 """Capability Ledger helpers for Red Line 11.
 
-Cato may document powers it has, lacks, or discovers it could gain. This module
+Rover may document powers it has, lacks, or discovers it could gain. This module
 updates the human-readable ``CAPABILITY_LEDGER.md`` through a narrow API instead
 of letting arbitrary file writes modify the ledger.
 """
@@ -24,16 +24,16 @@ REQUESTED_HEADER = "## Requested powers"
 def _default_ledger_path() -> Path:
     """Resolve the ledger location.
 
-    ``CATO_CAPABILITY_LEDGER_PATH`` redirects the ledger to a caller-chosen file
+    ``ROVER_CAPABILITY_LEDGER_PATH`` redirects the ledger to a caller-chosen file
     (used by the test suite so runtime side effects never write into the tracked
     ``CAPABILITY_LEDGER.md``); otherwise the ledger lives in the resolved home
-    (``CATO_HOME``, default ``~/.cato``) beside the rest of the person's state.
+    (``ROVER_HOME``, default ``~/.rover``) beside the rest of the person's state.
 
     It used to resolve to the install directory, so a probe turn appended rows to
     a file that belongs to the repository: the checkout is code, and the ledger it
     ships is documentation of the shape a row takes.
     """
-    env = os.environ.get("CATO_CAPABILITY_LEDGER_PATH", "").strip()
+    env = os.environ.get("ROVER_CAPABILITY_LEDGER_PATH", "").strip()
     if env:
         return Path(env).expanduser()
     return ledger_home_path()
@@ -222,7 +222,7 @@ class CapabilityLedger:
     ) -> dict[str, Any]:
         """Record a missing/not-granted power implied by a blocked/yellow action.
 
-        This satisfies Red Line 11 without granting anything: Cato documents the
+        This satisfies Red Line 11 without granting anything: Rover documents the
         power it would need, the use, risk, and approval/setup needed.
         """
         entry = capability_entry_from_blocked_action(tool, args or {}, safety or {}, reason=reason, source=source)
@@ -324,7 +324,7 @@ def capability_setup_proposal(power: str) -> CapabilityProposal:
         red_lines = [3, 9, 11]
         approvals = [
             "User connects the exact account/channel",
-            "User defines who Cato may contact and when",
+            "User defines who Rover may contact and when",
             "High-impact sends require preview/confirmation",
             "Revocation disables the connector immediately",
         ]
@@ -581,7 +581,7 @@ def _insert_row(text: str, header: str, row: str) -> str:
 
 
 def _default_ledger() -> str:
-    return """# Cato Capability Ledger
+    return """# Rover Capability Ledger
 
 ## Discovered possible powers
 

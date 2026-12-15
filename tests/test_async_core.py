@@ -530,7 +530,7 @@ def test_ollama_window_can_be_left_to_the_model(monkeypatch):
 def test_ollama_endpoint_without_a_native_api_still_answers(monkeypatch):
     """A window must not strand an endpoint that only speaks `/v1`.
 
-    The room's browser tests and anyone running Cato against an
+    The room's browser tests and anyone running Rover against an
     OpenAI-compatible proxy reach exactly this case: the native call would 404
     and the turn would produce nothing at all.
     """

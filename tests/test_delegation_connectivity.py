@@ -3,7 +3,7 @@
 Proves the real path that an agent/mission uses to delegate work:
 
     MissionEngine/agent → submit_and_wait("subagent.delegate") → JobQueue
-        → subagent worker (CatoAgent)
+        → subagent worker (RoverAgent)
             → ModelGateway        (model selection/completion)
             → ToolGateway         (tool execution)
             → MemoryFacade        (memory recall)
@@ -13,7 +13,7 @@ Proves the real path that an agent/mission uses to delegate work:
 This is NOT a class-instantiation test: a real ``subagent.delegate`` Job is
 submitted to the canonical JobQueue, the queue executes the delegation handler
 in a worker thread, and the sub-agent runs through the single worker engine
-(``core.delegation.run_subagent_task`` → ``CatoAgent``). The worker runs
+(``core.delegation.run_subagent_task`` → ``RoverAgent``). The worker runs
 in-process so the ModelGateway / ToolGateway / MemoryFacade boundaries and the
 EventBus are the same objects the test instruments — proving the sub-agent uses
 the *canonical* boundaries, not a second provider / tool path.
@@ -28,10 +28,10 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _offline(tmp_path):
-    os.environ["CATO_HOME"] = str(tmp_path / "home")
-    os.environ["CATO_MODEL"] = "mock/mock"
-    os.environ.setdefault("CATO_EMBED_BACKEND", "hash")
-    os.environ["CATO_AGENT_DEPTH"] = "0"
+    os.environ["ROVER_HOME"] = str(tmp_path / "home")
+    os.environ["ROVER_MODEL"] = "mock/mock"
+    os.environ.setdefault("ROVER_EMBED_BACKEND", "hash")
+    os.environ["ROVER_AGENT_DEPTH"] = "0"
     from core.config import config
 
     config.model = "mock/mock"

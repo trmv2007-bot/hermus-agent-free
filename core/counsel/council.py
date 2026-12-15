@@ -282,7 +282,7 @@ class CouncilSession:
         rules_text = json.dumps(self.rules, indent=1)[:600]
         system = (
             f"{member.persona}\n\n"
-            f"You are {member.name} on the Cato Council. Task: {self.goal}\n"
+            f"You are {member.name} on the Rover Council. Task: {self.goal}\n"
             f"Other members: {describe_roster([m for m in self.members if m.name != member.name])}\n"
             f"Council rules:\n{rules_text}\n\n"
             "Rules of engagement:\n"
@@ -464,7 +464,7 @@ class CouncilSession:
                 {
                     "role": "system",
                     "content": (
-                        "You are the Chair of the Cato Council. Produce the final council plan.\n"
+                        "You are the Chair of the Rover Council. Produce the final council plan.\n"
                         'Return ONLY JSON: {"steps": [{"goal": "...", "action": "concrete action", "verify": "how to check"}]}\n'
                         "3-6 steps, concrete and tool-friendly. No markdown."
                     ),
@@ -555,7 +555,7 @@ class CouncilSession:
                 {
                     "role": "system",
                     "content": (
-                        f"You are the Cato council executor ({executor.persona[:120]}).\n"
+                        f"You are the Rover council executor ({executor.persona[:120]}).\n"
                         "Execute this ONE plan step using tools if needed. When the step is done, "
                         "state DONE followed by the result. Be concrete and cite what you actually obtained."
                     ),

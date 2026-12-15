@@ -5,14 +5,14 @@
   async function api(path, options={}) {
     const headers = new Headers(options.headers || {});
     headers.set('Accept','application/json');
-    if(token) headers.set('X-Cato-Token', token);
+    if(token) headers.set('X-Rover-Token', token);
     if(options.body && !headers.has('Content-Type')) headers.set('Content-Type','application/json');
     // Reads go through the room's one scheduler (scheduler.js); writes keep
     // their own socket so an approval never waits behind a poll.
     const method=String(options.method||'GET').toUpperCase();
     let ok, status, data, text;
-    if(method==='GET' && window.CatoBus){
-      const res=await window.CatoBus.get(path,{...options,headers});
+    if(method==='GET' && window.RoverBus){
+      const res=await window.RoverBus.get(path,{...options,headers});
       ok=res.ok; status=res.status; data=res.data; text=res.text||'';
     }else{
       const r=await fetch(path,{...options,headers});
@@ -40,16 +40,16 @@
     if(status) status.textContent=String(data.status||'quiet').replace(/_/g,' ').toUpperCase();
     if(headline){
       headline.textContent=data.status==='proposal_ready'
-        ? 'CATO found something worth showing you.'
+        ? 'ROVER found something worth showing you.'
         : data.status==='curious'
-          ? 'CATO is exploring a thought.'
+          ? 'ROVER is exploring a thought.'
           : data.status==='waiting'
-            ? 'CATO is giving you space.'
+            ? 'ROVER is giving you space.'
             : data.status==='daily_cap'
-              ? 'CATO has finished today’s curiosity budget.'
+              ? 'ROVER has finished today’s curiosity budget.'
               : data.status==='resting'
-                ? 'CATO is keeping quiet.'
-                : 'CATO has its own time.';
+                ? 'ROVER is keeping quiet.'
+                : 'ROVER has its own time.';
     }
     if(detail){
       const idle=Math.floor(Number(data.idle_for_seconds||0)/60);
@@ -103,7 +103,7 @@
         'Why: '+(p.why||''),
         '',
         'Next: '+(p.next_action||'')
-      ].join('\n') : 'CATO is quietly waiting or exploring.'
+      ].join('\n') : 'ROVER is quietly waiting or exploring.'
     ];
     $('#modalLog').textContent=lines.join('\n');
     const modal=$('.modal');
@@ -130,7 +130,7 @@
     if(e.target.closest('#personalSpaceOpen') || e.target.closest('#personalSpaceOpenDock')) openSpace();
   });
   refresh();
-  if(window.CatoBus) window.CatoBus.every('personal-space',15000,refresh,{immediate:false});
+  if(window.RoverBus) window.RoverBus.every('personal-space',15000,refresh,{immediate:false});
 
-  window.CatoPersonalSpace={refresh,open:openSpace,api,get snapshot(){return snapshot;}};
+  window.RoverPersonalSpace={refresh,open:openSpace,api,get snapshot(){return snapshot;}};
 })();

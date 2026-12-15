@@ -1,22 +1,4 @@
 #!/usr/bin/env bash
-set -Eeuo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"
-PORT="${1:-8000}"
-echo -e "\033[0;36m☤ Cato Live Gateway\033[0m"
-echo -e "  • Control Center:   \033[1;36mhttp://localhost:${PORT}/control\033[0m"
-echo -e "  • Health:           \033[1mhttp://localhost:${PORT}/api/v1/system/health\033[0m"
-echo -e "  • Doctor:           \033[1;35m./cato doctor\033[0m"
-echo ""
-
-# Match bin/cato: never run the gateway with a different interpreter from the
-# one that owns installed packages.
-if [ -x "$ROOT/.venv/bin/python" ]; then
-  exec "$ROOT/.venv/bin/python" "$ROOT/cato.py" gateway start --port "$PORT"
-elif [ -x "$ROOT/.venv/Scripts/python.exe" ]; then
-  exec "$ROOT/.venv/Scripts/python.exe" "$ROOT/cato.py" gateway start --port "$PORT"
-elif command -v python3 >/dev/null 2>&1; then
-  exec python3 "$ROOT/cato.py" gateway start --port "$PORT"
-else
-  exec python "$ROOT/cato.py" gateway start --port "$PORT"
-fi
+# Temporary shim: the command is called `rover` now. Removed in a later release.
+echo "The name changed: cato is now rover. This alias is temporary - use `rover`." >&2
+exec "$(cd "$(dirname "$0")" && pwd)/rover-gateway" "$@"

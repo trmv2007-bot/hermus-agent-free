@@ -1,6 +1,6 @@
 {
   "name": "watchdog",
-  "description": "Watchdog x sentinel x product-eval loop (driver=sentinel) \u2014 watchdog lifecycle events and harness run events drive sentinel decisions: fix applied stays calm, fix failed alerts, harness regression alerts, failed run enqueues, clean run is ignored. Fully offline. Run: cato harness run watchdog",
+  "description": "Watchdog x sentinel x product-eval loop (driver=sentinel) \u2014 watchdog lifecycle events and harness run events drive sentinel decisions: fix applied stays calm, fix failed alerts, harness regression alerts, failed run enqueues, clean run is ignored. Fully offline. Run: rover harness run watchdog",
   "tasks": [
     {
       "id": "fix_applied_stays_calm",

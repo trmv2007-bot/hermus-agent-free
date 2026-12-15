@@ -1,4 +1,4 @@
-"""Bridge voice sessions into CATO's executive request lifecycle."""
+"""Bridge voice sessions into ROVER's executive request lifecycle."""
 
 from __future__ import annotations
 

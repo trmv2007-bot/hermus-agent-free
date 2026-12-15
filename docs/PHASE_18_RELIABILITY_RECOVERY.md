@@ -1,4 +1,4 @@
-# Phase 18 — CATO Reliability & Recovery
+# Phase 18 — ROVER Reliability & Recovery
 
 **Status: Complete**
 
@@ -29,7 +29,7 @@ or resume state but cannot grant capabilities or weaken red lines.
 ## Operational boundary
 
 Provider-specific OAuth recovery, mTLS deployment, external backup storage and
-cloud failover remain deployment concerns. CATO exposes the contracts and
+cloud failover remain deployment concerns. ROVER exposes the contracts and
 local integrity mechanisms without inventing credentials.
 
 ## Verification

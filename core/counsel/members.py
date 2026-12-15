@@ -130,7 +130,7 @@ def build_roster(
             CounselMember(
                 role=role,
                 name=f"{name}",
-                persona=s.get("persona", f"You are the {role} on the Cato Council."),
+                persona=s.get("persona", f"You are the {role} on the Rover Council."),
                 model=s["model"],
                 api_key=s.get("api_key") or "",
                 base_url=s.get("base_url") or "",

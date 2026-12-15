@@ -50,7 +50,7 @@ def _warm_in_background() -> None:
     if _warm_started:
         return
     _warm_started = True
-    threading.Thread(target=_warm_once, name="cato-voice-warm", daemon=True).start()
+    threading.Thread(target=_warm_once, name="rover-voice-warm", daemon=True).start()
 
 
 def _tts_status() -> dict:
@@ -116,9 +116,9 @@ async def voice_live_chunk(request: Request):
     """Microphone bytes (16 kHz mono PCM16) for the utterance named in the header."""
     from core.voice.listen import listen_manager
 
-    listen_id = request.headers.get("X-Cato-Listen", "").strip()
+    listen_id = request.headers.get("X-Rover-Listen", "").strip()
     if not listen_id:
-        return JSONResponse({"success": False, "error": "X-Cato-Listen header required"}, status_code=400)
+        return JSONResponse({"success": False, "error": "X-Rover-Listen header required"}, status_code=400)
     body = await request.body()
     if not body:
         return JSONResponse({"success": False, "error": "audio body required"}, status_code=400)

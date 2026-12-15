@@ -272,7 +272,7 @@ def test_note_input_rejects_junk_and_clamps(clocked_bridge):
 def test_router_serves_the_renderer_page(client):
     page = client.get("/presence/overlay")
     assert page.status_code == 200
-    assert "CATO" in page.text
+    assert "ROVER" in page.text
     assert "/presence/overlay/app.js" in page.text
     for asset in ("/presence/overlay/app.css", "/presence/overlay/app.js"):
         assert client.get(asset).status_code == 200
@@ -414,7 +414,7 @@ def test_announce_points_in_process_and_never_raises(monkeypatch):
 
 def test_announce_honours_the_kill_switch(monkeypatch):
     reset_presence_bridge()
-    monkeypatch.setenv("CATO_PRESENCE_POINTER", "0")
+    monkeypatch.setenv("ROVER_PRESENCE_POINTER", "0")
     assert presence_pointer.announce("click", {"x": 10, "y": 10}) is None
     assert get_presence_bridge().snapshot()["point"] is None
 
@@ -427,7 +427,7 @@ def test_the_real_controller_emits_a_point_before_it_acts(monkeypatch):
     from core.computer.window_manager import DryRunWindowBackend
 
     reset_presence_bridge()
-    monkeypatch.setenv("CATO_PRESENCE_POINTER", "1")
+    monkeypatch.setenv("ROVER_PRESENCE_POINTER", "1")
     controller = ComputerActionController(
         mouse=DryRunMouse(),
         keyboard=DryRunKeyboard(),

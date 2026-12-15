@@ -2,7 +2,7 @@
 
 Writers (the computer-use controller, the HTTP API, the CLI demo) mutate state;
 readers (the SSE/WebSocket stream, the shell's renderer) read snapshots. Three
-rules make it safe to call from anywhere in CATO:
+rules make it safe to call from anywhere in ROVER:
 
 * **Every mutation is total.** It validates, clamps, expires and returns a new
   snapshot — it never raises out to a caller, so a bad payload cannot break an

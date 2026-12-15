@@ -1,8 +1,8 @@
 {
-  "name": "cato-presence-shell",
+  "name": "rover-presence-shell",
   "version": "0.1.0",
   "private": true,
-  "description": "CATO floating presence shell — transparent, always-on-top, click-through",
+  "description": "ROVER floating presence shell — transparent, always-on-top, click-through",
   "main": "main.js",
   "license": "MIT"
 }

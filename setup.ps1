@@ -1,15 +1,15 @@
-# CATO — fresh-machine Windows installer
+# ROVER — fresh-machine Windows installer
 [CmdletBinding()]
 param([switch]$Repair,[switch]$VerifyOnly,[switch]$SkipSystem,[switch]$SkipOptional,[switch]$AdoptAutostart)
 $ErrorActionPreference='Stop'
 $Root=Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $Root
-# CATO_* first; the HERMUS_* names an existing profile exports still count.
-$MinPythonValue=if($env:CATO_MIN_PYTHON){$env:CATO_MIN_PYTHON}elseif($env:HERMUS_MIN_PYTHON){$env:HERMUS_MIN_PYTHON}else{'3.10'}
+# ROVER_* first, then CATO_*; the HERMUS_* names an existing profile exports still count.
+$MinPythonValue=if($env:ROVER_MIN_PYTHON){$env:ROVER_MIN_PYTHON}elseif($env:CATO_MIN_PYTHON){$env:CATO_MIN_PYTHON}elseif($env:HERMUS_MIN_PYTHON){$env:HERMUS_MIN_PYTHON}else{'3.10'}
 $MinPython=[version]$MinPythonValue
-$InstallNodeSetting=if($null -ne $env:CATO_INSTALL_NODE){$env:CATO_INSTALL_NODE}else{$env:HERMUS_INSTALL_NODE}
+$InstallNodeSetting=if($null -ne $env:ROVER_INSTALL_NODE){$env:ROVER_INSTALL_NODE}elseif($null -ne $env:CATO_INSTALL_NODE){$env:CATO_INSTALL_NODE}else{$env:HERMUS_INSTALL_NODE}
 $InstallNodeWhenMissing=$InstallNodeSetting -ne '0'
-function Info($m){Write-Host "[CATO] $m" -ForegroundColor Cyan}
+function Info($m){Write-Host "[ROVER] $m" -ForegroundColor Cyan}
 function Good($m){Write-Host "[ OK ] $m" -ForegroundColor Green}
 function Warn($m){Write-Host "[WARN] $m" -ForegroundColor Yellow}
 function Fail($m){Write-Host "[FAIL] $m" -ForegroundColor Red;exit 1}
@@ -46,6 +46,6 @@ if(-not $VerifyOnly){
 }
 $packageJson=Join-Path $Root 'package.json'
 if(Test-Path $packageJson){if(-not(Has 'node')){Fail 'Node.js is required because package.json is present.'};if(-not(Has 'npm')){Fail 'npm is required because package.json is present.'};Info 'Installing JavaScript dependencies (live npm output below)';if(Test-Path(Join-Path $Root 'package-lock.json')){& npm ci}else{& npm install};if($LASTEXITCODE -ne 0){Fail 'JavaScript dependency installation failed.'}}else{if(Has 'node'){Good 'Node.js detected; no JS package manifest requires it.'}else{Info 'Node.js/npm not required: no JS package manifest is present.'};if(Has 'bun'){Good "Optional Bun detected: $(& bun --version)"}else{Info 'Bun not required: no Bun manifest is present.'}}
-if($VerifyOnly){Info 'Running canonical Doctor in verification-only mode';& $venvPy bootstrap_live.py --verify-only}else{Info 'Running canonical CATO bootstrap/Doctor with live download progress';$args=@();if($Repair){$args+='--repair'};if($SkipOptional){$args+='--skip-optional'};if($AdoptAutostart){$args+='--adopt-autostart'};& $venvPy bootstrap_live.py @args}
-if($LASTEXITCODE -ne 0){Fail 'CATO Doctor reported an incomplete installation. Fix the reported item and re-run setup.ps1.'}
-Info 'Cato is ready. Open it with: .\cato'
+if($VerifyOnly){Info 'Running canonical Doctor in verification-only mode';& $venvPy bootstrap_live.py --verify-only}else{Info 'Running canonical ROVER bootstrap/Doctor with live download progress';$args=@();if($Repair){$args+='--repair'};if($SkipOptional){$args+='--skip-optional'};if($AdoptAutostart){$args+='--adopt-autostart'};& $venvPy bootstrap_live.py @args}
+if($LASTEXITCODE -ne 0){Fail 'ROVER Doctor reported an incomplete installation. Fix the reported item and re-run setup.ps1.'}
+Info 'Rover is ready. Open it with: .\rover'

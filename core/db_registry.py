@@ -1,6 +1,6 @@
 """SQLite connection lifecycle registry — no connection outlives the process.
 
-Cato keeps several long-lived SQLite handles on purpose: ``core.memory``
+Rover keeps several long-lived SQLite handles on purpose: ``core.memory``
 caches one connection per worker thread, ``core.memory2`` shares one behind a
 lock, ``hybrid_search`` wraps a shared handle in ``LockedConnection`` and
 ``tools.internet_eyes`` keeps a web-read cache open for the life of the
@@ -58,7 +58,7 @@ class _Handle:
 
 
 class ConnectionRegistry:
-    """Tracks every long-lived SQLite connection Cato opens."""
+    """Tracks every long-lived SQLite connection Rover opens."""
 
     def __init__(self) -> None:
         self._lock = threading.RLock()

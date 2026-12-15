@@ -1,29 +1,29 @@
-"""Cato Doctor — Cato's own physician.
+"""Rover Doctor — Rover's own physician.
 
-The doctor's customer is **Cato, not the user**.  Its job is to notice that
-something inside Cato broke, work out *what* went wrong and *how to manage
+The doctor's customer is **Rover, not the user**.  Its job is to notice that
+something inside Rover broke, work out *what* went wrong and *how to manage
 it*, and hand back a report with concrete next steps.  Because it is meant to
 run on a small local model (the accelerator router gives it the NPU when there
 is one — see :mod:`core.accelerators`), the design is deliberately split:
 
-1. **Deterministic triage first.**  :meth:`CatoDoctor.analyze` reads real
+1. **Deterministic triage first.**  :meth:`RoverDoctor.analyze` reads real
    runtime signals — structured runtime issues, stuck runs/jobs, install
    diagnostics, engine reachability, disk space — and emits findings with
    evidence and fixes.  This needs no model at all, so a broken LLM can never
    blind the doctor to a broken runtime.
-2. **Small-model narrative second.**  :meth:`CatoDoctor.triage` asks the
+2. **Small-model narrative second.**  :meth:`RoverDoctor.triage` asks the
    doctor engine to explain the findings in plain language and propose a
    management plan.  If the model is unreachable the deterministic report
    stands on its own.
-3. **Ask the internet when stuck.**  :meth:`CatoDoctor.research` runs a
+3. **Ask the internet when stuck.**  :meth:`RoverDoctor.research` runs a
    bounded DuckDuckGo lookup for findings it has no built-in fix for, so a
    small model is not limited to what it already knows.  Only real results are
    reported — the offline mock search is detected and labelled instead of
    being passed off as research.
 
-Nothing is left in a "processing" state: :meth:`CatoDoctor.find_stuck_work`
+Nothing is left in a "processing" state: :meth:`RoverDoctor.find_stuck_work`
 looks for runs/jobs that never reached a terminal status, and
-:meth:`CatoDoctor.reap_stuck` can close them out with an explicit reason.
+:meth:`RoverDoctor.reap_stuck` can close them out with an explicit reason.
 """
 
 from __future__ import annotations
@@ -109,7 +109,7 @@ def _finding(
     )
 
 
-class CatoDoctor:
+class RoverDoctor:
     """Collect → diagnose → (optionally) ask a model and the internet → report."""
 
     def __init__(self, reports_dir: str | None = None) -> None:
@@ -286,7 +286,7 @@ class CatoDoctor:
                     run_bus.finish(
                         item["id"],
                         "error",
-                        error=f"reaped by Cato doctor after {item['age_minutes']} min without progress",
+                        error=f"reaped by Rover doctor after {item['age_minutes']} min without progress",
                     )
                     reaped.append({"kind": "run", "id": item["id"], "result": {"finished": True}})
                 except Exception as exc:  # noqa: BLE001
@@ -333,11 +333,11 @@ class CatoDoctor:
                     SEVERITY_HIGH,
                     "web-security",
                     "SSRF protection disabled: private/internal addresses are fetchable",
-                    "CATO_WEB_ALLOW_PRIVATE_ADDRESSES=1 lets web fetching reach loopback, "
+                    "ROVER_WEB_ALLOW_PRIVATE_ADDRESSES=1 lets web fetching reach loopback, "
                     "link-local (169.254.169.254) and RFC1918 addresses.",
                     [
-                        "Remove CATO_WEB_ALLOW_PRIVATE_ADDRESSES from .env (or set it to 0)",
-                        "Use CATO_WEB_BLOCKED_DOMAINS / CATO_WEB_ALLOWED_DOMAINS to scope targets instead",
+                        "Remove ROVER_WEB_ALLOW_PRIVATE_ADDRESSES from .env (or set it to 0)",
+                        "Use ROVER_WEB_BLOCKED_DOMAINS / ROVER_WEB_ALLOWED_DOMAINS to scope targets instead",
                     ],
                     component="core.web",
                 )
@@ -348,10 +348,10 @@ class CatoDoctor:
                     SEVERITY_LOW,
                     "web-security",
                     "Stealth fetching with challenge-solving is enabled",
-                    "CATO_WEB_STEALTH=1 and CATO_WEB_STEALTH_CF=1 permit anti-bot bypass "
+                    "ROVER_WEB_STEALTH=1 and ROVER_WEB_STEALTH_CF=1 permit anti-bot bypass "
                     "acquisition. It only triggers after cheaper strategies fail, but the "
                     "operator should confirm this is intended for this deployment.",
-                    ["Set CATO_WEB_STEALTH_CF=0 to allow stealth fetching without automatic interstitial solving"],
+                    ["Set ROVER_WEB_STEALTH_CF=0 to allow stealth fetching without automatic interstitial solving"],
                     component="core.web",
                 )
             )
@@ -685,7 +685,7 @@ class CatoDoctor:
             }
         queries: list[dict[str, Any]] = []
         for finding in targets[: max(1, int(max_queries))]:
-            query = f"cato agent {finding.category} {finding.title}"[:180]
+            query = f"rover agent {finding.category} {finding.title}"[:180]
             try:
                 results = web_search(query, max_results=max_results)
             except Exception as exc:  # noqa: BLE001
@@ -705,7 +705,7 @@ class CatoDoctor:
         """Start a downloaded NoLlama model for the doctor and wait for it.
 
         The doctor is supposed to be the small local model even on a CPU-only
-        box. If a user downloaded MiniCPM but the engine is not running, Cato
+        box. If a user downloaded MiniCPM but the engine is not running, Rover
         should start it rather than silently routing the doctor to
         ``ollama/llama3.1:8b``.
         """
@@ -774,7 +774,7 @@ class CatoDoctor:
         """Return a NoLlama doctor ref when MiniCPM/openvino IR is on disk.
 
         Even on a CPU-only plan (which used to resolve to ``ollama/llama3.1:8b``
-        by default) the Cato doctor should prefer the small model the user
+        by default) the Rover doctor should prefer the small model the user
         downloaded for it.
         """
         provider = str(ref or "").split("/", 1)[0].lower()
@@ -854,7 +854,7 @@ class CatoDoctor:
             return {
                 "model": "",
                 "used_model": False,
-                "summary": "No findings — Cato looks healthy on every signal checked.",
+                "summary": "No findings — Rover looks healthy on every signal checked.",
                 "management_plan": [],
             }
         deterministic = _deterministic_summary(top)
@@ -1027,7 +1027,7 @@ class CatoDoctor:
 
 
 # ---------------------------------------------------------------------------
-# Known signatures: fixes Cato can state without asking a model.
+# Known signatures: fixes Rover can state without asking a model.
 # ---------------------------------------------------------------------------
 @dataclass
 class _KnownFix:
@@ -1074,14 +1074,14 @@ KNOWN_ERROR_FIXES = _KnownFixTable(
             r"connection refused|connectionerror|max retries",
             [
                 "The local engine is not listening: start Ollama (`ollama serve`) or NoLlama (dashboard → Local AI Engine)",
-                "Verify the port in CATO_NOLLAMA_PORT / CATO_OLLAMA_BASE_URL",
+                "Verify the port in ROVER_NOLLAMA_PORT / ROVER_OLLAMA_BASE_URL",
             ],
         ),
         _KnownFix(
             r"no_evidence_of_work",
             [
                 "A stage described work instead of doing it: the evidence gate rejected it",
-                "Re-run with a coder-role stage, or raise CATO_MISSION_BUDGET_STEPS",
+                "Re-run with a coder-role stage, or raise ROVER_MISSION_BUDGET_STEPS",
             ],
         ),
         _KnownFix(
@@ -1162,7 +1162,7 @@ def _deterministic_summary(findings: list[Finding]) -> dict[str, Any]:
 
 def _triage_prompt(findings: list[Finding], signals: dict[str, Any] | None) -> str:
     """Compact prompt sized for a 1-3B model: short, structured, no preamble."""
-    lines = ["You are the internal doctor for the Cato agent runtime. Be brief and concrete.", ""]
+    lines = ["You are the internal doctor for the Rover agent runtime. Be brief and concrete.", ""]
     lines.append("FINDINGS:")
     for finding in findings[:8]:
         lines.append(f"- [{finding.severity}] {finding.title} | {finding.evidence[:160]}")
@@ -1187,7 +1187,7 @@ def _triage_prompt(findings: list[Finding], signals: dict[str, Any] | None) -> s
 def to_markdown(report: dict[str, Any]) -> str:
     """Human-readable report — this is what the user is asked to read."""
     lines = [
-        f"# Cato Doctor Report — {report.get('ts', '')}",
+        f"# Rover Doctor Report — {report.get('ts', '')}",
         "",
         f"**Status:** {report.get('status', 'unknown').upper()}  ",
         f"**Worst severity:** {report.get('worst_severity', 'n/a')}  ",
@@ -1258,10 +1258,10 @@ def _record_lessons(report: dict[str, Any]) -> None:
             lessons_store.add(
                 f"[{finding.get('severity')}] {finding.get('title')}: {fixes[0]}",
                 category=f"doctor:{finding.get('category')}",
-                source="cato-doctor",
+                source="rover-doctor",
             )
     except Exception:  # noqa: BLE001 - lessons are a bonus, never a failure
         pass
 
 
-doctor = CatoDoctor()
+doctor = RoverDoctor()

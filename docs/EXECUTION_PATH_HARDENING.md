@@ -29,7 +29,7 @@ MISSION FAILED            (run_kind="mission_failed", status="failed")
      ↓
 diagnostics: stage · reason · error_type · recoverable · resumable
      ↓
-repair / resume handle:   cato mission resume <id> --restart-failed
+repair / resume handle:   rover mission resume <id> --restart-failed
 ```
 
 * `MissionEngine.start_mission()` catches lifecycle crashes itself and
@@ -40,7 +40,7 @@ repair / resume handle:   cato mission resume <id> --restart-failed
   answer text starts with `MISSION FAILED` and the event stream emits
   `mission_error` + `mission_finished(failure=…)`.
 * The old downgrade still exists but is **opt-in**
-  (`CATO_MISSION_FALLBACK_TO_CHAT=1`) and then labelled
+  (`ROVER_MISSION_FALLBACK_TO_CHAT=1`) and then labelled
   `run_kind="chat_fallback"`, `degraded_from="mission"`, so no caller can
   mistake it for mission output.
 
@@ -61,7 +61,7 @@ is the best way to build an API?" were promoted to missions.
 | `conversation` | "hi there!" | no |
 
 Explicit markers (`mission:`, `autonomously`, `keep going until …`) always win;
-only `action` intents are auto-promoted (`CATO_MISSION_AUTO_CLASSIFY=0`
+only `action` intents are auto-promoted (`ROVER_MISSION_AUTO_CLASSIFY=0`
 still disables auto-promotion). `classify_request(text, with_intent=True)`
 returns `(kind, intent)` for callers that want the reason.
 
@@ -102,7 +102,7 @@ A mission owns the whole lifecycle, so it gets a hierarchy instead of one
 number that was *smaller* than a single agent turn (25 vs 32):
 
 ```
-mission budget (default 48, CATO_MISSION_BUDGET_STEPS)
+mission budget (default 48, ROVER_MISSION_BUDGET_STEPS)
   ├─ planning        requirements + DAG build          (charged once)
   ├─ execution       DAG rounds                        (per round)
   ├─ verification    observe + verify + critic panel
@@ -127,7 +127,7 @@ mission's proof of work.
 
 `core/mission_files.py` replaces that with:
 
-* a **per-mission workspace** — `~/.cato/missions/<id>/workspace/` — which is
+* a **per-mission workspace** — `~/.rover/missions/<id>/workspace/` — which is
   advertised in every node prompt ("write every deliverable inside …");
 * a **baseline + snapshot diff** over mission-scoped roots only (other
   missions' directories are excluded, skip-lists and caps apply);
@@ -154,12 +154,12 @@ missions, consumes a normal extension slot (or the separate emergency
 reserve), and marks a failed mission recoverable again. API:
 `POST /missions/{id}/resume?restart_failed=true`,
 `POST /missions/{id}/extend?steps=10&emergency=true`; CLI:
-`cato mission resume <id> --restart-failed`, `cato mission extend <id> --emergency`.
+`rover mission resume <id> --restart-failed`, `rover mission extend <id> --emergency`.
 
 ## 9. One frontend runtime client
 
-`gateway/static/cato-client.js` is now the single API client for every
-dashboard (served at `/dashboard-assets/cato-client.js`):
+`gateway/static/rover-client.js` is now the single API client for every
+dashboard (served at `/dashboard-assets/rover-client.js`):
 
 * `sendCommand({text, files, …})` — **queue-first** (`async: true`, multipart
   when attachments are present), SSE subscription before submit, job polling,
@@ -167,7 +167,7 @@ dashboard (served at `/dashboard-assets/cato-client.js`):
 * `openStream()`, `steer()`, `missions.resume/extend`, `capabilities()`.
 
 `/dashboard` and `/jarvis` both load it and both call
-`CatoClient.sendCommand`. **`/jarvis` used to be a dead UI** — it drew a
+`RoverClient.sendCommand`. **`/jarvis` used to be a dead UI** — it drew a
 beautiful HUD and issued zero requests; it now executes real turns and renders
 the answer (plus mission state, tool calls and failure diagnostics) in a
 runtime panel.
@@ -196,7 +196,7 @@ bad execution → bad trajectory → skill harvest → system learns it
    `no_model_backend` / `mission failed` marker in the trajectory
    (`stage="unverified"` otherwise);
 2. **repeatability** — the procedure signature (goal shape + tool set) must be
-   observed succeeding in **independent sessions** (`CATO_SKILL_FORGE_MIN_REPEATS`,
+   observed succeeding in **independent sessions** (`ROVER_SKILL_FORGE_MIN_REPEATS`,
    default 2). The first success returns `stage="awaiting_repeat"` and is
    recorded in `success_ledger.json`; the same session repeating itself is not
    independent evidence.
@@ -218,12 +218,12 @@ Sources: provider presets → curated model-family matrix → live probe
 (`GET /api/tags` for Ollama: reachable? model pulled?). `negotiate()`,
 `select_compatible_model(required)` and `mission_capability_gate()` feed
 `GET /models/capabilities`, the runtime pre-flight event
-(`model_capability_warning`) and, with `CATO_AUTO_SELECT_MODEL=1`, an
+(`model_capability_warning`) and, with `ROVER_AUTO_SELECT_MODEL=1`, an
 automatic recommendation. Auto-selection is on by default: when the current
-model cannot do tool work, Cato searches the configured providers (including
+model cannot do tool work, Rover searches the configured providers (including
 `.env`-only keys) and switches to a compatible one instead of failing with a
 vague "no model providers" error. The free default stays `ollama/llama3.1:8b` —
-but Cato now *recovers* or *says* when it cannot do the requested work
+but Rover now *recovers* or *says* when it cannot do the requested work
 instead of discovering it mid-mission.
 
 ## 12. CI is local, not hosted
@@ -233,11 +233,11 @@ barrier is that the agent works, not that a hosted runner is green — the exact
 same gates run locally in seconds:
 
 ```bash
-CATO_MODEL=mock/mock python -m pytest tests/ -q     # 399 passed, 1 skipped
-python -m compileall -q cato.py core gateway tools backends scheduler subagents skills tests
+ROVER_MODEL=mock/mock python -m pytest tests/ -q     # 399 passed, 1 skipped
+python -m compileall -q rover.py core gateway tools backends scheduler subagents skills tests
 ruff check . --select E9,F63,F7,F82,B,PLE --ignore E501   # All checks passed!
 ```
 
 Run these before merging anything; they are the whole gate. If hosted CI is
 ever wanted again, re-adding a workflow file is a five-minute change and does
-not touch any Cato code.
+not touch any Rover code.

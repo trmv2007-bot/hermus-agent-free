@@ -45,4 +45,4 @@ The realtime gateway exposes:
 
 ## Result
 
-CATO can now combine a current request with persistent personal context instead of treating every conversation as an isolated turn.
+ROVER can now combine a current request with persistent personal context instead of treating every conversation as an isolated turn.

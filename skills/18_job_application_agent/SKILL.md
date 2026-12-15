@@ -34,14 +34,14 @@ python agent.py
 
 ## Free Clone Implementation
 
-This free clone in Cato uses:
+This free clone in Rover uses:
 
 - Ollama local free LLMs (llama3.1:8b) instead of GPT-4o-mini OpenAI (no API key needed)
 - DuckDuckGo free search instead of Tavily paid (free)
 - SQLite FTS5 memory instead of Pinecone paid
 - File-based skills compatible with agentskills.io
 
-## Usage in Cato Free
+## Usage in Rover Free
 
 ```
 /18_job_application_agent
@@ -51,7 +51,7 @@ Or:
 
 ```
 You: I need 18 job application agent
-Cato: [Tool] skill_use({"name": "18_job_application_agent"})
+Rover: [Tool] skill_use({"name": "18_job_application_agent"})
 ```
 
 ## When to use
@@ -102,7 +102,7 @@ See full 500+ use cases: https://github.com/ashishpatel26/500-AI-Agents-Projects
 
 ## Free Implementation Notes
 
-This skill in Cato Free is a free clone using:
+This skill in Rover Free is a free clone using:
 - Ollama local free LLMs (no API key)
 - DuckDuckGo free search (no API key)
 - SQLite FTS5 free memory (no Pinecone)
@@ -114,6 +114,6 @@ You can run it fully offline on laptop/$5 VPS.
 
 Original agent.py from 500-AI-Agents-Projects has ~100 lines using LangGraph/CrewAI/AutoGen.
 
-This free clone provides simplified version using Cato tools: web_search (DuckDuckGo free), file_write, etc.
+This free clone provides simplified version using Rover tools: web_search (DuckDuckGo free), file_write, etc.
 
 If you want original exact code, clone: https://github.com/ashishpatel26/500-AI-Agents-Projects/tree/main/18-job-application-agent

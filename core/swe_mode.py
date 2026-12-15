@@ -1,4 +1,4 @@
-"""Dedicated Software Engineer (SWE) Mode for Cato.
+"""Dedicated Software Engineer (SWE) Mode for Rover.
 
 Provides a complete repository-level development lifecycle:
 Inspect → Understand → Plan → Edit (small patches) → Build → Test → Debug/Repair → Review Diff → Package & Report.
@@ -135,7 +135,7 @@ def detect_toolchain(root_dir: Path) -> ToolchainInfo:
             build_tool="pip install -e ." if (root_dir / "setup.py").exists() or (root_dir / "pyproject.toml").exists() else None,
             test_runner="pytest",
             linter="ruff check ." if shutil.which("ruff") else "flake8",
-            entrypoints=[p.name for p in root_dir.glob("*.py") if p.name in ("main.py", "app.py", "cato.py")],
+            entrypoints=[p.name for p in root_dir.glob("*.py") if p.name in ("main.py", "app.py", "rover.py")],
         )
 
     return ToolchainInfo(language="unknown")

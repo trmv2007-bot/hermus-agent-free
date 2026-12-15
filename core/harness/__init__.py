@@ -1,4 +1,4 @@
-"""Cato agent harness.
+"""Rover agent harness.
 
 Two layers live here:
 
@@ -6,12 +6,12 @@ Two layers live here:
   cascade memory, swarm) — jcode-inspired machinery the ReAct loop uses each
   turn so the loop itself can stay small. Session ≠ window.
 * **Eval harness** (``tasks``, ``verify``, ``runner``, ``report``, ``models``) —
-  the outer layer that makes CATO usable *as* a harness: define task suites,
+  the outer layer that makes ROVER usable *as* a harness: define task suites,
   run the agent against each task in an isolated workspace, verify the result,
   and produce JSON/markdown reports with history and A/B comparison. Any model
   the runtime can see — API-key/auth hosted providers or local runtimes — can
   be the agent under test via a flexible ``--model`` spec.
-  CLI: ``cato harness run <suite>`` (see ``cato_cli/g_runtime.py``).
+  CLI: ``rover harness run <suite>`` (see ``rover_cli/g_runtime.py``).
 """
 
 from . import bus, files, sessions

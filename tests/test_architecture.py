@@ -2,7 +2,7 @@
 background agents, permissions, research, computer control, watchdog, profiles).
 
 Offline + dependency-light: no models or network required. A temporary
-CATO_HOME is set BEFORE importing modules that bind a global workspace.
+ROVER_HOME is set BEFORE importing modules that bind a global workspace.
 
 Run:  python tests/test_architecture.py   (or pytest tests/test_architecture.py)
 """
@@ -15,8 +15,8 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).parent.parent))
 
 # Isolate the workspace before importing anything that binds a global instance.
-_TMP = tempfile.mkdtemp(prefix="cato_test_")
-os.environ["CATO_HOME"] = _TMP
+_TMP = tempfile.mkdtemp(prefix="rover_test_")
+os.environ["ROVER_HOME"] = _TMP
 
 from core.config import config  # noqa: E402
 
@@ -65,7 +65,7 @@ def test_memory2_typed_and_scored_recall():
     from core.memory2 import Memory2
 
     m = Memory2(db_path=str(Path(_TMP) / "mem2.db"))
-    m.remember("semantic", "Cato is a free local AI agent", importance=9)
+    m.remember("semantic", "Rover is a free local AI agent", importance=9)
     m.remember("episodic", "We fixed a JSON parse bug in the skill engine", success=True)
     m.remember("procedural", "To deploy: run tests then git push", success=True)
     m.remember("procedural", "To deploy: run tests then git push", success=True)  # frequency bump
@@ -152,7 +152,7 @@ def test_agent_manager_lifecycle(tmp_path):
     from core.agent_manager import AgentManager
     from core.workspace import workspace
 
-    # Isolate the workspace root so real agent dirs under ~/.cato are never
+    # Isolate the workspace root so real agent dirs under ~/.rover are never
     # created (and restored on exit, so the singleton never leaks across tests).
     prior_base = workspace.base_dir
     try:

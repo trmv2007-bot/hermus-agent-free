@@ -1,6 +1,6 @@
 {
   "name": "fairy",
-  "description": "Fairy (proactive attention) suite — the agent plays the FAIRY layer from Zenless Zone Zero: triage world signals, prioritize, and report without being asked. Works with any configured model: cato harness run fairy --model auto",
+  "description": "Fairy (proactive attention) suite — the agent plays the FAIRY layer from Zenless Zone Zero: triage world signals, prioritize, and report without being asked. Works with any configured model: rover harness run fairy --model auto",
   "tasks": [
     {
       "id": "fairy_idle",

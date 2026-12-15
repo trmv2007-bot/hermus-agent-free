@@ -3,7 +3,7 @@ const $ = (s) => document.querySelector(s);
 // that runs before this file). Do NOT redeclare `tokenFromUrl`/`gatewayToken`
 // here: a duplicate top-level lexical declaration across classic scripts is a
 // SyntaxError that aborts this entire module, leaving every panel dead.
-const GW_TOKEN = window.__CATO_GATEWAY_TOKEN || "";
+const GW_TOKEN = window.__ROVER_GATEWAY_TOKEN || "";
 const conn = $("#conn");
 const rtt = $("#rtt");
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g,
@@ -69,7 +69,7 @@ function requestJSON(url, opts) {
   // Reads go through the one scheduler (see scheduler.js): first-screen state
   // comes from the console state bundle, everything else from a bounded,
   // deduplicated queue. Only this page's writes use fetch directly.
-  const bus = window.CatoBus;
+  const bus = window.RoverBus;
   const transport = (method === "GET" && bus)
     ? bus.get(url, options)
     : fetch(url, options).then((r) => r.text().then((text) => {
@@ -393,7 +393,7 @@ function loadDiagnostics(){
     .then((results) => results.every((res) => res.ok));
 }
 function refreshDiagnostics(){
-  if (window.CatoConsole) window.CatoConsole.refresh();
+  if (window.RoverConsole) window.RoverConsole.refresh();
   return loadDiagnostics();
 }
 
@@ -415,7 +415,7 @@ function renderPresence(data){
   if (pill) { pill.textContent = "presence: " + state.replace("_", " "); pill.className = "pill " + (state === "error" ? "err" : (state === "idle" ? "ok" : "warn")); }
   const orb = $("#presenceOrb");
   if (orb) orb.className = "presence-orb " + state;
-  if ($("#presenceName")) $("#presenceName").textContent = identity.name || "Cato";
+  if ($("#presenceName")) $("#presenceName").textContent = identity.name || "Rover";
   if ($("#presenceRole")) $("#presenceRole").textContent = identity.role || "AI partner";
   if ($("#presenceDetail")) $("#presenceDetail").textContent = (p.detail || "ready") + (p.last_error ? " · " + p.last_error : "");
   if ($("#presenceMeta")) $("#presenceMeta").textContent =
@@ -926,7 +926,7 @@ function openTmStream(){
     };
   } catch(e){ /* poll fallback below */ }
   // poll fallback in case the WS is unavailable (e.g. static preview / no token)
-  if (window.CatoBus) window.CatoBus.every("telemetry", 5000, () => { try { return refreshTelemetry(false); } catch(e) { return false; } });
+  if (window.RoverBus) window.RoverBus.every("telemetry", 5000, () => { try { return refreshTelemetry(false); } catch(e) { return false; } });
 }
 
 // ---------- COMPUTER ----------
@@ -1319,7 +1319,7 @@ function resolvePending(id, decision){
  * console.js registers one retry action per panel, including this one — the
  * fallback below keeps the contract when that script has not loaded yet. */
 function refreshDoctor(){
-  if (window.CatoConsole) { window.CatoConsole.refreshPanel("doctor"); return; }
+  if (window.RoverConsole) { window.RoverConsole.refreshPanel("doctor"); return; }
   const host = $("#consolePanels");
   if (host) host.innerHTML = '<div class="note">open the Systems tab to read the doctor panel.</div>';
 }
@@ -1385,14 +1385,14 @@ async function refreshVoiceStatus(){
       kpi((j.tts && (j.tts.backend || j.tts.selected)) || "none", "tts backend") +
       kpi((j.stt && (j.stt.model || (j.stt.models && j.stt.models[0]))) || "none", "stt model") +
       kpi(j.queue_ready ? "ready" : "not started", "job queue");
-    if (!j.enabled) vlog("voice", "disabled — set CATO_VOICE_ENABLED=1");
+    if (!j.enabled) vlog("voice", "disabled — set ROVER_VOICE_ENABLED=1");
     _hfCfg = j.handsfree || null;
     const hf = _hfCfg || {};
     const wake = $("#hfWake");
     if (wake) {
       wake.textContent = hf.enabled
         ? (hf.wake_required ? "wake word: " + (hf.wake_word || "(none)") : "wake word: not required")
-        : "hands-free: needs CATO_VOICE_HANDSFREE=1";
+        : "hands-free: needs ROVER_VOICE_HANDSFREE=1";
     }
     const arm = $("#hfArm");
     if (arm) arm.disabled = !hf.enabled;
@@ -1439,10 +1439,10 @@ function hfLevel(v){ const el = $("#hfLevel"); if (el) el.value = Math.min(1, (v
 
 async function armHandsFree(){
   if (_hf) { disarmHandsFree(); return; }
-  const HC = window.CatoClient;
+  const HC = window.RoverClient;
   if (!HC) { vlog("voice", "client script not loaded"); return; }
   if (!_hfCfg || !_hfCfg.enabled) {
-    vlog("voice", "hands-free is off server-side — set CATO_VOICE_HANDSFREE=1");
+    vlog("voice", "hands-free is off server-side — set ROVER_VOICE_HANDSFREE=1");
     return;
   }
   const cfg = _hfCfg;
@@ -1466,7 +1466,7 @@ async function armHandsFree(){
           ? "not addressed to me: " + (d.text || "") : d.reason);
       }
       else if (type === "command") vlog("you", d.text);
-      else if (type === "answer") vlog("cato", d.answer || (d.ok ? "(done)" : "(failed)"));
+      else if (type === "answer") vlog("rover", d.answer || (d.ok ? "(done)" : "(failed)"));
       else if (type === "barge_in") vlog("barge-in", "you interrupted me");
       else if (type === "superseded") vlog("barge-in", "dropped a stale answer");
       else if (type === "error") vlog("error", (d.stage || "") + ": " + d.message);
@@ -1523,8 +1523,8 @@ function disarmHandsFree(){
 
 let _rec = null;
 async function startTalk(){
-  if (!window.CatoClient) { vlog("voice", "client script not loaded"); return; }
-  const HC = window.CatoClient;
+  if (!window.RoverClient) { vlog("voice", "client script not loaded"); return; }
+  const HC = window.RoverClient;
   HC.stopSpeaking();
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     vlog("mic", "this browser has no microphone API");
@@ -1556,15 +1556,15 @@ async function endTalk(){
   let blob;
   try { blob = await rec.promise; }
   catch(e){ vstate("idle"); vlog("mic", "recording failed: " + e.message); return; }
-  await runVoice(() => window.CatoClient.postVoiceBlob(blob, voiceHandlers()));
+  await runVoice(() => window.RoverClient.postVoiceBlob(blob, voiceHandlers()));
 }
 
 function voiceHandlers(){
-  const HC = window.CatoClient;
+  const HC = window.RoverClient;
   return {
     onTranscript: (t) => { vlog("you", t || "(nothing heard)"); },
     onAck: (ack) => {
-      vlog("cato", (ack && ack.text) || "(no acknowledgment)");
+      vlog("rover", (ack && ack.text) || "(no acknowledgment)");
       if (ack && !ack.spoken) vlog("tts", "no local clip — using browser voice (" + (ack.error || "unavailable") + ")");
       vstate("working");
     },
@@ -1600,7 +1600,7 @@ function initVoice(){
     box.value = "";
     vlog("you", text);
     vstate("transcribing");
-    await runVoice(() => window.CatoClient.sayText(text, voiceHandlers()));
+    await runVoice(() => window.RoverClient.sayText(text, voiceHandlers()));
   };
   send.addEventListener("click", typed);
   box.addEventListener("keydown", (e) => { if (e.key === "Enter") typed(); });
@@ -1618,12 +1618,12 @@ async function boot(){
   refreshTelemetry(true);
   openTmStream();
   // Registered, not started: the diagnostics door opens with the Systems tab.
-  if (window.CatoBus) window.CatoBus.every("diagnostics", 60000, loadDiagnostics, { immediate: false });
+  if (window.RoverBus) window.RoverBus.every("diagnostics", 60000, loadDiagnostics, { immediate: false });
 }
 boot();
 // One scheduler for the whole room: no script owns an interval any more.
-if (window.CatoBus) {
-  window.CatoBus.every("first-screen", 8000, () => Promise.allSettled([
+if (window.RoverBus) {
+  window.RoverBus.every("first-screen", 8000, () => Promise.allSettled([
     refreshOverview(), refreshPresence(), refreshJobs(), refreshMissions(), refreshTelemetry(false),
   ]), { immediate: false });
 }

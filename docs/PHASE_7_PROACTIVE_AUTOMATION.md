@@ -1,6 +1,6 @@
 # Phase 7 — Proactive Automation
 
-CATO now has an explicit event-driven automation boundary.
+ROVER now has an explicit event-driven automation boundary.
 
 ## What it adds
 

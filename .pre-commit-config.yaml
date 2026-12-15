@@ -1,4 +1,4 @@
-# Cato pre-commit: runs on changed files only (`pre-commit run --all-files`
+# Rover pre-commit: runs on changed files only (`pre-commit run --all-files`
 # for the whole tree). Install with `pre-commit install`.
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks

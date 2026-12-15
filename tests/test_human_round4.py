@@ -253,7 +253,7 @@ def test_add_event_collapses_interleaved_duplicates(node_ready):
         [NEXUS_JS],
         r"""
       const H = document.querySelector('#activity');
-      const N = window.CatoNexus.__test;
+      const N = window.RoverNexus.__test;
       // pollers interleave: catalog, kernel, catalog again
       N.addEvent('Model catalog · 0 deployment(s) discovered');
       N.addEvent('kernel heartbeat ok');
@@ -275,7 +275,7 @@ def test_add_event_keeps_feed_bounded(node_ready):
         [NEXUS_JS],
         r"""
       const H = document.querySelector('#activity');
-      const N = window.CatoNexus.__test;
+      const N = window.RoverNexus.__test;
       for (let i = 0; i < 9; i++) N.addEvent('event ' + i);
       return JSON.stringify({ rows: H.children.length });
     """,
@@ -313,7 +313,7 @@ def test_badge_degraded_names_modules_not_scalars(node_ready):
     out = run_node(
         [NEXUS_JS],
         r"""
-      const N = window.CatoNexus.__test;
+      const N = window.RoverNexus.__test;
       const h = JSON.parse(jsonHealth);
       return JSON.stringify({ t: N.badgeTitle(false, h) });
     """.replace("jsonHealth", json.dumps(json.dumps(HEALTH))),
@@ -335,7 +335,7 @@ def test_badge_healthy_reads_a_score_not_a_riddle(node_ready):
     out = run_node(
         [NEXUS_JS],
         r"""
-      const N = window.CatoNexus.__test;
+      const N = window.RoverNexus.__test;
       return JSON.stringify({ t: N.badgeTitle(true, JSON.parse(jsonHealth)) });
     """.replace("jsonHealth", json.dumps(json.dumps(healthy))),
     )
@@ -349,7 +349,7 @@ def test_badge_empty_payload_points_at_diagnostics(node_ready):
     out = run_node(
         [NEXUS_JS],
         r"""
-      const N = window.CatoNexus.__test;
+      const N = window.RoverNexus.__test;
       return JSON.stringify({ t: N.badgeTitle(false, {}) });
     """,
     )
@@ -363,7 +363,7 @@ def test_cell_text_humanizes_lists_and_booleans(node_ready):
     out = run_node(
         [ROOM_JS, CLIENT_JS, CONSOLE_JS],
         r"""
-      const C = window.CatoConsole.__test;
+      const C = window.RoverConsole.__test;
       return JSON.stringify({
         roles: C.cellText(['doctor', 'background']),
         devices: C.cellText(['GPU', 'CPU']),
@@ -405,7 +405,7 @@ def test_doctor_report_renders_findings_and_fixes(node_ready):
     out = run_node(
         [ROOM_JS, CLIENT_JS, CONSOLE_JS],
         r"""
-      const C = window.CatoConsole.__test;
+      const C = window.RoverConsole.__test;
       const h = C.doctorReportHtml(JSON.parse(jsReport));
       return JSON.stringify({ h });
     """.replace("jsReport", json.dumps(json.dumps(report))),
@@ -430,7 +430,7 @@ def test_result_record_routes_doctor_reports_to_the_renderer(node_ready):
     out = run_node(
         [ROOM_JS, CLIENT_JS, CONSOLE_JS],
         r"""
-      const C = window.CatoConsole.__test;
+      const C = window.RoverConsole.__test;
       const doc = C.resultRecord('POST /doctor/run', { ok: true, data: JSON.parse(jsReport) });
       const gen = C.resultRecord('POST /x', { ok: true, data: JSON.parse(jsGeneric) });
       return JSON.stringify({ docIsRendered: !!doc.doctor, docHasNoFlat: !doc.text, genIsFlat: !!gen.text, genHasNoDoctor: !gen.doctor });

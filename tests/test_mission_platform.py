@@ -165,7 +165,7 @@ def test_mission_engine_blocked_state_and_resume(tmp_path):
                 "success": False,
                 "blocked": True,
                 "blocker_reason": "Missing API secret token",
-                "blocker_instructions": "Provide CATO_API_KEY",
+                "blocker_instructions": "Provide ROVER_API_KEY",
             }
         scope = engine._tls.scope
         root = scope.mission_workspace_root(scope.mission_id)

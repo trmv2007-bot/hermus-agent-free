@@ -1,4 +1,4 @@
-"""Test helper for the production CATO control room.
+"""Test helper for the production ROVER control room.
 
 The production UI is intentionally a thin Nexus shell plus its dedicated
 Nexus assets.  This helper concatenates those real assets so contract tests do

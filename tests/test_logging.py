@@ -7,18 +7,18 @@ import logging
 from core.log import bind_request_id, get_logger, setup_logging
 
 
-def test_get_logger_returns_cato_hierarchy():
-    assert get_logger("core.agent").name == "cato.core.agent"
-    assert get_logger("cato.core.agent").name == "cato.core.agent"
-    assert get_logger("cato").name == "cato"
+def test_get_logger_returns_rover_hierarchy():
+    assert get_logger("core.agent").name == "rover.core.agent"
+    assert get_logger("rover.core.agent").name == "rover.core.agent"
+    assert get_logger("rover").name == "rover"
 
 
 def test_setup_logging_is_idempotent_and_respects_level():
     setup_logging(level="WARNING")
     try:
-        assert logging.getLogger("cato").getEffectiveLevel() == logging.WARNING
+        assert logging.getLogger("rover").getEffectiveLevel() == logging.WARNING
         setup_logging(level="WARNING")
-        assert len(logging.getLogger("cato").handlers) == 1
+        assert len(logging.getLogger("rover").handlers) == 1
     finally:
         setup_logging(level="INFO")
 
@@ -29,7 +29,7 @@ def test_text_format_includes_name_and_message():
     try:
         get_logger("test.mod").info("hello world")
         out = stream.getvalue()
-        assert "cato.test.mod" in out
+        assert "rover.test.mod" in out
         assert "hello world" in out
         assert "INFO" in out
     finally:
@@ -43,7 +43,7 @@ def test_json_format_emits_single_line_records():
         get_logger("test.mod").warning("watch out")
         payload = json.loads(stream.getvalue().strip())
         assert payload["level"] == "WARNING"
-        assert payload["logger"] == "cato.test.mod"
+        assert payload["logger"] == "rover.test.mod"
         assert payload["msg"] == "watch out"
         assert "ts" in payload
     finally:
@@ -66,10 +66,10 @@ def test_log_level_reads_env(monkeypatch):
     import core.log as logmod
 
     monkeypatch.setattr(logmod, "_configured", False)
-    monkeypatch.setenv("CATO_LOG_LEVEL", "ERROR")
+    monkeypatch.setenv("ROVER_LOG_LEVEL", "ERROR")
     get_logger("env.check")
     try:
-        assert logging.getLogger("cato").getEffectiveLevel() == logging.ERROR
+        assert logging.getLogger("rover").getEffectiveLevel() == logging.ERROR
     finally:
         monkeypatch.setattr(logmod, "_configured", False)
         setup_logging(level="INFO")

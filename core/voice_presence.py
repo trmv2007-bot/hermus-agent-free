@@ -1,4 +1,4 @@
-"""Presence bridge for conversational CATO voice sessions."""
+"""Presence bridge for conversational ROVER voice sessions."""
 
 from __future__ import annotations
 

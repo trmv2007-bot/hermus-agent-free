@@ -1,4 +1,4 @@
-"""Multimodal observation and evidence layer for CATO.
+"""Multimodal observation and evidence layer for ROVER.
 
 This module unifies image, document and browser visual observations into a
 structured evidence contract. It delegates actual vision inference to the

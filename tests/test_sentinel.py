@@ -142,7 +142,7 @@ def test_harness_sentinel_suite_passes_offline(tmp_path):
 
 
 def test_cli_sentinel_subcommands_parse():
-    from cato_cli import COMMANDS, build_parser
+    from rover_cli import COMMANDS, build_parser
 
     assert "sentinel" in COMMANDS
     parser = build_parser()
@@ -154,8 +154,8 @@ def test_cli_sentinel_subcommands_parse():
 
 
 def test_cli_sentinel_test_prints_decision(capsys):
-    from cato_cli import build_parser, g_runtime
-    from cato_cli._common import CLIContext
+    from rover_cli import build_parser, g_runtime
+    from rover_cli._common import CLIContext
 
     parser = build_parser()
     ctx = CLIContext(parser=parser)
@@ -284,7 +284,7 @@ def test_rotation_while_a_turn_holds_the_log_open_loses_nothing(tmp_path):
     turn = default_recorder(log, keep_open=True, max_bytes=2048, keep=4)
     turn({"i": "turn-before", "action": "note"})
 
-    # a second writer, the way `cato sentinel run --once` appends: open per row
+    # a second writer, the way `rover sentinel run --once` appends: open per row
     other = default_recorder(log, keep_open=False, max_bytes=2048, keep=4)
     for i in range(60):
         other({"i": f"other-{i}", "action": "note", "pad": "y" * 50})

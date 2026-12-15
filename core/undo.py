@@ -2955,7 +2955,7 @@ def get_undo_journal(root: Path | str | None = None) -> UndoJournal:
 
 
 def reset_undo_journal() -> None:
-    """Drop the process-wide journal (tests, or a CATO_HOME change)."""
+    """Drop the process-wide journal (tests, or a ROVER_HOME change)."""
     global _journal
     with _journal_lock:
         _journal = None

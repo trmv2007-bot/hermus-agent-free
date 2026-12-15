@@ -2,7 +2,7 @@
 
 The checkout is code, and it is the thing a person pulls into and runs. Anything
 the product records while it works - the capability ledger, the decisions log,
-memory - belongs under the resolved home (``CATO_HOME``), because a checkout-
+memory - belongs under the resolved home (``ROVER_HOME``), because a checkout-
 resident record is dirty source control on the next pull, invisible to backup,
 and shared between two installs of the same tree.
 
@@ -53,16 +53,16 @@ def _snapshot(root: Path) -> dict[str, tuple[int, int]]:
 
 
 def _probe_env(tmp_path: Path) -> dict[str, str]:
-    """A temporary home and data dir, with no Cato/Hermus variable left over.
+    """A temporary home and data dir, with no Rover/Hermus variable left over.
 
-    The test session exports ``CATO_CAPABILITY_LEDGER_PATH`` for every test; the
+    The test session exports ``ROVER_CAPABILITY_LEDGER_PATH`` for every test; the
     probe drops it on purpose so the default resolution is what gets exercised.
     """
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("CATO_", "HERMUS_"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("ROVER_", "HERMUS_"))}
     env.update(
         {
-            "CATO_HOME": str(tmp_path / "home"),
-            "CATO_DATA_DIR": str(tmp_path / "data"),
+            "ROVER_HOME": str(tmp_path / "home"),
+            "ROVER_DATA_DIR": str(tmp_path / "data"),
             "HERMUS_HOME": str(tmp_path / "no-legacy-home"),
             "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONUTF8": "1",
@@ -74,7 +74,7 @@ def _probe_env(tmp_path: Path) -> dict[str, str]:
 
 def _run(argv: list[str], env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, str(ROOT / "cato.py"), *argv],
+        [sys.executable, str(ROOT / "rover.py"), *argv],
         cwd=ROOT,
         env=env,
         capture_output=True,
@@ -113,8 +113,8 @@ def test_a_probe_turn_records_its_state_in_the_home_and_not_in_the_checkout(tmp_
 def test_register_a_scan_and_a_safety_report_write_into_the_home(tmp_path):
     """The three stores that still resolved to the checkout now resolve to the home.
 
-    ``cato powers register`` wrote ``data/capabilities/registry.json``, a saved
-    scan wrote ``data/local_defense_reports/``, and ``cato safety report --write``
+    ``rover powers register`` wrote ``data/capabilities/registry.json``, a saved
+    scan wrote ``data/local_defense_reports/``, and ``rover safety report --write``
     wrote ``docs/safety_reports/`` — all inside the install directory. Each is
     driven here from the checkout with a temporary home, and the whole tree must
     be exactly what it was.
@@ -132,7 +132,7 @@ def test_register_a_scan_and_a_safety_report_write_into_the_home(tmp_path):
         done = _run(argv, env)
         assert done.returncode == 0, (argv, done.stdout[-1500:], done.stderr[-1500:])
 
-    # ``cato safety scan-folder`` refuses without an approval in a cold home, so
+    # ``rover safety scan-folder`` refuses without an approval in a cold home, so
     # the report store is driven through the same call the CLI makes after the
     # gate admits it.
     probe = tmp_path / "probe_scan.py"

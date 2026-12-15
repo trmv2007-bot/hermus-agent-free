@@ -1,4 +1,4 @@
-"""Cato Computer Agent v1: recording, understanding and verification."""
+"""Rover Computer Agent v1: recording, understanding and verification."""
 
 from __future__ import annotations
 

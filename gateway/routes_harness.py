@@ -48,7 +48,7 @@ async def harness_events(limit: int = 50) -> dict[str, Any]:
 #
 # Projections of HarnessRunner + the suite registry: list suites, list runs,
 # latest run, run detail, per-suite stats and A/B compare. Read-only on
-# purpose — evaluation runs are launched from the CLI (``cato harness run``).
+# purpose — evaluation runs are launched from the CLI (``rover harness run``).
 # ---------------------------------------------------------------------------
 
 from core.harness.runner import HarnessRunner  # noqa: E402

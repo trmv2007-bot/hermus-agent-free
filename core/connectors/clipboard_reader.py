@@ -28,7 +28,7 @@ So there are two pieces here:
 
 Run as a script (``python clipboard_reader.py``) this module *is* that child: it
 answers one JSON line per request line on stdin and exits when stdin closes. It
-imports nothing from Cato, so starting it can never have the side effects the
+imports nothing from Rover, so starting it can never have the side effects the
 gateway's own imports have.
 """
 
@@ -65,7 +65,7 @@ RESTART_COOLDOWN_SECONDS = 5.0
 
 #: How long a reader that has spent its faults is left alone. Long enough that a
 #: wedged clipboard owner (a hung program holding it open) is not hammered, short
-#: enough that the capability comes back without restarting Cato.
+#: enough that the capability comes back without restarting Rover.
 FAULT_MEMORY_SECONDS = 600.0
 
 #: Clipboard formats this module has reason to name.

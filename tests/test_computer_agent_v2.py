@@ -1,4 +1,4 @@
-"""Cato Computer Agent v2: autonomous plan → act → record → verify → repair."""
+"""Rover Computer Agent v2: autonomous plan → act → record → verify → repair."""
 
 from __future__ import annotations
 
@@ -601,4 +601,4 @@ def test_control_center_renders_panel():
     controller = _FreshController.make()
     controller.click(1, 1)
     text = ControlCenter(controller).render()
-    assert "CATO COMPUTER" in text and "ACTIVE" in text
+    assert "ROVER COMPUTER" in text and "ACTIVE" in text

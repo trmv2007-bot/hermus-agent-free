@@ -48,7 +48,7 @@ MIN_PARTIAL_ALONE_MS = 450
 _SILENCE_RMS = 90
 _TRIM_WINDOW_MS = 30
 
-_partial_env = "CATO_VOICE_PARTIAL_MODEL"
+_partial_env = "ROVER_VOICE_PARTIAL_MODEL"
 _default_partial_model = "tiny"
 _default_final_model = "base"
 
@@ -280,7 +280,7 @@ class ListenSession:
     last_partial_audio_ms: int = 0
     decoding: bool = False
     #: The language the room said it would speak (``navigator.language``), or the
-    #: one ``CATO_VOICE_LANGUAGE`` names. When it is set, nothing detects a
+    #: one ``ROVER_VOICE_LANGUAGE`` names. When it is set, nothing detects a
     #: language at all. When it is empty each pass lets the model decide: a
     #: fragment's own guess is too thin to reuse — the same 700 ms of English read
     #: as Turkish on one fragment and Hindi on another in this thread's
@@ -313,8 +313,8 @@ class ListenManager:
         self._evict()
         if not self._warming:
             self._warming = True
-            threading.Thread(target=self._warm, args=((partial_model_name(),),), name="cato-voice-warm", daemon=True).start()
-        hint = _language_hint(language) or _language_hint(os.getenv("CATO_VOICE_LANGUAGE"))
+            threading.Thread(target=self._warm, args=((partial_model_name(),),), name="rover-voice-warm", daemon=True).start()
+        hint = _language_hint(language) or _language_hint(os.getenv("ROVER_VOICE_LANGUAGE"))
         session = ListenSession(uuid.uuid4().hex, session_id=session_id, language=hint)
         with self._lock:
             self._sessions[session.id] = session
@@ -432,7 +432,7 @@ class ListenManager:
             self._sessions.pop(listen_id, None)
         if not self._final_warm:
             self._final_warm = True
-            threading.Thread(target=self._warm, args=((final_model_name(),),), name="cato-voice-final-warm", daemon=True).start()
+            threading.Thread(target=self._warm, args=((final_model_name(),),), name="rover-voice-final-warm", daemon=True).start()
         return {
             "text": text,
             "ms": elapsed,

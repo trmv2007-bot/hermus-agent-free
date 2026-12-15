@@ -12,10 +12,10 @@ import os
 
 from fastapi import Request
 
-from core.agent import CatoAgent
+from core.agent import RoverAgent
 from core.config import config
 
-AGENTS: dict[str, CatoAgent] = {}
+AGENTS: dict[str, RoverAgent] = {}
 
 
 def get_agent_for_user(
@@ -25,7 +25,7 @@ def get_agent_for_user(
     mode: str = "agent",
     api_key: str = None,
     base_url: str = None,
-) -> CatoAgent:
+) -> RoverAgent:
     # Keep web sessions unpinned so the canonical ModelGateway can honor
     # the dashboard selection and dynamic runtime catalog. Use the currently
     # resolved deployment in the cache key so a model change gets a new agent.
@@ -41,7 +41,7 @@ def get_agent_for_user(
 
     key = f"{platform}:{user_id}:{mode}:{cache_model}:{base_url or ''}"
     if key not in AGENTS:
-        AGENTS[key] = CatoAgent(
+        AGENTS[key] = RoverAgent(
             model=model,
             session_id=f"{platform}_{user_id}_{os.urandom(4).hex()}",
             mode=mode,
@@ -65,11 +65,11 @@ def _token_matches(provided: str | None, expected: str) -> bool:
     return hmac.compare_digest(str(provided or ""), str(expected))
 
 
-def _check_gateway_auth(request: Request, x_cato_token: str | None = None) -> None:
-    """Optional gateway token auth via CATO_GATEWAY_TOKEN / config.gateway_api_token.
+def _check_gateway_auth(request: Request, x_rover_token: str | None = None) -> None:
+    """Optional gateway token auth via ROVER_GATEWAY_TOKEN / config.gateway_api_token.
 
     Used as a FastAPI dependency on the control-plane HTTP routers. When no token is
-    configured the gateway stays open (local default); when ``CATO_GATEWAY_TOKEN``
+    configured the gateway stays open (local default); when ``ROVER_GATEWAY_TOKEN``
     or ``config.gateway_api_token`` is set, every gated HTTP route requires it. A
     missing or wrong token raises ``HTTPException`` so the request is rejected before
     any handler runs. (Note: a dependency that merely *returns* a ``Response`` does
@@ -81,12 +81,12 @@ def _check_gateway_auth(request: Request, x_cato_token: str | None = None) -> No
     """
     from fastapi import HTTPException
 
-    expected = config.gateway_api_token or os.getenv("CATO_GATEWAY_TOKEN")
+    expected = config.gateway_api_token or os.getenv("ROVER_GATEWAY_TOKEN")
     if not expected:
         return None  # open (local default)
-    provided = x_cato_token or request.headers.get("X-Cato-Token") or request.query_params.get("token")
+    provided = x_rover_token or request.headers.get("X-Rover-Token") or request.query_params.get("token")
     if not _token_matches(provided, expected):
-        raise HTTPException(status_code=401, detail="Unauthorized - set X-Cato-Token header")
+        raise HTTPException(status_code=401, detail="Unauthorized - set X-Rover-Token header")
     return None
 
 
@@ -99,7 +99,7 @@ _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "0:0:0:0:0:0:0:1", "localhost"}
 #: sentence: what was refused, where the request came from, and what to do.
 POINTER_REFUSAL = (
     "Moving or clicking the mouse is local-only, and this request came from {peer} rather than from this machine, "
-    "so it is refused — run it on the PC itself (for example `hermus presence click`) and let other devices use chat."
+    "so it is refused — run it on the PC itself (for example `rover presence cursor click`) and let other devices use chat."
 )
 
 
@@ -155,7 +155,7 @@ def pointer_security() -> dict[str, str]:
     visible instead of silent: the room says it, and the mouse stays local either
     way.
     """
-    token_set = bool(config.gateway_api_token or os.getenv("CATO_GATEWAY_TOKEN"))
+    token_set = bool(config.gateway_api_token or os.getenv("ROVER_GATEWAY_TOKEN"))
     if token_set:
         note = "pointer local-only; a gateway token is required"
     else:
@@ -170,15 +170,15 @@ def ws_token_ok(websocket) -> bool:
     WebSocket handler cannot inject ``Request``), so every WS endpoint calls
     this instead. Single-sourcing it here means the policy — open when no
     token is configured, constant-time match otherwise, token accepted from
-    ``?token=`` or ``X-Cato-Token`` — has exactly one owner.
+    ``?token=`` or ``X-Rover-Token`` — has exactly one owner.
 
     Returns ``True`` when no token is configured (local default) or the client
     presented a matching one.
     """
-    expected = config.gateway_api_token or os.getenv("CATO_GATEWAY_TOKEN")
+    expected = config.gateway_api_token or os.getenv("ROVER_GATEWAY_TOKEN")
     if not expected:
         return True
-    provided = websocket.query_params.get("token") or websocket.headers.get("X-Cato-Token")
+    provided = websocket.query_params.get("token") or websocket.headers.get("X-Rover-Token")
     return _token_matches(provided, expected)
 
 

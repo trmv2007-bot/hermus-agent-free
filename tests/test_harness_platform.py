@@ -1,7 +1,7 @@
 """The harness must run on the platform the product ships to.
 
 Every one of these tests is a statement about *how* the suite runs a child
-process, not about CATO behaviour, because the failure they pin is silent: a
+process, not about ROVER behaviour, because the failure they pin is silent: a
 harness that hands hundreds of kilobytes of JavaScript to ``node -e`` works on
 Linux, where ``ARG_MAX`` is about 2 MB, and dies on Windows, where the whole
 command line is capped at 32,767 characters with

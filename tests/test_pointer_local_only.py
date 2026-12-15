@@ -97,7 +97,7 @@ def test_a_network_peer_is_refused_before_the_pointer_is_entered(pointer):
     assert sentence == POINTER_REFUSAL.format(peer=LAN[0])
     assert "local-only" in sentence, "the refusal names the reason"
     assert "192.168.1.57" in sentence, "the refusal names where the request came from"
-    assert "hermus presence click" in sentence, "the refusal names the fix"
+    assert "rover presence cursor click" in sentence, "the refusal names the fix"
 
 
 def test_a_forwarded_address_is_never_read_as_loopback(pointer):
@@ -112,27 +112,27 @@ def test_a_forwarded_address_is_never_read_as_loopback(pointer):
 
 # ------------------------------------------------------------ the token rule
 def test_a_loopback_click_without_the_token_is_refused_when_one_is_set(pointer, monkeypatch):
-    monkeypatch.setenv("CATO_GATEWAY_TOKEN", TOKEN)
+    monkeypatch.setenv("ROVER_GATEWAY_TOKEN", TOKEN)
     client = _client(LOCAL)
 
     refused = client.post("/api/presence/takeover", json=CLICK)
     assert refused.status_code == 401
     assert pointer.entered == [], "a missing token is refused before the pointer code"
 
-    allowed = client.post("/api/presence/takeover", json=CLICK, headers={"X-Cato-Token": TOKEN})
+    allowed = client.post("/api/presence/takeover", json=CLICK, headers={"X-Rover-Token": TOKEN})
     assert allowed.status_code == 200, allowed.text
     assert len(pointer.entered) == 1
 
 
 def test_the_status_line_says_an_open_install_is_open(monkeypatch):
-    monkeypatch.delenv("CATO_GATEWAY_TOKEN", raising=False)
+    monkeypatch.delenv("ROVER_GATEWAY_TOKEN", raising=False)
     monkeypatch.setattr("core.config.config.gateway_api_token", None, raising=False)
     open_install = pointer_security()
     assert open_install["pointer"] == "local-only"
     assert open_install["gateway_token"] == "unset"
     assert "no gateway token" in open_install["note"]
 
-    monkeypatch.setenv("CATO_GATEWAY_TOKEN", TOKEN)
+    monkeypatch.setenv("ROVER_GATEWAY_TOKEN", TOKEN)
     guarded = pointer_security()
     assert guarded["gateway_token"] == "set"
     assert "token" in guarded["note"]
@@ -170,7 +170,7 @@ def test_a_network_peer_cannot_rearm_or_resume_control():
         assert "local-only" in response.json()["detail"]
 
 
-def test_a_network_peer_can_still_stop_cato():
+def test_a_network_peer_can_still_stop_rover():
     # Stopping only ever takes capability away, so a phone on the LAN keeps it.
     response = _client(LAN).post("/remote/control", json={"action": "emergency-stop", "reason": "test"})
     assert response.status_code == 200

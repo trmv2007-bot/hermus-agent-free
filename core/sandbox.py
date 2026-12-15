@@ -19,7 +19,7 @@ Backends (auto-detected, first available wins, always degrades instead of failin
              ``unshare -n`` when available so ``network=false`` is real.
   off      — plain subprocess (escape hatch for trusted local use).
 
-Every run is audited to ``<CATO_HOME>/logs/sandbox.jsonl`` with the policy,
+Every run is audited to ``<ROVER_HOME>/logs/sandbox.jsonl`` with the policy,
 resolved backend, exit code and duration, and writes its scratch dir under
 ``data/sandboxes/<id>/`` (removed unless ``keep_artifacts``).
 
@@ -295,7 +295,7 @@ class Sandbox:
     def __init__(self, policy: SandboxPolicy | None = None, probe_: CapabilityProbe | None = None):
         self.policy = policy or SandboxPolicy.from_config()
         self.probe = probe_ or probe
-        self._sem = threading.Semaphore(max(1, int(os.getenv("CATO_SANDBOX_MAX_CONCURRENT", "4"))))
+        self._sem = threading.Semaphore(max(1, int(os.getenv("ROVER_SANDBOX_MAX_CONCURRENT", "4"))))
         self._active: dict[str, dict[str, Any]] = {}
         self._lock = threading.Lock()
 
@@ -534,7 +534,7 @@ class Sandbox:
                 error=(
                     "blocked by sandbox policy — command matches dangerous pattern(s): "
                     f"{denied}. Re-run with allow_dangerous=true (audited) or "
-                    "raise the permission decision via `cato perms set <tool> allow`."
+                    "raise the permission decision via `rover perms set <tool> allow`."
                 ),
                 duration_ms=int((time.time() - t0) * 1000),
             ).to_dict()
@@ -567,7 +567,7 @@ class Sandbox:
                 # all. Argv commands get it as their process cwd; a container has
                 # no such knob, so its shell line is prefixed instead.
                 container = chosen in ("docker", "podman")
-                exec_cwd = "/cato" if container else str(workdir)
+                exec_cwd = "/rover" if container else str(workdir)
                 if container and isinstance(command, str):
                     command = f"cd {shlex.quote(exec_cwd)} && {command}"
 
@@ -676,7 +676,7 @@ class Sandbox:
     def _docker_args(
         self, binary: str, command: str, pol: SandboxPolicy, workdir: Path, mounted_cwd: str
     ) -> tuple[list[str], str]:
-        name = f"cato-{sandbox_tag()}-{uuid.uuid4().hex[:6]}"
+        name = f"rover-{sandbox_tag()}-{uuid.uuid4().hex[:6]}"
         args = [
             binary,
             "run",
@@ -685,7 +685,7 @@ class Sandbox:
             "--name",
             name,
             "--label",
-            "cato.sandbox=1",
+            "rover.sandbox=1",
             f"--memory={max(32, int(pol.memory_mb))}m",
             f"--memory-swap={max(32, int(pol.memory_mb))}m",
             f"--cpus={float(pol.cpus):g}",
@@ -693,7 +693,7 @@ class Sandbox:
             "--cap-drop=ALL",
             "--security-opt=no-new-privileges",
             "--network=none" if not pol.network else "--network=bridge",
-            "--workdir=/cato",
+            "--workdir=/rover",
         ]
         if pol.runtime:
             args.append(f"--runtime={pol.runtime}")
@@ -708,7 +708,7 @@ class Sandbox:
         if binary == "podman":
             args.append("--userns=keep-id")
         args.append(f"--user={uid}:{gid}")
-        args += ["-v", f"{workdir}:/cato:{'ro' if pol.workspace_mode == 'ro' else 'rw'}"]
+        args += ["-v", f"{workdir}:/rover:{'ro' if pol.workspace_mode == 'ro' else 'rw'}"]
         if mounted_cwd and Path(mounted_cwd).is_dir() and pol.workspace_mode != "none":
             try:
                 if Path(mounted_cwd).resolve() != workdir.resolve():
@@ -777,7 +777,7 @@ class Sandbox:
                 # instead of making every caller treat the missing image as a
                 # failed skill/validation run.
                 local_command = command
-                prefix = "cd /cato && "
+                prefix = "cd /rover && "
                 if local_command.startswith(prefix):
                     local_command = f"cd {shlex.quote(str(workdir))} && " + local_command[len(prefix) :]
                 workspace_prefix = "cd /workspace && "

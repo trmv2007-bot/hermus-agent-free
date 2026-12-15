@@ -2,7 +2,7 @@
 
 This is the small central brake that other subsystems can consult before doing
 risky work. It is deliberately dependency-free and persists outside the repo in
-Cato workspace runtime state.
+Rover workspace runtime state.
 """
 
 from __future__ import annotations

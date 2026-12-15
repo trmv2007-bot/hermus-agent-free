@@ -54,7 +54,7 @@ class AndroidAgentController:
         # Fresh, isolated permission state: never reuse a persisted global allowlist.
         import tempfile
 
-        self._perm_path = tempfile.mkdtemp() + "/cato_android_permissions.json"
+        self._perm_path = tempfile.mkdtemp() + "/rover_android_permissions.json"
         self.permissions = AndroidPermissionManager(path=self._perm_path)
         granted = _AUTO_CONSENTS if consents is None else consents
         for cls in granted:

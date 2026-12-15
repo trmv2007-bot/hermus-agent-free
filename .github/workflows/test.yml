@@ -1,4 +1,4 @@
-name: CATO CI
+name: ROVER CI
 permissions:
   contents: write
 
@@ -10,12 +10,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      # No CATO_HOME here on purpose. The test runner creates a fresh
-      # CATO_HOME and CATO_DATA_DIR for every batch, inside the job; one
+      # No ROVER_HOME here on purpose. The test runner creates a fresh
+      # ROVER_HOME and ROVER_DATA_DIR for every batch, inside the job; one
       # shared home is what produced the malformed-database failures.
-      CATO_SANDBOX: local
-      CATO_SANDBOX_NETWORK: "false"
-      CATO_ASK_POLICY: allow
+      ROVER_SANDBOX: local
+      ROVER_SANDBOX_NETWORK: "false"
+      ROVER_ASK_POLICY: allow
       # requirements-dev.txt pins the same Python Playwright. The cache key and
       # the browser download both follow this one number.
       PLAYWRIGHT_VERSION: "1.63.0"
@@ -25,7 +25,7 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements-dev.txt
-      - run: python -m compileall -q core gateway tools cato_cli scheduler
+      - run: python -m compileall -q core gateway tools rover_cli scheduler
       - name: Restore Playwright browser cache
         id: playwright-cache
         uses: actions/cache@v4
@@ -59,14 +59,14 @@ jobs:
         run: |
           set -euo pipefail
           python -c "from core.sqlite_compat import describe; print('database runtime:', describe())"
-          python scripts/ci_test_suite.py --batches 3 --db-guard --results-dir "$RUNNER_TEMP/cato-ci-results" \
+          python scripts/ci_test_suite.py --batches 3 --db-guard --results-dir "$RUNNER_TEMP/rover-ci-results" \
             --require-browser --browser-timeout 900 --batch-timeout 900
       - name: Upload pytest results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: pytest-results
-          path: ${{ runner.temp }}/cato-ci-results
+          path: ${{ runner.temp }}/rover-ci-results
           if-no-files-found: warn
 
       # Normalize the historical Ruff backlog once on the dedicated repair
@@ -129,10 +129,10 @@ jobs:
           fi
       - name: Browser QA against mocked services
         run: |
-          mkdir -p /tmp/cato-ui/static
-          cp gateway/control.html /tmp/cato-ui/control.html
-          cp -r gateway/static/. /tmp/cato-ui/static/
-          python -m http.server 4173 --directory /tmp/cato-ui >/tmp/cato-ui-server.log 2>&1 &
+          mkdir -p /tmp/rover-ui/static
+          cp gateway/control.html /tmp/rover-ui/control.html
+          cp -r gateway/static/. /tmp/rover-ui/static/
+          python -m http.server 4173 --directory /tmp/rover-ui >/tmp/rover-ui-server.log 2>&1 &
           cat >/tmp/jarvis-ui-qa.mjs <<'EOF'
           import {chromium} from 'playwright';
           import fs from 'node:fs';
@@ -184,10 +184,10 @@ jobs:
             if(p==='/learning') return route.fulfill(json({lessons:[{title:'UI validation'}]}));
             if(p==='/routines') return route.fulfill(json({routines:[{name:'Daily review',enabled:true,event_type:'schedule',action_type:'command',task:'Review workspace'}]}));
             if(p==='/devices') return route.fulfill(json({browser:{connected:true},desktop:{ready:true}}));
-            if(p==='/api/v1/console/manifest') return route.fulfill(json({name:'CATO Console',status:'ready'}));
+            if(p==='/api/v1/console/manifest') return route.fulfill(json({name:'ROVER Console',status:'ready'}));
             if(p==='/personal-space' || p==='/personal-space/') return route.fulfill(json({status:'proposal_ready',idle_for_seconds:120,pending_proposals:1,daily_cycles:1,daily_cap:3,proposals:[{id:'qa',status:'pending',title:'QA proposal',summary:'Review every visible control.',category:'ui',confidence:.99,why:'QA',next_action:'Approve'}]}));
             if(p==='/personal-space/run' || p.startsWith('/personal-space/proposals/')) return route.fulfill(json({success:true,status:'curious'}));
-            if(p==='/workshop/snapshot') return route.fulfill(json({current:'demo-app',projects:[{name:'demo-app'},{name:'cato-core'}],tree:[{name:'app.py',path:'app.py',type:'file',size:18},{name:'README.md',path:'README.md',type:'file',size:10}]}));
+            if(p==='/workshop/snapshot') return route.fulfill(json({current:'demo-app',projects:[{name:'demo-app'},{name:'rover-core'}],tree:[{name:'app.py',path:'app.py',type:'file',size:18},{name:'README.md',path:'README.md',type:'file',size:10}]}));
             if(p==='/context') return route.fulfill(json({project:'demo-app',summary:{state:'idle'},presence:{world:{facts:{}}},attention:[],memory:[{content:'QA'}],goals:[{title:'Ship'}]}));
             if(p==='/workshop/file' && m==='GET') return route.fulfill(json({path:'app.py',content:'print(1)\\n',size:9,editable:true}));
             if(p==='/workshop/file' && m==='PUT') return route.fulfill(json({success:true}));
@@ -243,7 +243,7 @@ jobs:
           await page.locator('#overlay [data-close]').click();
 
           console.log('QA: jarvis workspace');
-          const logo=page.locator('#catoLogo');
+          const logo=page.locator('#roverLogo');
           await logo.click(); await logo.click(); await logo.click();
           if(!(await page.locator('#jarvisWorkspace').evaluate(el=>el.classList.contains('open')))) throw new Error('Triple-click did not open JARVIS workspace');
           await page.screenshot({path:out+'/jarvis-workspace.png',fullPage:false});

@@ -1,5 +1,5 @@
 """
-CATO Agent System - Persistent, Communicating AI Agents
+ROVER Agent System - Persistent, Communicating AI Agents
 
 This module provides:
 - Agent Pool: Manage multiple persistent agents

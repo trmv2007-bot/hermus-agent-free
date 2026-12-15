@@ -1,4 +1,4 @@
-"""Explicit CATO Teach Mode.
+"""Explicit ROVER Teach Mode.
 
 Teach Mode observes an actual RunBus execution and hands the resulting
 trajectory to the existing SkillForge. It never writes an executable skill

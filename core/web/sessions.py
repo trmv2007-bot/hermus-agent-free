@@ -6,7 +6,7 @@ Rules enforced here (non-negotiable):
   serialized, logged, or exposed to the LLM (describe() reports counts only);
 * a session is pinned to an explicit set of allowed domains at creation time —
   a session cannot be pointed at a domain it was not created for, so cookies
-  can never leak across domains through Cato;
+  can never leak across domains through Rover;
 * sessions expire (TTL) and can be destroyed; cleanup drops the object so the
   cookie jar is garbage-collected;
 * session names are agent-chosen labels, never raw cookie identifiers.
@@ -109,7 +109,7 @@ class WebSessionManager:
             if not domain:
                 continue
             if self._policy.blocked_domains and any(host_matches_pattern(domain, p) for p in self._policy.blocked_domains):
-                raise SecurityBlockedError(f"session '{name}': domain '{domain}' is blocked by Cato policy")
+                raise SecurityBlockedError(f"session '{name}': domain '{domain}' is blocked by Rover policy")
             clean_domains.append(domain)
         if not clean_domains:
             raise WebSessionError("sessions must pin at least one allowed domain")

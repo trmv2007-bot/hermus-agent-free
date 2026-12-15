@@ -1,8 +1,8 @@
 'use strict';
 /**
- * Cato browser client: typed SSE stream handling + voice-first (Jarvis) flow.
+ * Rover browser client: typed SSE stream handling + voice-first (Jarvis) flow.
  *
- * Works in the browser (attaches to `window.CatoClient`) and under Node
+ * Works in the browser (attaches to `window.RoverClient`) and under Node
  * (`module.exports`) so tests/js/jarvis-client.test.js can exercise the stream
  * logic without a DOM.
  *
@@ -37,7 +37,7 @@ const STREAM_EVENT_TYPES = [
 
 function streamUrl(path) {
   const token = (typeof window !== 'undefined' && window.location)
-    ? (window.__CATO_GATEWAY_TOKEN || new URLSearchParams(window.location.search).get('token')) : '';
+    ? (window.__ROVER_GATEWAY_TOKEN || new URLSearchParams(window.location.search).get('token')) : '';
   const suffix = token ? '?token=' + encodeURIComponent(token) : '';
   return '/stream/' + encodeURIComponent(String(path == null ? '' : path)) + suffix;
 }
@@ -143,7 +143,7 @@ function micFailure(error) {
   if (name === 'NotFoundError') {
     plain = 'No microphone the browser can open. This PC has no active recording device: open Sound settings > '
       + 'Recording, right-click the list and choose Show Disabled Devices, enable Stereo Mix (or plug in a '
-      + 'microphone), then reload the page. Run `cato mic selftest` to test it end to end.';
+      + 'microphone), then reload the page. Run `rover mic selftest` to test it end to end.';
   } else if (name === 'NotAllowedError' || name === 'SecurityError') {
     plain = 'The browser was not allowed to use the microphone, so the device was never opened. Open '
       + 'chrome://settings/content/microphone and allow' + site + ', then reload the page.';
@@ -154,7 +154,7 @@ function micFailure(error) {
     plain = 'The microphone cannot satisfy the requested settings; reload the page and it will fall back to its defaults.';
   } else {
     plain = 'The microphone could not open (' + name + ': ' + detail + '). Check Sound settings > Recording and '
-      + 'the browser site permissions, then run `cato mic selftest`.';
+      + 'the browser site permissions, then run `rover mic selftest`.';
   }
   const failure = new Error(plain);
   failure.name = name;
@@ -552,9 +552,9 @@ function vadStep(state, level, now, opts) {
 //: main thread is not woken 375 times a second.
 const TAP_BLOCK_FRAMES = 1024;
 
-/** The audio-thread half of the tap. Registered as `cato-preroll-tap`. */
+/** The audio-thread half of the tap. Registered as `rover-preroll-tap`. */
 const PREROLL_TAP_SOURCE = `
-class CatoPrerollTap extends AudioWorkletProcessor {
+class RoverPrerollTap extends AudioWorkletProcessor {
   constructor() {
     super();
     this.block = new Float32Array(${TAP_BLOCK_FRAMES});
@@ -580,7 +580,7 @@ class CatoPrerollTap extends AudioWorkletProcessor {
     return true;
   }
 }
-registerProcessor('cato-preroll-tap', CatoPrerollTap);
+registerProcessor('rover-preroll-tap', RoverPrerollTap);
 `;
 
 /**
@@ -993,7 +993,7 @@ async function attachMic(loop, opts) {
       await ctx.audioWorklet.addModule(url);
       URL.revokeObjectURL(url);
       ring = new PcmRing(Math.ceil((rate * prerollMs) / 1000));
-      tap = new AudioWorkletNode(ctx, 'cato-preroll-tap', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1 });
+      tap = new AudioWorkletNode(ctx, 'rover-preroll-tap', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1 });
       tap.port.onmessage = (event) => {
         const block = event.data;
         if (!block || !block.length) return;
@@ -1092,4 +1092,4 @@ const client = {
 };
 
 if (typeof module !== 'undefined' && module.exports) module.exports = client;
-if (isBrowser) window.CatoClient = client;
+if (isBrowser) window.RoverClient = client;

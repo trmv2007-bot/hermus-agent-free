@@ -1,6 +1,6 @@
 """Presence overlay API + renderer page.
 
-The bridge between the floating character and the rest of CATO. Four
+The bridge between the floating character and the rest of ROVER. Four
 endpoints the shell and the agent call (``state``, ``point``, ``say``,
 ``hide``), a read surface (``/api/presence/stream``, server-sent events) the
 shell subscribes to, and the renderer page itself at ``/presence/overlay``.

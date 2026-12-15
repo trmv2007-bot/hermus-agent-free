@@ -28,7 +28,7 @@ def test_safety_report_markdown_contains_core_sections(tmp_path):
     )
     report = generate_safety_report()
     md = report.to_markdown()
-    assert "Cato Autonomy Safety Report" in md
+    assert "Rover Autonomy Safety Report" in md
     assert "Pending approvals" in md
     assert "Active scoped grants" in md
     assert "Blocked missions" in md

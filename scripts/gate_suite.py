@@ -49,7 +49,7 @@ VOICE_MODULE = "tests/test_voice_live.py"
 
 def run(args: list[str], timeout: int) -> int:
     started = time.time()
-    print(f"\n== cato gate suite: {' '.join(args)} (bound {timeout}s)", flush=True)
+    print(f"\n== rover gate suite: {' '.join(args)} (bound {timeout}s)", flush=True)
     proc = subprocess.Popen([sys.executable, "-u", "-m", "pytest", "-q", *args], cwd=str(ROOT))
     try:
         code = proc.wait(timeout=timeout)

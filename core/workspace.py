@@ -1,8 +1,8 @@
-"""Workspace — per-project isolation for Cato (the "agent operating system").
+"""Workspace — per-project isolation for Rover (the "agent operating system").
 
-Layout (default ``~/.cato``, overridable via ``CATO_HOME`` or ``workspace_dir``):
+Layout (default ``~/.rover``, overridable via ``ROVER_HOME`` or ``workspace_dir``):
 
-    ~/.cato/
+    ~/.rover/
         agents/        # persistent background agent state
         projects/      # one directory per project
         memory/        # global memory artifacts
@@ -148,7 +148,7 @@ class Workspace:
         return self.base_dir
 
     def __init__(self, base_dir: str | None = None):
-        raw = base_dir or os.environ.get("CATO_HOME") or getattr(config, "workspace_dir", "~/.cato")
+        raw = base_dir or os.environ.get("ROVER_HOME") or getattr(config, "workspace_dir", "~/.rover")
         self.base_dir = Path(raw).expanduser()
         self.ensure_layout()
 

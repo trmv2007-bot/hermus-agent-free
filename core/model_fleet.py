@@ -73,7 +73,7 @@ def _available_workers(models: list[str] = None, providers: list[str] = None, li
     # Add .env-only providers (stored entries are already handled above). This
     # closes the provider-discovery split that made tool routing useless for a
     # user with OPENROUTER_API_KEY / GEMINI_API_KEY / ... in .env but nothing
-    # added through `cato multikey add`.
+    # added through `rover multikey add`.
     try:
         from .provider_resolver import discover_runtime_bundles
 
@@ -278,7 +278,7 @@ class ModelFleet:
         if not workers:
             return {
                 "success": False,
-                "error": "No workers available. Add API keys: cato multikey add --provider groq --key gsk_...",
+                "error": "No workers available. Add API keys: rover multikey add --provider groq --key gsk_...",
             }
 
         results = []
@@ -315,7 +315,7 @@ class ModelFleet:
         if not workers:
             return {
                 "success": False,
-                "error": "No workers available. Add keys via cato multikey add ...",
+                "error": "No workers available. Add keys via rover multikey add ...",
             }
 
         paired = []

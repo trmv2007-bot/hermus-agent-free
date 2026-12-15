@@ -144,7 +144,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "list_ai_providers",
-            "description": "List all known AI providers Cato supports (OpenAI-compatible + presets). Any custom base_url also works.",
+            "description": "List all known AI providers Rover supports (OpenAI-compatible + presets). Any custom base_url also works.",
             "parameters": {"type": "object", "properties": {}, "required": []},
         },
     },

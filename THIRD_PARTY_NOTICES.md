@@ -2,7 +2,7 @@
 
 ## public-apis catalog
 
-Cato includes an offline snapshot derived from the
+Rover includes an offline snapshot derived from the
 [`public-apis/public-apis`](https://github.com/public-apis/public-apis)
 community-maintained API directory. The snapshot is stored at
 `resources/public_apis_catalog.json` and can be refreshed into an untracked
@@ -34,16 +34,16 @@ SOFTWARE.
 
 ## OmniVoice integration reference
 
-Cato now includes an optional OmniVoice-compatible path inside the canonical
+Rover now includes an optional OmniVoice-compatible path inside the canonical
 `core.speech` owner. This work was informed by the public OmniVoice repository
-and API/README structure, but Cato does not vendor the OmniVoice repository or
+and API/README structure, but Rover does not vendor the OmniVoice repository or
 ship its model weights.
 
 Upstream project: [`k2-fsa/OmniVoice`](https://github.com/k2-fsa/OmniVoice)
 
 License: Apache License 2.0
 
-Relevant Cato files:
+Relevant Rover files:
 - `core/speech.py`
 - `tools/speech_tools.py`
 
@@ -58,35 +58,35 @@ Notes:
 
 ## handy integration reference
 
-Cato reuses only small STT-side ideas inspired by the public
+Rover reuses only small STT-side ideas inspired by the public
 [`cjpais/handy`](https://github.com/cjpais/handy) repository: local model
 asset discovery conventions, transcript cleanup/normalization, and an offline-
-first posture. Cato does not embed Handy's application/runtime architecture.
+first posture. Rover does not embed Handy's application/runtime architecture.
 
 License: MIT
 
-Relevant Cato file:
+Relevant Rover file:
 - `tools/voice.py`
 
 ---
 
 ## HeyGem.ai integration reference
 
-Cato includes a thin optional local connector that targets the documented
-localhost HTTP contract exposed by a HeyGem-style stack. Cato does **not**
+Rover includes a thin optional local connector that targets the documented
+localhost HTTP contract exposed by a HeyGem-style stack. Rover does **not**
 vendor, redistribute, or reproduce HeyGem.ai's Electron/service application
 architecture.
 
 Upstream project reviewed for API shape only:
 [`suifeng9203/HeyGem.ai`](https://github.com/suifeng9203/HeyGem.ai)
 
-Relevant Cato files:
+Relevant Rover files:
 - `core/avatar.py`
 - `tools/heygem.py`
 
 Notes:
 - The upstream HeyGem.ai repository uses a restrictive/non-standard license.
-- Because of that license and the architecture mismatch, Cato intentionally
+- Because of that license and the architecture mismatch, Rover intentionally
   implements only a fresh connector against the local HTTP API shape instead of
   copying upstream source.
 
@@ -94,7 +94,7 @@ Notes:
 
 ## Scrapling (required base web acquisition backend)
 
-Cato's canonical web acquisition subsystem (`core/web`) uses
+Rover's canonical web acquisition subsystem (`core/web`) uses
 [`D4Vinci/Scrapling`](https://github.com/D4Vinci/Scrapling) as a required base
 pip dependency — the fetch/parse engine behind `core.web.WebGateway`. No
 Scrapling source code is vendored, copied, or modified; the integration calls
@@ -109,7 +109,7 @@ separate data package), playwright (Apache-2.0), markdownify (MIT, optional
 `scrapling[ai]` extra). Install group: `pip install "scrapling[fetchers]"`,
 pinned `>=0.3.10,<0.5` (verified against 0.4.15).
 
-Relevant Cato files:
+Relevant Rover files:
 - `core/web/*` (gateway, router, backend, security, sanitizer, crawl, sessions)
 - `tools/web_acquisition.py`
 - `core/web_status.py`, `core/diagnostics.py`, `core/doctor.py`

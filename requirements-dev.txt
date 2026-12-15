@@ -1,4 +1,4 @@
-# Cato — development dependencies (lint, types, coverage, hooks).
+# Rover — development dependencies (lint, types, coverage, hooks).
 # Production/runtime installs use requirements.txt only.
 -r requirements.txt
 

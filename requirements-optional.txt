@@ -1,4 +1,4 @@
-# Cato — optional integrations and accelerators
+# Rover — optional integrations and accelerators
 #
 # bootstrap.py reads this file one requirement at a time. A failure is retained
 # in the final capability report and never turns into a false success. These

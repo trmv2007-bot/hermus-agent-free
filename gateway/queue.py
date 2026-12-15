@@ -11,7 +11,7 @@ This module decouples intake from execution:
 * Workers run the actual agent turn in a bounded thread pool.
 * **Session lanes**: jobs for the same ``platform:user`` run in submission order
   (an agent's memory must not interleave), while different users run in
-  parallel — bounded by ``CATO_QUEUE_WORKERS`` so the box stays responsive.
+  parallel — bounded by ``ROVER_QUEUE_WORKERS`` so the box stays responsive.
 * Every state change is published to the run bus (SSE/WebSocket) and appended to
   a durable JSONL log, so a restart can show what it lost instead of silently
   dropping work.
@@ -877,7 +877,7 @@ class JobQueue:
 
         Two things this buys: a job that was running when the process died is
         reported as ``interrupted`` instead of pretending to still be in flight,
-        and ``cato jobs list`` / ``GET /jobs`` still show history after a restart.
+        and ``rover jobs list`` / ``GET /jobs`` still show history after a restart.
         """
         latest, order, seen = self.read_records(self.persist_path)
         if not latest:
@@ -1046,7 +1046,7 @@ def _trim(data: Any, limit: int = 1500) -> Any:
 
 
 def _brief_result(result: dict[str, Any] | None, limit: int = 160) -> str:
-    """One-line summary of a job result for `cato jobs list` / listings."""
+    """One-line summary of a job result for `rover jobs list` / listings."""
     if not isinstance(result, dict):
         return str(result or "")[:limit]
     for key in ("response", "answer", "final_answer", "summary", "text", "error"):

@@ -54,7 +54,7 @@ class LocalSite:
             "/": (
                 "text/html",
                 "<html><head><title>Home</title></head><body>"
-                "<h1>Hello Cato</h1><p>Lots of meaningful body text "
+                "<h1>Hello Rover</h1><p>Lots of meaningful body text "
                 "so the router deems this page sufficient for the test.</p>"
                 "<a href='/page2'>next</a><a href='http://evil.exampleOutside/x'>out</a>"
                 "</body></html>",
@@ -203,7 +203,7 @@ class TestGatewayFetchRealLocal:
         assert result.ok is True
         assert result.status_code == 200
         assert result.title == "Home"
-        assert "Hello Cato" in result.text
+        assert "Hello Rover" in result.text
         assert result.strategy == "static"
         assert result.sha256 and result.size_bytes > 0
         assert result.untrusted is True

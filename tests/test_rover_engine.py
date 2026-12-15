@@ -1,13 +1,13 @@
-from core.cato_engine import CatoEngine, Intent
+from core.rover_engine import Intent, RoverEngine
 
 
 def test_engine_rejects_empty_intent():
-    result = CatoEngine().submit(Intent(text="   "))
+    result = RoverEngine().submit(Intent(text="   "))
     assert result["accepted"] is False
     assert result["status"] == "rejected"
 
 
 def test_engine_snapshot_has_backend_sections():
-    snapshot = CatoEngine().snapshot()
+    snapshot = RoverEngine().snapshot()
     assert {"presence", "execution", "agents", "health"} <= set(snapshot)
     assert {"runs", "queue", "active", "recent"} <= set(snapshot["execution"])

@@ -2,7 +2,7 @@
 
 A pre-flight does not execute tools and does not create pending approvals. It
 predicts likely capabilities, red/yellow/green zones, missing approvals, missing
-connectors/tools, emergency-stop state, and whether Cato can start honestly.
+connectors/tools, emergency-stop state, and whether Rover can start honestly.
 """
 
 from __future__ import annotations
@@ -252,7 +252,7 @@ def assess_preflight_action(action: PreflightAction) -> PreflightFinding:
             missing_reason = "tool/connector availability could not be confirmed"
 
     # Only a *yellow* ask is an approval gap. A green-zone ask already executes
-    # under ``CATO_ASK_POLICY=allow`` without a prompt, and no grant can ever
+    # under ``ROVER_ASK_POLICY=allow`` without a prompt, and no grant can ever
     # satisfy it (grants match the yellow zone by construction), so treating it
     # as "needs approval" blocked every ordinary goal — a coding mission infers
     # ``shell_execute``, which is a green-zone ask, and was therefore refused

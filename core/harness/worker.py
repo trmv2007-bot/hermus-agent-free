@@ -49,9 +49,9 @@ def main() -> int:
         ws.mkdir(parents=True, exist_ok=True)
         os.chdir(ws)  # safe here: this process exists only for this task
 
-        from core.agent import CatoAgent
+        from core.agent import RoverAgent
 
-        agent = CatoAgent(model=args.model, mode="agent", max_steps=args.max_steps)
+        agent = RoverAgent(model=args.model, mode="agent", max_steps=args.max_steps)
         chat = agent.chat(task.prompt)
         out["response"] = str(chat.get("response") or chat.get("final_answer") or "")
         out["steps"] = int(chat.get("steps") or 0)

@@ -280,7 +280,7 @@ def test_background_agent_jobs_persist_queryable_results(tmp_path):
     from core.workspace import workspace
     from gateway.queue import JobQueue
 
-    # Isolate the workspace root so agent dirs never touch the real ~/.cato,
+    # Isolate the workspace root so agent dirs never touch the real ~/.rover,
     # and restore the singleton so it cannot leak into other tests in the run.
     prior_base = workspace.base_dir
     try:
@@ -333,6 +333,6 @@ def test_multi_agent_delegation_respects_dependencies_and_routes_roles(tmp_path)
 
     assert result["success"] is True
     assert [job[2]["unit_id"] for job in manager.submitted] == ["research", "code", "desktop"]
-    assert [job[0] for job in manager.submitted] == ["cato-researcher", "cato-coder", "cato-computer-operator"]
+    assert [job[0] for job in manager.submitted] == ["rover-researcher", "rover-coder", "rover-computer-operator"]
     assert manager.submitted[1][2]["dependencies"]["research"]
     assert (tmp_path / "delegations" / f"{plan.plan_id}.json").exists()

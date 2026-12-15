@@ -1,6 +1,6 @@
 """Standardised computer-control benchmark tasks.
 
-Each task is a realistic desktop interaction that Cato might be asked to
+Each task is a realistic desktop interaction that Rover might be asked to
 perform.  Tasks span difficulty levels and failure modes so the benchmark
 measures not just success but recovery capability.
 """
@@ -62,8 +62,8 @@ COMPUTER_TASKS: list[TaskSpec] = [
         id="COMPUTER-002",
         category="app",
         difficulty=1,
-        prompt="Open the Text Editor (Notepad) and type 'Hello Cato'",
-        expected_states=["Notepad is open", "Text 'Hello Cato' is visible in the editor"],
+        prompt="Open the Text Editor (Notepad) and type 'Hello Rover'",
+        expected_states=["Notepad is open", "Text 'Hello Rover' is visible in the editor"],
         failure_modes=["app_not_found", "input_focus_missed", "wrong_window"],
         tags=["open_app", "type_text", "verify"],
     ),
@@ -137,8 +137,8 @@ COMPUTER_TASKS: list[TaskSpec] = [
         id="COMPUTER-010",
         category="file",
         difficulty=2,
-        prompt="Create a new folder on the Desktop named 'Cato-Test'",
-        expected_states=["A new folder named 'Cato-Test' is on the Desktop"],
+        prompt="Create a new folder on the Desktop named 'Rover-Test'",
+        expected_states=["A new folder named 'Rover-Test' is on the Desktop"],
         failure_modes=["folder_not_created", "wrong_location"],
         tags=["file", "create", "verify"],
     ),
@@ -248,7 +248,7 @@ COMPUTER_TASKS: list[TaskSpec] = [
         id="COMPUTER-022",
         category="multi",
         difficulty=3,
-        prompt="Open a text editor, write a short note, save it to the Desktop as 'cato-note.txt', then open it in the same editor",
+        prompt="Open a text editor, write a short note, save it to the Desktop as 'rover-note.txt', then open it in the same editor",
         expected_states=["Note is saved to Desktop", "Note can be re-opened"],
         failure_modes=["save_failed", "file_not_found", "wrong_window"],
         tags=["multi_step", "file_save", "verify"],

@@ -1,9 +1,9 @@
 """Undo commands — take back the last journaled action, or one by id.
 
-``cato undo``           the last action the tool path performed
-``cato undo --list``    the journal, newest first
-``cato undo <id>``      one specific entry
-``cato undo --recover`` actions a crashed process left unfinished
+``rover undo``           the last action the tool path performed
+``rover undo --list``    the journal, newest first
+``rover undo <id>``      one specific entry
+``rover undo --recover`` actions a crashed process left unfinished
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ def _run_undo(args, ctx: CLIContext) -> None:
             mark = "undoable" if undoable else entry["state"]
             print(f" {entry['id']}  {entry['created_at'][:19]}  {mark:14}  {entry['description']}")
             if entry["state"] == "pending":
-                print("    unfinished: the process writing it stopped; recover it with cato undo --recover")
+                print("    unfinished: the process writing it stopped; recover it with rover undo --recover")
             if not entry["reversible"] and entry["reason"]:
                 print(f"    not reversible: {entry['reason']}")
         return

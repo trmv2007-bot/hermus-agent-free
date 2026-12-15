@@ -1,4 +1,4 @@
-"""Wire proactive automation to CATO's canonical EventBus and JobQueue."""
+"""Wire proactive automation to ROVER's canonical EventBus and JobQueue."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def wire_proactive_automation() -> ProactiveAutomation:
     from .events import get_bus
 
     bus = get_bus()
-    marker = getattr(bus, "_cato_proactive_wired", None)
+    marker = getattr(bus, "_rover_proactive_wired", None)
     if marker is not None:
         return automation
 
@@ -42,7 +42,7 @@ def wire_proactive_automation() -> ProactiveAutomation:
     def _on_event(event: Any) -> None:
         automation.handle_event(event)
 
-    bus._cato_proactive_wired = _on_event
+    bus._rover_proactive_wired = _on_event
     return automation
 
 

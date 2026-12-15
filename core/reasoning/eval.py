@@ -1,9 +1,9 @@
-"""Eval Harness (Phase 4) — measure Cato instead of guessing.
+"""Eval Harness (Phase 4) — measure Rover instead of guessing.
 
 - benchmark tasks from tests/eval/benchmark_tasks.json (5 categories, checks)
 - run tasks under a given thinking strategy, score success / steps / failures
 - compare two strategies A/B -> winner; history in data/eval_history.json
-- CLI: cato eval run | list | compare | history
+- CLI: rover eval run | list | compare | history
 
 The harness forces single-agent mode (council disabled) so strategy effects are
 measured in isolation; it is fully offline-safe when run with mock/mock.
@@ -103,7 +103,7 @@ class EvalHarness:
         if not all_tasks:
             return {"error": "no tasks to run", "results": []}
 
-        from ..agent import CatoAgent
+        from ..agent import RoverAgent
 
         # Isolate the strategy being measured: single-agent, no council
         prev_strategy = getattr(config, "think_strategy", "auto")
@@ -120,7 +120,7 @@ class EvalHarness:
                 failures = 0
                 try:
                     if agent is None:
-                        agent = CatoAgent(model=model or self.model, mode="agent")
+                        agent = RoverAgent(model=model or self.model, mode="agent")
                     result = agent.chat(prompt)
                     response = result.get("response", "")
                     failures = sum(

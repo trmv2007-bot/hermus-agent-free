@@ -76,7 +76,7 @@ def _local_rung_available(monkeypatch):
     """This module is about the local rung, so it is turned on for every test here.
 
     Since the pooled gateway became the default, local models are set aside
-    unless ``CATO_ALLOW_LOCAL_MODELS`` is on — every assertion below is about
+    unless ``ROVER_ALLOW_LOCAL_MODELS`` is on — every assertion below is about
     what the local rung does when it *is* allowed, and is unchanged. The
     set-aside default itself is pinned in ``tests/test_pooled_first.py``.
     """
@@ -90,8 +90,8 @@ def _clean_environment(monkeypatch):
     """No key or named model leaks in, and no measurement survives a test."""
     for env_key in model_catalog.FREE_KEYS.values():
         monkeypatch.delenv(env_key, raising=False)
-    monkeypatch.delenv("CATO_POOLED_API_KEY", raising=False)
-    monkeypatch.delenv("CATO_MODEL", raising=False)
+    monkeypatch.delenv("ROVER_POOLED_API_KEY", raising=False)
+    monkeypatch.delenv("ROVER_MODEL", raising=False)
     monkeypatch.setattr(key_sources, "store_keys", lambda provider: [])
     monkeypatch.setattr(key_sources, "home_env_path", lambda: Path("no-such-home-env-file"))
     monkeypatch.setattr(key_sources, "checkout_env_path", lambda: Path("no-such-checkout-env-file"))
@@ -104,7 +104,7 @@ def _clean_environment(monkeypatch):
 
 def _with_key(monkeypatch, provider: str, value: str = "test-key-not-real") -> None:
     monkeypatch.setenv(model_catalog.FREE_KEYS[provider], value)
-    monkeypatch.setenv("CATO_MODEL_PROBE", "1")
+    monkeypatch.setenv("ROVER_MODEL_PROBE", "1")
     key_sources.reset_cache()
 
 
@@ -121,32 +121,32 @@ def _transport(answers: dict[str, tuple[int, str]]):
     return send, calls
 
 
-def test_a_singleton_parked_in_the_real_home_yields_to_a_later_cato_home(monkeypatch):
+def test_a_singleton_parked_in_the_real_home_yields_to_a_later_rover_home(monkeypatch):
     """The shape of the incident that deleted his `onboarding.json` twice.
 
-    A process built the workspace from the default ``~/.cato`` before anything
-    pointed the environment at a temporary home, and every later ``CATO_HOME``
+    A process built the workspace from the default ``~/.rover`` before anything
+    pointed the environment at a temporary home, and every later ``ROVER_HOME``
     was ignored — so a test that "cleared its state" cleared his.
     """
     from core.workspace import workspace
 
-    monkeypatch.setattr(workspace, "base_dir", Path(os.path.expanduser("~")) / ".cato")
-    late_home = Path(tempfile.mkdtemp(prefix="cato-guard-"))
-    monkeypatch.setenv("CATO_HOME", str(late_home))
+    monkeypatch.setattr(workspace, "base_dir", Path(os.path.expanduser("~")) / ".rover")
+    late_home = Path(tempfile.mkdtemp(prefix="rover-guard-"))
+    monkeypatch.setenv("ROVER_HOME", str(late_home))
     assert onboarding.state_path() == late_home / "onboarding.json"
 
 
 def test_a_session_that_started_on_a_temp_home_keeps_it(monkeypatch):
-    """A later module's `CATO_HOME` must not retarget another test's state file.
+    """A later module's `ROVER_HOME` must not retarget another test's state file.
 
     Reading the variable unconditionally made a suite's results depend on import
     order: whichever module set it last at import owned the state path.
     """
     from core.workspace import workspace
 
-    session_home = Path(tempfile.mkdtemp(prefix="cato-session-"))
+    session_home = Path(tempfile.mkdtemp(prefix="rover-session-"))
     monkeypatch.setattr(workspace, "base_dir", session_home)
-    monkeypatch.setenv("CATO_HOME", str(Path(tempfile.mkdtemp(prefix="cato-other-"))))
+    monkeypatch.setenv("ROVER_HOME", str(Path(tempfile.mkdtemp(prefix="rover-other-"))))
     assert onboarding.state_path() == session_home / "onboarding.json"
 
 
@@ -253,8 +253,8 @@ def test_a_dead_key_does_not_win_over_the_working_one_beside_it(monkeypatch, tmp
     home = tmp_path / ".env"
     home.write_text("MISTRAL_API_KEY=live-key" + chr(10), encoding="utf-8")
     monkeypatch.setattr(key_sources, "home_env_path", lambda: home)
-    monkeypatch.setenv("CATO_MODEL_PROBE", "1")
-    monkeypatch.delenv("CATO_NO_DOTENV", raising=False)
+    monkeypatch.setenv("ROVER_MODEL_PROBE", "1")
+    monkeypatch.delenv("ROVER_NO_DOTENV", raising=False)
     key_sources.reset_cache()
     unauth = json.dumps({"detail": "Invalid API Key"})
     send, _calls = _transport_by_key(
@@ -274,7 +274,7 @@ def test_a_dead_key_does_not_win_over_the_working_one_beside_it(monkeypatch, tmp
 
 def test_a_refused_key_says_which_path_it_came_from(monkeypatch):
     monkeypatch.setenv("MISTRAL_API_KEY", "dead-key")
-    monkeypatch.setenv("CATO_MODEL_PROBE", "1")
+    monkeypatch.setenv("ROVER_MODEL_PROBE", "1")
     key_sources.reset_cache()
     unauth = json.dumps({"detail": "Invalid API Key"})
     send, _calls = _transport_by_key({"dead-key": {"mistral-small-latest": (401, unauth)}})
@@ -514,7 +514,7 @@ def test_an_install_already_configured_names_its_model_when_the_record_is_absent
     state_file = tmp_path / "onboarding.json"
     monkeypatch.setattr(onboarding, "state_path", lambda: state_file)
     monkeypatch.setattr(brain, "local_status", lambda force=False: NO_LOCAL)
-    monkeypatch.delenv("CATO_MODEL", raising=False)
+    monkeypatch.delenv("ROVER_MODEL", raising=False)
 
     from core.config import config
 
@@ -540,7 +540,7 @@ def test_a_record_that_disagrees_with_the_configuration_follows_it(monkeypatch, 
     monkeypatch.setattr(onboarding, "state_path", lambda: state_file)
     _write_state(state_file, "pollinations/openai-fast")
     monkeypatch.setattr(brain, "local_status", lambda force=False: NO_LOCAL)
-    monkeypatch.delenv("CATO_MODEL", raising=False)
+    monkeypatch.delenv("ROVER_MODEL", raising=False)
 
     from core.config import config
 
@@ -570,7 +570,7 @@ def test_the_reported_case_a_stale_record_with_the_config_already_at_its_target(
     monkeypatch.setattr(onboarding, "state_path", lambda: state_file)
     _write_state(state_file, "pollinations/openai-fast")
     monkeypatch.setattr(brain, "local_status", lambda force=False: NO_LOCAL)
-    monkeypatch.delenv("CATO_MODEL", raising=False)
+    monkeypatch.delenv("ROVER_MODEL", raising=False)
     monkeypatch.setattr(
         brain,
         "upgrade_offer",
@@ -707,7 +707,7 @@ def test_a_recorded_model_that_is_still_the_best_is_left_alone(monkeypatch, tmp_
 
 def test_a_recorded_model_is_not_announced_as_a_pin(monkeypatch):
     """The install output names a pin only when there is one."""
-    monkeypatch.delenv("CATO_MODEL", raising=False)
+    monkeypatch.delenv("ROVER_MODEL", raising=False)
     brain.ladder.reset()
     # Wording, not measurement: a rung marked down by another test in this
     # process must not decide which sentence this test reads.
@@ -720,14 +720,14 @@ def test_a_recorded_model_is_not_announced_as_a_pin(monkeypatch):
     assert recorded["source"] == "the model this install found"
     assert recorded["ladder"][0]["why"] == "recorded during install, when nothing was asked"
 
-    monkeypatch.setenv("CATO_MODEL", "pollinations/openai-fast")
+    monkeypatch.setenv("ROVER_MODEL", "pollinations/openai-fast")
     pinned = brain.resolve_brain(status=NO_LOCAL)
-    assert pinned["source"] == "set by you (CATO_MODEL)"
+    assert pinned["source"] == "set by you (ROVER_MODEL)"
 
 
 def test_a_model_the_person_picked_is_named_as_their_choice(monkeypatch):
     """When a person did pick it, the install says so — the flag is the difference."""
-    monkeypatch.delenv("CATO_MODEL", raising=False)
+    monkeypatch.delenv("ROVER_MODEL", raising=False)
     brain.ladder.reset()
     monkeypatch.setattr(brain.ladder, "reason_for", lambda ref: "")
     free_tier.reset_health()
@@ -737,7 +737,7 @@ def test_a_model_the_person_picked_is_named_as_their_choice(monkeypatch):
 
 
 def test_a_pinned_model_is_never_overridden(monkeypatch):
-    monkeypatch.setenv("CATO_MODEL", "ollama/llama3.2:1b")
+    monkeypatch.setenv("ROVER_MODEL", "ollama/llama3.2:1b")
     monkeypatch.setattr(brain, "local_status", lambda force=False: SERVING)
     picked = brain.apply_resolved_default()
     assert picked["applied"] is False

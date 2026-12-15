@@ -209,7 +209,7 @@ def run_subagent_task(
 ) -> dict[str, Any]:
     """THE one sub-agent execution engine.
 
-    Builds the :class:`core.agent.CatoAgent`, which itself routes the model via
+    Builds the :class:`core.agent.RoverAgent`, which itself routes the model via
     ``ModelGateway``, tools via ``ToolGateway`` and memory via ``MemoryFacade``,
     then runs ``task`` (autonomous or chat). Every sub-agent execution — whether
     a subprocess worker, the in-process fallback, or a canonical ``agent.delegate``
@@ -219,7 +219,7 @@ def run_subagent_task(
     ``agent_finished`` / progress) and canonical EventBus events carrying the
     correlation IDs, so delegated work is observable/recoverable by the parent.
     """
-    from .agent import CatoAgent
+    from .agent import RoverAgent
 
     emit = on_event or (lambda t, d: None)
     max_depth = int(getattr(config, "delegation_max_depth", 2))
@@ -236,7 +236,7 @@ def run_subagent_task(
         },
     )
     try:
-        agent = CatoAgent(model=model or None, session_id=sub_session, max_steps=max_steps)
+        agent = RoverAgent(model=model or None, session_id=sub_session, max_steps=max_steps)
         # A child may not delegate further than the depth budget allows.
         if depth >= max_depth:
             try:
@@ -579,7 +579,7 @@ class RpcClient:
         exactly that. The harness runner gives its workers their own home for
         the same reason (``core.harness.runner``).
         """
-        base = Path(os.environ.get("CATO_DATA_DIR") or config.data_dir)
+        base = Path(os.environ.get("ROVER_DATA_DIR") or config.data_dir)
         path = base / "subagents" / f"d{self.depth}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
         path.mkdir(parents=True, exist_ok=True)
         return path
@@ -587,19 +587,19 @@ class RpcClient:
     def spawn_env(self) -> dict[str, str]:
         """The environment one worker process is started with."""
         env = dict(os.environ)
-        env["CATO_AGENT_DEPTH"] = str(self.depth)
+        env["ROVER_AGENT_DEPTH"] = str(self.depth)
         env["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent) + os.pathsep + env.get("PYTHONPATH", "")
         env["PYTHONIOENCODING"] = "utf-8"
         self._data_dir = self._worker_data_dir()
-        env["CATO_DATA_DIR"] = str(self._data_dir)
+        env["ROVER_DATA_DIR"] = str(self._data_dir)
         for k, v in self.extra_env.items():
             env[str(k)] = str(v)
         # A worker with a data directory of its own no longer reads the parent's
         # saved model selection, so the effective model travels in the
-        # environment. An explicit --model or CATO_MODEL still wins.
-        chosen = self.model or env.get("CATO_MODEL") or str(getattr(config, "model", "") or "")
+        # environment. An explicit --model or ROVER_MODEL still wins.
+        chosen = self.model or env.get("ROVER_MODEL") or str(getattr(config, "model", "") or "")
         if chosen:
-            env["CATO_MODEL"] = chosen
+            env["ROVER_MODEL"] = chosen
         return env
 
     def _discard_data_dir(self) -> None:
@@ -616,7 +616,7 @@ class RpcClient:
             "--depth",
             str(self.depth),
             "--max-steps",
-            str(int(os.environ.get("CATO_CHILD_MAX_STEPS", "4"))),
+            str(int(os.environ.get("ROVER_CHILD_MAX_STEPS", "4"))),
         ]
         try:
             self._proc = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
@@ -792,7 +792,7 @@ class Delegation:
     # ------------------------------------------------------------------ helpers
     def _depth(self) -> int:
         try:
-            return int(os.environ.get("CATO_AGENT_DEPTH", "0"))
+            return int(os.environ.get("ROVER_AGENT_DEPTH", "0"))
         except (TypeError, ValueError):
             return 0
 
@@ -1280,8 +1280,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Child entrypoint: ``python -m core.delegation --depth 1``."""
     import argparse
 
-    ap = argparse.ArgumentParser(prog="python -m core.delegation", description="Cato sub-agent JSON-RPC worker (stdio)")
-    ap.add_argument("--depth", type=int, default=int(os.environ.get("CATO_AGENT_DEPTH", "1")))
+    ap = argparse.ArgumentParser(prog="python -m core.delegation", description="Rover sub-agent JSON-RPC worker (stdio)")
+    ap.add_argument("--depth", type=int, default=int(os.environ.get("ROVER_AGENT_DEPTH", "1")))
     ap.add_argument("--max-steps", dest="max_steps", type=int, default=4)
     ap.add_argument("--session", dest="session_id", default="")
     ap.add_argument("--self-test", action="store_true", help="answer one ping locally and exit")

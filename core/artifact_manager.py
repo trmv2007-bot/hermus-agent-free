@@ -1,4 +1,4 @@
-"""Artifact-Centric Workspace Manager for Cato.
+"""Artifact-Centric Workspace Manager for Rover.
 
 Treats tangible work products (APKs, ZIPs, wheels, binaries, test reports,
 diffs, documentation, builds) as first-class objects tracked across mission

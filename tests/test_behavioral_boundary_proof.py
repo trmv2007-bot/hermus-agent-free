@@ -44,9 +44,9 @@ def test_model_gateway_is_used_by_a_real_agent_turn():
 
     gw = get_model_gateway()
     with mock.patch.object(type(gw), "llm", tracking_llm):
-        from core.agent import CatoAgent
+        from core.agent import RoverAgent
 
-        agent = CatoAgent(model="mock/mock", max_steps=2)
+        agent = RoverAgent(model="mock/mock", max_steps=2)
         out = agent.chat("hello world", stream=False)
         assert out and out.get("response"), "agent turn should produce a response"
 
@@ -75,9 +75,9 @@ def test_memory_facade_is_used_by_a_real_agent_turn():
         mock.patch.object(MemoryFacade, "recall_context", tracking_recall),
         mock.patch.object(MemoryFacade, "remember", tracking_remember),
     ):
-        from core.agent import CatoAgent
+        from core.agent import RoverAgent
 
-        agent = CatoAgent(model="mock/mock", max_steps=2)
+        agent = RoverAgent(model="mock/mock", max_steps=2)
         out = agent.chat("remember that I prefer clean code", stream=False)
         assert out and out.get("response")
 
@@ -103,9 +103,9 @@ def test_tool_gateway_is_used_by_a_real_agent_turn():
     # The mock provider emits a web_search tool call for user text containing
     # "search", so the agent loop invokes _execute_tool -> ToolGateway.execute.
     with mock.patch.object(type(tg), "execute", tracking_execute):
-        from core.agent import CatoAgent
+        from core.agent import RoverAgent
 
-        agent = CatoAgent(model="mock/mock", max_steps=4)
+        agent = RoverAgent(model="mock/mock", max_steps=4)
         out = agent.chat("search the web for clustering", stream=False)
         assert out and out.get("response")
 

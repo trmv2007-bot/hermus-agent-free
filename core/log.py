@@ -1,14 +1,14 @@
-"""Central structured logging for Cato.
+"""Central structured logging for Rover.
 
 All library code (``core/*``, ``gateway/*``, ``tools/*``, ...) logs through
 :func:`get_logger` instead of ``print`` so that:
 
-* log volume is controllable at runtime (``CATO_LOG_LEVEL``),
-* machine consumers can request JSON lines (``CATO_LOG_FORMAT=json``),
+* log volume is controllable at runtime (``ROVER_LOG_LEVEL``),
+* machine consumers can request JSON lines (``ROVER_LOG_FORMAT=json``),
 * request correlation works via :func:`bind_request_id` (the gateway binds the
   run/job id; it is rendered on every record while bound).
 
-User-facing CLI output (``cato.py``, ``tui/*``, ``bootstrap.py``, report
+User-facing CLI output (``rover.py``, ``tui/*``, ``bootstrap.py``, report
 renderers like ``print_diagnostics``) intentionally keeps ``print`` — that is
 program output, not diagnostics.
 
@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 #: Correlation id for the current request/run/job. Empty when unbound.
-request_id: ContextVar[str] = ContextVar("cato_request_id", default="")
+request_id: ContextVar[str] = ContextVar("rover_request_id", default="")
 
 _configured = False
 
@@ -63,20 +63,20 @@ class _JsonFormatter(logging.Formatter):
 
 
 def _level_from_env() -> int:
-    raw = os.getenv("CATO_LOG_LEVEL", "INFO").strip().upper()
+    raw = os.getenv("ROVER_LOG_LEVEL", "INFO").strip().upper()
     return logging._nameToLevel.get(raw, logging.INFO)
 
 
 def _format_from_env() -> str:
-    return os.getenv("CATO_LOG_FORMAT", "text").strip().lower()
+    return os.getenv("ROVER_LOG_FORMAT", "text").strip().lower()
 
 
 def setup_logging(level: int | str | None = None, fmt: str | None = None, stream: Any = None) -> None:
-    """Configure the ``cato`` logger hierarchy. Idempotent.
+    """Configure the ``rover`` logger hierarchy. Idempotent.
 
     Args:
-        level: Log level (name or number). Defaults to ``CATO_LOG_LEVEL``.
-        fmt: ``"text"`` or ``"json"``. Defaults to ``CATO_LOG_FORMAT``.
+        level: Log level (name or number). Defaults to ``ROVER_LOG_LEVEL``.
+        fmt: ``"text"`` or ``"json"``. Defaults to ``ROVER_LOG_FORMAT``.
         stream: Where records go. Defaults to ``sys.stderr``.
     """
     global _configured
@@ -95,7 +95,7 @@ def setup_logging(level: int | str | None = None, fmt: str | None = None, stream
     else:
         handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s [%(name)s]%(request_id_suffix)s %(message)s"))
 
-    root = logging.getLogger("cato")
+    root = logging.getLogger("rover")
     root.handlers = []
     root.addHandler(handler)
     root.setLevel(resolved_level)
@@ -105,7 +105,7 @@ def setup_logging(level: int | str | None = None, fmt: str | None = None, stream
 
 
 def get_logger(name: str) -> logging.Logger:
-    """Return a logger under the ``cato`` hierarchy.
+    """Return a logger under the ``rover`` hierarchy.
 
     The first call lazily applies :func:`setup_logging` with environment
     defaults so scripts and tests get sane output without explicit setup;
@@ -114,9 +114,9 @@ def get_logger(name: str) -> logging.Logger:
     """
     if not _configured:
         setup_logging()
-    if name == "cato" or name.startswith("cato."):
+    if name == "rover" or name.startswith("rover."):
         return logging.getLogger(name)
-    return logging.getLogger(f"cato.{name}")
+    return logging.getLogger(f"rover.{name}")
 
 
 @contextmanager

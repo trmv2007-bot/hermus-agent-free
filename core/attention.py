@@ -13,7 +13,7 @@ Two suggestion sources ship here, both evidence-based and both cheap to ignore:
 
 * ``power.low_battery`` — on battery under the configured threshold;
 * ``focus.long_session`` — continuous activity past the configured sitting length;
-* ``self.diagnosis`` — Cato's own doctor found something broken, or a missing
+* ``self.diagnosis`` — Rover's own doctor found something broken, or a missing
   capability it could add. The counts come from :mod:`core.self_model`, which
   reuses the doctor's findings and the capability ledger; nothing here guesses.
 
@@ -40,7 +40,7 @@ DIGEST_PREFIX = "digest_"
 
 @dataclass
 class Suggestion:
-    """One thing Cato noticed and could offer."""
+    """One thing Rover noticed and could offer."""
 
     id: str
     pattern: str
@@ -338,15 +338,15 @@ class AttentionGate:
             self.offer(
                 pattern="power.low_battery",
                 title=f"Battery at {percent}%",
-                body="You are on battery and below the level you asked to hear about. Cato can hold long jobs until you plug in.",
-                task="Tell me in one line which running Cato jobs would be interrupted if this machine lost power soon.",
+                body="You are on battery and below the level you asked to hear about. Rover can hold long jobs until you plug in.",
+                task="Tell me in one line which running Rover jobs would be interrupted if this machine lost power soon.",
                 snapshot=snap,
                 now=now,
             )
         ]
 
     def _source_self_diagnosis(self, settings: Any, snap: dict[str, Any], now: float) -> list[dict[str, Any]]:
-        """One dated line when Cato's own doctor finds something worth saying.
+        """One dated line when Rover's own doctor finds something worth saying.
 
         The counts come from :mod:`core.self_model`, which reuses the doctor's
         findings and the capability ledger. It speaks at most once a day, and

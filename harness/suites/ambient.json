@@ -1,6 +1,6 @@
 {
   "name": "ambient",
-  "description": "Ambient-loop suite (driver=ambient) — verifies the passive always-on observer detects attention changes: raised on new items, cleared on removal, silent when nothing changed. Fully offline, no model needed. Run: cato harness run ambient",
+  "description": "Ambient-loop suite (driver=ambient) — verifies the passive always-on observer detects attention changes: raised on new items, cleared on removal, silent when nothing changed. Fully offline, no model needed. Run: rover harness run ambient",
   "tasks": [
     {
       "id": "attention_raised",

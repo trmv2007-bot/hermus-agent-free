@@ -1,4 +1,4 @@
-"""Local speech synthesis for Cato Talking Mode.
+"""Local speech synthesis for Rover Talking Mode.
 
 The speech subsystem keeps one canonical owner for spoken output while allowing
 optional backends to come and go honestly.
@@ -7,7 +7,7 @@ Backends discovered in order:
 
 1. OmniVoice for advanced multilingual TTS / voice cloning / voice design when
    explicitly requested or when no lighter local backend is available.
-2. Piper (neural TTS) when ``piper`` and ``CATO_PIPER_MODEL`` are available.
+2. Piper (neural TTS) when ``piper`` and ``ROVER_PIPER_MODEL`` are available.
 3. ``espeak-ng`` / ``espeak`` for a lightweight offline fallback.
 4. ``pyttsx3`` when the optional Python package is installed.
 
@@ -43,7 +43,7 @@ _piper_voice_cache: dict[str, Any] = {}
 
 
 def speech_root() -> Path:
-    root = config.resolve_path(os.getenv("CATO_SPEECH_DIR", "data/speech"))
+    root = config.resolve_path(os.getenv("ROVER_SPEECH_DIR", "data/speech"))
     root.mkdir(parents=True, exist_ok=True)
     return root
 
@@ -151,18 +151,18 @@ class SpeechEngine:
     # -------------------------------------------------------------- capability
     def voice_dir(self) -> Path:
         """Where Piper voices live when nobody names one explicitly."""
-        root = config.resolve_path(os.getenv("CATO_PIPER_VOICE_DIR", "data/speech/voices"))
+        root = config.resolve_path(os.getenv("ROVER_PIPER_VOICE_DIR", "data/speech/voices"))
         root.mkdir(parents=True, exist_ok=True)
         return root
 
     def piper_model(self) -> Path | None:
         """The voice model to speak with: the configured one, else the installed one.
 
-        An explicit ``CATO_PIPER_MODEL`` always wins. Without it, the first
+        An explicit ``ROVER_PIPER_MODEL`` always wins. Without it, the first
         ``*.onnx`` in the voice directory is used, so fetching a voice once is
         all a person has to do — no second setting to discover.
         """
-        configured = os.getenv("CATO_PIPER_MODEL", "").strip()
+        configured = os.getenv("ROVER_PIPER_MODEL", "").strip()
         if configured:
             path = Path(os.path.expanduser(configured))
             if not path.is_absolute():
@@ -176,7 +176,7 @@ class SpeechEngine:
         return f"python -m piper.download_voices en_US-lessac-medium --download-dir {self.voice_dir()}"
 
     def _basic_backends(self) -> dict[str, dict[str, Any]]:
-        requested = os.getenv("CATO_TTS_BACKEND", "auto").strip().lower()
+        requested = os.getenv("ROVER_TTS_BACKEND", "auto").strip().lower()
         piper = shutil.which("piper")
         piper_module = _module_available("piper")
         piper_model = self.piper_model()
@@ -243,7 +243,7 @@ class SpeechEngine:
         }
 
     def _discover(self, *, requested: str | None = None, needs_advanced: bool = False) -> tuple[str | None, dict[str, Any]]:
-        requested = (requested or os.getenv("CATO_TTS_BACKEND", "auto") or "auto").strip().lower()
+        requested = (requested or os.getenv("ROVER_TTS_BACKEND", "auto") or "auto").strip().lower()
         requested = "espeak" if requested == "espeak-ng" else requested
         omni = self._omnivoice_status()
         basic = self._basic_backends()
@@ -272,7 +272,7 @@ class SpeechEngine:
         piper = self._basic_backends()["piper"]
         if piper["detail"].get("model") is None:
             if piper["detail"].get("executable") or piper["detail"].get("module"):
-                return f"Give Cato a local voice with one command: {self.piper_command()} (free, no account)."
+                return f"Give Rover a local voice with one command: {self.piper_command()} (free, no account)."
             return f"Install a local voice: python -m pip install piper-tts, then {self.piper_command()} (free, no account)."
         return "No local speech backend is usable; install piper-tts or espeak-ng (both free)."
 
@@ -312,7 +312,7 @@ class SpeechEngine:
         # gateway stays up; recreate it before every generation.
         self.root.mkdir(parents=True, exist_ok=True)
         try:
-            self.cleanup(int(os.getenv("CATO_SPEECH_MAX_AGE_HOURS", "24")))
+            self.cleanup(int(os.getenv("ROVER_SPEECH_MAX_AGE_HOURS", "24")))
         except (TypeError, ValueError):
             self.cleanup(24)
         spoken = prepare_speech_text(text)

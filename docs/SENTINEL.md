@@ -1,6 +1,6 @@
 # Sentinel — the always-alert core (FAIRY half of JARVIS × FAIRY)
 
-CATO already had a **passive** always-on layer: the ambient loop polls every
+ROVER already had a **passive** always-on layer: the ambient loop polls every
 15–30s, observes the world, and emits `attention.raised` events
 (`core/ambient_loop.py`). The **sentinel** (`core/sentinel.py`) is the missing
 *instant* layer: it subscribes to the canonical EventBus and reacts **inline in
@@ -36,7 +36,7 @@ automatic action.
 
 `score = base_weight(event.type) + severity bonus + failed-status bonus
 (+0.2 if the event text overlaps your current focus/goals from personal
-context)`, capped at 1.0. Thresholds (env-tunable via `CATO_SENTINEL_*`):
+context)`, capped at 1.0. Thresholds (env-tunable via `ROVER_SENTINEL_*`):
 
 | score | decision | side effect |
 |---|---|---|
@@ -49,18 +49,18 @@ context)`, capped at 1.0. Thresholds (env-tunable via `CATO_SENTINEL_*`):
 ## Run it
 
 ```bash
-cato sentinel run                      # daemon: inline on the event bus, forever
-cato sentinel run --model groq/...     # LLM triage with any configured model (auto | role | provider/model | mock/mock)
-cato sentinel run --once               # replay the last 100 events once and exit
-cato sentinel run --dry-run            # decide + record, never enqueue/notify
-cato sentinel test '{"type":"incident","command":"circuit_open","status":"failed","args":{"severity":"critical"}}'
-cato sentinel status                   # thresholds, bus cursor, recent decisions
-cato sentinel install                  # create the autostart entry and prove it runs (systemd / Termux / cron / logon task)
-cato sentinel alerts                   # tail data/sentinel/alerts.jsonl (local push-alert log)
-cato sentinel consolidate --deep       # one-shot learning pass (deep = recurring failures -> LessonsStore)
-cato sentinel nightshift               # cron: every day at 3:00 am -> cato sentinel consolidate --deep
-cato sentinel rules                    # rule proposals + existing proactive rules
-cato sentinel approve <proposal_id>    # approve a proposal -> durable enabled proactive rule
+rover sentinel run                      # daemon: inline on the event bus, forever
+rover sentinel run --model groq/...     # LLM triage with any configured model (auto | role | provider/model | mock/mock)
+rover sentinel run --once               # replay the last 100 events once and exit
+rover sentinel run --dry-run            # decide + record, never enqueue/notify
+rover sentinel test '{"type":"incident","command":"circuit_open","status":"failed","args":{"severity":"critical"}}'
+rover sentinel status                   # thresholds, bus cursor, recent decisions
+rover sentinel install                  # create the autostart entry and prove it runs (systemd / Termux / cron / logon task)
+rover sentinel alerts                   # tail data/sentinel/alerts.jsonl (local push-alert log)
+rover sentinel consolidate --deep       # one-shot learning pass (deep = recurring failures -> LessonsStore)
+rover sentinel nightshift               # cron: every day at 3:00 am -> rover sentinel consolidate --deep
+rover sentinel rules                    # rule proposals + existing proactive rules
+rover sentinel approve <proposal_id>    # approve a proposal -> durable enabled proactive rule
 ```
 
 Decisions are appended to `data/sentinel/decisions.jsonl`: one row per decision,
@@ -75,13 +75,13 @@ file is renamed to `decisions.jsonl.1` (older generations shift one place) and
 writing continues in a fresh file, keeping 8 generations, about 72 MB. Nothing is
 ever truncated, so a reader never sees a half-written row and a turn that is
 appending when the file rotates re-opens the live path instead of writing into
-the archive. `CATO_SENTINEL_DECISIONS_MAX_BYTES` and
-`CATO_SENTINEL_DECISIONS_KEEP` change the cap and the retention.
-`cato sentinel status` and `GET /api/sentinel/decisions` read across the
+the archive. `ROVER_SENTINEL_DECISIONS_MAX_BYTES` and
+`ROVER_SENTINEL_DECISIONS_KEEP` change the cap and the retention.
+`rover sentinel status` and `GET /api/sentinel/decisions` read across the
 rotations, so "the last decisions" stay the last decisions after a rotation.
 
 Gateway extras: `GET /api/healthz` (bus/sentinel/cron/watchdog/queue rollup)
-and, with `CATO_PRESENCE_PROACTIVE_CHECKINS=1`, every sentinel alert queues
+and, with `ROVER_PRESENCE_PROACTIVE_CHECKINS=1`, every sentinel alert queues
 one cooldown-limited read-only check-in job (`runtime.turn`, `read_only: true`).
 `make selfcheck` runs the sentinel/watchdog/ambient suites offline with
 `--strict`.
@@ -94,8 +94,8 @@ and write `sentinel_decisions.jsonl` / `enqueued.jsonl` / `alerts.jsonl` into th
 task workspace — so checks verify the always-on behavior itself:
 
 ```bash
-cato harness run sentinel --model mock/mock     # 6/6 offline
-cato harness tasks sentinel
+rover harness run sentinel --model mock/mock     # 6/6 offline
+rover harness tasks sentinel
 ```
 
 `harness/suites/sentinel.json` covers: critical incident → alert+enqueue,
@@ -104,13 +104,13 @@ de-escalate, LLM triage consulted, multi-event stream ordering.
 
 ## Learning & the night shift
 
-After `CATO_SENTINEL_RULE_PROPOSE_AFTER` (default 3) acted-on repeats of the
+After `ROVER_SENTINEL_RULE_PROPOSE_AFTER` (default 3) acted-on repeats of the
 same `type|command` pattern, the sentinel writes a proposal to
 `data/sentinel/proposed_rules.json` and emits `sentinel.rule_proposed` —
-nothing auto-enables until you run `cato sentinel approve <id>`, which
+nothing auto-enables until you run `rover sentinel approve <id>`, which
 creates a durable, enabled rule in `ProactiveAutomation`.
-`cato sentinel consolidate --deep` (registered as the nightly cron by
-`cato sentinel nightshift`) distills recent events into memory and turns
+`rover sentinel consolidate --deep` (registered as the nightly cron by
+`rover sentinel nightshift`) distills recent events into memory and turns
 recurring failures into `LessonsStore` lessons. Full picture: `docs/ALWAYS_ON.md`.
 
 ## Python API

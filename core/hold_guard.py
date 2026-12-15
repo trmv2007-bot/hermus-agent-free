@@ -422,7 +422,7 @@ def arm(timeout_ms: int = ARM_TIMEOUT_MS) -> HoldGuard | None:
         except Exception:  # noqa: BLE001
             ack["line"] = b""
 
-    reader = threading.Thread(target=read_ack, name="cato-guard-arm", daemon=True)
+    reader = threading.Thread(target=read_ack, name="rover-guard-arm", daemon=True)
     reader.start()
     reader.join(timeout_ms / 1000.0)
     line = (ack.get("line") or b"").decode("utf-8", "replace").strip()

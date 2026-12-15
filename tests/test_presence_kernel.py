@@ -66,7 +66,7 @@ def test_presence_kernel_snapshot_contains_one_coherent_projection(tmp_path):
     snapshot = kernel.snapshot(user_id="default")
 
     assert snapshot["version"] == 1
-    assert snapshot["identity"]["name"] == "Cato"
+    assert snapshot["identity"]["name"] == "Rover"
     assert snapshot["presence"]["state"] == "idle"
     assert isinstance(snapshot["goals"], list)
     assert isinstance(snapshot["attention"], list)

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Cato Systems console — the generated control-room surface.
+ * Rover Systems console — the generated control-room surface.
  *
  * Every card on this tab comes from `GET /api/v1/console/manifest`, which is
  * `core/console.py`: one table naming each subsystem, the owner that really
@@ -378,7 +378,7 @@
     registerRetries();
   }
 
-  window.CatoConsole = {
+  window.RoverConsole = {
     boot: boot,
     refresh: refresh,
     refreshPanel: refreshPanel,

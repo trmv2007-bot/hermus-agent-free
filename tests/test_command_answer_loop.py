@@ -225,7 +225,7 @@ def job(source: Path, body: str, extra_setup: str = "") -> dict:
 # --------------------------------------------------------------------------
 
 NEXUS_BOOT = """
-    global.__nx = window.CatoNexus;
+    global.__nx = window.RoverNexus;
     global.__els = REGISTRY;
     global.__lastSaved = () => JSON.parse(LS.store["cato_transcript_v1"] || "[]");
 """
@@ -242,7 +242,7 @@ def test_agent_response_reaches_transcript():
     JSON.stringify({
       rendered: body.innerHTML.includes("No usable hosted provider"),
       lastResponse: __nx.state.lastResponse.includes("No usable hosted provider"),
-      saved: __lastSaved().length === 1 && __lastSaved()[0].role === "cato",
+      saved: __lastSaved().length === 1 && __lastSaved()[0].role === "rover",
       fixButton: body.innerHTML.includes("Connect a model"),
       answeredAt: __nx.state.answeredAt > 0,
     });
@@ -262,7 +262,7 @@ def test_run_error_lands_in_transcript_and_clears_busy():
     JSON.stringify({
       busy: __nx.state.busy === false,
       rendered: __els["#transcriptBody"].innerHTML.includes("no model backend reachable"),
-      flaggedError: __els["#transcriptBody"].innerHTML.includes("msg cato error"),
+      flaggedError: __els["#transcriptBody"].innerHTML.includes("msg rover error"),
       fixButton: __els["#transcriptBody"].innerHTML.includes("Connect a model"),
       saved: __lastSaved()[0].error === true,
     });
@@ -280,7 +280,7 @@ def test_run_finished_without_response_is_honest():
     JSON.stringify({
       honest: html.includes("returned no response text"),
       pointsToJobs: html.includes("Jobs tab"),
-      noFabricatedAnswer: !html.includes("CATO answered"),
+      noFabricatedAnswer: !html.includes("ROVER answered"),
     });
     """,
     )
@@ -308,15 +308,15 @@ def test_transcript_survives_reload():
         NEXUS_BOOT
         + """
     __nx.__test.addMessage("user", "list the files in this repo");
-    __nx.__test.addMessage("cato", "Here is the listing: core/, gateway/, tests/");
+    __nx.__test.addMessage("rover", "Here is the listing: core/, gateway/, tests/");
     // Simulate a fresh page load: a new boot restores from localStorage.
     __els["#transcriptBody"].innerHTML = "";
     __nx.__test.transcriptRestore();
     const html = __els["#transcriptBody"].innerHTML;
     JSON.stringify({
       userRestored: html.includes("list the files in this repo"),
-      catoRestored: html.includes("gateway/"),
-      rolesKept: html.includes("msg user") && html.includes("msg cato"),
+      roverRestored: html.includes("gateway/"),
+      rolesKept: html.includes("msg user") && html.includes("msg rover"),
     });
     """,
     )
@@ -398,7 +398,7 @@ def test_source_pins_no_more_press_sync_and_transcript_wired():
     assert "press SYNC" not in nexus, "the old dead-end instruction must be gone"
     assert 'id="transcriptBody"' in html and 'id="transcriptClear"' in html
     assert 'data-goto="systems"' in nexus, "cross-panel jumps must be wired"
-    assert ".msg.cato" in css and ".transcript-body" in css, "transcript must be styled"
+    assert ".msg.rover" in css and ".transcript-body" in css, "transcript must be styled"
     assert "palette-item" in css and ".active" in css, "palette active row must be styled"
     assert "job-row" in css.replace("tr.job-row", "job-row"), "job row affordance must be styled"
 
@@ -595,7 +595,7 @@ def test_context_budget_numbers_agree_with_words():
         CORE_JS,
         CORE_FIXTURES
         + """
-    await window.CatoCore.pollOnce();
+    await window.RoverCore.pollOnce();
     const ctx = REGISTRY["#nowContext"];
     const turn = REGISTRY["#harnessTurn"];
     JSON.stringify({
@@ -615,9 +615,9 @@ def test_queue_copy_never_fights_a_live_user_run():
         CORE_JS,
         CORE_FIXTURES
         + """
-    window.CatoNexus = { state: { busy: true, missionLive: true, commandInFlight: "list the files" } };
+    window.RoverNexus = { state: { busy: true, missionLive: true, commandInFlight: "list the files" } };
     REGISTRY["#coreNow"].textContent = "working on \\u201clist the files\\u201d";
-    await window.CatoCore.pollOnce();
+    await window.RoverCore.pollOnce();
     JSON.stringify({
       idleCopySuppressed: !REGISTRY["#coreNow"].textContent.includes("Idle. The queue is clear."),
       runCopyKept: REGISTRY["#coreNow"].textContent.includes("list the files"),
@@ -631,8 +631,8 @@ def test_recent_answer_replaces_idle_copy():
         CORE_JS,
         CORE_FIXTURES
         + """
-    window.CatoNexus = { state: { busy: false, missionLive: false, answeredAt: Date.now() - 2000 } };
-    await window.CatoCore.pollOnce();
+    window.RoverNexus = { state: { busy: false, missionLive: false, answeredAt: Date.now() - 2000 } };
+    await window.RoverCore.pollOnce();
     JSON.stringify({
       answeredCopy: REGISTRY["#coreNow"].textContent.includes("Answered"),
       pointsToConversation: REGISTRY["#coreNow"].textContent.includes("conversation"),

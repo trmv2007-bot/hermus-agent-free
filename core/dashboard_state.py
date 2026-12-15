@@ -1,4 +1,4 @@
-"""Persistent shared state for the CATO control-room layout.
+"""Persistent shared state for the ROVER control-room layout.
 
 The dashboard is a projection of this state, not the owner of it. Agents can
 read the same snapshot that the browser reads and can safely change tabs or

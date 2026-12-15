@@ -21,7 +21,7 @@ from core.harness.verify import verify_task
 
 
 class ScriptedAgent:
-    """Deterministic stand-in for CatoAgent.
+    """Deterministic stand-in for RoverAgent.
 
     Writes the files its prompt asks for, so file checks can pass for real.
     """
@@ -352,7 +352,7 @@ def test_runner_no_keep_removes_workspace(tmp_path):
 
 
 def test_cli_harness_subcommands_parse():
-    from cato_cli import COMMANDS, build_parser
+    from rover_cli import COMMANDS, build_parser
 
     assert "harness" in COMMANDS
     parser = build_parser()
@@ -372,8 +372,8 @@ def test_cli_harness_subcommands_parse():
 
 
 def test_cli_harness_suites_and_tasks_run_readonly(capsys):
-    from cato_cli import build_parser, g_runtime
-    from cato_cli._common import CLIContext
+    from rover_cli import build_parser, g_runtime
+    from rover_cli._common import CLIContext
 
     parser = build_parser()
     ctx = CLIContext(parser=parser)
@@ -387,8 +387,8 @@ def test_cli_harness_suites_and_tasks_run_readonly(capsys):
 
 def test_cli_harness_run_with_mock_model_end_to_end(tmp_path, capsys):
     """Real agent (mock/mock, offline) through the CLI on a response-only task."""
-    from cato_cli import build_parser, g_runtime
-    from cato_cli._common import CLIContext
+    from rover_cli import build_parser, g_runtime
+    from rover_cli._common import CLIContext
 
     parser = build_parser()
     ctx = CLIContext(parser=parser)

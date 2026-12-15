@@ -1,13 +1,13 @@
-"""Typed error taxonomy for Cato.
+"""Typed error taxonomy for Rover.
 
 Every domain error in the codebase derives (directly or indirectly) from
-:class:`CatoError`, which carries:
+:class:`RoverError`, which carries:
 
 * ``code`` — stable machine-readable string (``"provider_error"``, ...),
 * ``status`` — the HTTP status the gateway maps it to,
 * ``retryable`` — whether retrying the same operation could succeed,
 * ``details`` — JSON-serializable context (never secrets),
-* :meth:`CatoError.to_dict` — the canonical error envelope shared by the
+* :meth:`RoverError.to_dict` — the canonical error envelope shared by the
   gateway handlers, so API consumers see one shape for all failures::
 
       {"success": False, "error": code, "message": msg,
@@ -31,8 +31,8 @@ from __future__ import annotations
 from typing import Any
 
 
-class CatoError(Exception):
-    """Base class for all Cato domain errors."""
+class RoverError(Exception):
+    """Base class for all Rover domain errors."""
 
     code: str = "internal"
     status: int = 500
@@ -69,44 +69,44 @@ class CatoError(Exception):
 
 # ---------------------------------------------------------------------------
 # Generic errors (raised by new code; existing subsystems keep their own
-# subclasses below / re-based onto CatoError in their home modules)
+# subclasses below / re-based onto RoverError in their home modules)
 # ---------------------------------------------------------------------------
-class ConfigError(CatoError):
+class ConfigError(RoverError):
     """Local configuration is missing or invalid."""
 
     code = "config_error"
     status = 500
 
 
-class AuthError(CatoError):
+class AuthError(RoverError):
     """Caller is not authenticated (missing/invalid gateway token)."""
 
     code = "auth_error"
     status = 401
 
 
-class ForbiddenError(CatoError):
+class ForbiddenError(RoverError):
     """Caller is authenticated but not allowed to do this."""
 
     code = "forbidden"
     status = 403
 
 
-class NotFoundError(CatoError):
+class NotFoundError(RoverError):
     """The requested run/job/skill/model/... does not exist."""
 
     code = "not_found"
     status = 404
 
 
-class InvalidRequestError(CatoError):
+class InvalidRequestError(RoverError):
     """The request itself is malformed or missing required fields."""
 
     code = "invalid_request"
     status = 400
 
 
-class RateLimitError(CatoError):
+class RateLimitError(RoverError):
     """A rate limit was hit (local budget or provider 429)."""
 
     code = "rate_limited"
@@ -114,7 +114,7 @@ class RateLimitError(CatoError):
     retryable = True
 
 
-class OperationTimeoutError(CatoError):
+class OperationTimeoutError(RoverError):
     """An operation exceeded its deadline."""
 
     code = "timeout"
@@ -122,7 +122,7 @@ class OperationTimeoutError(CatoError):
     retryable = True
 
 
-class ProviderError(CatoError):
+class ProviderError(RoverError):
     """An upstream model/provider call failed."""
 
     code = "provider_error"
@@ -130,7 +130,7 @@ class ProviderError(CatoError):
     retryable = True
 
 
-class UnavailableError(CatoError):
+class UnavailableError(RoverError):
     """The service cannot take this work right now, but can later.
 
     Raised while the gateway is draining for shutdown (or before its lifespan
@@ -144,7 +144,7 @@ class UnavailableError(CatoError):
     retryable = True
 
 
-class ToolError(CatoError):
+class ToolError(RoverError):
     """A tool execution failed."""
 
     code = "tool_error"
@@ -158,7 +158,7 @@ class ToolNotFoundError(ToolError):
     status = 404
 
 
-class MissionError(CatoError):
+class MissionError(RoverError):
     """A mission failed (see the mission report for stage/reason)."""
 
     code = "mission_error"
@@ -172,7 +172,7 @@ class MissionBlockedError(MissionError):
     status = 409
 
 
-class VerificationError(CatoError):
+class VerificationError(RoverError):
     """Evidence/verification rejected a result."""
 
     code = "verification_error"
@@ -180,6 +180,7 @@ class VerificationError(CatoError):
 
 
 __all__ = [
+    "RoverError",
     "CatoError",
     "HermusError",
     "ConfigError",
@@ -199,6 +200,7 @@ __all__ = [
 ]
 
 
-# Temporary compatibility alias, removed in a later release: an out-of-tree
-# skill or script that imports the old name keeps working.
-HermusError = CatoError
+# Temporary compatibility aliases, removed in a later release: an out-of-tree
+# skill or script that imports an older name keeps working.
+CatoError = RoverError
+HermusError = RoverError

@@ -73,13 +73,13 @@ def _general_agent_handler(config: dict[str, Any]):
     """Build the handler that runs a general background task through the universal runtime."""
 
     def handle(job: dict[str, Any]) -> dict[str, Any]:
-        from .agent import CatoAgent
+        from .agent import RoverAgent
         from .runtime import execute as runtime_execute
 
         task = str(job.get("task") or job.get("goal") or "")
         if not task:
             return {"ok": False, "error": "job has no task"}
-        agent = CatoAgent(
+        agent = RoverAgent(
             model=config.get("model"),
             session_id=f"background_{config.get('name', 'agent')}",
         )

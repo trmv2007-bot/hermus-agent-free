@@ -2,7 +2,7 @@
 
 ``tests/js/*.test.js`` had no runner: there is no package.json and no documented
 `node --test` invocation, so nothing ever executed them. That is how
-``gateway/static/cato-client.js`` could be deleted while its test still
+``gateway/static/rover-client.js`` could be deleted while its test still
 required it — the test simply never ran. Wiring it into pytest means a missing
 or broken client module fails the suite instead of going unnoticed.
 

@@ -2,7 +2,7 @@
 
 Status: Complete
 
-CATO now has a durable scheduling boundary for one-shot and recurring work.
+ROVER now has a durable scheduling boundary for one-shot and recurring work.
 
 ## What changed
 
@@ -52,4 +52,4 @@ POST /schedules with:
   "user_id": "default"
 }
 
-The task will enter the normal CATO runtime when the schedule fires.
+The task will enter the normal ROVER runtime when the schedule fires.

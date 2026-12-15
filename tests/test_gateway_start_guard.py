@@ -1,6 +1,6 @@
 """A second `gateway start` says so and stops; `status` says what is there.
 
-The defect: with the port already bound, `cato gateway start` reached uvicorn,
+The defect: with the port already bound, `rover gateway start` reached uvicorn,
 failed to bind, and left a live process holding no listener — a launcher clicked
 twice, or a second start for a test, left a process nobody could see or account
 for. These tests hold real sockets and drive the real CLI, so the refusal is
@@ -168,11 +168,11 @@ def _cli(*args: str, home: Path, timeout: int = 120) -> subprocess.CompletedProc
     env = dict(
         os.environ,
         PYTHONIOENCODING="utf-8",
-        CATO_HOME=str(home),
-        CATO_DATA_DIR=str(home / "data"),
+        ROVER_HOME=str(home),
+        ROVER_DATA_DIR=str(home / "data"),
     )
     return subprocess.run(
-        [sys.executable, str(ROOT / "cato.py"), *args],
+        [sys.executable, str(ROOT / "rover.py"), *args],
         cwd=str(ROOT),
         env=env,
         capture_output=True,
@@ -293,7 +293,7 @@ def test_status_finds_a_gateway_bound_to_a_lan_address():
 
 
 def test_a_host_this_machine_does_not_own_refuses_with_the_right_reason(capsys):
-    """A stale CATO_GATEWAY_HOST is not a port somebody holds; say so."""
+    """A stale ROVER_GATEWAY_HOST is not a port somebody holds; say so."""
     port = _free_port()
     for address in ("192.0.2.1", "198.51.100.1", "203.0.113.1"):
         if ports._bind_problem(address, port) != "unavailable":

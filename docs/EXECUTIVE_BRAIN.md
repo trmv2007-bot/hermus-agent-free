@@ -1,6 +1,6 @@
-# CATO Executive Brain
+# ROVER Executive Brain
 
-The Executive Brain is the control-plane foundation for CATO's Jarvis/FAIRY-style behavior.
+The Executive Brain is the control-plane foundation for ROVER's Jarvis/FAIRY-style behavior.
 
 ## Responsibility boundary
 
@@ -53,9 +53,9 @@ User / Channel / Scheduler
 
 By default the brain uses:
 
-`~/.cato/executive.sqlite3`
+`~/.rover/executive.sqlite3`
 
-Tests and deployments can override this with `CATO_EXECUTIVE_DB`.
+Tests and deployments can override this with `ROVER_EXECUTIVE_DB`.
 
 ## Design rule
 

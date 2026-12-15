@@ -1,10 +1,10 @@
-"""Cato CLI — grouped command modules behind one dispatch table.
+"""Rover CLI — grouped command modules behind one dispatch table.
 
 The CLI used to be one module per command (43 files, each with its own docstring,
 import shim and ``TYPE_CHECKING`` block). Commands now live in
-``cato_cli/g_<group>.py`` — one module per capability group, the same groups
+``rover_cli/g_<group>.py`` — one module per capability group, the same groups
 the control room console uses (``core/console.py``) — and declare themselves as
-:class:`cato_cli._spec.Command` objects. ``build_parser()`` and ``main()`` read
+:class:`rover_cli._spec.Command` objects. ``build_parser()`` and ``main()`` read
 that one list, so the parser can no longer disagree with the dispatcher.
 """
 
@@ -43,7 +43,7 @@ class Parser(argparse.ArgumentParser):
 
     Argument parsing is argparse's; only ``--help`` is ours, because the flat
     list of every command the repository owns is a developer index, not a way
-    in. See :mod:`cato_cli._help`.
+    in. See :mod:`rover_cli._help`.
     """
 
     def __init__(self, *args, specs: tuple[Command, ...] = (), **kwargs) -> None:
@@ -56,8 +56,8 @@ class Parser(argparse.ArgumentParser):
 
 def build_parser() -> argparse.ArgumentParser:
     parser = Parser(
-        description="Cato - a free companion that runs on your own computer.",
-        prog="cato",
+        description="Rover - a free companion that runs on your own computer.",
+        prog="rover",
         specs=SPECS,
     )
     # The usage line names one placeholder instead of every command, since the
@@ -79,7 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--profile",
         default=None,
-        help="Persona profile (cato profile list) - gives the agent an independent memory + system prompt",
+        help="Persona profile (rover profile list) - gives the agent an independent memory + system prompt",
     )
     parser.add_argument(
         "--port",
@@ -109,7 +109,7 @@ def main() -> None:
     try:
         from core.computer.input_guard import declare_interactive
 
-        declare_interactive("cato-cli")
+        declare_interactive("rover-cli")
     except Exception:
         pass
     parser = build_parser()

@@ -352,7 +352,7 @@ class ApprovalStore:
 
     def create_request(self, tool_name: str, args: dict[str, Any], safety: dict[str, Any]) -> dict[str, Any]:
         # A green-zone ASK is still a person's decision: under
-        # CATO_ASK_POLICY=ask a plain file write must arrive as a card, not as
+        # ROVER_ASK_POLICY=ask a plain file write must arrive as a card, not as
         # a dead end that tells the person to change a policy. Red-zone actions
         # never reach here; they are denied before approval.
         if (safety or {}).get("zone") not in {"green", "yellow"}:

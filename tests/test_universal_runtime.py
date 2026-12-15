@@ -2,14 +2,14 @@
 
 Covers:
   * request classification: chat vs mission (auto-promotion of goal-like text)
-  * ``CatoAgent.autonomous`` routes through MissionEngine (one runtime, not two)
+  * ``RoverAgent.autonomous`` routes through MissionEngine (one runtime, not two)
   * evidence-gated node success: describing work ≠ performing work
   * DAG parent-context handoff: child prompts receive upstream outputs
   * mid-run steering: /run/steer → run bus inbox → agent conversation
   * queue-first execution: /command async:true returns a job and streams events
   * binary attachments: DOCX/XLSX/ZIP contents actually reach the prompt
   * structured runtime issues (no more silent except/pass blindness)
-  * step budgets scale with CATO_MAX_TOOL_STEPS (no hidden 12-step cap)
+  * step budgets scale with ROVER_MAX_TOOL_STEPS (no hidden 12-step cap)
   * SWE coder phase is agent-backed with diff-grounded file evidence
 """
 
@@ -69,9 +69,9 @@ def test_mission_auto_classify_flag_disables_promotion():
 # --------------------------------------------------- agent.autonomous → runtime
 def test_agent_autonomous_routes_through_mission_runtime():
     """autonomous() must use the MissionEngine core, not a private runner."""
-    from core.agent import CatoAgent
+    from core.agent import RoverAgent
 
-    agent = CatoAgent(model="mock/mock")
+    agent = RoverAgent(model="mock/mock")
     report = agent.autonomous("summarize the plan", max_repairs=1)
 
     assert report["run_kind"] == "mission"
@@ -90,13 +90,13 @@ def test_agent_autonomous_routes_through_mission_runtime():
 
 def test_agent_autonomous_no_silent_downgrade_when_runtime_disabled():
     """Disabling the mission runtime is a BLOCKED state, never a silent downgrade."""
-    from core.agent import CatoAgent
+    from core.agent import RoverAgent
     from core.config import config
 
     old = config.mission_runtime_enabled
     config.mission_runtime_enabled = False
     try:
-        agent = CatoAgent(model="mock/mock")
+        agent = RoverAgent(model="mock/mock")
         report = agent.autonomous("summarize the plan", max_repairs=1)
         assert report["run_kind"] == "mission_blocked"
         assert report["state"] == "blocked"
@@ -293,9 +293,9 @@ def test_agent_chat_consumes_mid_run_steers():
     """Steering queued during a run must reach the model conversation."""
     from types import SimpleNamespace
 
-    from core.agent import CatoAgent
+    from core.agent import RoverAgent
 
-    agent = CatoAgent(model="mock/mock", max_steps=5)
+    agent = RoverAgent(model="mock/mock", max_steps=5)
 
     responses = [
         SimpleNamespace(content="initial answer", tool_calls=[], usage={}),
@@ -572,7 +572,7 @@ def test_step_budgets_scale_with_config():
     old_full = config.step_budget_full
     old_chat = config.chat_max_steps
     # Pin the governor's other inputs too: a developer's local .env can raise
-    # CATO_CHAT_MAX_STEPS / CATO_STEP_BUDGET_FULL, and this test is about the
+    # ROVER_CHAT_MAX_STEPS / ROVER_STEP_BUDGET_FULL, and this test is about the
     # default difficulty-share behaviour, not the ambient environment.
     config.max_tool_steps = 32
     config.step_budget_full = False

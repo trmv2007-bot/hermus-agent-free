@@ -1,4 +1,4 @@
-"""Cato Computer Agent: Record → Detect → Understand → Verify → Act.
+"""Rover Computer Agent: Record → Detect → Understand → Verify → Act.
 
 v1 added the recording pipeline (rolling capture, event detection, semantic
 video analysis, timelines, before/after verification, and condition watching).

@@ -2,9 +2,9 @@
 
 ## Research-driven design target
 
-CATO should feel like an operating environment, not a chatbot with a dashboard.
+ROVER should feel like an operating environment, not a chatbot with a dashboard.
 
-FAIRY in *Zenless Zone Zero* is useful as a reference for proactive information filtering, navigation, data processing and life-management behavior. JARVIS is useful as a reference for natural-language control, continuous situational awareness, infrastructure integration and autonomous assistance. Marvel's current Iron Man material also emphasizes a helmet HUD with environmental information and AI capable of piloting the suit to safety. These are fictional references, so CATO implements the underlying interaction patterns rather than claiming fictional capabilities.
+FAIRY in *Zenless Zone Zero* is useful as a reference for proactive information filtering, navigation, data processing and life-management behavior. JARVIS is useful as a reference for natural-language control, continuous situational awareness, infrastructure integration and autonomous assistance. Marvel's current Iron Man material also emphasizes a helmet HUD with environmental information and AI capable of piloting the suit to safety. These are fictional references, so ROVER implements the underlying interaction patterns rather than claiming fictional capabilities.
 
 ## What the research changes
 
@@ -17,10 +17,10 @@ The primary UI is the Nexus/Control Room:
 - FAIRY-style attention feed;
 - contextual system surfaces;
 - safety and approval controls kept close to execution.
-The user should be able to glance at CATO and understand what it is doing, what it needs, and whether it is safe to continue.
+The user should be able to glance at ROVER and understand what it is doing, what it needs, and whether it is safe to continue.
 
 ### 2. Proactive attention
-FAIRY's strongest design lesson is filtering rather than flooding. CATO should surface only actionable signals:
+FAIRY's strongest design lesson is filtering rather than flooding. ROVER should surface only actionable signals:
 - blocked mission;
 - approval required;
 - reliability incident;
@@ -35,7 +35,7 @@ The attention feed is a projection, not a second execution engine.
 The dashboard must never contain a hardcoded selectable model list.
 The model path is now: provider/runtime discovery -> secret-free model catalog -> capability evidence -> role preference -> ModelGateway.
 The UI displays deployments returned by the runtime. A user can select Auto or a currently discoverable provider/model deployment. Provider credentials stay server-side.
-No model should become executable merely because its name appears in source code. If discovery returns nothing, CATO reports that no model is available instead of silently choosing an arbitrary hardcoded fallback.
+No model should become executable merely because its name appears in source code. If discovery returns nothing, ROVER reports that no model is available instead of silently choosing an arbitrary hardcoded fallback.
 
 ### 4. Model choice should be capability-aware
 Selection is role-aware (default, reasoning, vision, coding, background, doctor, voice) and capability-aware. The model name is not treated as proof of vision, tool use or reasoning support.
@@ -50,7 +50,7 @@ Future model routing should optimize for:
 The objective is useful work per outcome, not cheapest tokens.
 
 ### 5. Safety stays visible
-Agentic systems need approval boundaries and understandable action context. CATO therefore keeps preflight, red lines, scoped approvals, emergency stop, verification, audit events and recovery controls as first-class control-plane state.
+Agentic systems need approval boundaries and understandable action context. ROVER therefore keeps preflight, red lines, scoped approvals, emergency stop, verification, audit events and recovery controls as first-class control-plane state.
 
 ## What should be added next
 1. Model telemetry ledger — record model/provider, latency, success, retries, capability fit and accepted outcome per run.

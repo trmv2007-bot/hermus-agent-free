@@ -257,7 +257,7 @@ def test_audit_records_ops_and_emits_event(tmp_path):
     log = tmp_path / "events.jsonl"
     bus = configure_bus(str(log), reset=True)
     audit_path = tmp_path / "audit.jsonl"
-    os.environ["CATO_ANDROID_AUDIT"] = str(audit_path)
+    os.environ["ROVER_ANDROID_AUDIT"] = str(audit_path)
     try:
         pm = AndroidPermissionManager(path=str(tmp_path / "perm.json"))
         pm.grant("ui_control")
@@ -287,13 +287,13 @@ def test_default_transport_factory_provisions_adb_when_available(monkeypatch):
     from core.android.transport import AdbAndroidTransport, build_default_transport
 
     if shutil.which("adb"):
-        monkeypatch.setenv("CATO_ANDROID_TRANSPORT", "adb")
+        monkeypatch.setenv("ROVER_ANDROID_TRANSPORT", "adb")
         t = build_default_transport()
         assert isinstance(t, AdbAndroidTransport)
     else:
         # No adb in this sandbox — the factory must return None (truthful), never a stub.
-        monkeypatch.setenv("CATO_ANDROID_TRANSPORT", "adb")
-        monkeypatch.delenv("CATO_ANDROID_ADB", raising=False)
+        monkeypatch.setenv("ROVER_ANDROID_TRANSPORT", "adb")
+        monkeypatch.delenv("ROVER_ANDROID_ADB", raising=False)
         # If the test env has no adb, build_default_transport returns None.
         if not shutil.which("adb"):
             assert build_default_transport() is None
@@ -302,11 +302,11 @@ def test_default_transport_factory_provisions_adb_when_available(monkeypatch):
 def test_default_transport_factory_bridge_when_configured(monkeypatch):
     from core.android.transport import BridgeAndroidTransport, build_default_transport
 
-    monkeypatch.setenv("CATO_ANDROID_TRANSPORT", "bridge")
-    monkeypatch.setenv("CATO_ANDROID_BRIDGE_URL", "http://127.0.0.1:8080")
+    monkeypatch.setenv("ROVER_ANDROID_TRANSPORT", "bridge")
+    monkeypatch.setenv("ROVER_ANDROID_BRIDGE_URL", "http://127.0.0.1:8080")
     import base64
 
-    monkeypatch.setenv("CATO_ANDROID_SECRET", base64.urlsafe_b64encode(b"x" * 32).decode())
+    monkeypatch.setenv("ROVER_ANDROID_SECRET", base64.urlsafe_b64encode(b"x" * 32).decode())
     t = build_default_transport()
     assert isinstance(t, BridgeAndroidTransport)
 
@@ -316,8 +316,8 @@ def test_get_android_tool_provisions_default_transport(monkeypatch):
     transport is actually available."""
     import shutil
 
-    monkeypatch.setenv("CATO_ANDROID_TRANSPORT", "adb")
-    monkeypatch.delenv("CATO_ANDROID_ADB", raising=False)
+    monkeypatch.setenv("ROVER_ANDROID_TRANSPORT", "adb")
+    monkeypatch.delenv("ROVER_ANDROID_ADB", raising=False)
     # Reset the module singleton so we test fresh wiring.
     import core.android.tool as tool_mod
 

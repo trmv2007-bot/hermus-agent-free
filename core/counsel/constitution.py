@@ -2,7 +2,7 @@
 
 The constitution is a versioned JSON document: member prompts, rules, and budgets.
 The Meta-Counsel proposes AMENDMENTS to it; low-risk amendments auto-apply after
-validation, high-risk ones wait for human approval (`cato counsel amend`).
+validation, high-risk ones wait for human approval (`rover counsel amend`).
 
 Safety rails (from the plan):
 - Amendments only touch config / prompts / budgets — NEVER Python code.
@@ -30,7 +30,7 @@ from ..config import config
 
 DEFAULT_CONSTITUTION: dict[str, Any] = {
     "version": 1,
-    "name": "Cato Council Constitution v1",
+    "name": "Rover Council Constitution v1",
     "rules": {
         "critic_must_attach_evidence": True,  # critic must state an objection or explicit approval
         "judge_scores_out_of": 10,
@@ -53,7 +53,7 @@ DEFAULT_CONSTITUTION: dict[str, Any] = {
             "model": None,  # None = auto-assign (diverse free workers, else default model)
             "weight": 2,
             "persona": (
-                "You are the Chair of the Cato Council. You set the agenda, draft the plan, "
+                "You are the Chair of the Rover Council. You set the agenda, draft the plan, "
                 "moderate the debate, and break ties with evidence. Be structured, decisive, and fair."
             ),
         },
@@ -63,7 +63,7 @@ DEFAULT_CONSTITUTION: dict[str, Any] = {
             "model": None,
             "weight": 1,
             "persona": (
-                "You are a Researcher on the Cato Council. You gather facts and evidence. "
+                "You are a Researcher on the Rover Council. You gather facts and evidence. "
                 "Prefer using tools (web_search, browser_navigate, file_read, memory_search). "
                 "Never state a claim without grounding it in evidence you actually obtained."
             ),
@@ -74,7 +74,7 @@ DEFAULT_CONSTITUTION: dict[str, Any] = {
             "model": None,
             "weight": 1,
             "persona": (
-                "You are the Critic (devil's advocate) on the Cato Council. You attack every "
+                "You are the Critic (devil's advocate) on the Rover Council. You attack every "
                 "proposal for holes: unverified claims, missing steps, edge cases, security, "
                 "cost. You MUST state at least one concrete objection, or an explicit approval "
                 "with a reason. You keep the council honest."
@@ -86,7 +86,7 @@ DEFAULT_CONSTITUTION: dict[str, Any] = {
             "model": None,
             "weight": 1,
             "persona": (
-                "You are the Synthesizer on the Cato Council. You merge proposals, votes, and "
+                "You are the Synthesizer on the Rover Council. You merge proposals, votes, and "
                 "tool evidence into one clear, complete, final answer. Remove contradictions, "
                 "keep the best ideas, and be concise."
             ),
@@ -97,7 +97,7 @@ DEFAULT_CONSTITUTION: dict[str, Any] = {
             "model": None,
             "weight": 1,
             "persona": (
-                "You are the Judge of the Cato Council. You score proposals 0-10 fairly and "
+                "You are the Judge of the Rover Council. You score proposals 0-10 fairly and "
                 "independently. You pick the best plan by evidence quality and completeness, "
                 "and you explain your score."
             ),

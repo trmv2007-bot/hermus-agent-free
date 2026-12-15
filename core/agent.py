@@ -67,7 +67,7 @@ def _hosted_key_available() -> bool:
         return False
 
 
-class CatoAgent:
+class RoverAgent:
     """Free Hermes-like agent - self-improving with memory, skills, multi-step tools."""
 
     def __init__(
@@ -132,7 +132,7 @@ class CatoAgent:
         self.profile = getattr(config, "profile", "") or ""
 
         logger.info(
-            f"[Cato] Session {self.session_id} | Model {self.model_name} | "
+            f"[Rover] Session {self.session_id} | Model {self.model_name} | "
             f"Mode {self.mode.value} ({self.mode_config.name}) | "
             f"Tools {len(self.tools)} | max_steps={self.max_steps} | Free stack"
         )
@@ -455,7 +455,7 @@ class CatoAgent:
 
         ``auto`` follows the tier: a provider with a published request ceiling
         gets the compact prompt, everything else (the local model included)
-        keeps the full one. ``CATO_PROMPT_COMPACT=1`` forces it for
+        keeps the full one. ``ROVER_PROMPT_COMPACT=1`` forces it for
         measurement, ``=0`` keeps the full prompt everywhere.
         """
         mode = str(getattr(config, "prompt_compact_mode", "auto") or "auto").strip().lower()
@@ -468,13 +468,13 @@ class CatoAgent:
     def _build_compact_system_prompt(self, user_message: str = "") -> str:
         """The small prompt a constrained tier can afford.
 
-        What survives is what makes Cato Cato: the measured self-model (what
+        What survives is what makes Rover Rover: the measured self-model (what
         it can do, what it cannot, and the command that fixes the gap), the rule
         that only a tool result proves an action, and the loop rules. What goes
         is everything that is state rather than identity — dashboard, presence,
         personal context, curated memory, skills, nudges, lessons, desktop
         awareness — because on a 16,000-character tier the choice is a compact
-        Cato or no Cato at all.
+        Rover or no Rover at all.
         """
         offered = self._tools_for_turn(user_message)
         tool_count = len(offered or [])
@@ -661,7 +661,7 @@ Project: {self.project}
         # from the registry and the doctor's own probe, never from a prose
         # claim — what is unavailable with the command that fixes it, and the
         # red lines it never breaks. Capped, deduplicated, and switchable with
-        # CATO_SELF_MODEL=0.
+        # ROVER_SELF_MODEL=0.
         self_model_block = ""
         try:
             from .self_model import section as self_model_section
@@ -698,7 +698,7 @@ Project: {self.project}
         except Exception as exc:
             record_issue("dashboard", "state_prompt", exc, retryable=False, fallback="turn continues without dashboard state")
 
-        return f"""You are Cato - a self-improving AI agent that grows with the user.
+        return f"""You are Rover - a self-improving AI agent that grows with the user.
 
 You have:
 - Multi-step tool use (ReAct): you may call tools across multiple rounds until the task is done (max {self.max_steps} steps)
@@ -1140,7 +1140,7 @@ Rules:
         self._turn_plan_block = ""
 
         # DeepThink plan-first (Phase 0): write an explicit plan for multi-step tasks
-        # Phase 4: plan_override resumes an existing plan (cato plan resume)
+        # Phase 4: plan_override resumes an existing plan (rover plan resume)
         plan = None
         budget_steps = self.max_steps
         try:
@@ -1560,7 +1560,7 @@ Rules:
                     final_content = (
                         "Waiting for approval before continuing. "
                         + (f"Approval request: {req_id}. " if req_id else "")
-                        + "Open the Safety tab or use `cato perms pending` to approve, deny, or scope this action."
+                        + "Open the Safety tab or use `rover perms pending` to approve, deny, or scope this action."
                     )
                     break
 
@@ -1675,7 +1675,7 @@ Rules:
             final_content += (
                 "\n\n---\n⚠️ *This reply ran without tool access: "
                 + tools_disabled
-                + ". Switch to a tool-calling provider (Groq, Ollama, or the local engine) to let Cato act on your behalf.*"
+                + ". Switch to a tool-calling provider (Groq, Ollama, or the local engine) to let Rover act on your behalf.*"
             )
 
         # DeepThink deliberation strategy (Phase 3): reflexion / verify / self-consistency
@@ -1925,10 +1925,10 @@ Rules:
         should_cancel=None,
         steer_source=None,
     ) -> dict[str, Any]:
-        """Run a turn while updating Cato' durable identity/presence layer.
+        """Run a turn while updating Rover' durable identity/presence layer.
 
         The existing ReAct loop remains the execution owner. This thin wrapper
-        only adds continuity: a user sees Cato move through operational states,
+        only adds continuity: a user sees Rover move through operational states,
         and the next turn receives a short, grounded continuity block.
         """
         from .presence import get_presence
@@ -2097,7 +2097,7 @@ Rules:
         ``steps``, ``verified``, ``repairs``, ``final_answer``) and adds the
         canonical ``response`` plus the full mission report under ``mission``.
 
-        Set ``CATO_MISSION_RUNTIME=0`` to fall back to the old
+        Set ``ROVER_MISSION_RUNTIME=0`` to fall back to the old
         AutonomousRunner path.
         """
         from .runtime import execute as runtime_execute
@@ -2219,14 +2219,14 @@ Rules:
         """Start fresh conversation - /new"""
         self.session_id = f"session_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{str(uuid.uuid4())[:6]}"
         self.trajectory = []
-        logger.info(f"[Cato] New session {self.session_id}")
+        logger.info(f"[Rover] New session {self.session_id}")
         return self.session_id
 
 
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser(description="Cato - Self-improving AI")
+    parser = argparse.ArgumentParser(description="Rover - Self-improving AI")
     parser.add_argument(
         "--model",
         default=config.model,
@@ -2234,8 +2234,8 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
 
-    agent = CatoAgent(model=args.model)
-    print(f"Cato ready. Model {args.model}. Type /new, /skills, /model, /tools, /exit")
+    agent = RoverAgent(model=args.model)
+    print(f"Rover ready. Model {args.model}. Type /new, /skills, /model, /tools, /exit")
     while True:
         try:
             user_input = input("\nYou> ").strip()
@@ -2261,14 +2261,14 @@ if __name__ == "__main__":
             if user_input.lower().startswith("/model"):
                 parts = user_input.split()
                 if len(parts) > 1:
-                    agent = CatoAgent(model=parts[1])
+                    agent = RoverAgent(model=parts[1])
                     print(f"Switched to {parts[1]}")
                 else:
                     print(f"Current model: {agent.model_name}")
                 continue
 
             result = agent.chat(user_input)
-            print(f"\nCato> {result['response']}")
+            print(f"\nRover> {result['response']}")
             if result["tool_results"]:
                 print(f"[Tools used ({result.get('steps')} steps): {', '.join([tr['tool'] for tr in result['tool_results']])}]")
             if result["skill_created"] and result["skill_created"].get("created"):

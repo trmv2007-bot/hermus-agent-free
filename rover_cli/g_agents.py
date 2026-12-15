@@ -1,4 +1,4 @@
-"""agents commands — the Cato CLI's agents group.
+"""agents commands — the Rover CLI's agents group.
 
 Part of the grouped CLI: one module per capability group instead of one
 module per command. Each command keeps its own ``configure``/``run`` pair,
@@ -88,7 +88,7 @@ def _run_agent(args, ctx: CLIContext) -> None:
     elif args.agent_action == "list":
         agents = agent_manager.list()
         if not agents:
-            print("No agents. Create one: cato agent create researcher --role researcher")
+            print("No agents. Create one: rover agent create researcher --role researcher")
         for a in agents:
             print(f" - {a.get('name')} | role={a.get('role')} status={a.get('status')} alive={a.get('alive')}")
     else:
@@ -103,9 +103,9 @@ def _configure_run(subparsers) -> None:
 
 
 def _run_run(args, ctx: CLIContext) -> None:
-    from core.agent import CatoAgent
+    from core.agent import RoverAgent
 
-    agent = CatoAgent(model=args.model)
+    agent = RoverAgent(model=args.model)
     report = agent.autonomous(args.task, max_repairs=args.max_repairs)
     print(f"Autonomous run: status={report['status']} verified={report['verified']} repairs={report['repairs']}")
     for s in report["steps"]:
@@ -130,13 +130,13 @@ def _run_plan(args, ctx: CLIContext) -> None:
     if args.plan_action == "list":
         plans = list_plans()
         if not plans:
-            print("No plans saved yet — ask a multi-step task (DeepThink on) or run `cato counsel run`.")
+            print("No plans saved yet — ask a multi-step task (DeepThink on) or run `rover counsel run`.")
         for p in plans:
             print(f"  {p['session_id'][:38]:38s} steps={p['steps']} done={p['done']} status={p['status']} | {p['goal']}")
     elif args.plan_action == "show":
         plan = show_plan(args.session_id)
         if not plan:
-            print(f"No plan found for '{args.session_id}'. Try `cato plan list`")
+            print(f"No plan found for '{args.session_id}'. Try `rover plan list`")
         else:
             print(plan.to_prompt())
     elif args.plan_action == "resume":
@@ -492,7 +492,7 @@ def _configure_screen(subparsers) -> None:
     screen_parser = subparsers.add_parser("screen", help="Screen recording, visual timelines, verification and watching")
     screen_sub = screen_parser.add_subparsers(dest="screen_action")
 
-    # Backward-compatible short form: cato screen start|stop|status|save
+    # Backward-compatible short form: rover screen start|stop|status|save
     screen_start = screen_sub.add_parser("start", help="Start the background recorder")
     add_screen_start_args(screen_start)
     screen_sub.add_parser("stop", help="Stop and finalize the background recorder")
@@ -501,7 +501,7 @@ def _configure_screen(subparsers) -> None:
     screen_save.add_argument("target", help="Filename (.mp4/.webm) or task id")
 
     # Explicit form from the Computer Agent architecture:
-    # cato screen record start|stop|status|save
+    # rover screen record start|stop|status|save
     screen_record = screen_sub.add_parser("record", help="Conventional MP4/WebM screen recording")
     record_sub = screen_record.add_subparsers(dest="record_action")
     record_start = record_sub.add_parser("start", help="Start recording in a detached local service")
@@ -697,7 +697,7 @@ def _run_counsel(args, ctx: CLIContext) -> None:
                 print(
                     f"  - {ev.get('event')} | v{ev.get('new_version') or ev.get('version') or ev.get('to_version')} | {ev.get('reason', '')[:100]} | {ev.get('timestamp', '')[:19]}"
                 )
-            print("\nUse: cato counsel amend approve <id> | reject <id> | diff <id> | rollback <version>")
+            print("\nUse: rover counsel amend approve <id> | reject <id> | diff <id> | rollback <version>")
         elif args.counsel_amend_action == "diff":
             res = constitution.diff(args.amendment_id)
             if res.get("success"):
@@ -723,7 +723,7 @@ def _run_counsel(args, ctx: CLIContext) -> None:
 
             files = sorted(glob.glob(str(config.resolve_path("data/counsel/sessions/*.json"))))
             if not files:
-                print('No council sessions yet — run `cato counsel run "task"` first')
+                print('No council sessions yet — run `rover counsel run "task"` first')
                 sys.exit(1)
             session_id = Path(files[-1]).stem
 

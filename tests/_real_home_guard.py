@@ -1,12 +1,12 @@
-"""Refuse to put test state in a person's own CATO home.
+"""Refuse to put test state in a person's own ROVER home.
 
 On 2026-11-23 the browser suite wrote a fake onboarding record into Rishi's
-``~/.cato`` and his real ``onboarding.json`` was lost with it. A convention
+``~/.rover`` and his real ``onboarding.json`` was lost with it. A convention
 would not have stopped that, so this module makes it impossible: a session whose
 home resolves into the real one does not start, and a fixture cannot be handed a
 home that sits outside pytest's temp tree.
 
-The override is deliberate and loud: ``CATO_ALLOW_REAL_HOME=1`` is the only way
+The override is deliberate and loud: ``ROVER_ALLOW_REAL_HOME=1`` is the only way
 past it, and nothing in the repository sets it.
 """
 
@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 #: The one escape hatch, for a human who means to work against their own data.
-ALLOW_REAL_HOME = "CATO_ALLOW_REAL_HOME"
+ALLOW_REAL_HOME = "ROVER_ALLOW_REAL_HOME"
 
 #: The message every refusal carries, so a reader knows why the suite stopped.
 WHY = (
@@ -28,14 +28,14 @@ WHY = (
 
 
 def product_home() -> Path:
-    """Where the gateway keeps a person's data when ``CATO_HOME`` is unset."""
-    return (Path.home() / ".cato").resolve()
+    """Where the gateway keeps a person's data when ``ROVER_HOME`` is unset."""
+    return (Path.home() / ".rover").resolve()
 
 
 def real_home_hit(path: str | Path) -> Path | None:
     """The real home that ``path`` lands in, or ``None`` when it is somewhere safe.
 
-    ``~/.cato`` is caught anywhere inside it. The profile root is caught only
+    ``~/.rover`` is caught anywhere inside it. The profile root is caught only
     when it *is* the path: on Windows pytest's own ``tmp_path`` lives under
     ``%LOCALAPPDATA%\\Temp``, inside the profile, and that is where tests are
     supposed to write — a prefix rule on the profile would refuse every test.

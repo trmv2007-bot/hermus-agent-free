@@ -60,7 +60,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "mcp_list_servers",
-            "description": "List MCP (Model Context Protocol) servers configured for Cato - free extensibility",
+            "description": "List MCP (Model Context Protocol) servers configured for Rover - free extensibility",
             "parameters": {"type": "object", "properties": {}, "required": []},
         },
     },

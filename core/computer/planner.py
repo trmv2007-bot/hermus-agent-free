@@ -304,7 +304,7 @@ class ComputerPlanner:
 
     def _decompose(self, task: str, world: WorldState | None) -> TaskGraph:
         world_json = json.dumps(world.to_dict(include_history=False), default=str) if world else "{}"
-        prompt = f"""You are the Cato desktop Task Planner. Turn the request into an executable visual state graph.
+        prompt = f"""You are the Rover desktop Task Planner. Turn the request into an executable visual state graph.
 
 REQUEST: {task}
 CURRENT WORLD STATE: {world_json}

@@ -1,6 +1,6 @@
-# Cato
+# Rover
 
-<img src="docs/assets/cato-room.png" alt="The room: one character, one input line, and a single Systems control in the corner" width="820">
+<img src="docs/assets/rover-room.png" alt="The room: one character, one input line, and a single Systems control in the corner" width="820">
 
 <p align="center">
 <a href="https://github.com/trmv2007-bot/hermus-agent-free/actions/workflows/test.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/trmv2007-bot/hermus-agent-free/test.yml?branch=main&label=CI"></a>
@@ -24,7 +24,7 @@ commands below make the checkout, install into it, and open the room.
 git clone https://github.com/trmv2007-bot/hermus-agent-free
 cd hermus-agent-free
 .\setup.cmd
-.\cato
+.\rover
 ```
 
 **Linux, macOS, WSL or Termux**:
@@ -33,7 +33,7 @@ cd hermus-agent-free
 git clone https://github.com/trmv2007-bot/hermus-agent-free
 cd hermus-agent-free
 ./setup.sh
-./cato
+./rover
 ```
 
 That is the whole install. It creates a project-local `.venv`, installs the
@@ -46,7 +46,7 @@ Without Git yet? This one-liner downloads the same tree as a zip instead, into
 `%USERPROFILE%\hermus-agent-free` on Windows or `~/hermus-agent-free` elsewhere:
 
 ```powershell
-$p = Join-Path $env:TEMP "cato-install.ps1"
+$p = Join-Path $env:TEMP "rover-install.ps1"
 Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/trmv2007-bot/hermus-agent-free/main/install.ps1" -OutFile $p
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p
 ```
@@ -55,17 +55,21 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p
 curl -fsSL https://raw.githubusercontent.com/trmv2007-bot/hermus-agent-free/main/install.sh | bash
 ```
 
-## Renamed from HERMUS
+## Renamed twice: HERMUS, then Cato, now Rover
 
-The product is called **Cato** now. There is nothing you have to do:
+The product is called **Rover** now. There is nothing you have to do:
 
-- the command is `cato` (`cato`, `cato stop`, `cato mic selftest`). `hermus`
-  still runs, forwards to `cato`, and prints one line saying the name changed;
-- settings are `CATO_*`. A `HERMUS_*` variable an existing install exports is
-  still read - one warning line names it - and `CATO_*` wins when both are set;
-- the home is `~/.cato`. On the first start your `~/.hermus` data is **copied**
-  into it once; the old folder is left exactly as it was as a fallback, and a
-  `~/.cato` that already holds data is never written over.
+- the command is `rover` (`rover`, `rover stop`, `rover mic selftest`). Both
+  older commands, `cato` and `hermus`, still run, forward to `rover`, and print
+  one line saying the name changed. They are temporary and go away in a later
+  release;
+- settings are `ROVER_*`. A `CATO_*` or `HERMUS_*` variable an existing install
+  exports is still read - `ROVER_*` wins, then `CATO_*`, then `HERMUS_*` - and
+  one warning line names whatever old name took effect;
+- the home is `~/.rover`. On the first start your `~/.cato` data is **copied**
+  into it once (or `~/.hermus` when there is no `~/.cato`); the old folder is
+  left exactly as it was as a fallback, and a `~/.rover` that already holds data
+  is never written over.
 
 ## First run: it answers before it asks you anything
 
@@ -83,7 +87,7 @@ loud rather than used quietly:
   It looks local and is not: it forwards to a hosted model with the key already
   in your environment, and every surface that names the model also says your
   words leave the machine;
-- **`CATO_MODEL`**, if you set it yourself. A model you named is never
+- **`ROVER_MODEL`**, if you set it yourself. A model you named is never
   second-guessed; it is probed, and if it cannot answer the room says so.
 
 The installer still offers to install a local model when nothing else can
@@ -94,12 +98,12 @@ that answer, and the installer no longer asks for a key — a credential is adde
 in the one place Systems names it.
 
 The room listens on `127.0.0.1` only, because a command nobody asked for a network
-listener from should not open one. `cato gateway start` is the deliberate version
+listener from should not open one. `rover gateway start` is the deliberate version
 that binds every interface, for webhooks and a fleet on your LAN.
 
 The room is the first screen. There is no setup questionnaire: the model is
 resolved by measurement — a local runtime when one is serving, the keyless free
-tier otherwise — the name is `Cato`, and the policy is the safe one, ask before
+tier otherwise — the name is `Rover`, and the policy is the safe one, ask before
 touching a file or running a command. When nothing can answer, the room says so
 once and Systems names the command that fixes it. Nothing says you chose
 something you did not: a model the install resolved for itself is named as the
@@ -110,22 +114,22 @@ model this install found.
 Three commands. That is the whole command line for a person:
 
 ```bash
-./cato              # install it if needed, start it, and open the room
-./cato undo         # undo the last thing it changed
-./cato understand   # what it can and cannot do on this machine
+./rover              # install it if needed, start it, and open the room
+./rover undo         # undo the last thing it changed
+./rover understand   # what it can and cannot do on this machine
 ```
 
 Run them from the checkout. Nothing is added to `PATH`; add that folder yourself
-if you want the bare `cato` everywhere.
+if you want the bare `rover` everywhere.
 
 The room's port is `8000`, and a second room does not race the first:
 
 ```bash
-./cato --port 8001  # this room, on the port you name
+./rover --port 8001  # this room, on the port you name
 ```
 
 With no `--port`, a launcher that finds `8000` taken says so, opens the next free
-port, and prints the line that pins it (`cato --port 8001`). With `--port`, a
+port, and prints the line that pins it (`rover --port 8001`). With `--port`, a
 taken port is one sentence and a refusal, never a bind failure. A room that
 belongs to *this* checkout and is still running is simply reopened.
 
@@ -148,7 +152,7 @@ Diagnostics, and it opens only when you ask for it.
 ## What it will not do
 
 - **Nothing changes without a way back.** Every mutating action is previewed,
-  journaled and undoable with `cato undo`.
+  journaled and undoable with `rover undo`.
 - **No paid service is required or default.** Local models first, free tiers
   second. There is no paid tier in this build.
 - **Nothing interrupts you.** No modal, no focus steal, no notification while you
@@ -177,7 +181,7 @@ to build.
 | Undo holds against partial actions, crashes, external edits and failed rollbacks | `tests/test_undo_adversarial.py` |
 | Every state-changing tool has an undo decision, enforced | `tests/test_undo_inventory.py` |
 | The undo journal answers over the gateway | `tests/test_undo_routes.py` |
-| `cato understand` answers from a real capability probe | `tests/test_self_model.py` |
+| `rover understand` answers from a real capability probe | `tests/test_self_model.py` |
 | Memory and skills that carry across sessions | `tests/test_learning_loop.py` |
 | Quiet proactivity and schedules that stay inside quiet hours | `tests/test_proactive.py`, `tests/test_phase8_scheduler.py` |
 | A read-only picture of the desktop | `tests/test_world_awareness.py` |
@@ -198,7 +202,7 @@ to build.
 
 ## Developers
 
-`./cato --help` lists three commands first, then everything else under a
+`./rover --help` lists three commands first, then everything else under a
 Developers heading. The long form of that list is `docs/DEVELOPERS.md`: missions,
 harnesses, model fleets, routing, the sentinel, multi-key fan-out, the presence
 shell and self-improvement are all still there, all one command away, and none of

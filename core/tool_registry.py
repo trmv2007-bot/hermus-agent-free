@@ -370,7 +370,7 @@ class ToolRegistry:
             try:
                 from core.skill_forge import skill_forge
 
-                from .agent import CatoAgent  # noqa: F401  (only to confirm loop exists)
+                from .agent import RoverAgent  # noqa: F401  (only to confirm loop exists)
 
                 traj = getattr(self, "_last_trajectory", None) or []
                 if not traj:
@@ -877,7 +877,7 @@ class ToolRegistry:
                     "error_code": "POLICY_DENIED",
                     "needs_approval": False,
                     "permission": decision,
-                    "hint": f"Enable with: cato perms set {name} allow",
+                    "hint": f"Enable with: rover perms set {name} allow",
                 }
             if d == Decision.ASK:
                 if decision.get("risk") == "gui" and args.get("allow_dry_run"):
@@ -888,7 +888,7 @@ class ToolRegistry:
                     # A desktop action is different from a shell or a write: it
                     # lands in whatever window is focused, on the person's live
                     # screen, and nothing downstream can prove where it went.
-                    # It waits for the person even when CATO_ASK_POLICY=allow.
+                    # It waits for the person even when ROVER_ASK_POLICY=allow.
                     return {
                         "ok": False,
                         "error": f"Permission requires confirmation (ASK) for GUI tool '{name}'",
@@ -908,7 +908,7 @@ class ToolRegistry:
                     "plain": plain,
                     "error_code": "APPROVAL_REQUIRED",
                     "permission": decision,
-                    "hint": f"Enable with: cato perms set {name} allow  (or set CATO_ASK_POLICY=allow)",
+                    "hint": f"Enable with: rover perms set {name} allow  (or set ROVER_ASK_POLICY=allow)",
                 }
         except Exception:
             pass

@@ -1,6 +1,6 @@
 {
   "name": "sentinel",
-  "description": "Sentinel suite — drives the always-alert core (driver=sentinel) with synthetic events and verifies its instant decisions + side effects (enqueued jobs, alerts). Runs offline; add use_llm_triage tasks with any --model for LLM triage. Run: cato harness run sentinel --model mock/mock",
+  "description": "Sentinel suite — drives the always-alert core (driver=sentinel) with synthetic events and verifies its instant decisions + side effects (enqueued jobs, alerts). Runs offline; add use_llm_triage tasks with any --model for LLM triage. Run: rover harness run sentinel --model mock/mock",
   "tasks": [
     {
       "id": "critical_incident_alerts",

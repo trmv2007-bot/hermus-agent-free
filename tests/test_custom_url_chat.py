@@ -65,7 +65,7 @@ def clean_custom_apis():
 
 
 def test_custom_key_used_in_chat_mode(mock_server, clean_keys):
-    from core.agent import CatoAgent
+    from core.agent import RoverAgent
     from core.multi_key import multi_key_manager
 
     r = multi_key_manager.add_key(
@@ -78,7 +78,7 @@ def test_custom_key_used_in_chat_mode(mock_server, clean_keys):
     )
     assert r.get("success")
 
-    agent = CatoAgent(model="custom/test-model", mode="chat")
+    agent = RoverAgent(model="custom/test-model", mode="chat")
     res = agent.chat("hello there")
     assert "MOCK REPLY" in res.get("response", "")
     assert LOGS and LOGS[-1]["model"] == "test-model"
@@ -108,7 +108,7 @@ def test_gateway_agent_cache_respects_model_change(mock_server, clean_keys):
 
 
 def test_default_chat_falls_back_to_custom_key(mock_server, clean_keys, monkeypatch):
-    from core.agent import CatoAgent
+    from core.agent import RoverAgent
     from core.cache import clear_all_caches
     from core.config import config
     from core.multi_key import multi_key_manager
@@ -134,7 +134,7 @@ def test_default_chat_falls_back_to_custom_key(mock_server, clean_keys, monkeypa
     )
     # Default model is ollama (not running) — must fall back to the custom key.
     # (model=None resolves to config.model, which other tests mutate; pin it.)
-    agent = CatoAgent(model="ollama/llama3.1:8b", mode="chat")
+    agent = RoverAgent(model="ollama/llama3.1:8b", mode="chat")
     res = agent.chat("unique fallback probe 987123")
     assert "MOCK REPLY" in res.get("response", "")
     assert "Ollama not running" not in res.get("response", "")
@@ -170,7 +170,7 @@ def test_full_endpoint_base_url(mock_server, clean_keys):
 
 
 def test_custom_api_tools_in_chat_modes(mock_server, clean_custom_apis):
-    from core.agent import CatoAgent
+    from core.agent import RoverAgent
     from core.custom_api import custom_api_manager
 
     r = custom_api_manager.add_api(
@@ -185,17 +185,17 @@ def test_custom_api_tools_in_chat_modes(mock_server, clean_custom_apis):
     assert r.get("success")
 
     for mode in ("chat", "multi-chat", "agent"):
-        agent = CatoAgent(model="mock/mock", mode=mode)
+        agent = RoverAgent(model="mock/mock", mode=mode)
         names = [t.get("function", {}).get("name") for t in agent.tools]
         assert "weatherlookup" in names, f"custom API tool missing in {mode} mode"
 
 
 def test_custom_api_added_later_is_picked_up(mock_server, clean_custom_apis):
     """A cached agent must see custom APIs added via Settings without restart."""
-    from core.agent import CatoAgent
+    from core.agent import RoverAgent
     from core.custom_api import custom_api_manager
 
-    agent = CatoAgent(model="mock/mock", mode="chat")
+    agent = RoverAgent(model="mock/mock", mode="chat")
     assert agent.tools == []
 
     custom_api_manager.add_api(

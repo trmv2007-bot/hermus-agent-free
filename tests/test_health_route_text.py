@@ -24,9 +24,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 # The real home is never the test's data path (see tests/conftest.py).
-os.environ["CATO_HOME"] = tempfile.mkdtemp(prefix="cato_health_text_home_")
-os.environ["CATO_DATA_DIR"] = tempfile.mkdtemp(prefix="cato_health_text_data_")
-os.environ["CATO_NO_DOTENV"] = "1"
+os.environ["ROVER_HOME"] = tempfile.mkdtemp(prefix="rover_health_text_home_")
+os.environ["ROVER_DATA_DIR"] = tempfile.mkdtemp(prefix="rover_health_text_data_")
+os.environ["ROVER_NO_DOTENV"] = "1"
 
 from core import (
     brain,  # noqa: E402

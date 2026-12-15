@@ -1,4 +1,4 @@
-# CATO JARVIS × FAIRY Environment Specification
+# ROVER JARVIS × FAIRY Environment Specification
 
 ## Why this pass exists
 
@@ -18,17 +18,17 @@ Sources:
 - https://www.datadoghq.com/blog/ai-gateways-best-practices/
 - https://blog.sentry.io/ai-agent-observability-developers-guide-to-agent-monitoring/
 
-## What CATO should feel like
+## What ROVER should feel like
 
 The target is not a chatbot with a cool orb. It is:
 
-**CATO = personal AI operating environment + executive agent + persistent world model + provider-agnostic model gateway + proactive personal assistant.**
+**ROVER = personal AI operating environment + executive agent + persistent world model + provider-agnostic model gateway + proactive personal assistant.**
 
 The dashboard should behave like a control room:
-1. Presence — one persistent CATO identity.
+1. Presence — one persistent ROVER identity.
 2. Command — natural language is the primary control surface.
-3. World — what CATO currently knows about the user, systems, missions, devices and integrations.
-4. Attention — what CATO thinks needs attention, with evidence.
+3. World — what ROVER currently knows about the user, systems, missions, devices and integrations.
+4. Attention — what ROVER thinks needs attention, with evidence.
 5. Model Core — runtime-discovered model deployments, capabilities, reachability and user-selected roles.
 6. Execution — missions, tools, approvals, computer control and verification.
 7. Recovery — incidents, checkpoints, distributed leases/fencing and emergency stop.
@@ -63,7 +63,7 @@ The Nexus dashboard provides runtime discovery, role selection, Auto mode, expli
 Classify requests into fast conversation, normal assistant, tool execution, deep reasoning, coding, vision, long-context synthesis and background automation. Route each class to the smallest healthy model meeting its capability and quality bar. Keep explicit user selections authoritative.
 
 ### B. Evaluation flywheel
-Record task class, selected model, latency, token usage, tool success, verification result, fallback/escalation and explicit user-correction signals. Compare models on CATO's real workload rather than only public leaderboards.
+Record task class, selected model, latency, token usage, tool success, verification result, fallback/escalation and explicit user-correction signals. Compare models on ROVER's real workload rather than only public leaderboards.
 
 ### C. Quality-gated fallback
 A retry repeats a call. A fallback changes the model. Important tasks should escalate once on structured quality failure such as schema validation, verification failure, capability mismatch, timeout or explicit low confidence.
@@ -78,7 +78,7 @@ Track provider pricing/token data where available, then support per-role budgets
 Let the Control Room open a mission and see request → routing → model calls → tools → observations → approvals → recovery/fallback → verification → result.
 
 ### G. Physical-device bridge
-The fictional assistants feel powerful because they inhabit an environment. Real CATO should add explicit connectors for computer, phone, browser, calendar, email, messaging, smart-home and local devices, each behind capability scopes and approval policies.
+The fictional assistants feel powerful because they inhabit an environment. Real ROVER should add explicit connectors for computer, phone, browser, calendar, email, messaging, smart-home and local devices, each behind capability scopes and approval policies.
 
 ## Non-negotiable safety rule
 

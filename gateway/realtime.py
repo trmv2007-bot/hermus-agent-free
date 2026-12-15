@@ -13,7 +13,7 @@ monolith out of this concern:
 * ``/memory/*``, ``/skills/forge/*``, ``/sandbox/*``, ``/delegate*`` — the new
   subsystems exposed over HTTP the same way the rest of the gateway is.
 
-Auth follows the existing gateway convention (``CATO_GATEWAY_TOKEN``); SSE/WS
+Auth follows the existing gateway convention (``ROVER_GATEWAY_TOKEN``); SSE/WS
 accept it as ``?token=`` too, since browsers cannot set headers on EventSource.
 """
 
@@ -49,7 +49,7 @@ _agent_getter: Callable[..., Any] | None = None
 def _auth_ok(token: str | None, header_token: str | None) -> bool:
     import hmac
 
-    expected = config.gateway_api_token or os.getenv("CATO_GATEWAY_TOKEN")
+    expected = config.gateway_api_token or os.getenv("ROVER_GATEWAY_TOKEN")
     if not expected:
         return True
     return hmac.compare_digest(str(token or header_token or ""), str(expected))
@@ -222,7 +222,7 @@ async def job_events(job_id: str, request: Request, follow: bool = True, after: 
     return StreamingResponse(
         _stream_run(run_bus, run_id, after=after, request=request),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no", "X-Cato-Run": str(run_id)},
+        headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no", "X-Rover-Run": str(run_id)},
     )
 
 
@@ -232,7 +232,7 @@ async def stream_run(run_id: str, request: Request, after: int = 0):
     return StreamingResponse(
         _stream_run(run_bus, run_id, after=after, request=request),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no", "X-Cato-Run": run_id},
+        headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no", "X-Rover-Run": run_id},
     )
 
 
@@ -278,8 +278,8 @@ async def stream_command(payload: dict[str, Any] = None, request: Request = None
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
-            "X-Cato-Job": job.id,
-            "X-Cato-Run": job.run_id,
+            "X-Rover-Job": job.id,
+            "X-Rover-Run": job.run_id,
         },
     )
 
@@ -379,7 +379,7 @@ async def ws_agent(websocket: WebSocket):
     server → client: every run event (token deltas, tool calls/results, steps)
     plus {"type":"ack"|"result"|"error"|"pong"|"hello"}.
     """
-    token = websocket.query_params.get("token") or websocket.headers.get("X-Cato-Token")
+    token = websocket.query_params.get("token") or websocket.headers.get("X-Rover-Token")
     if not _auth_ok(token, None):
         await websocket.close(code=1008, reason="Unauthorized")
         return
@@ -398,7 +398,7 @@ async def ws_agent(websocket: WebSocket):
     await send(
         {
             "type": "hello",
-            "protocol": "cato.agent.v1",
+            "protocol": "rover.agent.v1",
             "actions": ["chat", "autonomous", "cancel", "steer", "redirect", "subscribe", "tool", "ping"],
             "kinds": sorted(job_queue.handlers),
             "queue": {"workers": job_queue.workers, "enabled": job_queue.enabled},
@@ -581,7 +581,7 @@ def _hello(job_queue) -> dict[str, Any]:
 
     return {
         "type": "hello",
-        "protocol": "cato.agent.v1",
+        "protocol": "rover.agent.v1",
         "actions": ["chat", "autonomous", "delegate", "subscribe", "cancel", "tool", "memory", "ping"],
         "kinds": sorted(job_queue.handlers),
         "queue": {"workers": job_queue.workers, "enabled": job_queue.enabled, "backend": job_queue.backend},
@@ -1265,7 +1265,7 @@ async def distributed_register(payload: dict[str, Any] = None):
     from core.distributed import distributed
 
     return distributed.register_node(
-        payload.get("name") or "CATO node",
+        payload.get("name") or "ROVER node",
         node_id=payload.get("node_id"),
         capabilities=payload.get("capabilities") or [],
         endpoint=payload.get("endpoint") or "",
@@ -1631,7 +1631,7 @@ def install(app, *, agent_getter: Callable[..., Any] | None = None) -> dict[str,
     """Mount the realtime router on the app and wire queue ⇄ app lifecycle.
 
     The control-plane HTTP/SSE router is gated by the optional gateway token
-    (``_check_gateway_auth``: no-op when CATO_GATEWAY_TOKEN is unset, else every
+    (``_check_gateway_auth``: no-op when ROVER_GATEWAY_TOKEN is unset, else every
     job/command/delegate/memory/skill/sandbox/mission/swe/rollback endpoint
     requires it). The single WebSocket is mounted separately on ``ws_router`` so
     it keeps its own 1008-close token check rather than a router dependency that
@@ -1751,9 +1751,9 @@ async def distributed_envelope(payload: dict[str, Any] | None = None):
     from core.distributed_transport import EnvelopeSigner, create_envelope
 
     payload = payload or {}
-    secret = os.getenv("CATO_DISTRIBUTED_SECRET", "")
+    secret = os.getenv("ROVER_DISTRIBUTED_SECRET", "")
     if not secret:
-        return JSONResponse({"error": "CATO_DISTRIBUTED_SECRET_not_configured"}, status_code=503)
+        return JSONResponse({"error": "ROVER_DISTRIBUTED_SECRET_not_configured"}, status_code=503)
     required = ("source_node", "target_node", "job_id", "kind")
     if any(not str(payload.get(k) or "").strip() for k in required):
         return JSONResponse({"error": "source_node,target_node,job_id,kind required"}, status_code=400)
@@ -1774,9 +1774,9 @@ async def distributed_envelope_verify(payload: dict[str, Any] | None = None):
 
     from core.distributed_transport import EnvelopeSigner, JobEnvelope
 
-    secret = os.getenv("CATO_DISTRIBUTED_SECRET", "")
+    secret = os.getenv("ROVER_DISTRIBUTED_SECRET", "")
     if not secret:
-        return JSONResponse({"error": "CATO_DISTRIBUTED_SECRET_not_configured"}, status_code=503)
+        return JSONResponse({"error": "ROVER_DISTRIBUTED_SECRET_not_configured"}, status_code=503)
     try:
         env = JobEnvelope(**dict((payload or {}).get("envelope") or {}))
         return {"valid": EnvelopeSigner(secret).verify(env)}
@@ -1879,7 +1879,7 @@ async def reliability_backup():
         config.resolve_path("data/reliability/checkpoints.json"),
         config.resolve_path("data/reliability/incidents.json"),
     ]
-    return reliability.snapshots.snapshot_paths(paths, label="cato-state")
+    return reliability.snapshots.snapshot_paths(paths, label="rover-state")
 
 
 @router.get("/reliability/backup/{snapshot_id}")

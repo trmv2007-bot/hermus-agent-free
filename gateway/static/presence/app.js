@@ -1,5 +1,5 @@
 /* ===========================================================================
-   CATO presence renderer.
+   ROVER presence renderer.
 
    One canvas, one character, one arrow. No framework, no build step: the same
    file runs in the Electron shell, in a browser tab for screenshots, and under

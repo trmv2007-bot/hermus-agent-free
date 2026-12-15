@@ -197,7 +197,7 @@ def test_silent_run_stream_says_where_the_answer_is():
     out = run(
         NEXUS_JS,
         """
-        const nx = window.CatoNexus;
+        const nx = window.RoverNexus;
         nx.state.busy = true;
         const realSetTimeout = global.setTimeout;
         global.setTimeout = (fn) => { fn(); return 0; };

@@ -2,7 +2,7 @@
 
 Status: **Complete**
 
-Phase 16 upgrades CATO from reflection-only learning into a governed self-improvement loop.
+Phase 16 upgrades ROVER from reflection-only learning into a governed self-improvement loop.
 
 ## Capabilities
 - Reflection continues to detect tool failures, user corrections and weak trajectories.

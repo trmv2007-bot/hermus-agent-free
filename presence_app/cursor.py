@@ -2,7 +2,7 @@
 and goes home.
 
 This module is the *policy* half — pure functions over plain data, no Win32 and
-no clock — so the rules that decide whether CATO may touch the person's
+no clock — so the rules that decide whether ROVER may touch the person's
 pointer at all can be read and tested without a desktop. The Win32 half lives in
 :mod:`core.presence_cursor`.
 

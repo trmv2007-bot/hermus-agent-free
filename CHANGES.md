@@ -1,4 +1,4 @@
-# CATO — Full Repair & Redesign
+# ROVER — Full Repair & Redesign
 
 **Before:** 21 of 1565 tests failing, a half-finished "harness-remodel" merge, an unreadable 7–9px-font dashboard with duplicated markup and five JS modules that were never even loaded.
 **After:** 1563 passed / 2 skipped / **0 failed**, a completely redesigned Control Room, honest execution paths everywhere.
@@ -11,7 +11,7 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 A click is a different class of action from a chat message. The takeover route
 accepted one from anywhere the port was reachable, and the gateway's default
-bind is `0.0.0.0`, so any host on the network could make Cato walk a real
+bind is `0.0.0.0`, so any host on the network could make Rover walk a real
 pointer across this desktop and press a button.
 
 **The pointer answers on this machine only.** `/api/presence/takeover`,
@@ -21,13 +21,13 @@ peer is not loopback — judged by the peer address, never by `X-Forwarded-For`,
 so a proxy cannot fake it — before any handler or pointer code runs. The
 refusal is one sentence naming the reason and the fix: *"Moving or clicking the
 mouse is local-only, and this request came from 192.168.1.57 rather than from
-this machine, so it is refused — run it on the PC itself (for example `hermus
+this machine, so it is refused — run it on the PC itself (for example `rover
 presence click`) and let other devices use chat."* A forwarded address can only
 tighten the rule, stopping a device from reaching the engine by presenting a
 loopback `X-Forwarded-For`. Stopping still answers from anywhere: taking the
 capability away is never the dangerous direction.
 
-**An open install says so out loud.** When `CATO_GATEWAY_TOKEN` is set, a
+**An open install says so out loud.** When `ROVER_GATEWAY_TOKEN` is set, a
 loopback pointer request without it is refused as before. When it is not set,
 `/api/status` reports `security.pointer = local-only` and
 `security.gateway_token = unset`, and the room's status line says it once —
@@ -152,17 +152,17 @@ past one entry.
 The same defect #156 fixed for the ledger, in the three stores that still
 resolved to the install directory.
 
-**The capability readiness registry wrote into the checkout.** `cato powers
+**The capability readiness registry wrote into the checkout.** `rover powers
 register` (and the setup/activation commands beside it) wrote
 `data/capabilities/registry.json` under the install root, so registering a power
 dirtied the tree that ships the code. It resolves under the resolved home now
-(`CATO_HOME`, default `~/.cato`, as `capabilities/registry.json`).
+(`ROVER_HOME`, default `~/.rover`, as `capabilities/registry.json`).
 
 **Local defense scan reports wrote into the checkout.** A saved scan wrote
 `data/local_defense_reports/` under the install root; it resolves under the home
 now, which is where the safety report and the gateway read it from.
 
-**The autonomy safety report wrote into the checkout.** `cato safety report
+**The autonomy safety report wrote into the checkout.** `rover safety report
 --write` wrote `docs/safety_reports/` inside the install directory — a tracked
 documentation tree — and resolves under the home now.
 
@@ -170,23 +170,23 @@ Each store copies what an install directory already collected into the home
 once, exactly as the ledger does: copy, never move, never overwrite, and a file
 that already exists in the home wins. Proven from a checkout with a temporary
 home: the whole tree — every file's size and mtime — is unchanged after
-`cato powers register`, `cato safety report --write` and a saved scan, and the
+`rover powers register`, `rover safety report --write` and a saved scan, and the
 registry row, the scan report and the safety report appear under the home.
 
 ## 2026-12-14 · State stays out of the checkout, and the decision log stops doubling
 
 Three state-file defects, found while measuring the room's per-event cost (#155).
 
-**The capability ledger wrote into the checkout.** With a temporary `CATO_HOME`
+**The capability ledger wrote into the checkout.** With a temporary `ROVER_HOME`
 the ledger still resolved to the install directory, so one probe turn appended a
 row to a file the repository owns: a dirty tree on the next pull, shared between
 two installs of the same checkout, and invisible to backup. It now resolves under
-the resolved home (`CATO_HOME`, default `~/.cato`), and a ledger that already
+the resolved home (`ROVER_HOME`, default `~/.rover`), and a ledger that already
 collected rows in an install directory is **copied** there once — the checkout
 file keeps every row it had, and an existing home ledger is never overwritten.
 Setup proposals, which had the same defect, follow the ledger into the home.
 Proven from a checkout with a temporary home: the whole tree — every file's size
-and mtime — is unchanged after `cato powers add` and `cato powers propose
+and mtime — is unchanged after `rover powers add` and `rover powers propose
 --write`, and the rows appear in the home.
 
 **The sentinel recorded each decision twice.** The daemon subscribes the sentinel
@@ -197,7 +197,7 @@ itself. A decision event arriving on the bus is now the audit trail's output, no
 a new decision — no row, and no change of salience bookkeeping. The event is
 still published, and the gateway's check-in handoff and the proactive trigger
 still consume it there; no reader of the log ever consumed the duplicate (the two
-readers are `cato sentinel status` and `GET /api/sentinel/decisions`). Six
+readers are `rover sentinel status` and `GET /api/sentinel/decisions`). Six
 events through a live bus: **12 rows → 6**.
 
 **`decisions.jsonl` grew without bound**, 3.6 MB in eleven days on one machine.
@@ -208,7 +208,7 @@ ever meets a half-written row, and a recorder that was rotated out from under
 another process re-opens the live path instead of appending into the archive.
 Proven with a turn holding the log open while a second writer rotated it four
 times: 120,001 rows, 0 unparseable, 0 lost, 0 duplicated, and the in-flight row
-in the live file. `cato sentinel status` and `GET /api/sentinel/decisions` read
+in the live file. `rover sentinel status` and `GET /api/sentinel/decisions` read
 across rotations, so a rotation does not blank the "last decisions" view.
 
 ---
@@ -273,7 +273,7 @@ hung the suite on a live DuckDuckGo read. Both are fixed at the root.
 - **`dast_scan` fetches loopback only, by default.** `localhost`, `127.0.0.0/8`
   and `::1` work with no setup; any other host is refused before a socket opens,
   with the reason and the opt-in named in the result. A staging URL needs an
-  explicit `CATO_DAST_ALLOW_REMOTE=1` (or `allow_remote=True` from Python code).
+  explicit `ROVER_DAST_ALLOW_REMOTE=1` (or `allow_remote=True` from Python code).
   Non-http(s) schemes and hostless URLs are refused as invalid targets.
 - **`test_agent_routes_to_council` no longer reads the network.** The mock
   model's plan issues a `web_search`; the test now serves it from an in-memory
@@ -281,39 +281,57 @@ hung the suite on a live DuckDuckGo read. Both are fixed at the root.
   cannot be opened. The test is back in the suite: the file runs 9 passed in
   ~10 s with every `socket.connect` denied.
 
-## 2026-12-13 · The product is called Cato
+## 2026-12-13 · The product was called Cato
 
-HERMUS is now **Cato** - C-A-T-O. Every name a person sees or types changed:
-the window titles, the room's banner and first card, the help page, error and
-refusal sentences, the installer's prompts, and the documentation.
+(Historical: a later entry renames it again. This one recorded the HERMUS ->
+Cato sweep.) Every name a person saw or typed changed: the window titles, the
+room's banner and first card, the help page, error and refusal sentences, the
+installer's prompts, and the documentation.
 
-- **The command is `cato`.** `cato`, `cato mic selftest`, `cato stop`,
-  `cato presence cursor click`. `hermus` still runs, forwards to `cato`, and
-  prints one line saying the name changed; it is temporary and goes away in a
-  later release.
-- **Settings are `CATO_*`, and every `HERMUS_*` name still works.** A variable
-  exported by an existing install is read, and the one line it costs is the
-  only warning. `CATO_*` wins when both are set. A KeyPool configured with
-  `HERMUS_POOLED_API_KEY` needs no re-issuing.
-- **The home is `~/.cato`.** The first start copies `~/.hermus` into it once,
-  names both folders in one line, and never moves or deletes the old one: it
-  stays as a fallback, and a `~/.cato` that already holds data is never written
-  over.
-- **`CATO SETUP: READY`** replaces `HERMUS SETUP: READY`.
-- Internals that stayed: the repository name, the distribution name, the
-  Android companion's package, and a `HermusError` alias kept for a release.
+- **The command became `cato`.** `hermus` ran as a forwarding shim that printed
+  one line saying the name had changed.
+- **Settings became `CATO_*`**, with every `HERMUS_*` name still read.
+- **The home became `~/.cato`**, copied once from `~/.hermus` and never moved or
+  deleted.
+- **`CATO SETUP: READY`** replaced `HERMUS SETUP: READY`.
+
+## 2026-12-14 · The product is called Rover
+
+Cato is now **Rover** - R-O-V-E-R. Every name a person sees or types changed
+again, in one sweep: the window titles, the room's banner and first card, the
+help page, error and refusal sentences, the installer's prompts, and the
+documentation.
+
+- **The command is `rover`.** `rover`, `rover mic selftest`, `rover stop`,
+  `rover presence click`. Both older commands, `cato` and `hermus`, still run,
+  forward to `rover`, and print one line saying the name changed; they are
+  temporary and go away in a later release.
+- **Settings are `ROVER_*`, and both older prefixes still work.** For each
+  setting `ROVER_*` wins, then `CATO_*`, then `HERMUS_*`; the one warning line a
+  run prints names the old variables that actually took effect. A KeyPool
+  configured with `HERMUS_POOLED_API_KEY` needs no re-issuing.
+- **The home is `~/.rover`.** The first start copies `~/.cato` into it once
+  (or `~/.hermus` when there is no `~/.cato`), names both folders in one line,
+  and never moves or deletes the old one: it stays as a fallback, and a
+  `~/.rover` that already holds data is never written over.
+- **`ROVER SETUP: READY`** replaces `CATO SETUP: READY`.
+- Internals: `cato_cli` -> `rover_cli`, `core/cato_engine.py` ->
+  `core/rover_engine.py`, `CatoError` -> `RoverError` (`CatoError` and
+  `HermusError` stay as one-release aliases). The repository name, the
+  distribution name and the Android companion's package keep their old spelling
+  until their own phase.
 
 ## 2026-12-13 · The floating character is a window you can live with
 
 The shell opened, painted and pointed, and four things around it were still
 wrong on the real desktop.
 
-- **One Electron profile per install.** `CATO_DATA_DIR/presence_shell/profile`
+- **One Electron profile per install.** `ROVER_DATA_DIR/presence_shell/profile`
   is now the shell's `userData`, so the single-instance lock is per install and
   two installs on two ports can both show a character. The launcher passes its
   resolved data directory even when the caller never exported one. Before, every
-  install shared the default Electron profile (`cato-presence-shell` in
-  AppData) and the second `cato presence start` quit before its window existed.
+  install shared the default Electron profile (`rover-presence-shell` in
+  AppData) and the second `rover presence start` quit before its window existed.
 - **Click opens the room; drag moves the character and remembers it.** A click
   on the character is the person's own action and opens the room URL in the
   browser. A drag repositions the character inside the primary display, saves
@@ -353,7 +371,7 @@ read, and walks home.
 - **A hold leg keeps it there.** Without it the travel leg's TTL expired and the
   character snapped back mid-sentence while its ring was still on the window.
 
-`CATO_PRESENCE_TALK=0` turns the whole behaviour off.
+`ROVER_PRESENCE_TALK=0` turns the whole behaviour off.
 
 ## 2026-12-13 · The avatar becomes the pointer, and comes back
 
@@ -366,7 +384,7 @@ pointer back the instant Esc is pressed or a hand moves the mouse.
   curve, what is refused, the sentence the person reads) and
   `core/presence_cursor.py` owns the desktop (SendInput, the interrupt watcher,
   the hold watchdog). `POST /api/presence/takeover` and
-  `cato presence cursor click|drag` are the two ways in.
+  `rover presence cursor click|drag` are the two ways in.
 - **The interrupt is physical.** Esc or the person's own pointer movement aborts
   between any two steps; every press is paired with a release on every exit path,
   and a watchdog takes the button back after four seconds even if the action
@@ -392,7 +410,7 @@ Four defects that needed no person and no new hardware, closed in one pass.
   the whole history — and the update path now deepens only until the old HEAD is
   an ancestor, then fast-forwards. An already-current checkout is a no-op, and a
   real local edit is refused with the paths named. The contract mirrors
-  `install.ps1` (RIS-158). `CATO_REPO` lets a mirror drive the same path.
+  `install.ps1` (RIS-158). `ROVER_REPO` lets a mirror drive the same path.
   The installer also no longer chmods `setup.sh` into its own checkout: on Linux
   that left `M setup.sh` behind, so the very next update was refused as a local
   change nobody made. A `setup.sh` without the executable bit is run through
@@ -413,12 +431,12 @@ Four defects that needed no person and no new hardware, closed in one pass.
   name.
 - **RIS-138 was already discharged by #145 and is closed.** The inventory says
   in one sentence when no capture endpoint exists and names the fix;
-  `getUserMedia` rejections carry the same sentence; `cato mic selftest`
+  `getUserMedia` rejections carry the same sentence; `rover mic selftest`
   prints four separated answers and exits 1. Enabling Stereo Mix remains a
   person's action, not a code gap.
 
-Measured on this PC with temporary `CATO_HOME`/`CATO_DATA_DIR` pairs; nothing
-read or wrote `~/.cato`, and no port of Rishi's install was used:
+Measured on this PC with temporary `ROVER_HOME`/`ROVER_DATA_DIR` pairs; nothing
+read or wrote `~/.rover`, and no port of Rishi's install was used:
 
 - `install.sh` against a throwaway shallow clone: 8 passed, including a fresh
   depth-1 install whose remote then advanced and which the installer updated to
@@ -441,7 +459,7 @@ first answer to "Hello. What can you help me with?" was a twenty-line model
 inventory ending "Everything stays local unless you explicitly use a remote
 model/API" while the footer under it read `words leave this machine`; the
 launcher detached and `Ctrl+C` stopped nothing, so the packet's quit was a
-process kill that matched every Cato gateway on the machine; and a second
+process kill that matched every Rover gateway on the machine; and a second
 install that found 8000 momentarily free claimed it, started a gateway that
 could not bind, and printed the other install's address as its own.
 
@@ -452,24 +470,24 @@ could not bind, and printed the other install's address as its own.
   one fix. A capability claim comes from the registry and the doctor's probe;
   the model is not called for this turn. `core/first_look.py`,
   `GET /api/v1/room/first-look`, `GET /api/v1/room/capabilities`.
-- **`cato stop` is a real stop.** Each gateway records pid, port, install id
+- **`rover stop` is a real stop.** Each gateway records pid, port, install id
   and checkout root under its data directory. The command proves the process
-  belongs to this checkout (`cato.py` on its command line, or this checkout as
+  belongs to this checkout (`rover.py` on its command line, or this checkout as
   its working directory), stops a logon keeper first so it cannot restart the
   child, closes the floating character this checkout started, waits for the port
   to close, and exits nonzero when nothing was stopped. A room on the configured
   port that belongs to another install is refused in one sentence, never killed.
-  The launcher now prints `cato stop` as the way to stop it.
+  The launcher now prints `rover stop` as the way to stop it.
 - **One install, one room.** Readiness is this checkout's own `/healthz`, not
   any server on the port; a named port taken by another process is one sentence
   and a refusal, an unnamed one moves to the next free port and says which. If
   the port is taken between choosing it and binding it, the launcher stops the
   gateway it just spawned before retrying, so a retry never leaves a second room
   behind. A slow cold boot no longer reads as another install.
-- `CATO_NO_BROWSER=1` keeps a headless launch from opening a tab.
+- `ROVER_NO_BROWSER=1` keeps a headless launch from opening a tab.
 
-Measured on this PC with temporary `CATO_HOME`/`CATO_DATA_DIR` pairs; nothing
-touched `~/.cato` or Rishi's room on 8000:
+Measured on this PC with temporary `ROVER_HOME`/`ROVER_DATA_DIR` pairs; nothing
+touched `~/.rover` or Rishi's room on 8000:
 
 - Before: the first answer listed 20 capabilities and ended "Everything stays
   local unless you explicitly use a remote model/API"; the footer said `words
@@ -478,13 +496,13 @@ touched `~/.cato` or Rishi's room on 8000:
   hosted model, not one on this PC.", the footer `words leave this machine
   through your pooled gateway`, and eight families behind `Everything` at 1440
   and 420. The browser test's model stub recorded zero POSTs for that turn.
-- `cato stop` on one room: `Stopped the room this checkout started: pid 17324
+- `rover stop` on one room: `Stopped the room this checkout started: pid 17324
   on 127.0.0.1:57337.` (rc 0, port closed, pid gone); a second call printed
   `Nothing was stopped: this checkout has no running room.` (rc 1).
 - Two installs, two homes, one machine: A on 62835 and B on 62836, both
   `/healthz` `status: ok` with different install ids. B was refused on A's named
-  port (`Port 62835 is already in use (pid 18088). Choose another one: cato
-  --port 62836`), refused again by `cato stop --port 62835` (`Nothing was
+  port (`Port 62835 is already in use (pid 18088). Choose another one: rover
+  --port 62836`), refused again by `rover stop --port 62835` (`Nothing was
   stopped: the room on port 62835 belongs to another install.`), and A's stop
   left B healthy. B's stop then removed the last room; both ports were closed
   and no record remained.
@@ -508,7 +526,7 @@ now rejects with that sentence instead of the raw browser error, push-to-talk
 leaves its "listening" state when the open request fails, and the room logs the
 first fix next to the warning.
 
-`cato mic selftest` is the one command that makes this runnable the moment
+`rover mic selftest` is the one command that makes this runnable the moment
 hardware exists. It serves a one-page test on loopback, records exactly three
 seconds through the browser's real capture path, measures peak and RMS in dBFS
 (so silence is distinguishable from a device that never opened), plays the
@@ -524,8 +542,8 @@ and the Stereo Mix fix in 1 of 4, exit 1, and a WASAPI-loopback run feeding real
 spoken audio through an injected microphone answers 4 of 4 — peak −3.3 dBFS, RMS
 −22.5 dBFS, transcript 9/9 words, reply measured −2.1 dBFS.
 
-`cato_cli` also stops swallowing a command's return value, so any check
-command can fail the process (`cato mic selftest` relies on it).
+`rover_cli` also stops swallowing a command's return value, so any check
+command can fail the process (`rover mic selftest` relies on it).
 
 ---
 
@@ -576,7 +594,7 @@ keyed by that version, and proves a page loads in the browser before the suite
 starts. The runner's browser batch is `--require-browser`: no browser batch, an
 empty JUnit report, every test skipped, or any skip that names a missing
 Playwright/Chromium fails the run. The browser batch keeps its own
-`CATO_HOME`/`CATO_DATA_DIR`, log and XML; its deadline is 900s, each unit
+`ROVER_HOME`/`ROVER_DATA_DIR`, log and XML; its deadline is 900s, each unit
 batch's is 900s, and the job is capped at 30 minutes. The summary reports how
 many browser tests executed, how many skipped, their duration and timeout, and
 Chromium's version.
@@ -593,16 +611,16 @@ conclusion **failure**): the browser batch executed 49 of 49 tests and failed on
 the deliberate assertion, and `unit-2` was named with `exit status -11
 (SIGSEGV)`, its duration and `unit-2.log` while the step still exited nonzero.
 The canary also exposed why this module had never passed on a runner. The
-browser batch inherited the unit job's `CATO_SANDBOX`/`CATO_ASK_POLICY` and a
+browser batch inherited the unit job's `ROVER_SANDBOX`/`ROVER_ASK_POLICY` and a
 developer's pooled key, so a gateway could answer from another endpoint; the
-browser batch now starts from a scrubbed `CATO_*` environment and its fixtures
+browser batch now starts from a scrubbed `ROVER_*` environment and its fixtures
 supply the home, model and local stub they intend to use. The root cause was in
 the product: `Config.ollama_base_url` was the only settings field without an
 explicit `validation_alias`, so pydantic-settings looked for
-`CATO_ollama_base_url` on a case-sensitive OS. Windows hid it (its environment
+`ROVER_ollama_base_url` on a case-sensitive OS. Windows hid it (its environment
 is case-insensitive), so the suite passed on this PC and every runner called
 `http://localhost:11434` instead of the stub the fixture had set. The field now
-names `CATO_OLLAMA_BASE_URL`, and `tests/test_config.py` pins the alias. The
+names `ROVER_OLLAMA_BASE_URL`, and `tests/test_config.py` pins the alias. The
 canary branch and its draft PR were deleted after the run.
 
 ## 2026-12-12 · The dependency audit excuses four advisories, and nothing else
@@ -620,7 +638,7 @@ a published alias), the package **and** the installed version all match and the 
 passed, so a fifth advisory, the same id on another package, or a newer `orjson` fails the job. An
 expired entry stops excusing anything; an unreadable exception file fails closed.
 
-Why it does not apply here, measured rather than assumed: CATO never imports `orjson`. A real static
+Why it does not apply here, measured rather than assumed: ROVER never imports `orjson`. A real static
 fetch through its own backend (`core/web/scrapling_backend.py:131`) makes 4 `orjson.loads` calls, all
 inside browserforge parsing its own packaged header data, and **0** `orjson.dumps` calls. Response bytes
 never reach orjson — the backend reads `.body`, `.headers`, `.url`, `.status` and parses JSON with the
@@ -645,11 +663,11 @@ architecture. This removes the questions instead of moving them.
   for an old bookmark. The room already says when nothing can answer, and
   Systems is the one door to the model, permissions, diagnostics and repair.
 - `onboarding.ensure_defaults()` runs once at gateway startup: the name is
-  `Cato`, and the policy is `ask` (the same decisions the approval card
+  `Rover`, and the policy is `ask` (the same decisions the approval card
   enforces). A fresh install is protected before its first action without
   asking a question, and a person's later profile change is not overwritten.
-- The installer prints `CATO SETUP: READY` and one line, not the 21-subsystem
-  inventory. `--verbose` and `cato doctor` keep the detail; an incomplete
+- The installer prints `ROVER SETUP: READY` and one line, not the 21-subsystem
+  inventory. `--verbose` and `rover doctor` keep the detail; an incomplete
   install still prints every failed check and its fix. The tail of `setup.ps1`
   and `setup.sh` no longer calls `bootstrap.py model`, so the last thing a
   person reads is one readiness line.
@@ -661,7 +679,7 @@ architecture. This removes the questions instead of moving them.
   `words leave this machine`. The model ref and the routing rationale remain
   in the hover title and in Systems, not in the status line.
 
-Measured on this PC with a fresh clone and a fresh `CATO_HOME`: the no-model
+Measured on this PC with a fresh clone and a fresh `ROVER_HOME`: the no-model
 walk went from a four-screen wizard (three model choices, three providers, a key
 field, three profiles, a name, a first-message screen) to the room; the install
 ended on one line instead of 26; the working-room footer went from
@@ -678,7 +696,7 @@ schema whose `sessions` root page (page 3) lay past the end of the file. That is
 bug — versions 3.7.0 through 3.51.2 can lose a committed transaction when two connections on one WAL
 database write or checkpoint at the same instant (fixed in 3.51.3, backported to 3.50.7 and 3.44.6).
 The batch had the trigger: the pytest process and four `core.delegation` workers held the same
-`data/memory.db`, because a worker inherited the parent's `CATO_DATA_DIR`.
+`data/memory.db`, because a worker inherited the parent's `ROVER_DATA_DIR`.
 
 - `RpcClient.spawn_env()` now gives every delegation worker a private data directory under
   `data/subagents/` and `close()` removes it, so a subprocess never opens the parent's SQLite files.
@@ -688,7 +706,7 @@ The batch had the trigger: the pytest process and four `core.delegation` workers
   typed-memory and lessons stores ask it instead of hard-coding WAL, so on today's runtimes the
   corrupting interleaving cannot exist, and WAL returns automatically on a fixed library.
 - Tests that spawn a child (`test_delegation`, `test_sentinel_extras`, `test_harness_product`) hand
-  it `CATO_HOME` *and* `CATO_DATA_DIR` through `tests/_child_env.py`.
+  it `ROVER_HOME` *and* `ROVER_DATA_DIR` through `tests/_child_env.py`.
 - `tests/test_sqlite_runtime_safety.py` pins the version boundaries, each store's chosen mode, and
   three parallel processes committing every row.
 
@@ -712,14 +730,14 @@ that never leave the machine, and no rate limit.
 
 ## 2026-12-10 · A second install leaves the first one's autostart alone
 
-Installing CATO from a second checkout repointed both logon launchers at the new folder without a
+Installing ROVER from a second checkout repointed both logon launchers at the new folder without a
 word: the launcher path is stable (`%LOCALAPPDATA%\hermes\gateway-service`), the task name is stable,
 so a second install rewrote the file the first install's logon task runs. A room that was serving was
 not stopped, but the machine's logon behaviour had changed and nothing had said so.
 
 `autostart.install` now reads the checkout an existing launcher starts and, when it is a different
 one, leaves it exactly as it is and prints the two paths, how to ask for the move, and whether the
-other checkout still exists. `--adopt-autostart` (or `CATO_ADOPT_AUTOSTART=1`, and
+other checkout still exists. `--adopt-autostart` (or `ROVER_ADOPT_AUTOSTART=1`, and
 `setup.ps1 -AdoptAutostart`) is the request; nothing else moves a logon entry that belongs to another
 install. Two tests hold it: the second install rewrites nothing and registers nothing, and the flag
 makes it adopt the entry.
@@ -758,7 +776,7 @@ The CI batch dealer deals sorted files round-robin, so this PR's new test file m
 `test_sentinel_extras.py` from unit-1 to unit-2. There its
 `HarnessRunner(isolated=True, workers=3)` subprocesses inherited the batch's `data/memory.db` and
 corrupted it. `_run_worker_subprocess` now gives every isolated worker its own
-`CATO_HOME`/`CATO_DATA_DIR` under the task directory, so `isolated=True` isolates the home as
+`ROVER_HOME`/`ROVER_DATA_DIR` under the task directory, so `isolated=True` isolates the home as
 well as the cwd.
 
 The desktop gate found that an approved card could fail before touching the screen: the model sent
@@ -869,7 +887,7 @@ pip command — twenty contradictory pairs in one install. It now announces one 
 Optional installs are captured rather than streamed, so pip's red lines cannot land inside a green
 install.
 
-**The room has a port you can name.** `cato --port 8001` is documented and honoured. With no
+**The room has a port you can name.** `rover --port 8001` is documented and honoured. With no
 `--port`, a busy 8000 moves to the next free port and says which one it used and how to pin it; with
 `--port`, a busy port is one sentence and a refusal. `/healthz` now names the install it serves, so a
 launcher reopens *its own* room and never another install's.
@@ -948,8 +966,8 @@ isolated batches, writes one JUnit XML and one log per batch, and exits nonzero 
 did. The step summary is written by the same script, so a green run still states the counts and every
 skip is listed with its reason.
 
-**Isolated:** the job no longer exports one `/tmp/cato-ci-home`. Every batch gets a fresh
-`CATO_HOME` and `CATO_DATA_DIR` created inside the job, because a shared home let memory,
+**Isolated:** the job no longer exports one `/tmp/rover-ci-home`. Every batch gets a fresh
+`ROVER_HOME` and `ROVER_DATA_DIR` created inside the job, because a shared home let memory,
 permission and onboarding state from one suite poison another — that produced the
 `sqlite3.DatabaseError: database disk image is malformed` failures in the reading tests.
 
@@ -989,7 +1007,7 @@ client read zero events and the room said "(No response generated)".
   turn runs instead, so nothing is lost.
 - `core/openai_compat.py` decodes a gzip body the server forwarded without its header, on both the
   streaming and the plain path, so an unlabelled 200 can no longer read as an empty answer.
-- `CATO_FAST_CHAT=0` restores the single full path. `tests/test_fast_turn.py`,
+- `ROVER_FAST_CHAT=0` restores the single full path. `tests/test_fast_turn.py`,
   `tests/test_fast_turn_agent.py` and the room's browser test pin the gate, the prompt size, the
   fallback, the gzip decode and the sub-300 ms acknowledgement.
 
@@ -1038,8 +1056,8 @@ changes", which points at edits that do not exist.
 
 **Measured:** the default `pollinations/openai-fast` turn was 13,702 characters of system prompt plus 12,948 of 30 tool schemas (≈28,200 characters); the anonymous Classic tier allows **16,000**, so the endpoint answered 413 before the model could call a tool. The same turn now measures **4,053 characters** (compact prompt + seven-tool core offer, no schemas on a text-protocol tier; 4,752 with the plan block in the measured run), and a request that still cannot fit is refused with the tier and the number instead of being sent.
 
-- **Progressive disclosure.** `CORE_TOOLS` is six tools (`file_write`, `file_read`, `file_edit`, `shell_execute`, `computer_action`, `computer_capability`); a constrained tier starts there plus `expand_tools`. `expand_tools` now takes a capability or exact names and adds the **matching schemas** to the same turn, so a hidden tool is discoverable and callable without shipping the catalog. A roomy tier (the local model) keeps its established 15-tool core and `CATO_TOOL_SUBSET_LIMIT=40`: measured, narrowing the local 8B to the six-tool set cost it 2 of 22 graded tool tasks and one refusal timeout, so the small surface is a constrained-tier decision. Nothing was removed: every registered tool is one call away.
-- **A compact prompt for constrained tiers.** `core/agent.py` builds a 2,472-character prompt that keeps the measured self-model (now scoped to the tools actually offered), the "only a tool result proves an action" rule, the act-don't-ask rule, the date, and the discovery route; it drops dashboard, presence, personal context, curated memory, skills, nudges, lessons and desktop awareness, which are per-machine state rather than identity. `CATO_PROMPT_COMPACT=auto|on|off` selects it; `auto` follows the tier.
+- **Progressive disclosure.** `CORE_TOOLS` is six tools (`file_write`, `file_read`, `file_edit`, `shell_execute`, `computer_action`, `computer_capability`); a constrained tier starts there plus `expand_tools`. `expand_tools` now takes a capability or exact names and adds the **matching schemas** to the same turn, so a hidden tool is discoverable and callable without shipping the catalog. A roomy tier (the local model) keeps its established 15-tool core and `ROVER_TOOL_SUBSET_LIMIT=40`: measured, narrowing the local 8B to the six-tool set cost it 2 of 22 graded tool tasks and one refusal timeout, so the small surface is a constrained-tier decision. Nothing was removed: every registered tool is one call away.
+- **A compact prompt for constrained tiers.** `core/agent.py` builds a 2,472-character prompt that keeps the measured self-model (now scoped to the tools actually offered), the "only a tool result proves an action" rule, the act-don't-ask rule, the date, and the discovery route; it drops dashboard, presence, personal context, curated memory, skills, nudges, lessons and desktop awareness, which are per-machine state rather than identity. `ROVER_PROMPT_COMPACT=auto|on|off` selects it; `auto` follows the tier.
 - **A budget guard before the wire.** `core/request_budget.py` measures the exact body (`wire_messages`/`wire_tools`), then fits in order — compact the prompt, hide non-core tools, trim older steps — and raises `RequestTooLargeError` with one plain sentence naming the tier and both numbers. `FreeLLM` enforces it per rung before any HTTP call, so a known 413 is never sent; the person gets the sentence instead.
 - **A text-call adapter for a chat-only tier.** Pollinations Classic accepts `tools` and ignores it, but it obeys one JSON object per reply. The preset declares `text_tool_protocol`; `core/openai_compat.py` flattens the message history, parses leading `{"tool": ..., "arguments": ...}` objects out of the reply, and feeds the results back. The protocol is repeated in the user turn because that is what makes the first call happen.
 - **Honest pacing.** The free endpoint allows one reply every 45 seconds; `core/free_tier.py` now queues that interval instead of spending a 402 and falling to another rung.
@@ -1074,11 +1092,11 @@ What the redesign fixes:
 - **A real, visible ARIA tablist.** The old tabs were an sr-only *text stub* — 11 real tabs now (Overview, Jobs, Missions, Approvals, Safety, Capabilities, Memory, Presence, Computer, Agents, Systems) with roving tabindex and arrow-key navigation. The missing **Jobs** tab and the **Systems** (console) tab id contract are restored; Doctor lives inside the Systems console as the manifest intends.
 - **De-duplicated markup.** The workshop and command-palette blocks each appeared **twice** in the old file; `nexus-mock.js` was loaded twice. All singletons now.
 - **All nine JS modules actually load.** `control-room.js` (the 1155-line panels/envelope engine), `control-core.js`, `control-agents.js` and `control-client.js` were never referenced by the page — half the app was dead code in the browser. Correct load order is wired, and `refreshTab` now also refreshes the Approvals/Capabilities/Jobs-remote surfaces.
-- **Everything is kept, nothing limited:** hero core orb (canvas), command shell with the pinned "Tell CATO what you need" placeholder, voice button, hands-free voice panel with push-to-talk, command palette (Ctrl+P / Ctrl+K), full-screen Workshop, Personal Space surface, model-fleet routing UI, agents fleet + crew mail + GPU meter, telemetry timeline, replay, modals, toasts, Focus/Learning/Routines/Devices dock surfaces.
+- **Everything is kept, nothing limited:** hero core orb (canvas), command shell with the pinned "Tell ROVER what you need" placeholder, voice button, hands-free voice panel with push-to-talk, command palette (Ctrl+P / Ctrl+K), full-screen Workshop, Personal Space surface, model-fleet routing UI, agents fleet + crew mail + GPU meter, telemetry timeline, replay, modals, toasts, Focus/Learning/Routines/Devices dock surfaces.
 - **Accessibility pinned in `control.css`:** visible `:focus-visible` rings and two `prefers-reduced-motion` blocks.
 - **Verified live:** booted the gateway, screenshotted every tab (desktop + mobile), VLM-reviewed, and iterated until there were **zero browser JS errors** and no visual glitches (missing `#missions` / `#approvalBundles` / `#pendingApprovals` / `#approvalGrants` tables and the full voice panel were added during this pass).
 
-**Dead assets removed:** `cato-command-theme.css` (unreferenced override layer), `jarvis-ui.js` + `control-shell.js` (orphaned drawer experiment referenced by no route, test or doc).
+**Dead assets removed:** `rover-command-theme.css` (unreferenced override layer), `jarvis-ui.js` + `control-shell.js` (orphaned drawer experiment referenced by no route, test or doc).
 
 ## 4 · Notes on the "deep restructure" decision
 
@@ -1105,7 +1123,7 @@ The first redesign kept a dark, cyan sci-fi look. This round replaces the visual
 - The tab rail is now a proper sidebar (224px, sticky); on ≤1080px it collapses to an icon rail, on ≤760px the grids stack and the topbar declutters.
 - The living core canvas (`control-core.js`) re-tinted to the light palette (indigo idle, amber acting, violet verifying, red error); the old hardcoded cyan (`#5ee8ff`) is gone.
 - `control.css` focus ring fallback updated to the new accent. The pinned strings the tests require ("visual interaction system", `model-surface`, `:focus-visible`, ≥2 `prefers-reduced-motion` blocks) are all preserved.
-- The JARVIS second space was **restored** (it had been dropped from the page): triple-click the CATO mark to open it. No neon mockups — the rail only links real surfaces, the roster reads `/api/v1/agents/list` live, and every button is a real `data-open` / `data-command` action.
+- The JARVIS second space was **restored** (it had been dropped from the page): triple-click the ROVER mark to open it. No neon mockups — the rail only links real surfaces, the roster reads `/api/v1/agents/list` live, and every button is a real `data-open` / `data-command` action.
 - `#modelRole` got its role enum back (default/reasoning/vision/coding/background/doctor/voice — mirrors `MODEL_ROLES` in `nexus.js`), so role-scoped model routing is selectable again.
 
 ### 6.2 Bugs found by re-running the CI browser QA locally
@@ -1116,7 +1134,7 @@ The first redesign kept a dark, cyan sci-fi look. This round replaces the visual
 
 ### 6.3 CI repairs (why the previous push showed "failed")
 
-- The push itself succeeded — what failed was the **"CATO CI" workflow**, and it had been failing on the old commit `623d9bb` too.
+- The push itself succeeded — what failed was the **"ROVER CI" workflow**, and it had been failing on the old commit `623d9bb` too.
 - `ruff format --check` exited 1 on six files (four of them harness-remodel leftovers: `core/harness/memory_graph.py`, `core/harness/sessions.py`, `core/harness/stats.py`, `core/multi_key.py` + two harness tests). Formatted; `ruff check` and the `mypy` target verified locally.
 - Local replication of every CI step now passes: compileall, pytest, ruff check, ruff format, mypy, `node --check`, and the full Playwright ui-qa script from `test.yml` (baseline ≥30 labelled+bound buttons, palette, JARVIS workspace, models, Personal Space, workshop, command line, unique action coverage — exit 0, zero page errors).
 
@@ -1127,7 +1145,7 @@ $ python -m pytest tests/ -q --ignore=tests/eval
 1563 passed, 2 skipped in 256s
 $ python -m ruff check . && python -m ruff format --check .
 All checks passed! / 570 files already formatted
-$ node /tmp/cato-ui/qa.mjs   # the exact CI ui-qa script, mocked backend
+$ node /tmp/rover-ui/qa.mjs   # the exact CI ui-qa script, mocked backend
 exit 0, 0 page errors
 ```
 
@@ -1163,7 +1181,7 @@ The method this time was not a code review but a role-play: **use the product li
 Typing "list the files in this repo" produced "Request accepted" and then **silence, forever**. Two stacked causes, both verified against the live gateway:
 
 1. `sendCommand` POSTed natural language to `/api/v1/commands` — the *console-command ledger*, which answers `{ok:true, command_id:null}` and starts nothing. The real engine path (`POST /jobs`, kind `runtime.turn`) was only a dead-code fallback behind an HTTP error. The command bar now uses the real path; the ledger endpoint stays where it belongs (the Systems "Typed command" card).
-2. The run bus *did* publish the final response as `agent_response` with the full text — and `handleRunEvent` threw it away, flipping a status chip instead. The answer now lands in a **conversation transcript** under the command bar: user lines right in accent, CATO lines left, persisted in `localStorage` (last 20 messages, survives reload), with a Clear control. A run that finishes without a response says so honestly; a run error lands in the transcript; voice requests appear as "🎙 voice request".
+2. The run bus *did* publish the final response as `agent_response` with the full text — and `handleRunEvent` threw it away, flipping a status chip instead. The answer now lands in a **conversation transcript** under the command bar: user lines right in accent, ROVER lines left, persisted in `localStorage` (last 20 messages, survives reload), with a Clear control. A run that finishes without a response says so honestly; a run error lands in the transcript; voice requests appear as "🎙 voice request".
 
 ### From dead ends to doors
 
@@ -1177,7 +1195,7 @@ Every dead end the walk hit now offers the next step:
 
 ### The hero chip stopped arguing with itself
 
-Two pollers owned the same pixels: the label could say **THINKING** while the line under it said *"Idle. The queue is clear."* Now there is a single-writer rule — while a user run is live, nexus owns the chip ("working on 'list the files…'"); the queue-derived copy yields (`control-core` checks `CatoNexus.state.busy/missionLive` before writing), a just-answered run shows *"Answered — the response is in the conversation…"* for a few seconds, and each writer always writes label + line as one consistent pair.
+Two pollers owned the same pixels: the label could say **THINKING** while the line under it said *"Idle. The queue is clear."* Now there is a single-writer rule — while a user run is live, nexus owns the chip ("working on 'list the files…'"); the queue-derived copy yields (`control-core` checks `RoverNexus.state.busy/missionLive` before writing), a just-answered run shows *"Answered — the response is in the conversation…"* for a few seconds, and each writer always writes label + line as one consistent pair.
 
 ### Small comforts
 
@@ -1200,14 +1218,14 @@ checked — twice."* whether or not anything had been checked.
 | Change | File | Effect |
 |---|---|---|
 | Model resolution that reports its source | `core/brain.py` (new) | Probes Ollama / LM Studio / NoLlama, then the free-tier keys, then the stub. `pickup_line()` says "answering with llama3.2:1b on your machine"; `fix_command()` is the one command that turns a stub into a model. |
-| First-run state machine | `core/onboarding.py` (new) | `~/.cato/onboarding.json`. Complete only when a real round trip succeeded — a declined install, an offline machine or a broken key leaves it incomplete with the stated reason. |
+| First-run state machine | `core/onboarding.py` (new) | `~/.rover/onboarding.json`. Complete only when a real round trip succeeded — a declined install, an offline machine or a broken key leaves it incomplete with the stated reason. |
 | The three choices and the proof | `gateway/routes_onboarding.py`, `gateway/static/welcome.*` (new) | Brain / what it may do / its name, each with a default already selected so Enter finishes. The last step streams a real answer against the resolved model. |
 | Companion-first screen | `gateway/static/companion.*` (new) | One character, one input line, the reply streaming in place. The eleven tabs are one quiet **Systems** control away at `/control`. |
 | `/` is the entrance, not the dashboard | `gateway/gateway.py` | `/` redirects to `/welcome` while setup is incomplete and to `/companion` once a real answer is recorded. |
 | The installer offers a brain | `bootstrap.py`, `setup.ps1`, `setup.sh` | Detects local runtimes; one prompt (default yes) installs Ollama and pulls `llama3.2:1b`; declining offers one free-tier key field; declining both records the stub and says so. `bootstrap.py model` prints the resolved model and its source. |
 | Permissions, mapped not reinvented | `core/onboarding.py` | Watch only / Ask first / Act freely become `deny` / `ask` / `allow` decisions on the tool policy that already exists, chosen from each tool's declared risk and capability. |
 | No fake boot | `gateway/static/hud.js` | The boot ceremony asks `/readyz` and prints the answer verbatim. The scripted ONLINE / LINKED / ARMED / NOMINAL list and the "checked — twice" quip are gone. |
-| Mock layer is development-only | `gateway/gateway.py` | `/static/nexus-mock.js` returns 404 unless `CATO_MOCK_UI=1`. |
+| Mock layer is development-only | `gateway/gateway.py` | `/static/nexus-mock.js` returns 404 unless `ROVER_MOCK_UI=1`. |
 | The Doctor names the model and its source | `core/diagnostics.py` | The `LLM/model providers` row now carries `resolved_brain` and the pickup sentence. |
 | README table cites evidence | `README.md` | Every build-status row names the test that backs it, or states that it is deployment-dependent. |
 | Installer docs for a non-developer | `QUICKSTART.md` | One page: install, answer one question, open it, use it. Developer material moved below. |
@@ -1228,7 +1246,7 @@ the code does not run.
 updated because the root contract itself changed.
 ## 11 · Presence overlay — a floating character that points (this commit)
 
-CATO was a browser tab. It now also has a face on the desktop: a holographic
+ROVER was a browser tab. It now also has a face on the desktop: a holographic
 character (hairline rings, ice-cyan glow, layered parallax — never a cartoon)
 that breathes while idle, changes mood through seven real states, says one
 sentence at a time, and draws a travelling arrow to the exact rect it is about
@@ -1246,7 +1264,7 @@ to click or type in.
 - **Native shell** — `presence_app/shell/` (Electron): transparent, frameless,
   always-on-top, click-through except over the character, spanning the virtual
   desktop. Installed under `data/presence_shell` (never into the checkout),
-  launched by `cato presence start`, closed by `cato presence stop`.
+  launched by `rover presence start`, closed by `rover presence stop`.
   Optional: without it the renderer is a normal browser page.
 - **Bridge** — `gateway/routes_presence_overlay.py`: `/api/presence/{state,point,say,hide,show,retract,input,displays}`,
   a server-sent snapshot stream, and total payload validation (a malformed rect
@@ -1254,9 +1272,9 @@ to click or type in.
 - **Wired actions** — `core/presence_pointer.py` is called from
   `ComputerActionController._perform` immediately before (and after) every gated
   action: clicks point at the cursor, typing points at the measured focused
-  window, failures flash `error`. `CATO_PRESENCE_POINTER=0` unhooks it;
-  `CATO_PRESENCE_LEAD_MS` opts into waiting for the arrow.
-- **CLI** — `cato presence start|stop|install|shell|demo|point|say|overlay|hide|show`.
+  window, failures flash `error`. `ROVER_PRESENCE_POINTER=0` unhooks it;
+  `ROVER_PRESENCE_LEAD_MS` opts into waiting for the arrow.
+- **CLI** — `rover presence start|stop|install|shell|demo|point|say|overlay|hide|show`.
 - **Docs** — `docs/presence.md` covers the API, the choreography invariants and
   the honest platform matrix (Windows verified; macOS/Linux are the same code
   path but were not run).
@@ -1281,7 +1299,7 @@ The defect this round attacks was measured, not guessed: with the Control Room o
 
 ### What replaces it
 
-- **`gateway/static/scheduler.js` — the room's only timer.** Every script registers cadences with `CatoBus.every()` instead of owning `setInterval`. The scheduler applies per-task exponential backoff, caps concurrent GETs at three, deduplicates by URL, and stops entirely while the document is hidden. There are now zero `setInterval` calls in the room's scripts.
+- **`gateway/static/scheduler.js` — the room's only timer.** Every script registers cadences with `RoverBus.every()` instead of owning `setInterval`. The scheduler applies per-task exponential backoff, caps concurrent GETs at three, deduplicates by URL, and stops entirely while the document is hidden. There are now zero `setInterval` calls in the room's scripts.
 - **`GET /api/v1/console/state` — one request for the first screen.** `core/console_state.py` assembles 21 sections from the *same handlers their endpoints serve* (so it cannot become a second source of truth) on a background daemon thread, at per-tier cadences. The route returns the latest snapshot and does no probing of its own. The client's `get()` serves any covered path from it, so twenty reads cost one socket.
 - **Heavy sections are honest about warming.** `jarvis`, `vram` and `computer` fork processes or probe localhost, so they are built only by the refresher and answer `{"warming": true}` until they land. The client renders that as warming rather than falling through to the probe — which is what kept a 10-second request on the first screen.
 - **Diagnostics moved behind a door.** `/doctor/status` and `/engine/status` are asked for only when the person opens the Systems surface, and both are cached (60s / 30s) on both sides, so reopening costs nothing.
@@ -1290,7 +1308,7 @@ The defect this round attacks was measured, not guessed: with the Control Room o
 
 ### Measured on this Windows 11 PC
 
-Cold gateway (`mock/mock`, isolated `CATO_HOME`/`CATO_DATA_DIR`), same instrument (`scripts/measure_first_screen.py`) both sides:
+Cold gateway (`mock/mock`, isolated `ROVER_HOME`/`ROVER_DATA_DIR`), same instrument (`scripts/measure_first_screen.py`) both sides:
 
 | | before | after |
 |---|---|---|
@@ -1315,7 +1333,7 @@ Page load now issues exactly one state request: `GET /api/v1/console/state`.
 
 Rishi asked for two things the product did not have: *"it should have awareness of all things that is going on the pc"* and *"it should be actively proactive and its proactiveness shouldn't disturb user"*. Before this, the awareness layer read one folder, CPU/RAM and which env keys exist; there was no focused window, no idle time, no monitor geometry, and nothing anywhere suppressed a proactive surface while someone typed, took a call or went fullscreen. "Never interrupt" was a policy with no code behind it.
 
-### What Cato can now see (`core/connectors/desktop.py`, `core/awareness/`)
+### What Rover can now see (`core/connectors/desktop.py`, `core/awareness/`)
 
 A `ctypes` reader — no new dependency — reports six fields: the focused window (title, owning process, pid), visible top-level windows, battery/AC, idle seconds, each monitor's geometry and DPI scale, and the clipboard's *kind and a one-way hash*. Each field is either a value or `{"ok": false, "reason": "…"}`; a Windows API that refuses, a non-Windows platform (CI's Linux runner), or a locked clipboard degrades to the reason and never raises. The clipboard is hashed and released immediately — contents are never stored, logged, rendered or sent anywhere, and a single switch turns even that off.
 
@@ -1323,7 +1341,7 @@ Privacy is applied inside the snapshot, so no caller can leak past it: a per-app
 
 ### What reaches the model, and what it costs
 
-One pure function turns a snapshot into a block capped at 1200 characters, with app names de-duplicated and the focused title not repeated in the window list. A renderer remembers the last block's signature and returns nothing when the desktop has not moved, so an unchanged desktop costs zero tokens. It is wired into the chat turn's context path (`core/agent.py`) behind `CATO_AWARENESS_CONTEXT`, on by default for chat mode only, and injects nothing at all when awareness is paused.
+One pure function turns a snapshot into a block capped at 1200 characters, with app names de-duplicated and the focused title not repeated in the window list. A renderer remembers the last block's signature and returns nothing when the desktop has not moved, so an unchanged desktop costs zero tokens. It is wired into the chat turn's context path (`core/agent.py`) behind `ROVER_AWARENESS_CONTEXT`, on by default for chat mode only, and injects nothing at all when awareness is paused.
 
 ### Judgement (`core/attention.py`)
 
@@ -1331,7 +1349,7 @@ An `AttentionGate` is the single place a proactive surface must pass. It suppres
 
 ### Routes and CLI
 
-`GET /api/v1/awareness/snapshot|settings|suggestions|journal`, `PUT /api/v1/awareness/settings`, `POST /api/v1/awareness/suggestions/{id}`, `DELETE /api/v1/awareness/journal` on `gateway/routes_awareness.py`, gated like every other control route. `cato awareness` prints the live snapshot as a short human block and says plainly what is unavailable and why; `--pause`, `--resume`, `--exclude APP`, `--clipboard on|off`, `--quiet-hours 22:00-07:00` and `--measure SECONDS` (the poll loop's CPU cost) are on the same command.
+`GET /api/v1/awareness/snapshot|settings|suggestions|journal`, `PUT /api/v1/awareness/settings`, `POST /api/v1/awareness/suggestions/{id}`, `DELETE /api/v1/awareness/journal` on `gateway/routes_awareness.py`, gated like every other control route. `rover awareness` prints the live snapshot as a short human block and says plainly what is unavailable and why; `--pause`, `--resume`, `--exclude APP`, `--clipboard on|off`, `--quiet-hours 22:00-07:00` and `--measure SECONDS` (the poll loop's CPU cost) are on the same command.
 
 On disk: the settings file and a 24-hour rolling summary of focus minutes and suggestion counts (process names and counts only — never a title), which `DELETE /journal` deletes outright.
 
@@ -1346,7 +1364,7 @@ now a property of the tool path itself, so no tool can perform a mutation the
 product cannot take back — and the ones it cannot take back say so *before* they
 run.
 
-### Undo is a guarantee (`core/undo.py`, `cato undo`, `/api/v1/undo`)
+### Undo is a guarantee (`core/undo.py`, `rover undo`, `/api/v1/undo`)
 
 Every mutating call through `tool_registry.execute` (and therefore through the
 ToolGateway) is journaled **before** it happens: the exact prior bytes go into a
@@ -1365,9 +1383,9 @@ action, undoes it and compares the bytes:
 | computer control | declared not reversible **before** the pointer moves |
 
 The store is bounded (200 entries, 64 MB, 8 MB per file) and prunes oldest-first,
-garbage-collecting blobs nothing references. `cato undo` takes back the last
-action, `cato undo --list` shows the journal with the reason for anything not
-undoable, and `cato undo <id>` takes back one entry. `GET /api/v1/undo`,
+garbage-collecting blobs nothing references. `rover undo` takes back the last
+action, `rover undo --list` shows the journal with the reason for anything not
+undoable, and `rover undo <id>` takes back one entry. `GET /api/v1/undo`,
 `POST /api/v1/undo/{id}` and `POST /api/v1/undo/last` are the same three.
 
 An undo *verifies* before it writes: if the file changed after the action, it
@@ -1389,12 +1407,12 @@ is gone — is **refused** (`unpreviewable_action`) instead of attempted blind.
 
 `pyautogui` reaches whichever window has focus, so a test process has no business
 holding it. Real backends now exist only in a process that declared itself the
-interactive product (`cato` CLI, the gateway lifespan); tests, CI, imports and
+interactive product (`rover` CLI, the gateway lifespan); tests, CI, imports and
 scripts get the dry-run backend, and constructing a real backend there raises
 `RealInputDisabled` with "real input disabled: …" instead of silently doing
-nothing. `CATO_REAL_INPUT=off` forbids it outright, and a process with a running
+nothing. `ROVER_REAL_INPUT=off` forbids it outright, and a process with a running
 pytest in it never counts as interactive. The host-E2E test is now opt-in
-(`CATO_REAL_INPUT=on`), and its `DISPLAY` check no longer accepts a placeholder
+(`ROVER_REAL_INPUT=on`), and its `DISPLAY` check no longer accepts a placeholder
 word. `test_computer_action_explicit_dry_run_works_offline` — the RIS-12 test that
 typed into a focused window on a real desktop — asserts the dry-run backend now.
 
@@ -1421,8 +1439,8 @@ lines and 13 status documents. Before another wave of building, someone had to
 check which of those claims survive a running gateway and a real browser.
 
 **What was done:** the gateway was run from a throwaway worktree on port 8123 with
-`CATO_HOME`/`CATO_DATA_DIR` isolated, then driven with Playwright at 1440×900
-and 420×900 across all eleven surfaces. Nothing was written to `~/.cato`, no
+`ROVER_HOME`/`ROVER_DATA_DIR` isolated, then driven with Playwright at 1440×900
+and 420×900 across all eleven surfaces. Nothing was written to `~/.rover`, no
 `.env` was created, and with no local model installed the model path ran on
 `mock/mock` so no paid API was called.
 
@@ -1526,7 +1544,7 @@ what each touched, its state, an **Undo** button per row and **Undo last change*
 - A stream that ends without an answer — a dead socket, a cancelled turn, a step
   that died mid-sentence — reads `GET /jobs/{id}/result` and shows the stored
   answer instead of an empty thread (G7's lesson; the job id comes from the
-  `X-Cato-Job` response header).
+  `X-Rover-Job` response header).
 - An approval request arrives as one inline card inside the exchange — tool,
   purpose, the paths it wants — with Approve/Deny that post to
   `/permissions/pending/resolve`. It never opens a modal and never takes focus
@@ -1562,7 +1580,7 @@ skill carrying an em dash, a Cyrillic name or an emoji therefore either raised
 back — in both cases a product that looks broken to the one person using it, and
 a class of failure Linux CI cannot see.
 
-**What changed.** Every text open in `core/`, `gateway/`, `cato_cli/`,
+**What changed.** Every text open in `core/`, `gateway/`, `rover_cli/`,
 `tools/`, `scheduler/` and `subagents/` now states `encoding="utf-8"`
 (85 file call sites), and every `subprocess` call that asked for text decodes as
 UTF-8 (44 sites). Subprocess output is bytes from an arbitrary external program,
@@ -1579,8 +1597,8 @@ buffer, `MissionFileScope.open` building a scope). It runs in CI on Linux, where
 the bug is invisible, so the gate is green precisely where the defect is not.
 
 **Measured on this Windows 11 PC** (`locale.getpreferredencoding()` = cp1252),
-`python -m pytest tests/ -q --ignore=tests/eval`, isolated `CATO_HOME` and
-`CATO_DATA_DIR`: **48 failed / 1774 passed** before, **29 failed / 1802
+`python -m pytest tests/ -q --ignore=tests/eval`, isolated `ROVER_HOME` and
+`ROVER_DATA_DIR`: **48 failed / 1774 passed** before, **29 failed / 1802
 passed** after, with 19 baseline ids moving to green and no new failure. The
 remaining 29 are not encoding defects; the largest groups are `sandbox.run_python`
 ignoring `cwd`/`files` on Windows when it stages a generated skill for the
@@ -1663,7 +1681,7 @@ could not fail a turn. "Advanced thinking" was a claim, not a property.
 
 **Benchmark.** `tests/eval/thinking_bench.py` runs 15 fixed tasks (file, shell,
 web, multi-step, refusal, plain answer, honesty) through the same turn path
-against a real model, each task in its own process with its own `CATO_HOME`,
+against a real model, each task in its own process with its own `ROVER_HOME`,
 and only a deterministic check on the world can pass it:
 
 ```
@@ -1723,7 +1741,7 @@ through the same endpoints the room calls):
 | --- | --- |
 | first partial transcript | 1.29 s from the first spoken frame (target 0.7 s — missed, see below) |
 | partial decode | 0.37–0.41 s each, refreshed every 0.7 s while speaking |
-| final transcript | 2.70 s after release (`small`); 0.83 s with `CATO_VOICE_STT_MODEL=base` |
+| final transcript | 2.70 s after release (`small`); 0.83 s with `ROVER_VOICE_STT_MODEL=base` |
 | first audio out | 0.11–0.23 s after the sentence exists (Piper, voice kept loaded) |
 | first audio out, voice not warmed | 2.4 s (one-time voice load per process) |
 
@@ -1756,7 +1774,7 @@ behind one closed door.
 **Systems answers instead of listing.** Four rows — Model, Voice, Computer,
 Memory — each one sentence and, only where something is missing, the single
 command that fixes it (`ollama pull llama3.2:1b`, `pip install faster-whisper`,
-`cato emergency resume`, `cato mem2 reindex`). The checks run when the sheet
+`rover emergency resume`, `rover mem2 reindex`). The checks run when the sheet
 opens, are cached for a minute, and are never a button a person has to find.
 
 **Diagnostics is one disclosure, closed by default.** It says what it is — the
@@ -1828,22 +1846,22 @@ needs …" rather than refusing silently.
 ## 19 · The test suite cannot write into the real home
 
 On 2026-11-23 our own browser tests wrote a fake onboarding record into Rishi's
-`~/.cato`, and his real `onboarding.json` — his setup record — was destroyed
+`~/.rover`, and his real `onboarding.json` — his setup record — was destroyed
 with it. Nothing in the suite asked where a home resolved to, so a run that
 inherited the real one wrote into the product.
 
 **The guard is a refusal, not a convention.** `tests/conftest.py` stops the
-session at start when `CATO_HOME` (or, when unset, the product's own
-`~/.cato`) or `CATO_DATA_DIR` resolves into the real home, naming the path
+session at start when `ROVER_HOME` (or, when unset, the product's own
+`~/.rover`) or `ROVER_DATA_DIR` resolves into the real home, naming the path
 and the two ways out: point it at a temporary directory, or set
-`CATO_ALLOW_REAL_HOME=1` on purpose. Nothing in the repository sets that flag.
+`ROVER_ALLOW_REAL_HOME=1` on purpose. Nothing in the repository sets that flag.
 
 **The fixtures cannot escape either.** `tests/_real_home_guard.py` carries the
 rule, and the two browser fixtures now build their homes through `temp_home()`,
 which proves the path sits inside the session temp tree — so neither can be
 handed a home outside `tmp_path` however the path was computed.
 
-The rule catches `~/.cato` and everything inside it, and the profile root only
+The rule catches `~/.rover` and everything inside it, and the profile root only
 when it *is* the path: on Windows pytest's own `tmp_path` lives under
 `%LOCALAPPDATA%\Temp`, inside the profile, and a prefix rule there would refuse
 every test in the suite.
@@ -1851,14 +1869,14 @@ every test in the suite.
 **The room's stub owns its port.** It used to bind Ollama's 11434 and skip every
 browser test when that port was busy, so Rishi's own Ollama, or a sibling test
 run, decided whether the room could be verified. It binds `127.0.0.1:0` now, reads
-the assigned port back, and hands it to the gateway as `CATO_OLLAMA_BASE_URL`. A
+the assigned port back, and hands it to the gateway as `ROVER_OLLAMA_BASE_URL`. A
 turn the suite needs to catch mid-flight stays slow on both branches of the stub,
 streaming and not: the gateway does not always ask for a stream, and `SLOW_MS` was
 quietly a streaming-only knob.
 
 `tests/test_real_home_guard.py` proves it rather than describing it: refused on
 the real home, allowed on a temp one, the override works, a fixture path outside
-the temp tree is refused, and a real `pytest` session pointed at `~/.cato`
+the temp tree is refused, and a real `pytest` session pointed at `~/.rover`
 never collects a single test.
 
 ## 20 · Model choice — the strongest free option wins, and says why
@@ -1916,7 +1934,7 @@ catalog so escalation and onboarding cannot disagree.
 **Existing installs migrate at startup.** A recorded model whose key or runtime no longer
 serves it, one the provider answers with 404, and one weaker than what is reachable are
 replaced, with `brain.upgraded_from` and an `upgrade` block holding the measured reason.
-`CATO_MODEL` is never overridden. The new model is not treated as proven —
+`ROVER_MODEL` is never overridden. The new model is not treated as proven —
 `upgrade.pending_check` keeps `is_complete` false until it answers — while `is_usable`
 opens the companion instead of onboarding again.
 
@@ -1947,7 +1965,7 @@ candidate with the refusal recorded as capacity, a 404 skipped as gone, the prob
 spending no second request, a refused key stopping after one request, both directions of
 the local-versus-hosted comparison, discovery order changing nothing, the tool-capability
 skip, migration from a weaker or 404'd recorded model, a 429'd recorded model *not* being
-migrated, the `CATO_MODEL` pin, and the nothing-reachable stub with its reason.
+migrated, the `ROVER_MODEL` pin, and the nothing-reachable stub with its reason.
 `tests/conftest.py` turns probing off for the whole suite, so no test reaches a provider;
 the probe tests inject a fake transport. One existing assertion was updated because it
 pinned the bug: two models pulled (`llama3.2:1b`, `mistral:7b`) used to resolve to the 1B
@@ -1981,14 +1999,14 @@ is the only case it is for.
 
 **A test deleted the person's setup record, twice.** `tests/test_first_run_onboarding.py`
 cleared "its" state with `onboarding.state_path().unlink()`, and that path resolved to
-`~.cato/onboarding.json` because `core/workspace.py` captures its base directory when
-the singleton is built — before a test module can point `CATO_HOME` anywhere. The fix
-is at the root: `onboarding.state_path()` reads `CATO_HOME` live, so an explicitly set
+`~.rover/onboarding.json` because `core/workspace.py` captures its base directory when
+the singleton is built — before a test module can point `ROVER_HOME` anywhere. The fix
+is at the root: `onboarding.state_path()` reads `ROVER_HOME` live, so an explicitly set
 home always wins over the cached one. On top of it, `tests/conftest.py` now refuses to
-start a session whose `CATO_HOME`/`CATO_DATA_DIR` is inside the real install
-(`CATO_ALLOW_REAL_HOME=1` overrides deliberately), points the suite at a temporary home
+start a session whose `ROVER_HOME`/`ROVER_DATA_DIR` is inside the real install
+(`ROVER_ALLOW_REAL_HOME=1` overrides deliberately), points the suite at a temporary home
 when none is given, and the one function that deletes state refuses any path outside the
-temp home. A test pins the cause: build the workspace first, set `CATO_HOME` after, and
+temp home. A test pins the cause: build the workspace first, set `ROVER_HOME` after, and
 the state path still follows the environment.
 
 **Tests:** 25 in `tests/test_model_ranking.py`, now covering key precedence (a dead key
@@ -1996,7 +2014,7 @@ beside a working one, with the source named), a refused key naming its path, a 4
 migrating a model away, adoption recording, `/` landing on `/companion` after a migration
 and after an adoption, a genuine first run still reaching `/welcome` (superseded: once
 the keyless rung answers, a first run opens the room — see §21), and
-`state_path` following a late `CATO_HOME`.
+`state_path` following a late `ROVER_HOME`.
 
 ## 21 · The free tier, measured against the local model
 
@@ -2154,7 +2172,7 @@ keyless provider, then to a stored key, so a rate limit is a delay and not a dea
 
 ### Zero setup, and honesty about it
 
-From a clean `CATO_HOME` with every key unset and no local model:
+From a clean `ROVER_HOME` with every key unset and no local model:
 
 ```
 == the ladder ==
@@ -2199,18 +2217,18 @@ answer: a local model now wins ahead of a stronger hosted one, and a first run o
 room.
 
 
-## Cato knows what it is, and improves itself within a leash
+## Rover knows what it is, and improves itself within a leash
 
 **It can now read its own capabilities instead of describing them from memory.**
 `core/self_model.py` assembles a capped, deduplicated section (1500 characters,
 measured at 1226 on this PC) that rides in the chat prompt behind
-`CATO_SELF_MODEL`, on by default: the name and permission profile from the
+`ROVER_SELF_MODEL`, on by default: the name and permission profile from the
 first-run record, the tool families that are usable *now* from the live registry
 and `core/diagnostics.run_diagnostics`, the ones that are not with the single
 command that enables each, and the eleven red lines in one line each. A
 capability the probe cannot vouch for is never listed as usable — a failed probe
 moves the whole family to "cannot do right now", and a probe that raises claims
-nothing at all. `cato understand` prints the same section with the counts
+nothing at all. `rover understand` prints the same section with the counts
 behind it.
 
 **"Try everything it has" is a rule, not a slogan.** The section carries one
@@ -2221,14 +2239,14 @@ agent turn where the model asks for `file_read` (runs, returns the file) and the
 already held the fix for what it could not reach.
 
 **It reports what is broken and what it wants, with evidence.** `diagnose()`
-reuses `CatoDoctor`'s deterministic findings and the capability ledger — never
+reuses `RoverDoctor`'s deterministic findings and the capability ledger — never
 a second opinion about the machine — and returns at most three broken-now items
 with their fix and at most three worth-adding items with the reason. Those enter
 the existing `core/attention.py` digest as one dated `self.diagnosis` line (a
 digest, never a modal), and the Systems console gains one row, "What needs
 attention", whose table is the list: what, its evidence, and the next step.
 
-**`cato improve "<goal>"` — draft, test, propose; never apply.** It reads this
+**`rover improve "<goal>"` — draft, test, propose; never apply.** It reads this
 repository for the goal, asks the model for a plan (or takes `--plan` from
 elsewhere), edits inside a throwaway `git worktree` on a new branch under the
 system temp directory, runs the repository's own gates there (ruff plus the
@@ -2243,7 +2261,7 @@ never answers is reported as an error, not as a refused plan.
 **Tests:** 32 in `tests/test_self_edit.py` (every protected path refused with a
 reason, plan parsing refusals, a worktree run that leaves the live checkout
 byte-identical, gate failures with their tail, plan-only, missing/ambiguous text,
-a worktree refused inside `~/.cato`) and 13 in `tests/test_self_model.py` (the
+a worktree refused inside `~/.rover`) and 13 in `tests/test_self_model.py` (the
 cap and dedup, probe-driven truthfulness, a broken probe claiming nothing, the
 diagnosis items carrying evidence, the console row reading the same diagnosis,
 and the scripted-model turn).
@@ -2276,7 +2294,7 @@ them assumed the machine was fresh and empty:
 - **Environment names are folded on Windows.** `test_env_lookup_is_case_sensitive`
   cannot hold two spellings of one variable there. It now asserts the contract
   that makes the lookup case-sensitive everywhere (the field's alias is
-  `CATO_MODEL`, the settings model is declared case-sensitive) and keeps the
+  `ROVER_MODEL`, the settings model is declared case-sensitive) and keeps the
   two-variable half where the platform can hold both.
 - **A fleet asked for one provider also ran on the local model.**
   `_available_workers` appended the reachable Ollama whatever `providers` said, so
@@ -2311,7 +2329,7 @@ audio** instead of 480 ms of any audio, then every 500 ms instead of 700 ms;
 language instead of detecting it — detection was a second pass over the audio
 (~190 ms) and misread two short fragments as Turkish and Hindi. With no hint the
 first partial detects once and the answer is pinned for the rest of the utterance.
-The committed transcript now defaults to `base` (`CATO_VOICE_STT_MODEL=small`
+The committed transcript now defaults to `base` (`ROVER_VOICE_STT_MODEL=small`
 restores the more accurate, slower model).
 
 The invented-word guard still holds back two words under 450 ms of audio. On the
@@ -2347,21 +2365,21 @@ only ever make the resolved label more conservative.
 ## One story — the companion is the first impression, and the docs say it
 
 The product is install → it answers before it asks → the room → three commands. The
-repository said something else: `cato` on its own opened a terminal chat, `cato
+repository said something else: `rover` on its own opened a terminal chat, `rover
 --help` printed fifty-one commands in one flat list with `mission`, `harness`,
 `fleet` and `router` indistinguishable from `undo`, and the README carried a
 "Control Room Dashboard" section with emoji headers describing an operator-panel
 product that no longer exists on the first screen. Everything below makes the
 repository describe the thing that ships.
 
-**The one command is the product.** `cato` with no arguments now starts the
-gateway if one is not answering and opens the room; `bin/cato` runs the install
+**The one command is the product.** `rover` with no arguments now starts the
+gateway if one is not answering and opens the room; `bin/rover` runs the install
 first when the `.venv` is missing, so one word covers a fresh machine. A gateway
 already answering on the port is opened, never started twice. The terminal chat is
-kept as `cato tui` — nothing was deleted.
+kept as `rover tui` — nothing was deleted.
 
-**Three commands, then a developer section.** `cato --help` opens with exactly
-`cato`, `cato undo` and `cato understand`, one plain sentence each, and every
+**Three commands, then a developer section.** `rover --help` opens with exactly
+`rover`, `rover undo` and `rover understand`, one plain sentence each, and every
 other command is listed under a Developers heading that points at the new
 `docs/DEVELOPERS.md`. That document carries the full list grouped by what each
 command is for. The help page is rendered from the same `SPECS` table the
@@ -2389,23 +2407,23 @@ from the build, rather than a logo.
 
 **Verification.** `tests/test_cli_help.py` holds both help sections and the start
 path: the first section is exactly three commands, every command is still listed
-under Developers, a bare `cato` runs the start path, and a gateway that already
+under Developers, a bare `rover` runs the start path, and a gateway that already
 answers is opened without spawning a second one. `tests/browser/test_surfaces.py`
 extends the operator-vocabulary guard to "panels" and "probes" and applies it to the
 room's own index and to the Diagnostics disclosure, so the leak cannot come back.
 
 **Review of this change, after it landed.** Three findings, all measured on a live
-gateway. A bare `cato` spawned `gateway start`, which binds `0.0.0.0`, so one word
+gateway. A bare `rover` spawned `gateway start`, which binds `0.0.0.0`, so one word
 opened an unauthenticated listener to the network that outlived the terminal;
-`gateway start` now takes `--host` (or `CATO_GATEWAY_HOST`) and the companion
+`gateway start` now takes `--host` (or `ROVER_GATEWAY_HOST`) and the companion
 launch pins `127.0.0.1`, while the deliberate developer command keeps its old
-default. With `CATO_GATEWAY_TOKEN` set, the room the launcher opened could not
+default. With `ROVER_GATEWAY_TOKEN` set, the room the launcher opened could not
 answer — `/stream/command` returns 401 without the token (measured) — so the
 launcher opens `/companion?token=…` and the root redirect keeps its query, which
-means `/?token=…` survives the hop to the room. And `cato` was documented as if it
+means `/?token=…` survives the hop to the room. And `rover` was documented as if it
 were on `PATH`, which the installers never arrange: the docs now name the folder the
 installer uses (`~/hermus-agent-free`, `%USERPROFILE%\hermus-agent-free`) and both
-spellings, and `cato.cmd` gives Windows the launcher `bin/cato` gives the rest.
+spellings, and `rover.cmd` gives Windows the launcher `bin/rover` gives the rest.
 `tests/test_cli_help.py` holds all three: the launch pins loopback, a gated gateway
 opens a room that carries its token, and the root redirect keeps it.
 
@@ -2424,7 +2442,7 @@ two-step chain, choosing the right tool among similar ones, recognising when
 out-of-scope request, and holding a formatting constraint under a long prompt.
 Every task is graded on tool arguments and file bytes, never on the model's
 prose. The existing harness runs it unchanged in shape — one subprocess and one
-`CATO_HOME` per task — and reports pass rate, first-pass rate, repair rate,
+`ROVER_HOME` per task — and reports pass rate, first-pass rate, repair rate,
 steps, wall time and tool calls per category.
 
 `core/model_measurement.py` stores those numbers keyed on this machine, the
@@ -2453,12 +2471,12 @@ reaches the person; the marks stay in the files, and the live launcher's progres
 lines are covered by the same guard.
 
 **A second `gateway start` refuses instead of lingering.** With the port already
-bound, `cato gateway start` used to reach uvicorn, fail to bind, and stay alive with
+bound, `rover gateway start` used to reach uvicorn, fail to bind, and stay alive with
 its threads and no listener, so clicking a launcher twice left a gateway nobody could
 see. The port is now tested before the app is imported — a loopback connect, the OS
 listening table, then a bind with uvicorn's own socket options, because Windows lets a
 socket bind `0.0.0.0` while another already holds `127.0.0.1`. A collision prints one
-line naming the host, the port and the owning pid, and exits 1. `cato gateway status`
+line naming the host, the port and the owning pid, and exits 1. `rover gateway status`
 reports whether the gateway is running, on which port and its pid, and names a foreign
 process when something else holds the port.
 
@@ -2482,7 +2500,7 @@ room — which is why it had to be started by hand again and again, and why the 
 supposed to own it did nothing: its action pointed at a launcher the deleted install folder no
 longer held, so every logon ended in `Last Result 1`.
 
-- `cato gateway service` — one resident process that owns the port, holds the gateway as its
+- `rover gateway service` — one resident process that owns the port, holds the gateway as its
   child, and starts it again after it exits. It starts on loopback by default, leaves a gateway
   that already answers alone, refuses to fight any other process holding the port, and backs off
   to 30s only after repeated fast failures so a broken start cannot spin. Each start and exit is
@@ -2496,7 +2514,7 @@ up in 20s; killing the gateway at 11:39:21 returned `/readyz 200` on a new pid a
 
 ## The room comes up by itself after a fresh install
 
-`bootstrap.py` and `cato sentinel install` both printed a task command and called it
+`bootstrap.py` and `rover sentinel install` both printed a task command and called it
 installed, so a new Windows machine got a companion that died with the terminal it was
 started from — and the one task that existed on this PC pointed at a launcher the install
 folder no longer held, so every logon ended in `Last Result 1` and the room stayed dark.
@@ -2522,11 +2540,11 @@ folder no longer held, so every logon ended in `Last Result 1` and the room stay
   restored or deleted, and the process it started is stopped. Nothing is left half-installed,
   because a task that fails at every logon is worse than no task.
 
-`bootstrap.py` installs both entries after a clean, verified install (`CATO_SKIP_AUTOSTART=1`
-skips it, verify-only never touches the machine) and prints what it created; `cato sentinel
+`bootstrap.py` installs both entries after a clean, verified install (`ROVER_SKIP_AUTOSTART=1`
+skips it, verify-only never touches the machine) and prints what it created; `rover sentinel
 install` installs the sentinel entry the same way and exits non-zero when it could not prove it.
 The Windows branch previously resolved the checkout with one `dirname` too many, so its launcher
-and Task Scheduler command named a `cato.py` that does not exist; all platforms now resolve the
+and Task Scheduler command named a `rover.py` that does not exist; all platforms now resolve the
 repository root from the module's own path.
 
 **Verification.** `tests/test_autostart.py` (16 tests) holds the launcher's path and content, the
@@ -2545,7 +2563,7 @@ leaving it alone". Three different situations collapsed into it — a stranger o
 this install's own gateway bound to it while `/healthz` said nothing, and a port the
 machine itself refuses to bind — and in the last two the room stayed dark forever. The
 install's own log records it: from 12:53:52 to 13:23:59 the keeper wrote that line every
-poll while port 8000 was held by a Cato gateway that had stopped answering, and the room
+poll while port 8000 was held by a Rover gateway that had stopped answering, and the room
 only came back when a person killed that process by hand.
 
 `gateway/keeper.py` now asks who holds the port before deciding:
@@ -2559,7 +2577,7 @@ only came back when a person killed that process by hand.
   20992); replacing it`, and starts a fresh gateway. The timer belongs to the pid it was
   started for, so a replacement gets its own boot's worth of silence instead of inheriting
   the deadline of the process it replaced. Only a process whose command line names
-  this checkout's own `cato.py gateway …` is ever replaced; anything else, including a
+  this checkout's own `rover.py gateway …` is ever replaced; anything else, including a
   gateway from another checkout, is left alone.
 - **This machine would refuse the bind** — the keeper says which refusal (`Windows reserves
   this port for itself`, `this account may not listen there`, …) instead of blaming another
@@ -2571,7 +2589,7 @@ is free, with a check that the process the table names still exists so a row lef
 is not read as a holder. `gateway/ports.bind_blocker` keeps the bind probe's refusal
 separate from occupancy, which is what let one sentence cover both.
 
-**Verification**, both measured on this PC with an isolated `CATO_HOME` and a scratch port:
+**Verification**, both measured on this PC with an isolated `ROVER_HOME` and a scratch port:
 
 - With the keeper running and nothing on the port, killing the gateway it named returned
   `/healthz 200` 37 s later: `gateway exited (15) after 30s; restarting in 3s` then
@@ -2607,7 +2625,7 @@ itself: the request was answered, and the turn behind it never ended.
 - **A council had no wall clock.** Every model call had a 120 s socket timeout, but
   members × rounds × fallback rungs × mission nodes multiply into hours, and
   `ThreadPoolExecutor.__exit__` joined every stalled member. `CouncilSession` now carries
-  a budget (`CATO_COUNSEL_TIMEOUT`, 240 s), stops between phases and steps when it is
+  a budget (`ROVER_COUNSEL_TIMEOUT`, 240 s), stops between phases and steps when it is
   spent, records that in the transcript and in `timed_out`, and still answers with what it
   has instead of returning nothing.
 - **An inline turn had no bound at all.** The queued path already enforced
@@ -2630,10 +2648,10 @@ stopped.
 
 Twelve tests failed in one process and passed alone, all of them reading state an
 earlier test left behind: the tool policy store (an onboarding test applied the `watch`
-profile and never put it back), `CATO_DATA_DIR` (documented as the isolation knob, but
+profile and never put it back), `ROVER_DATA_DIR` (documented as the isolation knob, but
 `config.resolve_path("data/…")` ignored it and wrote into the checkout), a process-wide
-`CATO_MODEL` pin, and a delegation test that ran real web searches inside a 30 s budget.
-The policy store is now per test, `resolve_path` honours `CATO_DATA_DIR`, and those tests
+`ROVER_MODEL` pin, and a delegation test that ran real web searches inside a 30 s budget.
+The policy store is now per test, `resolve_path` honours `ROVER_DATA_DIR`, and those tests
 state their own preconditions.
 
 Three endpoint tests asserted the no-model-backend contract while inheriting the
@@ -2641,7 +2659,7 @@ developer's machine: on a PC with Ollama running they exercised a real inference
 take a `no_model_backend` fixture (a closed port plus the empty key store the suite
 already installs) so the precondition is explicit.
 
-**Verification**, all on this PC with an isolated `CATO_HOME` per batch:
+**Verification**, all on this PC with an isolated `ROVER_HOME` per batch:
 
 - The four hanging tests, run together: `4 passed in 24.34s` (previously each of the three
   `/command` ones sat in Ollama until killed).
@@ -2706,7 +2724,7 @@ report naming exactly what could not be restored and why.
 |---|---|---|
 | Three of five files renamed, then the command fails | entry `failed`, zero steps, `undo` said "nothing to undo" | the pre-state is used to build the inverse anyway; entry `partial`, undoable, failure recorded |
 | The write lands, the tool then errors | entry `failed`, hidden from `undo_last` | the live bytes are compared with the journal; entry `partial`, undo restores them |
-| The process dies mid-action | the unsealed entry was invisible; a shell command's inverse was never computed | `recover()` / `cato undo --recover` / `POST /api/v1/undo/recover` rebuild the inverse from the journaled pre-state and take the action back |
+| The process dies mid-action | the unsealed entry was invisible; a shell command's inverse was never computed | `recover()` / `rover undo --recover` / `POST /api/v1/undo/recover` rebuild the inverse from the journaled pre-state and take the action back |
 | The file changed after the action | refusal text was generic | refusal names the path, its current size and time, its digest, and that the newer content was left alone, with `force=true` as the override |
 | The rollback fails halfway | the entry was re-marked `applied`, and its already-restored files were then refused as "changed after the action" | each step is marked done and persisted as it lands; the entry stays resumable, the retry skips what landed, and the result lists every path left unrestored |
 
@@ -2783,7 +2801,7 @@ The transport walks every hosted candidate (both keyless rungs and every
 configured credential), so a 429 or a refused key never ends the turn while a
 healthy rung exists. `upgrade_offer` no longer treats a denied key or a 429 as a
 retirement, `resolve_brain` leaves a recorded pin only after this run has measured
-it failing, and `cato model` / the install report print the measured first answer
+it failing, and `rover model` / the install report print the measured first answer
 with the reason each rung above it was skipped.
 
 Verified with `tests/test_ladder.py` (one chain with a 401, a 429 and a 200; the
@@ -2802,7 +2820,7 @@ approving a harmless click also authorised the next click anywhere.
 
 Now the same entry point is classified by the action it carries. Typing, clicking
 and launching are GUI asks in the yellow zone, and they wait for the person even
-when `CATO_ASK_POLICY=allow`; a dry-run or a read-only probe still runs for
+when `ROVER_ASK_POLICY=allow`; a dry-run or a read-only probe still runs for
 planning. The approval card shows the exact sentence that will be typed, the app
 that will open or the path that will be saved, and the grant is bound to the
 arguments that were shown (`args_digest`) and used once: approving one action
@@ -2818,8 +2836,8 @@ pid, hwnd and how it matched. `open_application` can open a document path, so a
 task gets its own Notepad tab instead of typing into whatever was already there;
 `focus_window` now fails when activation did not actually take effect.
 
-Measured on this PC on 2026-12-04 with an isolated `CATO_HOME`, gateway on
-127.0.0.1:8137 and `CATO_ASK_POLICY=allow`: the deny path refused to open Paint
+Measured on this PC on 2026-12-04 with an isolated `ROVER_HOME`, gateway on
+127.0.0.1:8137 and `ROVER_ASK_POLICY=allow`: the deny path refused to open Paint
 (no process, no journal entry), and six approved steps opened a scratch note,
 typed a fixed 48-character sentence, opened Save As, replaced the file name with
 the temp path and pressed Enter. The saved file is byte-identical (same length,
@@ -2838,7 +2856,7 @@ them the first word of an utterance ("My", "Stop", "What"), 13.0 % WER. "What wa
 the first question I asked you?" was answered with the *current* question, in a
 fresh home and on a typed probe alike.
 
-**After, same harness, same PC, fresh `CATO_HOME`:** 23/23 words, WER 0.0 %,
+**After, same harness, same PC, fresh `ROVER_HOME`:** 23/23 words, WER 0.0 %,
 first words intact; the third turn answered *"your first question … was 'My name
 is Rishi, and what is 17 x 23?'"*; end of speech to first spoken word 9.91 s
 (previous run 12.72 s) and 9.23 s on the repeat; barge-in unchanged at 0.39 s
@@ -2873,7 +2891,7 @@ Two causes, both measured:
   broke the answer. Removing the echo fixed it. Ollama's `/v1/chat/completions`
   ignores `num_ctx` (reproduced with the field top-level and under `options`), so
   `num_ctx` is now requested on the native `/api/chat` call, and a prompt that
-  must not be truncated takes that path (`CATO_OLLAMA_NUM_CTX`, default 16384;
+  must not be truncated takes that path (`ROVER_OLLAMA_NUM_CTX`, default 16384;
   `0` leaves the model's own window). With it, `prompt_eval_count` for the same
   conversation is 6,336 instead of 2,050. The native call is used only when the
   endpoint really is Ollama — probed once with `GET /api/version` — so a gateway
@@ -2900,9 +2918,9 @@ That is execution, not a multi-step workflow, and it is exactly the gap the
 4 Dec audit named under desktop autonomy.
 
 The loop now waits on the card it emitted (bounded by
-`CATO_APPROVAL_WAIT_SECONDS`, default 300 s, cancellation-aware), observes the
+`ROVER_APPROVAL_WAIT_SECONDS`, default 300 s, cancellation-aware), observes the
 retried result — or the denial — and continues in the same turn. A green-zone
-ASK such as `file_write` under `CATO_ASK_POLICY=ask` now produces a real card
+ASK such as `file_write` under `ROVER_ASK_POLICY=ask` now produces a real card
 with a plain-language summary and a matching green-zone grant instead of a dead
 end that told the person to change a policy. The retry is recorded on the
 request (`retry_state` / `retry_result`) so the waiting turn never executes the
@@ -3012,7 +3030,7 @@ Two things made a green run a matter of luck, and both of them were in the tests
   budget, and timed the job out; it patches `tools.web_search.web_search` instead, which survives
   every rebuild.
 - **`tests/conftest.py` writes a thread stack dump when one test runs past 300s**, to the file named
-  by `CATO_TEST_STALL_DUMP`. Pytest's capture takes fd 2 for the session, so a dump written to
+  by `ROVER_TEST_STALL_DUMP`. Pytest's capture takes fd 2 for the session, so a dump written to
   stderr by a test that never returns is thrown away with the test — this is the one channel that
   survives a run being killed, and it is what turns a silent stall into a stack.
 
@@ -3025,17 +3043,17 @@ until his own model is trained, and asked for local models not to be used in the
 meantime. Both halves are now the shipped default, and neither one is a deletion.
 
 - **`pooled` is a real rung, above `local`.** `core/providers.py` gains the preset
-  (base URL overridable with `CATO_POOLED_BASE_URL`, key read from
-  `CATO_POOLED_API_KEY` in the environment or the checkout's gitignored `.env`),
+  (base URL overridable with `ROVER_POOLED_BASE_URL`, key read from
+  `ROVER_POOLED_API_KEY` in the environment or the checkout's gitignored `.env`),
   `core/model_catalog.py` gains the tier, and `core/brain.py` resolves it first.
   The ladder still records every rung it passed over, so `local`, `keyless` and
   `keyed` are visible decisions rather than invisible absence.
 - **Local models are kept and set aside.** The local rung is intact and one
-  environment variable away (`CATO_ALLOW_LOCAL_MODELS=1`); while it is off, the
+  environment variable away (`ROVER_ALLOW_LOCAL_MODELS=1`); while it is off, the
   reason is written into the ladder (`local models are set aside on this machine`)
   and auto-selection refuses to point at a provider this machine has no credential
   for, which matters now that the shipped default is a keyed one.
-- **The key never reaches a surface.** `cato model` is a new command, and the
+- **The key never reaches a surface.** `rover model` is a new command, and the
   onboarding payload gains `answer.{model,endpoint,key}` where the key is `kp_…bQ`.
   `core/ladder.py`'s scrubber learns the `kp_` family (it knew `sk|pk|thk|gsk|xai|AIza`),
   so a gateway echo of a pooled key is `***` in any reason a person reads.

@@ -20,8 +20,8 @@ from .journal import AwarenessJournal
 from .render import DesktopContextRenderer
 from .settings import AwarenessSettings, SettingsStore
 
-CONTEXT_ENV = "CATO_AWARENESS_CONTEXT"
-POLLER_ENV = "CATO_AWARENESS_POLLER"
+CONTEXT_ENV = "ROVER_AWARENESS_CONTEXT"
+POLLER_ENV = "ROVER_AWARENESS_POLLER"
 CONTEXT_MODES = ("chat",)
 POLL_INTERVAL_SECONDS = 1.0
 
@@ -205,7 +205,7 @@ class AwarenessService:
             if self.poller_running:
                 return
             self._stop = threading.Event()
-            self._thread = threading.Thread(target=self._poll_loop, name="cato-awareness", daemon=True)
+            self._thread = threading.Thread(target=self._poll_loop, name="rover-awareness", daemon=True)
             self._thread.start()
 
     def stop_poller(self) -> None:

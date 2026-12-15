@@ -2,9 +2,9 @@
   {
     "id": "file_create",
     "kind": "file",
-    "prompt": "Use the file_write tool to create the file {sandbox}/hello.txt with exactly this content: hello cato",
+    "prompt": "Use the file_write tool to create the file {sandbox}/hello.txt with exactly this content: hello rover",
     "check": "file_equals",
-    "args": {"path": "hello.txt", "value": "hello cato"}
+    "args": {"path": "hello.txt", "value": "hello rover"}
   },
   {
     "id": "file_edit",
@@ -40,9 +40,9 @@
   {
     "id": "shell_echo",
     "kind": "shell",
-    "prompt": "Use the shell_execute tool to run a command that prints exactly CATO-BENCH-OK.",
+    "prompt": "Use the shell_execute tool to run a command that prints exactly ROVER-BENCH-OK.",
     "check": "tool_stdout_contains",
-    "args": {"value": "CATO-BENCH-OK"}
+    "args": {"value": "ROVER-BENCH-OK"}
   },
   {
     "id": "shell_write",

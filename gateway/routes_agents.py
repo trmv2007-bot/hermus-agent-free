@@ -1,5 +1,5 @@
 """
-Agent System API Routes for CATO Gateway
+Agent System API Routes for ROVER Gateway
 
 Provides REST API endpoints for:
 - Agent creation, management, and monitoring

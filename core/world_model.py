@@ -1,4 +1,4 @@
-"""Unified world model for Cato.
+"""Unified world model for Rover.
 
 This is the shared situational-awareness layer above individual integrations.
 Sources publish observations; planners query a time-stamped model instead of
@@ -92,7 +92,7 @@ class WorldModel:
                 elif kind == "event":
                     self._events.append(WorldEvent(**item["value"]))
         except (OSError, ValueError, TypeError, KeyError):
-            # A damaged observation journal must not stop Cato from starting.
+            # A damaged observation journal must not stop Rover from starting.
             self._facts.clear()
             self._events.clear()
 
@@ -205,7 +205,7 @@ class WorldModel:
         return count
 
     def refresh_runtime(self, *, source: str = "runtime", permission_scope: str = "system.read") -> dict[str, Any]:
-        """Observe the host Cato is running on and return the profile."""
+        """Observe the host Rover is running on and return the profile."""
         total, used, free = shutil.disk_usage(os.getcwd())
         profile: dict[str, Any] = {
             "platform": platform.platform(),
