@@ -31,8 +31,18 @@ class AwarenessJournal:
     """Append-only, self-pruning, deletable activity summary."""
 
     def __init__(self, path: str | Path | None = None, *, clock=time.time, retention_hours: float = RETENTION_HOURS):
-        configured = path or os.getenv("ROVER_AWARENESS_JOURNAL") or DEFAULT_PATH
-        self.path = Path(configured)
+        configured = path or os.getenv("ROVER_AWARENESS_JOURNAL")
+        if configured is None:
+            # The default path belongs under the resolved data directory, not
+            # under the process's working directory: the product is started from
+            # wherever a person happens to be, and a relative ``data/awareness``
+            # then grew inside whatever folder they were standing in - including
+            # the checkout, which is code.
+            from core.config import config
+
+            self.path = config.resolve_path(DEFAULT_PATH)
+        else:
+            self.path = Path(configured)
         self.clock = clock
         self.retention_seconds = float(retention_hours) * 3600.0
         self._lock = threading.RLock()
