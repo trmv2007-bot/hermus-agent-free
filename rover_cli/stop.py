@@ -36,6 +36,13 @@ def _norm(path: str | os.PathLike[str]) -> str:
     return os.path.normcase(os.path.abspath(os.path.realpath(str(path))))
 
 
+#: The script names this product has been launched by. A room started before a
+#: rename upgrade is still this checkout's room: the path is the same folder and
+#: only the argument's spelling changed, so ``rover stop`` must recognise the
+#: launchers it shipped before (``cato.py``) and before that (``hermus.py``).
+LAUNCHER_SCRIPTS = ("rover.py", "cato.py", "hermus.py")
+
+
 def _belongs(pid: int | None, root: Path = ROOT) -> tuple[bool, dict | None]:
     """Is ``pid`` a process this checkout started? The command line proves it.
 
@@ -51,10 +58,10 @@ def _belongs(pid: int | None, root: Path = ROOT) -> tuple[bool, dict | None]:
     info = ports.process_info(int(pid))
     if not info:
         return False, None
-    script = _norm(root / "rover.py")
+    scripts = {_norm(root / name) for name in LAUNCHER_SCRIPTS}
     for arg in info.get("cmdline") or []:
         try:
-            if _norm(arg) == script:
+            if _norm(arg) in scripts:
                 return True, info
         except (OSError, ValueError):
             continue
@@ -80,7 +87,7 @@ def _process_label(info: dict | None, pid: int | None = None) -> str:
     """The shortest true description of a process, for a refusal sentence."""
     if info:
         for arg in info.get("cmdline") or []:
-            if str(arg).endswith("rover.py"):
+            if str(arg).endswith(LAUNCHER_SCRIPTS):
                 return str(Path(arg).resolve().parent)
         cwd = info.get("cwd")
         if cwd:
