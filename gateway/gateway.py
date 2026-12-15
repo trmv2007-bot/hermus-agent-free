@@ -832,6 +832,7 @@ async def favicon():
 async def api_status():
     """Machine-readable gateway status previously served from the root path."""
     from core.cache import get_cache_stats
+    from core.home_migration import status_payload as home_migration_status
 
     # Local engine summary (NPU/GPU routing). Probe is off here: /api/status is
     # polled by the dashboard, and the reachable-check lives on /engine/status.
@@ -877,6 +878,9 @@ async def api_status():
         "optimized": True,
         "cache_stats": get_cache_stats(),
         "security": pointer_security(),
+        # Where the product's data actually lives: a refusal says a fuller home
+        # exists, and the first screen must be able to repeat that sentence.
+        "home_migration": home_migration_status(),
         "local_engine": local_engine,
         "features": [
             "multi_step_agent_loop",

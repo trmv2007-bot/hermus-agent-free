@@ -69,6 +69,18 @@ body.room {
 }
 .systems[aria-expanded="true"] { color: var(--accent-ink); border-color: var(--accent-line); }
 
+/* One sentence the server owns: a home that could not take the older data is
+   never dressed as a fresh install. Quiet, above the stage, never a modal. */
+.room-notice {
+  margin: 12px clamp(16px, 4vw, 34px) 0;
+  padding: 10px 12px;
+  border: 1px solid var(--accent-line);
+  background: var(--surface-2);
+  color: var(--accent-ink);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
 /* the stage: character above, words under it --------------------------- */
 .stage {
   min-height: 0;

@@ -194,7 +194,9 @@ def test_a_home_that_already_has_data_is_never_overwritten(tmp_path, monkeypatch
     monkeypatch.setenv("CATO_HOME", str(old))
     monkeypatch.setenv("ROVER_HOME", str(new))
 
-    assert home_migration.migrate_legacy_home() is None
+    line = home_migration.migrate_legacy_home()
+    assert line and "Nothing was copied" in line, line
+    assert str(old) in line and str(new) in line
     assert (new / "onboarding.json").read_text(encoding="utf-8") == '{"done": false, "who": "rover"}'
     assert not (new / "memory" / "facts.json").exists()
 
@@ -219,7 +221,8 @@ def test_an_alternate_home_is_not_handed_the_real_folder(tmp_path, monkeypatch):
     monkeypatch.setenv("ROVER_HOME", str(new))
     monkeypatch.setattr(home_migration, "_may_migrate", lambda: False)
 
-    assert home_migration.migrate_legacy_home() is None
+    line = home_migration.migrate_legacy_home()
+    assert line and "alternate home" in line, line
     assert not new.exists()
 
 
@@ -230,7 +233,8 @@ def test_an_empty_old_home_migrates_nothing(tmp_path, monkeypatch):
     monkeypatch.setenv("CATO_HOME", str(old))
     monkeypatch.setenv("ROVER_HOME", str(new))
 
-    assert home_migration.migrate_legacy_home() is None
+    line = home_migration.migrate_legacy_home()
+    assert line and "empty" in line, line
     assert not new.exists()
 
 

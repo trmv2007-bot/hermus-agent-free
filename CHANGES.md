@@ -7,6 +7,30 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-15 · An upgrade never quietly starts on an empty home
+
+`core/home_migration.py` returned `None` whenever the Rover home existed with
+any entry at all. A stray 36 KB `executive.sqlite3` with zero rows was enough:
+a person's onboarding record, memory rows and sessions were left behind in the
+older home, and the first Rover screen said nothing.
+
+**Every outcome has a sentence.** The migration now reads what a home actually
+holds — an onboarding record, rows in its SQLite files, session artifacts — and
+returns one line for each outcome: copied, merged into an empty target, refused
+because the target has data, or nothing to migrate. A target that exists but
+holds no onboarding, rows or sessions is migrated into, keeping any file that is
+newer; an empty newer database never wins over a populated one. A target with
+real data is refused with both homes, their file and row counts and the command
+that chooses; the refusal is `degraded` in `/api/status` and on the room's first
+screen.
+
+`rover home status` shows the decision, and `rover home adopt --from <path>` is
+the named choice: it copies the older home in and keeps the previous home at
+`<target>.before-adopt-<timestamp>` rather than deleting it.
+
+Tests: `tests/test_home_migration_outcomes.py` pins all four outcomes, the
+refusal's exact counts, the API payload and the first-screen element.
+
 ## 2026-12-15 · A turn that came from another device cannot click
 
 #161 made every route that presses, moves or drags refuse a caller whose TCP peer
