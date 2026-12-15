@@ -237,13 +237,18 @@ def require_free(port: int, host: str | None = None) -> None:
     raise SystemExit(1)
 
 
-def _probe_hosts() -> list[str]:
-    """Loopback, then this machine's own interface addresses.
+def _own_addresses() -> list[str]:
+    """This machine's own interface addresses, as the resolver and the kernel know them.
 
-    A gateway bound to a LAN address answers on that address and not on loopback, so
-    status must ask where it might actually be listening instead of assuming.
+    Two sources on purpose: the resolver answers for the host name even when psutil
+    is absent, and psutil knows every interface (a VPN, a second NIC) the resolver
+    has never heard of.
     """
-    hosts = list(LOOPBACK)
+    hosts: list[str] = []
+    try:
+        hosts.extend(socket.gethostbyname_ex(socket.gethostname())[2])
+    except OSError:
+        pass
     try:
         import psutil
     except ImportError:
@@ -255,18 +260,47 @@ def _probe_hosts() -> list[str]:
                     hosts.append(addr.address)
     except (OSError, psutil.Error):
         pass
-    return list(dict.fromkeys(hosts))
+    return hosts
 
 
-def _health_url(host: str, port: int) -> str:
+def _probe_hosts() -> list[str]:
+    """Loopback, then this machine's own interface addresses - the whole allowlist.
+
+    A gateway bound to a LAN address answers on that address and not on loopback, so
+    status must ask where it might actually be listening instead of assuming. The
+    list is built from this machine's own addresses and nothing else: it is never
+    a URL, a person's input or a name resolved for the purpose.
+    """
+    return list(dict.fromkeys([*LOOPBACK, *_own_addresses()]))
+
+
+def is_probe_host(host: str) -> bool:
+    """True only for loopback or an address this machine owns.
+
+    The health probe fetches ``http://<host>:<port>/healthz``, which is the same
+    shape as an SSRF. It is not one because the host may only ever be this
+    machine: this predicate is that promise, and :func:`_health_url` enforces it
+    before any socket is opened, so a host from anywhere else cannot be probed
+    even by mistake - including by a probe list that has gone wrong.
+    """
+    return host in LOOPBACK or host in _own_addresses()
+
+
+def _health_url(host: str, port: int) -> str | None:
+    """The health URL for a host this machine owns, or None for any other host."""
+    if not is_probe_host(host):
+        return None
     return f"http://[{host}]:{port}/healthz" if ":" in host else f"http://{host}:{port}/healthz"
 
 
 def live_gateway(port: int) -> dict | None:
     """The gateway's own liveness answer, or None when nothing answers on ``port``."""
     for host in _probe_hosts():
+        url = _health_url(host, port)
+        if url is None:
+            continue
         try:
-            with urllib.request.urlopen(_health_url(host, port), timeout=PROBE_TIMEOUT_S) as response:
+            with urllib.request.urlopen(url, timeout=PROBE_TIMEOUT_S) as response:
                 body = json.loads(response.read().decode("utf-8"))
         except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException):
             # Not HTTP at all is still an answer: it is not this gateway.

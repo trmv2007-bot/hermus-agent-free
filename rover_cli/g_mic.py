@@ -20,14 +20,6 @@ from ._common import CLIContext
 from ._spec import Command
 
 
-def _utf8_stdout() -> None:
-    """Print real text on a cp1252 console instead of dying on a curly quote."""
-    try:
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    except (AttributeError, ValueError):
-        pass
-
-
 def _configure_mic(subparsers) -> None:
     parser = subparsers.add_parser("mic", help="What microphone the browser can open, and a one-command self-test")
     sub = parser.add_subparsers(dest="mic_action")
@@ -228,7 +220,6 @@ def _run_selftest(args) -> int:
 
 
 def _run_mic(args, ctx: CLIContext) -> int:
-    _utf8_stdout()
     action = getattr(args, "mic_action", None)
     if action == "selftest":
         return _run_selftest(args)

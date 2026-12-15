@@ -11,18 +11,9 @@ refusals live in :mod:`core.self_edit`; this module only prints what it decided.
 from __future__ import annotations
 
 import json
-import sys
 
 from ._common import CLIContext
 from ._spec import Command
-
-
-def _utf8_stdout() -> None:
-    """Print real text on a cp1252 console instead of dying on a middot."""
-    try:
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    except (AttributeError, ValueError):
-        pass
 
 
 def _configure_improve(subparsers) -> None:
@@ -45,8 +36,6 @@ def _run_improve(args, ctx: CLIContext) -> None:
     import pathlib
 
     from core.self_edit import PlanError, parse_plan, run
-
-    _utf8_stdout()
 
     def say(message: str) -> None:
         print(message, flush=True)

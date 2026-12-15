@@ -7,6 +7,43 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-15 · A command finishes on the console it was run from, and two fetches say who may reach what
+
+Three defects, each found by the sweep that renamed the product, each one a
+promise the code did not keep.
+
+**A check mark no longer kills the command that printed it.** `rover mem2
+remember` worked from a git-bash prompt and crashed from `cmd`: Windows gives a
+redirected stdout the console code page (cp1252), and printing `✅` raised
+`UnicodeEncodeError` *after* the memory had been written — the work landed, the
+person saw a traceback, and `&&` could not gate on the exit code. The stream is
+now configured once at the one entry point every launcher reaches (`rover.py`,
+`cato.py`, `hermus.py`, `bin/rover`, `rover.cmd`) through the
+`core.console_encoding` helper the installer already used, instead of per-print
+guards in two command modules. Every command is covered by construction, not by
+a list: a scan prints `✓` from another module and lands the same way.
+
+**Pentest recon says who may be fetched, like DAST already did.**
+`recon.fingerprinting` handed its URL straight to `requests.get`, the SSRF
+surface `dast_scan` closed in #152. The gate is now one shared module
+(`pentest/fetch_guard.py`): loopback by default, a non-loopback host needs
+`ROVER_DAST_ALLOW_REMOTE=1` (or the legacy `CATO_`/`HERMUS_` name) or an explicit
+`allow_remote=True`, and the refusal is the same sentence shape in both scanners
+— *"Recon fingerprinting refused: staging.example.com is not loopback. Rover
+fetches only a target on this machine (localhost, 127.0.0.0/8, ::1) unless the
+operator allows remote targets."* A remote name is never resolved to classify it,
+so the guard cannot itself become a DNS oracle. `attack_surface_mapping` passes
+its own opt-in through, so a remote domain yields refusals rather than fetches.
+
+**The `/healthz` probe proves it is a health check.** `live_gateway` fetches
+`http://<host>:<port>/healthz` and reports the answer, which reads like SSRF. Its
+hosts were already self-only, but that was a property of the call site. It is now
+an enforced allowlist — loopback plus `socket.gethostbyname_ex(socket.gethostname())`
+and psutil's own-interface addresses — checked at the fetch site, so any other
+host yields no URL and opens no socket.
+
+---
+
 ## 2026-12-14 · A stranger who can reach the room cannot move the mouse
 
 A click is a different class of action from a chat message. The takeover route

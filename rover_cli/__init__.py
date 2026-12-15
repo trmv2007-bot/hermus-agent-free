@@ -14,6 +14,7 @@ import argparse
 import sys
 
 from core.config import config
+from core.console_encoding import configure_console
 from core.log import setup_logging
 
 from . import _help, g_agents, g_memory, g_mic, g_models, g_runtime, g_safety, g_self, g_undo, g_workspace, start
@@ -94,6 +95,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main() -> None:
+    # Every command prints the product's own text - a check mark, an em dash, a
+    # name the person typed - and Windows hands a redirected stdout the console
+    # code page (cp1252 by default), so the first of those raised
+    # UnicodeEncodeError and killed the command after its work was done. This is
+    # the one entry point every launcher reaches (`rover.py`, `cato.py`,
+    # `hermus.py`, `bin/rover`, `rover.cmd`), so the stream is made writable
+    # once here rather than guarded at each print.
+    configure_console()
     setup_logging()
     # The first run under the new name says what it is running on: a legacy
     # HERMUS_ variable, or data copied out of the old home. One line each.
