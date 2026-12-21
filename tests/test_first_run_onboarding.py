@@ -681,14 +681,24 @@ def test_hello_without_a_model_still_answers_from_the_keyless_rung():
         def llm(self, model=None):
             return FakeLLM()
 
+    # The route does `from core.models import get_model_gateway`, which is a
+    # by-value binding of the function, so patching only the module it came from
+    # left the real gateway in use: the test reached the keyless providers over
+    # the network (five connections, 60-120 s) and still passed off the stub's
+    # stream. Both names are patched.
+    import core.models as models_module
+
     real_gateway = gateway_module.get_model_gateway
+    real_models_gateway = models_module.get_model_gateway
     gateway_module.get_model_gateway = lambda: FakeGateway()
+    models_module.get_model_gateway = lambda: FakeGateway()
     try:
         with _no_named_model():
             body = _client().post("/api/v1/onboarding/hello", json={"text": "what can you do?"}).text
     finally:
         brain.local_status = original
         gateway_module.get_model_gateway = real_gateway
+        models_module.get_model_gateway = real_models_gateway
     assert "event: error" not in body
     assert "event: token" in body
     assert '"ok": true' in body

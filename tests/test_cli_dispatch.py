@@ -172,6 +172,19 @@ def test_tools_command_reports_the_registry(monkeypatch, capsys):
     assert "Registered tools:" in out
 
 
+def test_understand_command_prints_the_self_model(monkeypatch, capsys):
+    """`rover understand` crashed with NameError: _utf8_stdout was never defined."""
+    import json
+
+    monkeypatch.setattr("sys.argv", ["rover", "understand", "--json"])
+    main()  # must not raise
+    out = capsys.readouterr().out
+    payload = json.loads(out)
+    assert payload["section"]
+    assert payload["chars"] <= payload["limit"]
+    assert "available" in payload and "unavailable" in payload
+
+
 def test_powers_list_reports_from_the_ledger(monkeypatch, capsys, tmp_path, monkeypatch_env_ledger):
     """`powers list` reads the real ledger the conftest redirects to tmp."""
     monkeypatch.setattr("sys.argv", ["rover", "powers", "list"])

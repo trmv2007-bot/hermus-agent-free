@@ -1,4 +1,4 @@
-package com.hermus.companion.accessibility
+package com.rover.companion.accessibility
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
@@ -9,7 +9,7 @@ import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 
 /**
- * Turns the (user-consented) accessibility API into Hermus's control + observation
+ * Turns the (user-consented) accessibility API into Rover's control + observation
  * surface. Operates on the accessibility hierarchy when available (semantic, the
  * preferred path per the spec) and falls back to gesture coordinates only when a
  * semantic target cannot be resolved.

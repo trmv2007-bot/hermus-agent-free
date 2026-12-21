@@ -23,10 +23,12 @@ from pathlib import Path
 
 import pytest
 
+from _bash import find_bash
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 INSTALL_SH = REPO_ROOT / "install.sh"
 GIT = shutil.which("git")
-BASH = shutil.which("bash")
+BASH = find_bash()
 
 pytestmark = [
     pytest.mark.skipif(GIT is None, reason="git is not installed"),

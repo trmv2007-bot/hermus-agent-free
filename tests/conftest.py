@@ -62,11 +62,35 @@ def no_model_backend(monkeypatch):
     path ran a real inference and the test measured the developer's PC instead
     of the contract. A closed port makes the precondition explicit and
     machine-independent; the empty key store above finishes the job.
+
+    It must be listed *before* ``client`` in a test's arguments: the gateway
+    resolves its model while the ``TestClient`` starts, and the keyless rung is
+    picked without spending a request, so a machine with internet reached
+    OVHcloud and ran a real mission until the test's deadline.
     """
+    from core import free_tier, model_catalog
     from core.config import config
 
     monkeypatch.setattr(config, "ollama_base_url", "http://127.0.0.1:1")
     monkeypatch.setattr(config, "nollama_port", 1)
+    # A gateway started by an earlier test in the same process resolves the
+    # keyless rung and leaves ``config.model`` pointing at it (e.g.
+    # pollinations/openai-fast). The bound agent for this test then used that
+    # model and reached the internet even though the rungs are down below.
+    # Pin the model to the unreachable local one, which is what "no backend"
+    # means to the agent's availability check.
+    monkeypatch.setattr(config, "model", "ollama/llama3.1:8b")
+    # A closed local port is not enough on a machine with internet: the keyless
+    # rung (OVHcloud, Pollinations) is picked without spending a request, so
+    # resolution returned a real hosted model and the "blocked mission" test ran
+    # a live multi-agent mission over the network until its 90 s deadline.
+    # Both keyless rungs are down for the length of this fixture.
+    for provider in model_catalog.KEYLESS_PROVIDERS:
+        free_tier.mark_down(provider, "no model backend in this test")
+    try:
+        yield
+    finally:
+        free_tier.reset_health()
 
 
 @pytest.fixture(autouse=True)
@@ -128,7 +152,7 @@ def _no_key_store(monkeypatch):
     as a fallback. A test that wants a key sets it in its own body or fixture,
     after this runs, and gets it back untouched.
     """
-    from core import key_sources, ladder
+    from core import env_alias, key_sources, ladder
     from core.config import config
     from core.providers import PROVIDER_PRESETS
 
@@ -136,8 +160,18 @@ def _no_key_store(monkeypatch):
     monkeypatch.setattr(key_sources, "store_keys", lambda provider: [])
     for preset in PROVIDER_PRESETS.values():
         env_key = preset.get("env_key")
-        if env_key:
-            monkeypatch.delenv(env_key, raising=False)
+        if not env_key:
+            continue
+        monkeypatch.delenv(env_key, raising=False)
+        # Every spelling, not only ROVER_: a legacy HERMUS_/CATO_ variable left in
+        # the developer's shell is copied back onto the ROVER_ name the next time
+        # the config is read (core/env_alias.py), which put a live pooled key on
+        # the "no model backend" fixture's PC and made three contract tests run a
+        # real hosted mission until their deadlines.
+        if env_key.startswith("ROVER_"):
+            suffix = env_key[len("ROVER_") :]
+            for prefix in env_alias.PREFIXES[1:]:
+                monkeypatch.delenv(prefix + suffix, raising=False)
     for name in type(config).model_fields:
         if name.endswith(("_api_key", "_token")):
             monkeypatch.setattr(config, name, "", raising=False)

@@ -70,7 +70,7 @@ def test_command_multipart_attachment_reaches_prompt(client):
     assert "Attachment: notes.txt" in prompt
 
 
-def test_command_multipart_attachment_e2e_mock(client, no_model_backend):
+def test_command_multipart_attachment_e2e_mock(no_model_backend, client):
     """End-to-end via the offline mock: attachment block appears in the echo
     when the default Ollama fallback is active."""
     files = {"files": ("n.txt", b"MKR42 answer", "text/plain")}
@@ -156,7 +156,7 @@ def test_autonomous_report_has_response_field():
             assert d["response"]  # non-empty canonical answer on completion
 
 
-def test_mission_report_has_response_field():
+def test_mission_report_has_response_field(no_model_backend):
     from core.mission import MissionEngine
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -168,7 +168,7 @@ def test_mission_report_has_response_field():
         assert d["response"] == d["final_proof"]
 
 
-def test_mission_does_not_fake_success_without_backend():
+def test_mission_does_not_fake_success_without_backend(no_model_backend):
     """The default production executor must not fabricate node success (P0 #6)."""
     from core.mission import MissionEngine, MissionState
 

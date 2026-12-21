@@ -12,6 +12,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -220,7 +221,8 @@ def git_repo(tmp_path):
 
 def test_undo_shell_command_restores_the_work_tree(registry, journal, git_repo):
     before = tree(git_repo)
-    command = "echo changed> tracked.txt && echo new> added.txt && rm -f dirty.txt"
+    remove = "del /Q dirty.txt" if sys.platform == "win32" else "rm -f dirty.txt"
+    command = f"echo changed> tracked.txt && echo new> added.txt && {remove}"
 
     result = registry.execute("shell_execute", {"command": command, "cwd": str(git_repo), "sandbox": "off"})
     assert result.get("success") is True, result

@@ -28,7 +28,17 @@ from core.doctor import (
 
 
 @pytest.fixture
-def doc(tmp_path):
+def doc(tmp_path, monkeypatch):
+    # The doctor reads the process-wide job queue and run bus; on a real machine
+    # the queue is the person's own database and the bus still holds runs earlier
+    # tests started, so each test starts from an empty pair (and gets the real
+    # ones back afterwards).
+    import gateway.queue as queue_mod
+    from core.run_events import run_bus
+
+    monkeypatch.setattr(queue_mod.job_queue, "list_jobs", lambda limit=200: [])
+    monkeypatch.setattr(run_bus, "_runs", {})
+    monkeypatch.setattr(run_bus, "_order", run_bus._order.__class__(maxlen=run_bus._order.maxlen))
     return RoverDoctor(reports_dir=str(tmp_path / "doctor"))
 
 

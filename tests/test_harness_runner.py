@@ -213,13 +213,25 @@ def test_builtin_suites_assert_without_a_posix_shell():
                 assert "wc -l" not in cmd and "grep" not in cmd, f"{suite_path.name}:{task['id']} shells out to POSIX"
 
 
+def _python_command(code: str) -> str:
+    """A one-line python command that runs under cmd.exe and /bin/sh alike."""
+    import os
+    import shlex
+    import sys
+
+    exe = f'"{sys.executable}"' if os.name == "nt" else shlex.quote(sys.executable)
+    return f'{exe} -c "{code}"'
+
+
 def test_verify_command_check(tmp_path):
     (tmp_path / "f.txt").write_text("x")
+    present = _python_command("import os,sys; print(6*7); sys.exit(0 if os.path.isfile('f.txt') else 1)")
+    missing = _python_command("import os,sys; sys.exit(0 if os.path.isfile('missing.txt') else 1)")
     v = verify_task(
         {
             "checks": [
-                {"type": "command", "cmd": 'test -f f.txt && python3 -c "print(6*7)"', "expect_exit": 0, "stdout_contains": "42"},
-                {"type": "command", "cmd": "test -f missing.txt", "expect_exit": 1},
+                {"type": "command", "cmd": present, "expect_exit": 0, "stdout_contains": "42"},
+                {"type": "command", "cmd": missing, "expect_exit": 1},
             ]
         },
         workspace=tmp_path,

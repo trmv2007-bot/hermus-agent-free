@@ -1,10 +1,10 @@
-package com.hermus.companion.bridge
+package com.rover.companion.bridge
 
 import android.content.Context
 import android.util.Base64
-import com.hermus.companion.accessibility.DeviceController
-import com.hermus.companion.accessibility.HermusAccessibilityService
-import com.hermus.companion.serve.ScreenCapture
+import com.rover.companion.accessibility.DeviceController
+import com.rover.companion.accessibility.RoverAccessibilityService
+import com.rover.companion.serve.ScreenCapture
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -16,7 +16,7 @@ import java.util.concurrent.Executors
 /**
  * Local bridge for the Android Agent Companion.
  *
- * Binds to loopback only (127.0.0.1). Hermus reaches it either on-device
+ * Binds to loopback only (127.0.0.1). Rover reaches it either on-device
  * (adb reverse tcp:PORT tcp:PORT) or via a same-device local proxy. Every request
  * must be signed with the pairing secret (HMAC-SHA256) and every response is signed
  * in return; unknown/invalid MACs are rejected before dispatch. No op is executed
@@ -106,7 +106,7 @@ class BridgeServer(
     }
 
     private fun execute(op: String, args: JSONObject): JSONObject {
-        val svc = HermusAccessibilityService.instance
+        val svc = RoverAccessibilityService.instance
         val ctl = if (svc != null) DeviceController(svc) else null
         return when (op) {
             "connect" -> JSONObject().put("ok", true).put("device", Protocol.deviceId)

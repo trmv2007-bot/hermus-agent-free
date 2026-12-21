@@ -1,4 +1,4 @@
-package com.hermus.companion.bridge
+package com.rover.companion.bridge
 
 import java.security.MessageDigest
 import java.util.UUID
@@ -6,7 +6,7 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Wire protocol shared with the Hermus backend (core.android.transport).
+ * Wire protocol shared with the Rover backend (core.android.transport).
  *
  * Every command is a signed envelope:
  *   { "payload": {"op": ..., "args": {...}, "nonce": ...}, "mac": "base64(hmac)" }

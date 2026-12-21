@@ -1,4 +1,4 @@
-package com.hermus.companion.ui
+package com.rover.companion.ui
 
 import android.app.Activity
 import android.content.Intent
@@ -8,8 +8,8 @@ import android.provider.Settings
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
-import com.hermus.companion.bridge.HermusBridgeService
-import com.hermus.companion.serve.ScreenCapture
+import com.rover.companion.bridge.RoverBridgeService
+import com.rover.companion.serve.ScreenCapture
 
 /**
  * Pairing + consent surface. The user explicitly:
@@ -36,7 +36,7 @@ class PairingActivity : Activity() {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
         bStart.setOnClickListener {
-            startForegroundService(Intent(this, HermusBridgeService::class.java))
+            startForegroundService(Intent(this, RoverBridgeService::class.java))
             Toast.makeText(this, "Bridge started on 127.0.0.1:8080", Toast.LENGTH_LONG).show()
         }
         bCapture.setOnClickListener {

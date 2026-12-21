@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Hermus accessibility config: observe + disable/tap only. No private data is
+<!-- Rover accessibility config: observe + disable/tap only. No private data is
      collected; the service reports the current window hierarchy to the app. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
@@ -9,4 +9,4 @@
     android:canPerformGestures="true"
     android:canRequestFilterKeyEvents="false"
     android:description="@string/accessibility_desc"
-    android:settingsActivity="com.hermus.companion.ui.PairingActivity" />
+    android:settingsActivity="com.rover.companion.ui.PairingActivity" />

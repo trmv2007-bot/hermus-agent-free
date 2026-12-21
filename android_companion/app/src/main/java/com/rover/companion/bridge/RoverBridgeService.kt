@@ -1,4 +1,4 @@
-package com.hermus.companion.bridge
+package com.rover.companion.bridge
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -16,11 +16,11 @@ import java.io.File
  * covert channel. Pairing secret is loaded/created from the app's private storage
  * (created by the helper below) so a restart can re-pair without re-entering it.
  */
-class HermusBridgeService : Service() {
+class RoverBridgeService : Service() {
     private var server: BridgeServer? = null
 
     companion object {
-        private const val CHANNEL_ID = "hermus_bridge"
+        private const val CHANNEL_ID = "rover_bridge"
         fun secretFile(context: Context): File = File(context.filesDir, "pairing_secret.bin")
     }
 
@@ -43,18 +43,18 @@ class HermusBridgeService : Service() {
     private fun loadOrCreateSecret(): ByteArray {
         val f = secretFile(this)
         if (f.exists()) return f.readBytes()
-        val s = Protocol.sha256("hermus-${System.currentTimeMillis()}".toByteArray())
+        val s = Protocol.sha256("rover-${System.currentTimeMillis()}".toByteArray())
         f.writeBytes(s)
         return s
     }
 
     private fun notification(): Notification {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val ch = NotificationChannel(CHANNEL_ID, "Hermus Bridge", NotificationManager.IMPORTANCE_LOW)
+        val ch = NotificationChannel(CHANNEL_ID, "Rover Bridge", NotificationManager.IMPORTANCE_LOW)
         nm.createNotificationChannel(ch)
         return Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("Hermus Companion bridge active")
-            .setContentText("Waiting for an authorised Hermus backend.")
+            .setContentTitle("Rover Companion bridge active")
+            .setContentText("Waiting for an authorised Rover backend.")
             .setSmallIcon(android.R.drawable.ic_menu_manage)
             .build()
     }

@@ -17,9 +17,8 @@ Budgets:
 
 from __future__ import annotations
 
+import asyncio
 import time
-
-import pytest
 
 
 def test_cli_parser_assembly_is_within_budget():
@@ -72,8 +71,7 @@ def test_gateway_middleware_stays_cheap():
     assert p50 < 10.0, f"gateway middleware p50 {p50:.2f}ms exceeds the 10ms budget"
 
 
-@pytest.mark.asyncio
-async def test_async_fanout_still_overlaps():
+def test_async_fanout_still_overlaps():
     """24 calls with a 20ms per-call delay must not take 24 x 20ms."""
     import httpx
 
@@ -90,31 +88,34 @@ async def test_async_fanout_still_overlaps():
     }
 
     async def handler(request: httpx.Request) -> httpx.Response:
-        import asyncio
-
         await asyncio.sleep(0.02)
         return httpx.Response(200, json=payload)
 
-    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    try:
-        start = time.perf_counter()
-        results = await gather_limit(
-            12,
-            *(
-                compat.achat_completions(
-                    "custom",
-                    "mock/model",
-                    [{"role": "user", "content": f"p{i}"}],
-                    api_key="budget",
-                    base_url="http://budget/v1",
-                    client=client,
-                )
-                for i in range(12)
-            ),
-        )
-        elapsed = time.perf_counter() - start
-    finally:
-        await client.aclose()
+    async def fan_out():
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        try:
+            start = time.perf_counter()
+            results = await gather_limit(
+                12,
+                *(
+                    compat.achat_completions(
+                        "custom",
+                        "mock/model",
+                        [{"role": "user", "content": f"p{i}"}],
+                        api_key="budget",
+                        base_url="http://budget/v1",
+                        client=client,
+                    )
+                    for i in range(12)
+                ),
+            )
+            return results, time.perf_counter() - start
+        finally:
+            await client.aclose()
+
+    # asyncio.run rather than a pytest-asyncio marker: the budget should not
+    # depend on a dev-only plugin being installed to be measured.
+    results, elapsed = asyncio.run(fan_out())
 
     assert len(results) == 12
     # Sequential would be ~0.24s. Budget is deliberately loose (0.15s).

@@ -16,6 +16,21 @@ from ._common import CLIContext
 from ._spec import Command
 
 
+def _utf8_stdout() -> None:
+    """Let the section's non-ASCII glyphs reach a Windows console.
+
+    A Windows console defaults to the legacy code page; printing the section
+    raised ``UnicodeEncodeError`` before anything reached the screen. Best
+    effort: a stream that cannot be reconfigured is left as it is.
+    """
+    import sys
+
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+
 def _configure_improve(subparsers) -> None:
     parser = subparsers.add_parser(
         "improve", help="Draft and test a change to yourself in an isolated worktree (never applies it)"

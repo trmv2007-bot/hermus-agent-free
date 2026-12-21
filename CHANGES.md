@@ -7,6 +7,128 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-21 — Two breaks a Windows user hits in the product itself
+
+* **`rover understand` crashed on every run.** `rover_cli/g_self.py` called
+  `_utf8_stdout()` at the top of `_run_understand` but never defined it, so the
+  command died with `NameError: name '_utf8_stdout' is not defined` before
+  printing anything. The helper now exists (best-effort
+  `sys.stdout.reconfigure(encoding="utf-8", errors="replace")` for legacy
+  Windows consoles), `rover understand` and `rover understand --json` print the
+  section and its diagnosis, and
+  `tests/test_cli_dispatch.py::test_understand_command_prints_the_self_model`
+  pins the JSON output.
+* **A pooled-model binding with no pooled key counted as a backend.**
+  `RoverAgent._backend_available()` returned `True` for any provider that was
+  not Ollama, so a machine left on `pooled/pooled-model` with no pooled key
+  spent nine mission steps and two repairs and then reported
+  `repairs_exhausted` instead of the honest "No model backend" blocker. The
+  check now asks `core.brain.pooled_credential()` for the `pooled` provider;
+  pinned by
+  `tests/test_turn_bounds.py::test_a_pooled_binding_without_a_pooled_key_is_not_a_backend`.
+
+---
+
+## 2026-12-21 — The suite passes on a Windows machine without WSL
+
+A full run of `pytest tests --ignore=tests/eval` on Windows 11 finished
+`2967 passed / 17 failed / 78 skipped`. None of the 17 were product
+failures; every one was the test doing something that only holds on a
+POSIX machine or only holds on a developer's clean home:
+
+* **The WSL launcher named `bash.exe`.** `shutil.which("bash")` finds
+  `C:\\Windows\\system32\\bash.exe`, which is the WSL stub. With WSL not
+  installed it does not run the script, and `subprocess.run` blocks forever:
+  the `test_install_sh_update.py` tests (10) hung, and one shell-undo row
+  hung for good. `tests/_bash.py` now rejects the System32/WindowsApps
+  launcher and resolves Git for Windows bash (or `ROVER_TEST_BASH`),
+  skipping honestly when no real bash exists. Pinned by
+  `tests/test_bash_lookup.py`.
+* **POSIX shell commands in four undo/harness tests.** `mv`, `rm -f`,
+  `test -f` and `python3` do not exist in cmd.exe, which is what `shell=True`
+  runs on Windows. The tests now emit the cmd.exe equivalent on win32
+  (`move /Y`, `del /Q`, `sys.executable`). The undo machinery itself was
+  already command-agnostic - it diffs the git work tree - so the assertions
+  did not change.
+* **Three tests reached real providers.** `test_dashboard_connectivity_fixes.py`
+  (`test_mission_report_has_response_field`,
+  `test_mission_does_not_fake_success_without_backend`) ran a default
+  `MissionEngine` with whatever model the machine resolved, so on a PC with a
+  key or internet they ran a live mission until the deadline (about 2 min
+  each); they now take the `no_model_backend` fixture. And
+  `test_first_run_onboarding.py::test_hello_without_a_model_still_answers_from_the_keyless_rung`
+  patched `core.models.gateway.get_model_gateway`, while the route imports
+  `core.models.get_model_gateway` by value, so the real gateway stayed in use
+  and made five outbound attempts (60–120 s) while the fake was never called;
+  both names are patched now and the test takes 0.1 s. Verified by running
+  those files with every non-loopback socket call blocked (`ROVER` offline
+  harness): 182 + 55 passed, no blocked attempts.
+* **The doctor read the real job queue and the shared run bus.**
+  `test_rover_doctor.py`'s `doc` fixture left the process-wide queue pointing
+  at the person's own `~/.rover` database, so two old in-flight jobs on a real
+  machine counted as stuck work; and once the queue was emptied, in-flight
+  runs left in `run_bus` by earlier tests still showed up in a full-suite run
+  (both `test_stuck_work_is_found_and_reaped` and
+  `test_no_stuck_work_is_not_a_finding`). The fixture now starts from an
+  empty queue and an empty run bus and restores both afterwards.
+* **One test needed pytest-asyncio.** `test_async_fanout_still_overlaps`
+  failed on a venv installed from `requirements.txt` alone. It now drives the
+  coroutine with `asyncio.run`, so the budget is measured with no dev-only
+  plugin.
+* **The developer's shell keys leaked back in.** `tests/conftest.py`'s autouse
+  key cleanup deleted `ROVER_POOLED_API_KEY`, then `core/env_alias.py` copied
+  the legacy `HERMUS_POOLED_API_KEY` still exported in the shell back onto that
+  name, and the shell's `OPENAI_API_KEY` (pointed at a TokenHarbor base URL)
+  was never removed at all. On top of that the `no_model_backend` fixture
+  inherited `config.model` from a gateway an earlier test had started
+  (`pollinations/openai-fast`) and did not mark the keyless rungs down. Three
+  contract tests (`test_command_async_mission_autonomous`,
+  `test_queued_mission_reports_failure_not_advice`,
+  `test_command_multipart_attachment_e2e_mock`) therefore ran a live hosted
+  mission until their deadline instead of reporting the blocker. The cleanup
+  now strips every spelling (`ROVER_`, `CATO_`, `HERMUS_`), and the fixture
+  pins `config.model` to the unreachable local one and marks both keyless
+  rungs down for the length of the test.
+
+After these changes the previously failing files pass: 119 + 75 tests
+green on the same machine.
+
+---
+
+## 2026-12-21 — The last surface that still called itself Hermus
+
+The rename in #162 reached the room, the CLI, the home folder and the gateway,
+but not the phone. `android_companion/` was still packaged as
+`com.hermus.companion`, with `HermusBridgeService`, `HermusAccessibilityService`,
+the `com.hermus.companion.BRIDGE` action and a "Hermus Companion" app name in
+`strings.xml` — everything Settings and the notification shade would show. The
+bridge's env var was still documented as `HERMUS_ANDROID_SECRET` even though
+`core/android/transport.py` already reads `ROVER_ANDROID_SECRET`.
+
+The package tree moved to `com/rover/companion`, the two services are
+`RoverBridgeService` / `RoverAccessibilityService`, the manifest action is
+`com.rover.companion.BRIDGE`, the strings say Rover, and the README reads
+`ROVER_ANDROID_SECRET`. The wire protocol is unchanged (HMAC-signed JSON on
+loopback), so the host transport keeps working as before; only the package id,
+class names and labels changed. The code is still a reference implementation
+that has not been compiled on a device — no Android SDK is present here, so it
+is verified by inspection and by test, not by a build.
+
+`LICENSE` now says "Rover contributors" instead of "Hermus Agent Free
+contributors".
+
+Tests: `tests/test_rename_to_rover.py::test_the_android_companion_is_packaged_as_rover`
+and `::test_the_license_names_rover` pin both. The GitHub repository, install
+folder and `pyproject.toml` distribution name are still `hermus-agent-free`
+on purpose: they are the published identifiers existing installs update
+against, and renaming them is a GitHub-side change, not a source edit.
+
+`docs/assets/rover-room.png`, the README's hero screenshot, was still the
+pre-rename capture: top-left it read HERMUS. It was retaken from the running
+room at 1440x900 and reads ROVER.
+
+---
+
 ## 2026-12-15 · An upgrade never quietly starts on an empty home
 
 `core/home_migration.py` returned `None` whenever the Rover home existed with

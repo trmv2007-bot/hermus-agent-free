@@ -1,4 +1,4 @@
-package com.hermus.companion.serve
+package com.rover.companion.serve
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -33,7 +33,7 @@ class ScreenCapture(private val context: Context) {
         val h = metrics.heightPixels
         imageReader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
         virtualDisplay = projection?.createVirtualDisplay(
-            "hermus-cap", w, h, metrics.densityDpi,
+            "rover-cap", w, h, metrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
             imageReader!!.surface, null, Handler(Looper.getMainLooper())
         )

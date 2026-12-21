@@ -361,6 +361,19 @@ class RoverAgent:
                 return True
         except Exception:
             pass
+        # A pooled-gateway binding resolves without a key when the keyless and
+        # local rungs are down; with no pooled key there is no gateway to call.
+        # Treating it as a backend made a mission spend nine steps and two
+        # repairs before reporting repairs_exhausted instead of the honest
+        # "No model backend" blocker.
+        if provider == "pooled":
+            try:
+                from .brain import pooled_credential
+
+                if not pooled_credential()[0]:
+                    return False
+            except Exception:
+                pass
         try:
             if getattr(self.llm, "api_key_override", None):
                 return True

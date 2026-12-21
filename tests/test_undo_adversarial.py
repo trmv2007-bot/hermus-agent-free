@@ -161,7 +161,13 @@ def run_child_and_kill(journal_root: Path, workdir: Path, mode: str, tmp_path: P
 
 def test_three_of_five_renames_then_a_failure_is_still_undoable(gateway, journal, repo):
     before = tree(repo)
-    command = " && ".join([f"mv f{i}.txt g{i}.txt" for i in range(3)] + ["mv missing.txt g3.txt", "mv f4.txt g4.txt"])
+    def rename(src: str, dst: str) -> str:
+        return f"move /Y {src} {dst} >nul" if sys.platform == "win32" else f"mv {src} {dst}"
+
+    command = " && ".join(
+        [rename(f"f{i}.txt", f"g{i}.txt") for i in range(3)]
+        + [rename("missing.txt", "g3.txt"), rename("f4.txt", "g4.txt")]
+    )
 
     result = gateway.execute("shell_execute", {"command": command, "cwd": str(repo), "sandbox": "off"})
 
@@ -186,7 +192,8 @@ def test_three_of_five_renames_then_a_failure_is_still_undoable(gateway, journal
 def test_a_first_step_that_fails_before_changing_anything_is_reported_as_a_failure(registry, journal, repo):
     before = tree(repo)
 
-    result = registry.execute("shell_execute", {"command": "mv absent.txt gone.txt", "cwd": str(repo), "sandbox": "off"})
+    move_missing = "move /Y absent.txt gone.txt >nul" if sys.platform == "win32" else "mv absent.txt gone.txt"
+    result = registry.execute("shell_execute", {"command": move_missing, "cwd": str(repo), "sandbox": "off"})
 
     assert result.get("success") is False
     entry = journal.get(journal.list(1)[0]["id"])

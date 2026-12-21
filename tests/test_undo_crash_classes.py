@@ -245,7 +245,15 @@ def test_a_command_whose_program_dies_is_partial_and_the_tree_is_restored(tmp_pa
     subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "base"], cwd=work, check=True)
     before = {path.name: _sha(path) for path in work.glob("*.txt")}
 
-    command = 'mv f0.txt g0.txt && python -c "import os; os._exit(3)" && mv f1.txt g1.txt'
+    if sys.platform == "win32":
+        move = "move /Y {src} {dst} >nul"
+        command = (
+            f"{move.format(src='f0.txt', dst='g0.txt')} && "
+            f'"{sys.executable}" -c "import os; os._exit(3)" && '
+            f"{move.format(src='f1.txt', dst='g1.txt')}"
+        )
+    else:
+        command = 'mv f0.txt g0.txt && python -c "import os; os._exit(3)" && mv f1.txt g1.txt'
     entry = undo_mod.begin_tool(journal, "shell_execute", {"command": command, "cwd": str(work)})
     completed = subprocess.run(command, cwd=work, shell=True)
     undo_mod.finish_tool(journal, entry, {"success": False, "returncode": completed.returncode})

@@ -257,3 +257,43 @@ def test_an_old_command_forwards_and_says_the_name_changed_once(script, tmp_path
     assert "usage: rover" in proc.stdout, "the shim did not reach the rover parser"
     assert sum("name changed" in line for line in proc.stderr.splitlines()) == 1
     assert script.split(".")[0] in proc.stderr, "the notice does not say which old name it is"
+
+
+# -- the Android companion carries the same name -------------------------
+
+
+def test_the_android_companion_is_packaged_as_rover():
+    """A phone app still called Hermus would show the old name in Settings and its
+    notification, and two apps with different ids cannot share one bridge."""
+    android = ROOT / "android_companion"
+    files = [
+        p
+        for p in android.rglob("*")
+        if p.is_file() and p.suffix in {".kt", ".gradle", ".xml", ".properties", ".md"}
+    ]
+    assert files, "android_companion has no source files"
+    stale = [
+        f"{p.relative_to(ROOT)}"
+        for p in files
+        if any(old in p.read_text(encoding="utf-8").lower() for old in ("hermus", "cato"))
+    ]
+    assert not stale, f"old product name left in the Android companion: {stale}"
+
+    gradle = (android / "app" / "build.gradle").read_text(encoding="utf-8")
+    assert "namespace 'com.rover.companion'" in gradle
+    assert 'applicationId "com.rover.companion"' in gradle
+
+    # The Kotlin package tree, the manifest and every import agree on the id.
+    package_dir = android / "app" / "src" / "main" / "java" / "com" / "rover" / "companion"
+    assert package_dir.is_dir(), "Kotlin sources are not under com/rover/companion"
+    manifest = (android / "app" / "src" / "main" / "AndroidManifest.xml").read_text(encoding="utf-8")
+    assert "com.rover.companion.BRIDGE" in manifest
+    assert "RoverAccessibilityService" in manifest and "RoverBridgeService" in manifest
+    for kt in package_dir.rglob("*.kt"):
+        assert "package com.rover.companion" in kt.read_text(encoding="utf-8"), kt.name
+
+
+def test_the_license_names_rover():
+    license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")
+    assert "Rover contributors" in license_text
+    assert "hermus" not in license_text.lower()

@@ -273,6 +273,30 @@ def test_a_hosted_key_keeps_the_backend_usable_without_the_local_model(monkeypat
     assert agent_mod.RoverAgent._backend_available(_Agent()) is True
 
 
+def test_a_pooled_binding_without_a_pooled_key_is_not_a_backend(monkeypatch):
+    """pooled/pooled-model with no key must not look reachable to a mission.
+
+    The binding resolves even when no rung answered, so without this check a
+    mission spent nine steps and two repairs and then reported
+    repairs_exhausted instead of the honest "No model backend" blocker.
+    """
+    from core import agent as agent_mod
+    from core import brain
+
+    class _LLM:
+        provider = "pooled"
+        model_name = "pooled-model"
+
+    class _Agent:
+        llm = _LLM()
+
+    monkeypatch.setattr(brain, "pooled_credential", lambda: ("", ""))
+    assert agent_mod.RoverAgent._backend_available(_Agent()) is False
+
+    monkeypatch.setattr(brain, "pooled_credential", lambda: ("kp_test", "your environment"))
+    assert agent_mod.RoverAgent._backend_available(_Agent()) is True
+
+
 def test_namespaced_model_names_survive_the_provider_split():
     from core.llm import FreeLLM
 

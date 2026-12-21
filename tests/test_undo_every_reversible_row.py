@@ -21,6 +21,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from _bash import find_bash
 
 from core import undo as undo_mod
 from core.undo import UndoJournal, begin_tool, finish_setting, finish_tool, journal_setting
@@ -195,8 +196,11 @@ def _shell_case(journal, tool: str, ctx, tmp_path) -> None:
     subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
     subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
     subprocess.run(["git", "commit", "-qm", "base"], cwd=repo, check=True)
+    bash = find_bash()
+    if bash is None:
+        pytest.skip("no real bash on this machine (the Windows System32 bash.exe is the WSL launcher, not a shell)")
     entry = begin_tool(journal, tool, {"command": "echo new > added.txt", "cwd": str(repo)})
-    subprocess.run(["bash", "-lc", "echo new > added.txt"], cwd=repo, check=True)
+    subprocess.run([bash, "-lc", "echo new > added.txt"], cwd=repo, check=True, timeout=60)
     finish_tool(journal, entry, {"success": True})
     assert (repo / "added.txt").exists()
     assert journal.undo(entry.id)["success"] is True

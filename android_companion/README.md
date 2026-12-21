@@ -1,7 +1,7 @@
-# HERMUS Android Agent Companion
+# Rover Android Agent Companion
 
-This is the **on-device** half of the Hermus Android bridge. It is the legitimate,
-user-consented way for a Hermus backend to observe and drive an Android device. It
+This is the **on-device** half of the Rover Android bridge. It is the legitimate,
+user-consented way for a Rover backend to observe and drive an Android device. It
 does **not** bypass Android security — it uses the documented, permission-gated APIs
 (accessibility service + MediaProjection) and only acts on explicitly granted consent.
 
@@ -10,10 +10,10 @@ does **not** bypass Android security — it uses the documented, permission-gate
 > physical-device E2E is marked **NOT VERIFIED** in `docs/archive/FINAL_REPORT.md`.
 
 ## What it does
-- **Bridge service** (`HermusBridgeService`) — a loopback-only control socket on
+- **Bridge service** (`RoverBridgeService`) — a loopback-only control socket on
   `127.0.0.1:8080` that speaks the same signed JSON protocol as
   `core.android.transport.BridgeAndroidTransport`.
-- **Accessibility service** (`HermusAccessibilityService` + `DeviceController`) —
+- **Accessibility service** (`RoverAccessibilityService` + `DeviceController`) —
   reads the semantic UI hierarchy (text, labels, buttons, bounds, focus/enabled/
   selected state) and performs tap/swipe/type gestures.
 - **Screen capture** (`ScreenCapture`) — MediaProjection screenshot (each capture is
@@ -36,9 +36,9 @@ cd android_companion
 # output: app/build/outputs/apk/debug/app-debug.apk
 ```
 
-## Pair a Hermus backend
+## Pair a Rover backend
 The host backend loads/stores a pairing secret via `core.android.secure.load_or_create_secret`
-(`HERMUS_ANDROID_SECRET` path, default `data/android_pairing_secret.bin`). The
+(`ROVER_ANDROID_SECRET` path, default `data/android_pairing_secret.bin`). The
 companion stores its own copy in app-private storage. For a real pairing flow the app
 should display the secret and the host stores it (or the host generates a QR/secret the
 app scans). **Implement and test this on your device** — it is not verified here.
