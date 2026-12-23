@@ -177,6 +177,18 @@ class AdaptiveReplanner:
         visible = world_state.visible_targets or []
         dialogs = world_state.dialogs or []
 
+        # A refusal that names its own remedy ("accept that, by name, for
+        # this one action" / "acknowledgement") is not a mismatch to plan
+        # around: insert no steps and let the original action surface its
+        # acknowledgement request instead of looping through replans.
+        failure = str(getattr(self, "_last_failure_reason", "") or "")
+        if "acknowledgement" in expected.lower() or "accept that, by name" in failure.lower() or "acknowledgement" in failure.lower():
+            analysis["differences"].append("acknowledgement_required")
+            analysis["probable_causes"].append("named_acknowledgement_missing")
+            analysis["suggested_corrections"].append("surface_acknowledgement_request")
+            analysis["confidence"] = 0.9
+            return analysis
+
         # Analyze differences
         if expected.lower() not in " ".join(visible).lower():
             analysis["differences"].append("expected_target_not_visible")
@@ -231,6 +243,21 @@ class AdaptiveReplanner:
         corrections = analysis.get("suggested_corrections", [])
 
         # Determine strategy based on what we found
+        if "acknowledgement_required" in differences:
+            # No plan surgery: the failure named its own remedy (a named
+            # acknowledgement for this exact irreversible call). Surface it
+            # by returning an empty delta the caller treats as "no replan".
+            return PlanDelta(
+                strategy=ReplanStrategy.INSERT_STEPS_BEFORE,
+                reason=ReplanReason.STEP_FAILED_UNEXPECTEDLY,
+                affected_state=context.current_state,
+                new_nodes=[],
+                nodes_to_remove=[],
+                confidence=0.9,
+                explanation="Action refused pending a named acknowledgement; surfacing it instead of replanning.",
+                evidence={"acknowledgement_required": True},
+            )
+
         if "unexpected_dialog_present" in differences:
             # Insert dialog dismissal before current step
             return self._delta_for_dialog(context, corrections)
@@ -346,36 +373,60 @@ class AdaptiveReplanner:
         analysis: dict[str, Any],
     ) -> PlanDelta:
         """Create delta for when expected target isn't visible."""
-        # This generates a step that re-observes and re-targets
-        observe_action = {
-            "kind": "wait_until",
-            "condition": "Observe the current screen to find the updated target location",
-        }
-
-        # We'll replace the current step with an updated version
-        nodes = [
-            PlanNode(
-                name="REFRESH_TARGET_OBSERVATION",
-                goal="Re-observe the screen to find the target in its current location",
-                action=observe_action,
-                expected="The target is visible and its location has been updated",
-                on_success=context.current_state,
-                metadata={
-                    "replan_generated": True,
-                    "replaces": context.current_state,
-                },
-            ),
-        ]
+        # Re-observing needs a vision model this machine may not have — a
+        # wait_until "observe" step then dies instantly ("no vision model
+        # configured") and REPLACING the failed step with it loses the real
+        # action for good (live failure 2026-12-23: TYPE_TEXT_2 was
+        # replaced by REFRESH_TARGET_OBSERVATION when the type_text step
+        # was refused for lack of a named acknowledgement, and the typing
+        # never happened). Instead: focus the named window (or the
+        # expected window) first, then re-run the ORIGINAL step unchanged.
+        window_name = self._extract_window_name(context.expected_state)
+        nodes: list[PlanNode] = []
+        if window_name:
+            nodes.append(
+                PlanNode(
+                    name="FOCUS_TARGET_WINDOW",
+                    goal=f"Focus the {window_name} window",
+                    action={"kind": "focus_window", "name": window_name},
+                    expected=f"The {window_name} window is now active",
+                    on_success=context.current_state,
+                    metadata={"replan_generated": True, "target_window": window_name},
+                )
+            )
+        # Re-observing via wait_until needs a vision model; on machines
+        # without one it dies instantly ("no vision model configured") and
+        # would block the retry. Only insert it when a vision-capable
+        # wait_until is actually available — otherwise focus + retry the
+        # original step is the whole recovery.
+        wait_capable = bool(getattr(self, "vision_available", None)) or bool(getattr(self, "llm", None))
+        if wait_capable:
+            nodes.append(
+                PlanNode(
+                    name="REFRESH_TARGET_OBSERVATION",
+                    goal="Re-observe the screen to find the target in its current location",
+                    action={
+                        "kind": "wait_until",
+                        "condition": "Observe the current screen to find the updated target location",
+                    },
+                    expected="The target is visible and its location has been updated",
+                    on_success=context.current_state,
+                    metadata={
+                        "replan_generated": True,
+                        "replaces": context.current_state,
+                    },
+                )
+            )
 
         return PlanDelta(
-            strategy=ReplanStrategy.REPLACE_CURRENT_STEP,
+            strategy=ReplanStrategy.INSERT_STEPS_BEFORE,
             reason=ReplanReason.EXPECTED_STATE_MISMATCH,
             affected_state=context.current_state,
             new_nodes=nodes,
-            nodes_to_remove=[context.current_state],
+            nodes_to_remove=[],
             confidence=0.75,
-            explanation="The expected target was not found. Inserting a re-observation step to find it.",
-            evidence={"target_not_found": True},
+            explanation="The expected target was not found. Focusing the target window, then retrying the original step.",
+            evidence={"target_not_found": True, "retry_original_step": True},
         )
 
     def _delta_for_generic_insert(
@@ -577,6 +628,7 @@ class AdaptiveReplanner:
             Tuple of (modified graph or None, list of deltas applied)
         """
         deltas = []
+        self._last_failure_reason = str(getattr(context, "failure_reason", "") or "")
         analysis = self.analyze_mismatch(
             context.expected_state,
             context.observed_state,
@@ -584,6 +636,15 @@ class AdaptiveReplanner:
         )
 
         if not analysis.get("differences"):
+            return None, []
+
+        # Named-acknowledgement refusals name their own remedy: never
+        # replan around them (inserting steps only loops and eventually
+        # replaces the real step with a doomed observation step).
+        if "acknowledgement_required" in analysis.get("differences", []):
+            delta = self.create_delta(context, analysis)
+            deltas.append(delta)
+            self.replan_history.append(delta)
             return None, []
 
         # Create initial delta
@@ -596,12 +657,19 @@ class AdaptiveReplanner:
         if not all_steps:
             return None, deltas
 
-        # Build a TaskGraph from the steps
+        # Build a TaskGraph from the steps. Dedupe by name defensively: a
+        # caller that hands the same step in both plan_so_far and
+        # remaining_plan must not produce a graph the state machine refuses.
         from .planner import PlanNode, TaskGoal
 
         nodes = []
+        seen_names: set[str] = set()
         for step in all_steps:
             if isinstance(step, dict):
+                step_name = str(step.get("name", "STATE"))
+                if step_name in seen_names:
+                    continue
+                seen_names.add(step_name)
                 action = step.get("action", {})
                 if isinstance(action, str):
                     action = {"kind": action}
@@ -618,7 +686,7 @@ class AdaptiveReplanner:
         # Add terminal nodes
         node_names = [n.name for n in nodes]
         if "SUCCESS" not in node_names:
-            nodes.append(PlanNode(name="SUCCESS", action=None, expected="", on_success=None, terminal=True))
+            nodes.append(PlanNode(name="SUCCESS", action=None, expected="", on_success=None))
 
         graph = TaskGraph(
             task=context.original_task,

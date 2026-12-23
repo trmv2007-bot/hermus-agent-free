@@ -278,6 +278,24 @@ class ComputerActionController:
         focus_pid: int | None = None,
         require_focus: bool = False,
     ) -> dict[str, Any]:
+        # Focus evidence first, for real backends only: a refused focus check
+        # must not spend the one-shot named acknowledgement below. Live
+        # failure 2026-12-23: _gate consumed the accepted "type" ack, then
+        # _focus_evidence refused (foreground was Chromium, not the just-
+        # launched Notepad), so the retry demanded a fresh acknowledgement
+        # and burned all 3 attempts on the refusal. The gate (which never
+        # sends input) re-checks nothing focus-related, so ordering it after
+        # the focus check is safe — and the focus check itself tries to
+        # activate the declared target window first.
+        evidence = self._focus_evidence(focus, focus_pid) if require_focus else None
+        if evidence is not None and not evidence.get("ok"):
+            reason = str(evidence.get("error") or "the foreground window is not the input target")
+            entry = self._journal_abort(action, args, reason, gate=None)
+            record = self._record(action, description, args, {"allowed": False, "decision": "focus_refused", "risk": "n/a"}, error=reason, focus=evidence)
+            if entry is not None:
+                record["undo_id"] = entry.id
+                record["journal"] = "aborted"
+            return record
         gate = self._gate(action, args)
         if not gate.get("allowed"):
             entry = self._journal_abort(action, args, str(gate.get("reason") or "denied"), gate=gate)
@@ -286,7 +304,6 @@ class ComputerActionController:
                 record["undo_id"] = entry.id
                 record["journal"] = "aborted"
             return record
-        evidence = self._focus_evidence(focus, focus_pid) if require_focus else None
         if evidence is not None and not evidence.get("ok"):
             reason = str(evidence.get("error") or "the foreground window is not the input target")
             entry = self._journal_abort(action, args, reason, gate=gate)
@@ -366,6 +383,29 @@ class ComputerActionController:
             }
         title = str(foreground.get("title") or "")
         pid = foreground.get("pid")
+        # The declared target window exists but is not foreground yet (a
+        # just-launched app: Windows grants it focus a beat later, or
+        # pygetwindow's activate() only gets there on retry). Activate it
+        # and re-read once — bounded, fail-closed if it still isn't
+        # foreground. This is what lets open→type work without a human
+        # clicking the new window first.
+        target_title = str(target.get("title") or "")
+        target_pid_pre = expected_pid if expected_pid is not None else target.get("pid")
+        title_match_pre = bool(name) and name.lower() in title.lower()
+        pid_match_pre = bool(target_pid_pre) and bool(pid) and int(pid) == int(target_pid_pre)
+        if not (title_match_pre or pid_match_pre):
+            try:
+                self.windows.focus_window(target_title or name)
+            except Exception:  # noqa: BLE001 - activation is best-effort; the re-read decides
+                pass
+            try:
+                refreshed = self.windows.foreground()
+            except Exception:  # noqa: BLE001
+                refreshed = {}
+            if refreshed.get("ok"):
+                foreground = refreshed
+                title = str(foreground.get("title") or "")
+                pid = foreground.get("pid")
         target_pid = expected_pid if expected_pid is not None else target.get("pid")
         if target_pid:
             # Once the app's process is known, only that process may receive the
@@ -626,6 +666,39 @@ class ComputerActionController:
             result = self.windows.open_application(name, path)
             if result.get("ok"):
                 self.expected_window = {"name": os.path.basename(path) if path else name, "pid": None}
+                # A launched window needs time to appear before the state
+                # machine captures its AFTER frame. Without this settle wait
+                # the pixel-diff verification saw diff ~0.0003-0.0037
+                # (threshold 0.02) and hard-failed launches that had actually
+                # worked — a dozen identical "Untitled - Notepad" windows
+                # accumulated. Poll the window LIST (not just foreground: a
+                # just-launched window is visible long before Windows grants
+                # it focus, and this machine's foreground never became the
+                # new window — the poll timed out every attempt and each
+                # retry launched yet another copy). Return as soon as a
+                # matching window exists, remember its pid/title so the next
+                # type_text focus-evidence check passes, cap at 5s, and
+                # never block a dry-run backend.
+                if getattr(self.windows, "name", "") != "dry_run":
+                    want = str(self.expected_window.get("name", name)).lower()
+                    deadline = time.monotonic() + 5.0
+                    while time.monotonic() < deadline:
+                        try:
+                            listed = self.windows.list_windows()
+                        except Exception:  # noqa: BLE001
+                            listed = {}
+                        titles = listed.get("windows") or []
+                        match = next((t for t in titles if want in str(t).lower()), None)
+                        if match:
+                            self.expected_window["title"] = match
+                            try:
+                                fg = self.windows.foreground()
+                            except Exception:  # noqa: BLE001
+                                fg = {}
+                            if fg.get("ok") and str(fg.get("title") or "").lower() == str(match).lower():
+                                self.expected_window["pid"] = fg.get("pid")
+                            break
+                        time.sleep(0.15)
             return result
 
         return self._perform("open_application", f"Open application {name}", args, _open)

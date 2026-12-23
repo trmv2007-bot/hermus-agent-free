@@ -19,6 +19,51 @@ def _now() -> str:
     return datetime.now().astimezone().isoformat()
 
 
+def _windows_force_foreground(hwnd: int) -> bool:
+    """Bring ``hwnd`` to the foreground from a background process.
+
+    Windows refuses ``SetForegroundWindow`` from a process that is not the
+    foreground process (foreground lock), which is exactly the Rover
+    gateway's situation: pygetwindow's ``activate()`` then silently does
+    nothing and open->type tasks die at the focus check ("foreground
+    window is 'rover - Chromium', not 'notepad'"). The standard remedy is
+    to attach the calling thread's input queue to both the current
+    foreground thread and the target window's thread, then
+    ``SetForegroundWindow`` while attached. Returns whether the target is
+    foreground afterwards. Windows-only; callers fall back gracefully.
+
+    Verified live 2026-12-23: with this attached-thread sequence,
+    ``SetForegroundWindow`` returns 1 and the target becomes the real
+    foreground window; without the target-thread attach (or with a plain
+    activate) it stays blocked.
+    """
+    if platform.system() != "Windows" or not hwnd:
+        return False
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        fg_hwnd = user32.GetForegroundWindow()
+        if fg_hwnd == int(hwnd):
+            return True
+        cur_tid = kernel32.GetCurrentThreadId()
+        fg_tid = user32.GetWindowThreadProcessId(ctypes.c_void_p(fg_hwnd), None) if fg_hwnd else 0
+        tgt_tid = user32.GetWindowThreadProcessId(ctypes.c_void_p(int(hwnd)), None)
+        attached_fg = bool(fg_tid) and bool(user32.AttachThreadInput(cur_tid, fg_tid, True))
+        attached_tgt = bool(tgt_tid) and bool(user32.AttachThreadInput(cur_tid, tgt_tid, True))
+        try:
+            user32.SetForegroundWindow(ctypes.c_void_p(int(hwnd)))
+        finally:
+            if attached_tgt:
+                user32.AttachThreadInput(cur_tid, tgt_tid, False)
+            if attached_fg:
+                user32.AttachThreadInput(cur_tid, fg_tid, False)
+        return int(user32.GetForegroundWindow()) == int(hwnd)
+    except Exception:  # noqa: BLE001 - foregrounding is best-effort; callers re-read
+        return False
+
+
 class WindowBackend:
     """Abstract window/application backend."""
 
@@ -88,11 +133,32 @@ class PyGetWindowBackend(WindowBackend):
         window = self._find(name)
         if window is None:
             return {"ok": False, "error": f"no window matching '{name}'", "dry_run": False}
+        # pygetwindow's activate() raises a bogus "operation completed
+        # successfully" on some builds and, from a background process,
+        # Windows silently refuses the foreground switch anyway (the
+        # gateway is never the foreground process). Restore first, then
+        # activate best-effort, then try the attached-thread foreground
+        # steal for Windows. The caller re-reads the foreground to decide.
+        try:
+            window.restore()
+        except Exception:  # noqa: BLE001 - a minimized window is the case this fixes
+            pass
         try:
             window.activate()
-            return {"ok": True, "name": name, "dry_run": False}
-        except Exception as exc:  # noqa: BLE001
-            return {"ok": False, "error": str(exc), "dry_run": False}
+        except Exception:  # noqa: BLE001 - known pygetwindow quirk; treated below
+            pass
+        if platform.system() == "Windows":
+            hwnd = getattr(window, "_h1128", None)
+            if hwnd is None:
+                try:
+                    import win32gui
+
+                    hwnd = win32gui.FindWindow(None, window.title)
+                except Exception:  # noqa: BLE001
+                    hwnd = None
+            if hwnd:
+                _windows_force_foreground(int(hwnd))
+        return {"ok": True, "name": name, "dry_run": False}
 
     def list_windows(self) -> dict[str, Any]:
         titles = [w.title for w in self._gw.getAllWindows() if w.title]

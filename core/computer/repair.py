@@ -127,7 +127,7 @@ class RepairEngine:
         self,
         llm: FreeLLM | None = None,
         max_steps: int = 3,
-        use_llm: bool = True,
+        use_llm: bool = False,
     ):
         self.llm = llm or get_model_gateway().llm()
         self.max_steps = max(1, min(int(max_steps), 5))

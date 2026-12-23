@@ -448,13 +448,23 @@ Supported actions: click_target, type_text, press_key, hotkey, scroll, open_appl
                     f"Click {target}",
                 )
 
-        type_match = re.search(r"\btype\s+[\"']([^\"']+)[\"']", text, re.I)
-        if type_match:
-            value = type_match.group(1)
+        type_value: str | None = None
+        quoted = re.search(r"\btype\s+[\"']([^\"']+)[\"']", text, re.I)
+        if quoted:
+            type_value = quoted.group(1)
+        else:
+            # Unquoted form: "type hello", "type hello from rover". Take the
+            # rest of that clause (up to a clause break) as the literal text.
+            bare = re.search(r"\b(?:type|write)\s+(.+?)(?=\s+(?:and\s+(?:click|press|open|launch|start)\b|then\b)|[,.;]|$)", text, re.I)
+            if bare:
+                candidate = bare.group(1).strip().strip("\"'")
+                if candidate and candidate.lower() not in {"this", "that", "the text", "the following"}:
+                    type_value = candidate
+        if type_value:
             add(
                 "TYPE_TEXT",
-                {"kind": "type_text", "text": value},
-                f"The text {value} is visible in the focused field",
+                {"kind": "type_text", "text": type_value},
+                f"The text {type_value} is visible in the focused field",
                 "Enter the requested text",
             )
 

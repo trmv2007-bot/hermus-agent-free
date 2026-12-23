@@ -75,6 +75,12 @@ class ComputerAgent:
     ):
         self.controller = controller or ComputerActionController()
         self.recorder = recorder or ScreenRecorder(source=ImageGrabSource())
+        # Vision-driven actions (click_target / find_on_screen) need frames.
+        # The controller never got a frame_provider wired in from the agent,
+        # so every click_target failed with "no frame provider configured"
+        # before coordinates were even considered.
+        if getattr(self.controller, "frame_provider", None) is None:
+            self.controller.frame_provider = lambda: self.recorder.capture_now(store=False)
         self.policy = policy or recording_policy
         self.skills = skills or ComputerSkillStore()
         self.world_state = world_state or create_world_state()
@@ -425,9 +431,14 @@ class ComputerAgent:
                             },
                         )
 
-                        # Build context for replanning
-                        future_plan = list(plan) if plan else []
-                        past_plan = []
+                        # Build context for replanning. The failed step belongs
+                        # to exactly ONE side: it was attempted, so it stays in
+                        # plan_so_far (the replanner rewrites/deltas it there);
+                        # adding it to remaining_plan as well made the rebuilt
+                        # graph contain the same state name twice and the state
+                        # machine refused to run ("duplicate state name(s)").
+                        past_plan = list(plan) if plan else []
+                        future_plan = []
                         current_name = report.get("final_state") or failure.get("state")
                         if current_name and plan:
                             past_plan = []
@@ -438,7 +449,7 @@ class ComputerAgent:
                                     future_plan.append(p)
                                 elif p.get("name") == current_name:
                                     found = True
-                                    future_plan.append(p)
+                                    past_plan.append(p)
                                 else:
                                     past_plan.append(p)
 
@@ -448,7 +459,7 @@ class ComputerAgent:
                             expected_state=plan[0].get("expected", "") if plan else "",
                             observed_state=self.world_state.to_dict(include_history=False),
                             world_state=self.world_state,
-                            plan_so_far=past_plan or list(plan if plan else []),
+                            plan_so_far=past_plan,
                             remaining_plan=future_plan,
                             failure_reason=failure.get("reason", report.get("error", "")),
                         )

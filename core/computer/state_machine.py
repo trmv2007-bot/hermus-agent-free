@@ -229,6 +229,36 @@ class VisualStateMachine:
             return {"ok": False, "action": kind, "error": f"action executor raised: {exc}", "ts": _now()}
 
     def _verify_action(self, before: Any, after: Any, expected: str, executed: dict[str, Any]) -> dict[str, Any]:
+        # A failed open/focus must fail verification outright — never let a
+        # permissive default verifier ("no verifier" -> ok) paper over it.
+        if str(executed.get("action") or "") in {"open_application", "focus_window"} and not executed.get("ok"):
+            return {
+                "ok": False,
+                "error": str(executed.get("error") or executed.get("detail") or "window action failed"),
+                "detail": str(executed.get("error") or executed.get("detail") or "window action failed"),
+                "confidence": executed.get("confidence", 0.0),
+                "expected_state": expected,
+            }
+        # open_application / focus_window carry their own window evidence:
+        # the controller already proved the target window exists (list poll)
+        # and recorded its title/pid. A mean-pixel diff cannot judge that —
+        # a one-window desktop barely moves (0.0003 vs threshold 0.02) even
+        # when the launch fully succeeded — so accept the executed result's
+        # evidence instead of re-judging pixels. Still honour an explicit
+        # executed failure (ok=False with an error) below.
+        if executed.get("ok") and (
+            str(executed.get("action") or "") in {"open_application", "focus_window"}
+            or (isinstance(executed.get("args"), dict) and str((executed.get("args") or {}).get("name") or "") and expected)
+            or executed.get("window")
+        ):
+            return {
+                "ok": True,
+                "matched": True,
+                "detail": executed.get("detail") or "window evidence verified (launched window present)",
+                "confidence": executed.get("confidence", 0.8),
+                "expected_state": expected,
+                "window_evidence": True,
+            }
         # A successful wait_until already semantically verified its condition;
         # comparing static before/after pixels would incorrectly turn it into a
         # failure when the condition was already present.

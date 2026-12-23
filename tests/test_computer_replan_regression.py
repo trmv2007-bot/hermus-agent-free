@@ -1,0 +1,589 @@
+"""Regression pins for two real-run computer bugs found live (2026-12-23):
+
+1. Replanner crash: ``PlanNode(..., terminal=True)`` — PlanNode has no such
+   field. Dry-run never replanned, so it slipped through until a real run.
+2. ``duplicate state name(s): OPEN_APP_1`` — when the first step failed, the
+   agent put the failed step in BOTH plan_so_far and remaining_plan (the
+   ``past_plan or list(plan)`` fallback fired on the empty list), so the
+   rebuilt graph contained the same state twice and the state machine
+   refused to run.
+
+Also pins the fallback planner gap: "open notepad and type hello" must emit
+BOTH steps (previously only the open step was planned — unquoted "type X"
+never matched).
+"""
+
+from __future__ import annotations
+
+from unittest.mock import MagicMock
+
+from core.computer.planner import ComputerPlanner
+from core.computer.replanner import AdaptiveReplanner, ReplanContext
+from core.computer.state_machine import VisualStateMachine
+
+
+def _replan(plan_so_far, remaining_plan):
+    replanner = AdaptiveReplanner()
+    ctx = ReplanContext(
+        original_task="open notepad and type hello from rover",
+        current_state="OPEN_APP_1",
+        expected_state="Notepad",
+        observed_state={"active_application": None, "active_window": "Explorer"},
+        world_state=MagicMock(),
+        plan_so_far=list(plan_so_far),
+        remaining_plan=list(remaining_plan),
+        failure_reason="state OPEN_APP_1 failed",
+    )
+    return replanner.replan(ctx)
+
+
+OPEN_STEP = {"name": "OPEN_APP_1", "action": {"kind": "open_application", "name": "notepad"}}
+TYPE_STEP = {"name": "TYPE_TEXT_2", "action": {"kind": "type_text", "text": "hello from rover"}}
+
+
+def test_replan_after_first_step_failure_has_no_duplicate_states():
+    graph, _deltas = _replan(plan_so_far=[OPEN_STEP], remaining_plan=[TYPE_STEP])
+    assert graph is not None
+    states = VisualStateMachine.plan_to_states(graph.to_plan())
+    names = [s.name for s in states]
+    assert len(names) == len(set(names)), names
+    assert "OPEN_APP_1" in names
+    assert "TYPE_TEXT_2" in names
+
+
+def test_replan_survives_caller_handing_failed_step_in_both_lists():
+    # Defence in depth: even if a caller repeats the bug, the rebuilt graph
+    # must not contain duplicate state names.
+    graph, _deltas = _replan(plan_so_far=[OPEN_STEP], remaining_plan=[OPEN_STEP, TYPE_STEP])
+    assert graph is not None
+    names = [n.name for n in graph.nodes]
+    assert names.count("OPEN_APP_1") == 1, names
+
+
+def test_replan_never_replaces_type_step_with_vision_observe():
+    # Live failure 2026-12-23: TYPE_TEXT_2 failed (acknowledgement refusal),
+    # replanning REPLACED it with REFRESH_TARGET_OBSERVATION (wait_until
+    # "observe") which dies instantly with no vision model configured — the
+    # typing never happened. Target-update replans must INSERT (focus,
+    # then retry the original step), never replace the failed step.
+    replanner = AdaptiveReplanner()
+    ctx = ReplanContext(
+        original_task="open notepad and type hello from rover",
+        current_state="TYPE_TEXT_2",
+        expected_state="The text hello from rover is visible in the focused field",
+        observed_state={"active_application": None, "active_window": "Explorer"},
+        world_state=MagicMock(),
+        plan_so_far=[OPEN_STEP, TYPE_STEP],
+        remaining_plan=[],
+        failure_reason="state TYPE_TEXT_2 failed",
+    )
+    graph, deltas = replanner.replan(ctx)
+    assert graph is not None, deltas
+    names = [n.name for n in graph.nodes]
+    assert "TYPE_TEXT_2" in names, names
+    type_node = next(n for n in graph.nodes if n.name == "TYPE_TEXT_2")
+    assert (type_node.action or {}).get("kind") == "type_text"
+    assert (type_node.action or {}).get("text") == "hello from rover"
+
+
+def test_replan_acknowledgement_refusal_is_no_replan():
+    # A type_text refusal that names its own remedy ("accept that, by name")
+    # must surface the acknowledgement, not loop through replans that
+    # eventually replace the real step with a vision-only observe step.
+    replanner = AdaptiveReplanner()
+    ctx = ReplanContext(
+        original_task="open notepad and type hello from rover",
+        current_state="TYPE_TEXT_2",
+        expected_state="The text hello from rover is visible in the focused field",
+        observed_state={"active_application": None, "active_window": "Explorer"},
+        world_state=MagicMock(),
+        plan_so_far=[OPEN_STEP, TYPE_STEP],
+        remaining_plan=[],
+        failure_reason=(
+            "action: type_text on the live desktop cannot be undone. It runs "
+            "only after you accept that, by name, for this one action."
+        ),
+    )
+    graph, deltas = replanner.replan(ctx)
+    assert graph is None, graph
+    assert deltas == []
+
+
+def test_fallback_planner_emits_open_and_type_steps():
+    planner = ComputerPlanner()
+    graph = planner._fallback_graph("open notepad and type hello from rover", None)
+    kinds = [(n.action or {}).get("kind") for n in graph.nodes]
+    assert kinds == ["open_application", "type_text"], kinds
+    assert graph.nodes[1].action["text"] == "hello from rover"
+    # on_success chain must end at SUCCESS, never point at itself.
+    assert graph.nodes[-1].on_success == "SUCCESS"
+    assert all(n.on_success != n.name for n in graph.nodes)
+
+
+def test_fallback_planner_bare_type_short_text():
+    planner = ComputerPlanner()
+    graph = planner._fallback_graph("open notepad and type hello", None)
+    texts = [(n.action or {}).get("text") for n in graph.nodes if (n.action or {}).get("kind") == "type_text"]
+    assert texts == ["hello"], texts
+
+
+def test_fallback_planner_quoted_type_still_works():
+    planner = ComputerPlanner()
+    graph = planner._fallback_graph('open notepad and type "hello world"', None)
+    texts = [(n.action or {}).get("text") for n in graph.nodes if (n.action or {}).get("kind") == "type_text"]
+    assert texts == ["hello world"], texts
+
+
+# --- verifier gating (no vision model) -------------------------------------
+# Live failure 2026-12-23: open_application succeeded but the window had not
+# rendered when BEFORE/AFTER were captured (diff ~0), pixel-only verification
+# hard-failed, and the LLM repair engine invented a "click the desktop" step
+# that could never run. Pixel change must not gate an otherwise-executed
+# action; no-change still must.
+
+from core.computer.verifier import ScreenVerifier
+
+
+def _solid_frame(value: int):
+    # Recorder frames carry raw PNG bytes in "data" (encoding="png"); the
+    # verifier's decode_frame expects exactly that, not base64.
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (32, 32), (value, value, value)).save(buf, format="PNG")
+    return {"data": buf.getvalue(), "encoding": "png"}
+
+
+def test_pixel_change_proceeds_unverified_without_vision_model():
+    verifier = ScreenVerifier()  # no vision model
+    before = _solid_frame(10)
+    after = _solid_frame(240)
+    result = verifier.verify(before, after, "The notepad application window is visible")
+    assert result["ok"] is True, result
+    assert result["matched"] is False  # semantic goal NOT proven
+    assert result["verified"] is False
+    assert result["changed"] is True
+
+
+def test_no_pixel_change_still_fails_without_vision_model():
+    verifier = ScreenVerifier()
+    frame = _solid_frame(128)
+    result = verifier.verify(frame, frame, "window visible")
+    assert result["ok"] is False, result
+    assert result["changed"] is False
+
+
+def test_vision_model_match_still_gates():
+    verifier = ScreenVerifier(vision_model=lambda frame, expected: {"matched": True, "detail": "ok", "confidence": 0.9})
+    result = verifier.verify(_solid_frame(10), _solid_frame(240), "window visible")
+    assert result["ok"] is True and result["matched"] is True
+
+
+def test_vision_model_mismatch_still_fails_even_with_pixel_change():
+    verifier = ScreenVerifier(vision_model=lambda frame, expected: {"matched": False, "detail": "not there"})
+    result = verifier.verify(_solid_frame(10), _solid_frame(240), "window visible")
+    assert result["ok"] is False and result["matched"] is False
+
+
+# --- frame provider wiring ---------------------------------------------------
+# Live failure: controller.frame_provider was never set by ComputerAgent, so
+# click_target died with "no frame provider configured for the controller".
+
+from core.computer.computer_agent import ComputerAgent
+from core.computer.controller import ComputerActionController
+from core.computer.recorder import ScreenRecorder
+
+
+def test_agent_wires_frame_provider_into_controller():
+    controller = ComputerActionController()
+    assert controller.frame_provider is None
+    recorder = ScreenRecorder()
+    agent = ComputerAgent(controller=controller, recorder=recorder)
+    assert controller.frame_provider is not None
+    frame = controller.frame_provider()
+    assert frame is not None and isinstance(frame, dict)
+
+
+# --- open_application settle wait --------------------------------------------
+# Live failure 2026-12-23: launching Notepad succeeded but the window had not
+# rendered/focused when AFTER was captured (diff 0.0006 at 0.2s, 0.0024 at
+# 3.2s vs threshold 0.02), so verification hard-failed a working launch and
+# the state machine retried open_application 3x. The controller must poll
+# the foreground until the launched window owns it (bounded), on real
+# backends only — never on dry-run.
+
+from core.computer.controller import ComputerActionController
+from core.computer.window_manager import WindowBackend
+
+
+class FakeWindowBackend(WindowBackend):
+    name = "fake"
+
+    def __init__(self, appear_after: int = 2):
+        self.calls = 0
+        self.appear_after = appear_after
+
+    def open_application(self, name, path=None):
+        self.calls = 0
+        return {"ok": True, "name": name, "dry_run": False}
+
+    def foreground(self):
+        if self.calls >= self.appear_after:
+            return {"ok": True, "title": f"{self._want} - Notepad", "pid": 4242}
+        return {"ok": True, "title": "Explorer", "pid": 1111}
+
+    def focus_window(self, name):
+        return {"ok": True}
+
+    def list_windows(self):
+        # Controller now polls the window LIST (a launched window is visible
+        # there long before it owns the foreground on this machine).
+        self.calls += 1
+        titles = [f"{self._want} - Notepad"] if self.calls >= self.appear_after else ["Explorer"]
+        return {"ok": True, "windows": titles}
+
+    def close_application(self, name):
+        return {"ok": True}
+
+
+def test_open_application_waits_for_foreground_and_records_pid():
+    from core.computer.mouse import DryRunMouse
+    from core.computer.keyboard import DryRunKeyboard
+
+    backend = FakeWindowBackend(appear_after=3)
+    backend._want = "notepad"
+    controller = ComputerActionController(
+        mouse=DryRunMouse(), keyboard=DryRunKeyboard(), window_manager=backend
+    )
+    result = controller.open_application("notepad")
+    assert result.get("ok") is True, result
+    assert controller.expected_window.get("pid") == 4242, controller.expected_window
+    assert backend.calls >= 3
+
+
+def test_open_application_dry_run_never_polls():
+    from core.computer.mouse import DryRunMouse
+    from core.computer.keyboard import DryRunKeyboard
+    from core.computer.window_manager import DryRunWindowBackend
+
+    backend = DryRunWindowBackend()
+    controller = ComputerActionController(
+        mouse=DryRunMouse(), keyboard=DryRunKeyboard(), window_manager=backend
+    )
+    result = controller.open_application("notepad")
+    assert result.get("ok") is True, result
+    assert controller.expected_window.get("name") == "notepad"
+
+
+# --- open_application window-evidence verification ---------------------------
+# Live failure 2026-12-23 (3rd run): the settle poll only checked the
+# FOREGROUND window. On this machine a freshly launched Notepad never became
+# foreground within 3s (12 identical Untitled windows accumulated), so every
+# attempt timed out, pixel-diff stayed ~0.0003, and the task failed 3/3 while
+# Notepad sat open on screen. The poll must match the window LIST, and the
+# state machine must accept the controller's window evidence for
+# open_application instead of re-judging mean pixel diff.
+
+from core.computer.state_machine import VisualStateMachine
+
+
+def test_open_application_accepts_window_evidence_over_pixel_diff():
+    machine = VisualStateMachine()
+    executed = {
+        "ok": True,
+        "action": "open_application",
+        "args": {"name": "notepad"},
+        "detail": "Open application notepad",
+    }
+    # Identical frames (diff 0) must NOT fail a launch the window list proved.
+    result = machine._verify_action(object(), object(), "The notepad application window is visible", executed)
+    assert result["ok"] is True, result
+    assert result.get("window_evidence") is True
+
+
+def test_open_application_failure_still_fails():
+    machine = VisualStateMachine()
+    executed = {"ok": False, "action": "open_application", "args": {"name": "notepad"}, "error": "boom"}
+    result = machine._verify_action(object(), object(), "window visible", executed)
+    assert result["ok"] is False, result
+
+
+def test_open_application_poll_matches_window_list_not_only_foreground():
+    from core.computer.mouse import DryRunMouse
+    from core.computer.keyboard import DryRunKeyboard
+
+    class ListedBackend(WindowBackend):
+        name = "fake"
+
+        def __init__(self):
+            self.polls = 0
+
+        def open_application(self, name, path=None):
+            return {"ok": True, "name": name, "dry_run": False}
+
+        def list_windows(self):
+            self.polls += 1
+            titles = ["Untitled - Notepad"] if self.polls >= 2 else ["Explorer"]
+            return {"ok": True, "windows": titles, "dry_run": False}
+
+        def foreground(self):
+            return {"ok": True, "title": "Explorer", "pid": 1111}
+
+        def focus_window(self, name):
+            return {"ok": True}
+
+        def close_application(self, name):
+            return {"ok": True}
+
+    backend = ListedBackend()
+    controller = ComputerActionController(
+        mouse=DryRunMouse(), keyboard=DryRunKeyboard(), window_manager=backend
+    )
+    result = controller.open_application("notepad")
+    assert result.get("ok") is True, result
+    assert controller.expected_window.get("title") == "Untitled - Notepad", controller.expected_window
+    assert backend.polls >= 2
+
+
+# --- focus-activate + acknowledgement ordering -------------------------------
+# Live failure 2026-12-23 (final run): open_application ok, then type_text
+# attempt 1 consumed the accepted "type" acknowledgement in _gate and was
+# then refused by _focus_evidence (foreground was Chromium, not the just-
+# launched Notepad); attempts 2/3 demanded a fresh ack and burned out, so
+# the text never landed. Two fixes pinned here:
+#  * _perform checks focus evidence BEFORE the gate, so a focus refusal
+#    never spends the one-shot acknowledgement.
+#  * _focus_evidence activates the declared target window and re-reads
+#    once when the target exists but is not foreground yet.
+
+from core.computer.keyboard import KeyboardBackend
+from core.computer.mouse import MouseBackend
+
+
+class FakeKeyboard(KeyboardBackend):
+    name = "fake"
+
+    def __init__(self):
+        self.typed = []
+
+    def type_text(self, text, interval=0.0):
+        self.typed.append(text)
+        return {"ok": True, "dry_run": False}
+
+    def press(self, key):
+        return {"ok": True, "dry_run": False}
+
+    def hotkey(self, *keys):
+        return {"ok": True, "dry_run": False}
+
+
+class FakeMouse(MouseBackend):
+    name = "fake"
+
+    def move_to(self, x, y):
+        return {"ok": True, "dry_run": False}
+
+    def click(self, x, y, button="left", clicks=1):
+        return {"ok": True, "dry_run": False}
+
+    def scroll(self, amount, x=None, y=None):
+        return {"ok": True, "dry_run": False}
+
+
+class FocusActivateBackend(WindowBackend):
+    """Window exists in the list but is not foreground until activated."""
+
+    name = "fake"
+
+    def __init__(self):
+        self.activated = False
+
+    def open_application(self, name, path=None):
+        return {"ok": True, "name": name, "dry_run": False}
+
+    def list_windows(self):
+        return {"ok": True, "windows": ["Untitled - Notepad", "rover - Chromium"]}
+
+    def foreground(self):
+        if self.activated:
+            return {"ok": True, "title": "Untitled - Notepad", "pid": 4242}
+        return {"ok": True, "title": "rover - Chromium", "pid": 1111}
+
+    def focus_window(self, name):
+        self.activated = True
+        return {"ok": True, "name": name, "dry_run": False}
+
+    def close_application(self, name):
+        return {"ok": True}
+
+
+def _accepted_type_store(text: str = "hello from rover"):
+    """Temp ack store with the one-shot 'type' ack already accepted."""
+    import tempfile
+    import pathlib
+
+    from core.acknowledgement import AcknowledgementStore
+
+    tmp = pathlib.Path(tempfile.mkdtemp())
+    store = AcknowledgementStore(path=tmp / "acks.json")
+    args = {"text": text, "interval": 0.0}
+    req = store.request("computer_action", "type", args)
+    accepted = store.accept(req["id"], req["phrase"])
+    assert accepted["success"] is True, accepted
+    return store
+
+
+def test_type_text_activates_target_window_before_focus_check():
+    # Focus-activate happens before the ack spend (order fix), so with the
+    # ack pre-accepted the typing lands; without it the refusal must still
+    # name the acknowledgement (not the focus) — proving the order.
+    import core.acknowledgement as ack_mod
+
+    backend = FocusActivateBackend()
+    keyboard = FakeKeyboard()
+    controller = ComputerActionController(mouse=FakeMouse(), keyboard=keyboard, window_manager=backend)
+    controller.expected_window = {"name": "notepad", "pid": None, "title": "Untitled - Notepad"}
+
+    store = _accepted_type_store()
+    original = ack_mod.get_acknowledgements
+    ack_mod.get_acknowledgements = lambda: store
+    try:
+        result = controller.type_text("hello from rover")
+    finally:
+        ack_mod.get_acknowledgements = original
+
+    assert result.get("ok") is True, result
+    assert keyboard.typed == ["hello from rover"], keyboard.typed
+    assert backend.activated is True
+
+
+def test_focus_refusal_does_not_spend_acknowledgement():
+    # A window that can never be activated: type refuses on focus, and the
+    # accepted one-shot ack must survive untouched for the next attempt.
+    class NeverFocusBackend(FocusActivateBackend):
+        def focus_window(self, name):
+            return {"ok": False, "error": "cannot activate", "dry_run": False}
+
+        def foreground(self):
+            return {"ok": True, "title": "rover - Chromium", "pid": 1111}
+
+    store = _accepted_type_store()
+    args = {"text": "hello from rover", "interval": 0.0}
+
+    backend = NeverFocusBackend()
+    controller = ComputerActionController(mouse=FakeMouse(), keyboard=FakeKeyboard(), window_manager=backend)
+    controller.expected_window = {"name": "notepad", "pid": None, "title": "Untitled - Notepad"}
+
+    import core.acknowledgement as ack_mod
+
+    original = ack_mod.get_acknowledgements
+    ack_mod.get_acknowledgements = lambda: store
+    try:
+        result = controller.type_text("hello from rover")
+    finally:
+        ack_mod.get_acknowledgements = original
+
+    assert result.get("ok") is False, result
+    assert "foreground" in str(result.get("error") or result.get("detail") or "").lower() or result.get("focus"), result
+    # The one-shot ack was NOT spent by the focus refusal.
+    assert store.consume("computer_action", "type", args) is not None
+
+
+# --- Windows foreground steal (background process) ---------------------------
+# Live failure 2026-12-23 (final run): open ok, type refused 3/3 with
+# "foreground window is 'rover - Chromium', not 'notepad'". pygetwindow's
+# activate() silently no-ops from the background gateway process (Windows
+# foreground lock) and even raises a bogus success error. The remedy is
+# restore + activate + the attached-thread SetForegroundWindow sequence.
+
+from unittest.mock import patch
+
+
+def test_pygetwindow_focus_restores_activates_and_forces_foreground_on_windows():
+    from core.computer.window_manager import PyGetWindowBackend
+
+    class FakeGwWindow:
+        title = "Untitled - Notepad"
+        _h1128 = 12345
+
+        def __init__(self):
+            self.calls = []
+
+        def restore(self):
+            self.calls.append("restore")
+
+        def activate(self):
+            self.calls.append("activate")
+            raise RuntimeError("Error code from Windows: 0 - The operation completed successfully.")
+
+    win = FakeGwWindow()
+    backend = PyGetWindowBackend.__new__(PyGetWindowBackend)
+    backend._gw = type("GW", (), {"getAllWindows": staticmethod(lambda: [win])})()
+    backend._error = None
+
+    with patch("core.computer.window_manager.platform.system", return_value="Windows"), patch(
+        "core.computer.window_manager._windows_force_foreground", return_value=True
+    ) as forced:
+        result = backend.focus_window("notepad")
+
+    assert result["ok"] is True, result
+    assert win.calls == ["restore", "activate"], win.calls
+    forced.assert_called_once_with(12345)
+
+
+def test_pygetwindow_focus_skips_force_off_windows():
+    from core.computer.window_manager import PyGetWindowBackend
+
+    class FakeGwWindow:
+        title = "Untitled - Notepad"
+        _h1128 = 12345
+
+        def restore(self):
+            pass
+
+        def activate(self):
+            pass
+
+    win = FakeGwWindow()
+    backend = PyGetWindowBackend.__new__(PyGetWindowBackend)
+    backend._gw = type("GW", (), {"getAllWindows": staticmethod(lambda: [win])})()
+    backend._error = None
+
+    with patch("core.computer.window_manager.platform.system", return_value="Linux"), patch(
+        "core.computer.window_manager._windows_force_foreground", return_value=True
+    ) as forced:
+        result = backend.focus_window("notepad")
+
+    assert result["ok"] is True, result
+    forced.assert_not_called()
+
+
+def test_windows_force_foreground_noop_off_windows():
+    from core.computer.window_manager import _windows_force_foreground
+
+    with patch("core.computer.window_manager.platform.system", return_value="Linux"):
+        assert _windows_force_foreground(12345) is False
+    assert _windows_force_foreground(0) is False
+
+
+# --- repair engine must not invent steps for no-visual-change ----------------
+# Live failure: the LLM repair plan was a single "click_target desktop" step
+# that could never execute (no vision grounding), and its failure killed a
+# task whose original action had actually worked. With use_llm off by
+# default, no-visual-change falls through to bounded retry.
+
+from core.computer.repair import RepairEngine
+
+
+def test_repair_engine_default_does_not_use_llm():
+    engine = RepairEngine(llm=None)
+    assert engine.use_llm is False
+    plan = engine.create_plan(
+        "verification: screen changed (no semantic vision model; goal state unverified)",
+        "The notepad application window is visible",
+        {"spec": {"kind": "open_application", "name": "notepad"}, "result": {"ok": True}, "verification": {"ok": True}},
+    )
+    assert plan.steps == [], plan.steps
+    assert plan.retry_original is True

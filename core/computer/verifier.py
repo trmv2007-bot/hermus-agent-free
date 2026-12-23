@@ -61,11 +61,28 @@ class ScreenVerifier:
                 result["detail"] = f"vision error: {exc}"
                 result["confidence"] = 0.0
         else:
-            # Pixel change is useful offline evidence, but explicitly low
-            # confidence: it cannot prove a semantic state such as "installed".
-            result["matched"] = change["changed"]
-            result["detail"] = "screen change only (no semantic vision model)"
-            result["confidence"] = min(0.5, max(0.1, change["diff"] * 2)) if change["changed"] else 0.0
+            # No vision model: pixel change is WEAK evidence. A large change
+            # proves *something* happened on screen, not that the intended
+            # state was reached. The previous behaviour gated the whole task
+            # on this weak signal: open_application succeeded silently (the
+            # window had not rendered yet when BEFORE/AFTER were captured,
+            # diff ~0), the state machine declared failure, and the repair
+            # engine invented a "click the desktop" fix that could never
+            # work. So: treat a real pixel change as "proceed, but mark it
+            # unverified" (ok=True, matched=False, verified=False) and let
+            # the NEXT state's own verification judge the result. Absolutely
+            # no change is still a hard failure — the action did nothing
+            # visible, and retrying blindly is how focus theft happens.
+            if change["changed"]:
+                result["matched"] = False
+                result["verified"] = False
+                result["detail"] = "screen changed (no semantic vision model; goal state unverified)"
+                result["confidence"] = min(0.5, max(0.1, change["diff"] * 2))
+                result["ok"] = True
+                return result
+            result["matched"] = False
+            result["detail"] = "no screen change (no semantic vision model)"
+            result["confidence"] = 0.0
         result["ok"] = bool(result["matched"])
         result["visual_result"] = result["detail"]
         return result
