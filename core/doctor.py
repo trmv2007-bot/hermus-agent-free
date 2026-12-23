@@ -29,7 +29,10 @@ looks for runs/jobs that never reached a terminal status, and
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
+import sys
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -294,6 +297,101 @@ class RoverDoctor:
         except Exception:  # noqa: BLE001
             pass
         return {"dry_run": False, "candidates": stuck, "reaped": reaped}
+
+    def apply_fixes(self, findings: list[Finding] | None = None) -> dict[str, Any]:
+        """Do the safe, local repairs a report only used to describe.
+
+        Three repairs, all reversible or read-only:
+
+        * **Legacy env names** — a setting still carried under ``CATO_`` /
+          ``HERMUS_`` is copied to its ``ROVER_`` name in the process env
+          (the same copy ``env_alias`` already makes); persisted to the
+          User environment on Windows so new shells stop warning. The old
+          name is left in place — removing it silently could break a
+          service unit that still reads it.
+        * **Stuck work** — reap queued/running jobs and runs past the
+          stuck threshold (delegates to :meth:`reap_stuck`).
+        * **Gateway restart** — only when the gateway is not answering:
+          stop this install's recorded gateway and start it again. Never
+          touches another install's record.
+
+        Returns ``{"applied": [...], "skipped": [...]}`` — every fix names
+        what it did or why it skipped, so ``--fix`` can never silently do
+        nothing.
+        """
+        applied: list[dict[str, Any]] = []
+        skipped: list[dict[str, Any]] = []
+
+        # 1. Legacy env names -> ROVER_ in this process (and User scope).
+        try:
+            from . import env_alias
+
+            mapped = env_alias.install_env_aliases()
+            persisted: list[str] = []
+            if mapped and sys.platform.startswith("win"):
+                import winreg
+
+                for legacy in mapped:
+                    current = env_alias.CURRENT_PREFIX + legacy[len(env_alias.PREFIXES[1]) :] \
+                        if legacy.startswith(env_alias.LEGACY_PREFIXES[0]) else \
+                        env_alias.CURRENT_PREFIX + legacy[len(env_alias.PREFIXES[2]) :]
+                    value = os.environ.get(current, "")
+                    if not value:
+                        continue
+                    try:
+                        with winreg.OpenKey(
+                            winreg.HKEY_CURRENT_USER, r"Environment", 0, winreg.KEY_SET_VALUE
+                        ) as key:
+                            winreg.SetValueEx(key, current, 0, winreg.REG_SZ, value)
+                        persisted.append(current)
+                    except OSError:
+                        pass
+            if mapped:
+                applied.append({
+                    "fix": "legacy_env_names",
+                    "detail": f"copied {', '.join(mapped)} to their ROVER_ names"
+                    + (f"; persisted {', '.join(persisted)} for new shells" if persisted else ""),
+                })
+            else:
+                skipped.append({"fix": "legacy_env_names", "reason": "no legacy names in effect"})
+        except Exception as exc:  # noqa: BLE001
+            skipped.append({"fix": "legacy_env_names", "reason": f"{type(exc).__name__}: {exc}"})
+
+        # 2. Stuck work.
+        try:
+            reap = self.reap_stuck(dry_run=False)
+            count = len(reap.get("reaped") or [])
+            if count:
+                applied.append({"fix": "reap_stuck", "detail": f"closed {count} stuck job(s)/run(s)"})
+            else:
+                skipped.append({"fix": "reap_stuck", "reason": "no stuck work found"})
+        except Exception as exc:  # noqa: BLE001
+            skipped.append({"fix": "reap_stuck", "reason": f"{type(exc).__name__}: {exc}"})
+
+        # 3. Gateway restart — only when it is not answering.
+        try:
+            from gateway.ports import gateway_status, instances
+
+            port = int(getattr(config, "gateway_port", 8000) or 8000)
+            running, _line = gateway_status(port)
+            if running:
+                skipped.append({"fix": "gateway_restart", "reason": "gateway is answering"})
+            else:
+                mine = [r for r in instances() if r.get("alive")]
+                restarted = False
+                for record in mine:
+                    pid = record.get("pid")
+                    if pid:
+                        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+                        restarted = True
+                if restarted:
+                    applied.append({"fix": "gateway_restart", "detail": "stopped this install's gateway; keeper will bring it back"})
+                else:
+                    skipped.append({"fix": "gateway_restart", "reason": "no live gateway record for this install"})
+        except Exception as exc:  # noqa: BLE001
+            skipped.append({"fix": "gateway_restart", "reason": f"{type(exc).__name__}: {exc}"})
+
+        return {"applied": applied, "skipped": skipped}
 
     # ------------------------------------------------------------------ analyse
     def analyze(self, signals: dict[str, Any] | None = None) -> list[Finding]:

@@ -182,7 +182,44 @@ def _run_presence(args, ctx: CLIContext) -> None:
         print(_json.dumps(pm.heartbeat(force_event=True), indent=2, default=str))
 
 
+def _configure_backup(subparsers) -> None:
+    parser = subparsers.add_parser("backup", help="Back up or restore your Rover data (never includes keys)")
+    sub = parser.add_subparsers(dest="backup_action")
+    sub.add_parser("list", help="List backups beside your home folder")
+    sub.add_parser("create", help="Zip your data now (data only, no .env or key files)")
+    restore = sub.add_parser("restore", help="Restore data files from a backup")
+    restore.add_argument("name", help="Backup file name, e.g. rover-20261223-120000.zip")
+
+
+def _run_backup(args, ctx: CLIContext) -> None:
+    from tools.backup import create_backup, list_backups, restore_backup
+
+    if args.backup_action == "create":
+        result = create_backup()
+        print(f"backup: {result['path']} ({result['files']} files, {result['secrets_skipped']} secrets skipped)")
+    elif args.backup_action == "restore":
+        result = restore_backup(args.name)
+        if result.get("ok"):
+            print(f"restored {result['restored']} files, skipped {result['skipped']}")
+        else:
+            print(f"restore failed: {result.get('error')}")
+    elif args.backup_action == "list":
+        rows = list_backups()
+        if not rows:
+            print("no backups yet — run: rover backup create")
+        for row in rows:
+            print(f"{row['modified']}  {row['size']:>10}  {row['name']}")
+    else:
+        no_action(ctx, "backup")
+
+
 COMMANDS: tuple[Command, ...] = (
+    Command(
+        name="backup",
+        help="Back up or restore your Rover data (never includes keys)",
+        configure=_configure_backup,
+        run=_run_backup,
+    ),
     Command(
         name="workspace", help="Workspace - per-project isolation (agent OS)", configure=_configure_workspace, run=_run_workspace
     ),

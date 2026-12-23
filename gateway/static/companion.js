@@ -1037,6 +1037,21 @@
         }
         mic.setAttribute("aria-disabled", "false");
         mic.title = "Hold to talk";
+        /* A PC with no openable capture device must say so before the first
+           press, not after a failed getUserMedia. The inventory is the
+           gateway's own list; when nothing in it is openable the button
+           keeps its honest sentence instead of failing silently. */
+        if (!voice.micChecked) {
+          voice.micChecked = true;
+          readJSON("/mic/devices").then(function (inv) {
+            if (!inv) return;
+            var openable = inv.openable || [];
+            if (!openable.length) {
+              mic.title = "No microphone found — connect one, or type instead";
+              under("no microphone is openable on this PC yet — type to talk, or connect a mic", "");
+            }
+          }).catch(function () {});
+        }
         if (voice.stt.first_use_download) {
           under(voice.stt.first_use_download, "");
         } else if (!voice.tts.available) {
@@ -1295,6 +1310,49 @@
     }
   }
 
+  /* The header badge mirrors the Systems row, so the answering model is
+     visible without opening anything: name, and in words where it runs. */
+  function renderModelBadge(onboarding) {
+    var badge = $("#modelBadge");
+    if (!badge || !onboarding) return;
+    var resolved = onboarding.resolved || {};
+    var name = resolved.name || "";
+    if (!name && !resolved.kind) return;
+    var kind = resolved.kind === "local" ? "local"
+      : resolved.kind === "stub" ? "stub" : "cloud";
+    var words = kind === "local" ? "on this machine"
+      : kind === "stub" ? "no model yet" : "cloud";
+    badge.setAttribute("data-kind", kind);
+    var nameEl = $("#modelBadgeName");
+    var kindEl = $("#modelBadgeKind");
+    if (nameEl) nameEl.textContent = name || "no model";
+    if (kindEl) kindEl.textContent = words;
+    badge.title = resolved.name
+      ? "Answering with " + resolved.name + " (" + words + ")"
+      : "No model is answering yet";
+    badge.hidden = false;
+  }
+
+  /* Offline is said in the header, in words: local answers keep working,
+     cloud ones cannot. ``navigator.onLine`` is a hint, so the banner only
+     shows when the browser itself reports offline. */
+  function renderOffline() {
+    var banner = $("#offlineBanner");
+    if (!banner) return;
+    var off = navigator.onLine === false;
+    banner.hidden = !off;
+    if (off) {
+      var badgeKind = ($("#modelBadge") || {}).getAttribute
+        ? $("#modelBadge").getAttribute("data-kind") : "";
+      var text = $("#offlineText");
+      if (text) {
+        text.textContent = badgeKind === "cloud"
+          ? "You are offline — the cloud model cannot answer right now. Install a local model (Ollama) to keep answering."
+          : "You are offline — local answers still work.";
+      }
+    }
+  }
+
   function checkSystems() {
     if (systems.busy) return;
     systems.busy = true;
@@ -1307,10 +1365,123 @@
       systems.busy = false;
       systems.at = Date.now();
       if (res[0] || res[1] || res[2] || res[3]) systems.data = res;
+      renderModelBadge(res[0]);
+      renderOffline();
       renderSystems(res);
     }).catch(function () {
       systems.busy = false;
     });
+  }
+
+  /* Voice picker + backup: fetched when the sheet opens (one minute cache,
+     like the rows above). Downloading is a button — the click is the ask. */
+  var picker = { at: 0, busy: false, voices: null, backups: null };
+
+  function renderVoices() {
+    var section = $("#voicePicker");
+    var list = $("#voiceList");
+    if (!section || !list || !picker.voices) return;
+    while (list.firstChild) list.removeChild(list.firstChild);
+    var shown = 0;
+    picker.voices.forEach(function (voice) {
+      if (shown >= 12) return;
+      shown += 1;
+      var li = document.createElement("li");
+      li.className = "voice-row";
+      var name = document.createElement("span");
+      name.className = "voice-name";
+      name.textContent = voice.name;
+      var state = document.createElement("span");
+      state.className = "voice-state";
+      state.setAttribute("data-installed", voice.installed ? "true" : "false");
+      state.textContent = voice.installed ? "installed" : (~60 + " MB");
+      li.appendChild(name);
+      li.appendChild(state);
+      if (!voice.installed) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "voice-get";
+        btn.textContent = "Get";
+        btn.addEventListener("click", function () {
+          btn.disabled = true;
+          btn.textContent = "…";
+          fetch("/speech/voices/download", {
+            method: "POST",
+            headers: headers({ "Content-Type": "application/json" }),
+            body: JSON.stringify({ name: voice.name })
+          }).then(function (r) { return r.json(); }).then(function (body) {
+            if (body && body.success) {
+              voice.installed = true;
+              state.setAttribute("data-installed", "true");
+              state.textContent = "installed";
+              btn.textContent = "Got it";
+            } else {
+              btn.disabled = false;
+              btn.textContent = "Retry";
+              state.textContent = (body && body.error) || "failed";
+            }
+          }).catch(function () {
+            btn.disabled = false;
+            btn.textContent = "Retry";
+            state.textContent = "failed";
+          });
+        });
+        li.appendChild(btn);
+      }
+      list.appendChild(li);
+    });
+    section.hidden = false;
+  }
+
+  function renderBackups() {
+    var section = $("#backupSection");
+    var list = $("#backupList");
+    if (!section || !list) return;
+    while (list.firstChild) list.removeChild(list.firstChild);
+    (picker.backups || []).forEach(function (row) {
+      var li = document.createElement("li");
+      li.className = "backup-row-item";
+      var name = document.createElement("span");
+      name.className = "backup-name";
+      name.textContent = row.name;
+      var meta = document.createElement("span");
+      meta.className = "backup-meta";
+      meta.textContent = row.modified + " · " + Math.round((row.size || 0) / 1024) + " KB";
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "backup-restore";
+      btn.textContent = "Restore";
+      btn.addEventListener("click", function () {
+        if (!window.confirm("Restore " + row.name + "? Data files are replaced; keys are untouched.")) return;
+        btn.disabled = true;
+        fetch("/api/v1/backup/" + encodeURIComponent(row.name) + "/restore", {
+          method: "POST", headers: headers()
+        }).then(function (r) { return r.json(); }).then(function (body) {
+          var status = $("#backupStatus");
+          if (status) status.textContent = body && body.success
+            ? "restored " + body.restored + " files"
+            : "restore failed";
+          btn.disabled = false;
+        }).catch(function () { btn.disabled = false; });
+      });
+      li.appendChild(name);
+      li.appendChild(meta);
+      li.appendChild(btn);
+      list.appendChild(li);
+    });
+    section.hidden = false;
+  }
+
+  function loadPicker() {
+    if (picker.busy) return;
+    if (picker.voices && Date.now() - picker.at < 60000) return;
+    picker.busy = true;
+    Promise.all([readJSON("/speech/voices"), readJSON("/api/v1/backup")]).then(function (res) {
+      picker.busy = false;
+      picker.at = Date.now();
+      if (res[0] && res[0].voices) { picker.voices = res[0].voices; renderVoices(); }
+      if (res[1] && res[1].backups) { picker.backups = res[1].backups; renderBackups(); }
+    }).catch(function () { picker.busy = false; });
   }
 
   function openSystems() {
@@ -1319,6 +1490,7 @@
     /* The answer is read when the surface opens and kept for a minute, so
        reopening is instant and nothing probes in the background. */
     if (!systems.data || Date.now() - systems.at > 60000) checkSystems();
+    loadPicker();
     if (typeof sheet.showModal === "function") {
       if (!sheet.open) sheet.showModal();
     } else {
@@ -1693,6 +1865,13 @@
 
     wireMic();
     voiceStatus();
+    /* The badge and the offline banner are header facts, not sheet facts:
+       fetch the state once on load (the sheet's one-minute cache reuses it)
+       and keep the banner honest as the connection comes and goes. */
+    checkSystems();
+    window.addEventListener("online", renderOffline);
+    window.addEventListener("offline", renderOffline);
+    renderOffline();
 
     $("#systemsBtn").addEventListener("click", openSystems);
     $("#planHead").addEventListener("click", function () {
@@ -1700,6 +1879,28 @@
       paintPlan();
     });
     $("#systemsClose").addEventListener("click", closeSystems);
+    var backupCreate = $("#backupCreate");
+    if (backupCreate) backupCreate.addEventListener("click", function () {
+      var status = $("#backupStatus");
+      if (status) status.textContent = "backing up…";
+      backupCreate.disabled = true;
+      fetch("/api/v1/backup", { method: "POST", headers: headers() })
+        .then(function (r) { return r.json(); })
+        .then(function (body) {
+          backupCreate.disabled = false;
+          if (body && body.success) {
+            if (status) status.textContent = "saved — " + body.files + " files";
+            picker.voices = null; picker.at = 0;
+            loadPicker();
+          } else if (status) {
+            status.textContent = "backup failed";
+          }
+        })
+        .catch(function () {
+          backupCreate.disabled = false;
+          if (status) status.textContent = "backup failed";
+        });
+    });
     $("#systems").addEventListener("close", function () {
       $("#systemsBtn").setAttribute("aria-expanded", "false");
       $("#systemsBtn").focus();

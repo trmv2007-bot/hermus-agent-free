@@ -69,6 +69,38 @@ STATE_SUFFIXES = (".json.tmp", ".lock")
 STATE_NAMES = frozenset({"manifest.json", "artifacts.json", "checkpoints.json"})
 
 
+def _rover_state_dirs(roots: list[Path]) -> list[Path]:
+    """Rover's own runtime-state directories inside the scope roots.
+
+    ``data/`` under the checkout (or ``ROVER_DATA_DIR`` when set) — the app
+    writes presence/memory/queue files there constantly, and none of them
+    is ever a mission deliverable. A root that *is* the mission workspace
+    keeps its evidence even if it happens to sit under a data dir.
+    """
+    out: list[Path] = []
+    try:
+        from .config import config
+
+        candidates = [config.data_dir]
+    except Exception:
+        candidates = []
+    for root in roots:
+        try:
+            candidates.append(Path(root) / "data")
+        except Exception:
+            continue
+    for candidate in candidates:
+        try:
+            resolved = Path(candidate).resolve()
+        except OSError:
+            continue
+        if any(resolved == Path(r).resolve() for r in roots):
+            continue
+        if resolved not in out:
+            out.append(resolved)
+    return out
+
+
 def _env_flag(name: str, default: bool) -> bool:
     raw = os.getenv(name)
     if raw is None:
@@ -118,14 +150,22 @@ class FileSnapshot:
         *,
         skip_dirs: Iterable[str] = SKIP_DIRS,
         max_files: int = MAX_FILES,
+        skip_paths: Iterable[Path] | None = None,
     ) -> FileSnapshot:
         entries: dict[str, tuple[int, int, int]] = {}
         skip = set(skip_dirs)
+        skipped_roots = [Path(p).resolve() for p in (skip_paths or [])]
         seen = 0
         for raw_root in roots:
             if not raw_root:
                 continue
             root = Path(raw_root)
+            try:
+                resolved_root = root.resolve()
+            except OSError:
+                resolved_root = root
+            if any(resolved_root == s or s in resolved_root.parents for s in skipped_roots):
+                continue
             if not root.exists():
                 continue
             try:
@@ -135,6 +175,13 @@ class FileSnapshot:
                     continue
                 for dirpath, dirnames, filenames in os.walk(root):
                     dirnames[:] = [d for d in dirnames if d not in skip]
+                    for skipped in skipped_roots:
+                        try:
+                            if Path(dirpath).resolve() == skipped:
+                                dirnames[:] = []
+                                break
+                        except OSError:
+                            continue
                     for fname in filenames:
                         seen += 1
                         if seen > max_files:
@@ -184,7 +231,8 @@ class MissionFileScope:
     def __init__(self, mission_id: str, roots: list[Path]):
         self.mission_id = str(mission_id)
         self.roots: list[Path] = [Path(r) for r in roots if r]
-        self.baseline: FileSnapshot = FileSnapshot.capture(self.roots)
+        self._state_dirs = _rover_state_dirs(self.roots)
+        self.baseline: FileSnapshot = FileSnapshot.capture(self.roots, skip_paths=self._state_dirs)
 
     # -- construction ---------------------------------------------------
     @staticmethod
@@ -206,8 +254,15 @@ class MissionFileScope:
 
         ``include_cwd`` defaults to ``ROVER_MISSION_SCAN_CWD`` (on): real
         coding missions write into the checked-out project, so the CWD must
-        stay visible — but only files *this* mission created or modified there
+        stay visible - but only files *this* mission created or modified there
         are reported, and other missions' directories are excluded.
+
+        Rover's own ``data/`` tree is carved out of any CWD root: the app
+        writes there constantly (presence, memory, queues), and a mission
+        that merely *ran alongside* those writes must not claim them as its
+        deliverables. The carve-out happens at capture time (the baseline
+        never contains them, so they can never appear in a diff), and
+        :meth:`contains` refuses them too.
         """
         roots: list[Path] = [cls.mission_workspace_root(mission_id)]
         if include_cwd is None:
@@ -250,7 +305,7 @@ class MissionFileScope:
     # -- evidence -------------------------------------------------------
     def snapshot(self) -> FileSnapshot:
         """Current fingerprint (used for per-node diffs)."""
-        return FileSnapshot.capture(self.roots)
+        return FileSnapshot.capture(self.roots, skip_paths=self._state_dirs)
 
     def changed_since(self, snapshot: FileSnapshot) -> list[str]:
         """Files created/modified by the mission since ``snapshot`` was taken."""
@@ -265,6 +320,8 @@ class MissionFileScope:
         try:
             resolved = Path(path).resolve()
         except OSError:
+            return False
+        if any(resolved == s or s in resolved.parents for s in self._state_dirs):
             return False
         for root in self.roots:
             try:

@@ -615,6 +615,7 @@ _ACTIONS: dict[str, tuple[tuple[str, str, str, tuple[str, ...]], ...]] = {
     "doctor": (
         ("Run diagnostics", "POST", "/doctor/run", ()),
         ("Run self-repair", "POST", "/doctor/run", ("self_repair=true",)),
+        ("Apply safe fixes", "POST", "/doctor/fix", ()),
     ),
     "queue": (("Reap stuck jobs", "POST", "/doctor/run", ("reap=true",)),),
     "cache": (("Clear caches", "POST", "/cache/clear", ()),),

@@ -79,6 +79,18 @@ def final_model_name() -> str:
     return configured or _default_final_model
 
 
+def _hf_cache_dir():
+    """The one Hugging Face cache Rover checks and loads from.
+
+    ``HF_HOME`` when set, else ``~/.cache/huggingface`` — deliberately not
+    huggingface_hub's own default, which honours ``XDG_CACHE_HOME`` and can
+    point at a different (empty) cache than the one ``_model_cached`` sees.
+    """
+    from pathlib import Path
+
+    return Path(os.getenv("HF_HOME") or Path.home() / ".cache" / "huggingface")
+
+
 def _model_cached(name: str) -> bool:
     """Whether the weights are already on disk, so the first use is offline.
 
@@ -86,10 +98,7 @@ def _model_cached(name: str) -> bool:
     rather than leaving a person staring at a slow first partial.
     """
     try:
-        from pathlib import Path
-
-        cache = Path(os.getenv("HF_HOME") or Path.home() / ".cache" / "huggingface")
-        return any((cache / "hub").glob(f"models--Systran--faster-whisper-{name}"))
+        return any((_hf_cache_dir() / "hub").glob(f"models--Systran--faster-whisper-{name}"))
     except Exception:
         return False
 
@@ -146,7 +155,28 @@ def _load_model(name: str):
         from faster_whisper import WhisperModel
 
         threads = min(8, max(1, (os.cpu_count() or 4) // 2))
-        model = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=threads)
+        # A cached model must load from disk, never the network. Passing the
+        # snapshot *path* (the folder `_model_cached` checks) is the only
+        # form that is guaranteed offline: snapshot_download with a name
+        # still resolves refs/commit hashes against its cache dir, and its
+        # default cache honours XDG_CACHE_HOME — a different (empty) cache
+        # than the one checked here. When nothing is cached, fall back to
+        # the named model with local_files_only=True so a missing download
+        # fails honestly instead of reaching Hugging Face mid-utterance.
+        snapshot = None
+        repo = _hf_cache_dir() / "hub" / f"models--Systran--faster-whisper-{name}" / "snapshots"
+        if repo.is_dir():
+            candidates = sorted(p for p in repo.iterdir() if p.is_dir())
+            if candidates:
+                snapshot = candidates[-1]
+        target = str(snapshot) if snapshot is not None else name
+        model = WhisperModel(
+            target,
+            device="cpu",
+            compute_type="int8",
+            cpu_threads=threads,
+            local_files_only=True,
+        )
         _models[name] = model
         return model
 

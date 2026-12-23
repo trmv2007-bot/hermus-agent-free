@@ -7,6 +7,42 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-23 — Completion pass: backup, doctor fixes, plain-English UI
+
+* **Missions no longer claim Rover's own runtime files as deliverables.**
+  `core/mission_files.py` carves Rover's `data/` state dir out of scope
+  snapshots and `core/mission.py` requires a deliverable to be both in the
+  changed set *and* inside scope; `presence.json`/`memory2.db` can no longer
+  be reported as work products.
+* **Voice listening works fully offline.** `core/voice/listen.py` loads the
+  cached faster-whisper snapshot by path with `local_files_only=True`
+  (the HF cache dir is resolved explicitly, so an `XDG_CACHE_HOME` pointing
+  elsewhere cannot hide the model).
+* **Doctor can now fix, not just report.** `RoverDoctor.apply_fixes()` copies
+  legacy `CATO_`/`HERMUS_` env names to `ROVER_` (persisted to the Windows
+  User environment), reaps stuck work, and restarts a dead gateway — each
+  step named in the result. Wired as `rover doctor --fix`, `POST /doctor/fix`,
+  a Systems-console action, and a button on the Overview Doctor card.
+* **One-click backup/restore.** `tools/backup.py` zips `~/.rover` data
+  (never `.env` or key files) beside the home; exposed as `rover backup`
+  and `GET/POST /api/v1/backup`, with a picker in the room's Systems sheet.
+  Path-escape and secret-skip pinned by `tests/test_backup_and_doctor_fix.py`.
+* **Room honesty:** the answering model is named in the header with where it
+  runs (local/cloud), an offline banner says plainly which answers still
+  work, and the mic button says when no microphone is openable instead of
+  failing on press. Voice picker (piper catalog, download on click only)
+  added to the Systems sheet.
+* **Control Room remodel:** the eleven tabs are grouped Today / Your work /
+  Rover itself / System with plain names (Home, Waiting for you, Goals,
+  Running now, Helpers, Your computer, Who Rover is, What it can do) and a
+  one-line "what this is" under each heading.
+* **Launcher & tray:** `RoverLauncher.cmd` → `tools/launcher.py` (desktop
+  and Start Menu shortcuts repointed; `rover.cmd` left untouched as the CLI
+  launcher), and a working tray icon (`tools/tray.py`, pywin32 + Pillow)
+  with Open room / Start-Stop / Quit.
+
+---
+
 ## 2026-12-21 — Two breaks a Windows user hits in the product itself
 
 * **`rover understand` crashed on every run.** `rover_cli/g_self.py` called

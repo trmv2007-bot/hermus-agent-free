@@ -303,6 +303,16 @@ button.ghost:hover { background: var(--surface-3); border-color: var(--accent-li
   gap: 2px;
   backdrop-filter: blur(10px);
 }
+.tabrail-group {
+  margin: 14px 10px 5px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.tabrail-group:first-child { margin-top: 2px; }
+
 .tabrail::-webkit-scrollbar { width: 8px; }
 .tabrail::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 8px; }
 

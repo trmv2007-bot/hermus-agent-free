@@ -1324,6 +1324,31 @@ function refreshDoctor(){
   if (host) host.innerHTML = '<div class="note">open the Systems tab to read the doctor panel.</div>';
 }
 RETRY_ACTIONS.doctor = refreshDoctor;
+
+/* The Doctor card's own fix button: one click runs the safe repairs
+   (POST /doctor/fix) and lists exactly what happened in the status line -
+   "checked, nothing needed" is an answer, not a spinner. */
+async function applyDoctorFixes(){
+  const btn = $("#doctorFixBtn");
+  const status = $("#doctorFixStatus");
+  if (!btn || !status) return;
+  btn.disabled = true;
+  status.textContent = "Checking and fixing…";
+  const res = await requestJSON("/doctor/fix", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  btn.disabled = false;
+  const d = (res && res.data) || {};
+  if (!res.ok || d.success === false) {
+    status.textContent = "Fixes could not run: " + ((d && d.error) || res.message || res.status);
+    return;
+  }
+  const parts = [];
+  (d.applied || []).forEach((a) => parts.push(String(a)));
+  (d.skipped || []).forEach((s) => parts.push("skipped: " + (s.reason || s.what || s)));
+  status.textContent = parts.length ? parts.join(" · ") : "Checked — everything was already fine.";
+  refreshDoctor();
+}
+const doctorFixBtn = $("#doctorFixBtn");
+if (doctorFixBtn) doctorFixBtn.addEventListener("click", applyDoctorFixes);
 // ---------- wiring ----------
 $("#replayBtn").addEventListener("click", () => replayTimeline($("#runId").value.trim()));
 $("#cmdBtn").addEventListener("click", postCommand);

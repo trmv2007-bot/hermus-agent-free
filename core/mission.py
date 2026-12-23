@@ -1837,11 +1837,17 @@ class MissionEngine:
             # does not know by extension (.txt, .py, ...) are found: a
             # deliverable is defined by readable bytes, not by a suffix list.
             scoped_changed = set(scope.changed_since_baseline())
+            # Membership in roots is NOT evidence: the global artifact scan
+            # returns pre-existing files (Rover's own data/, other tools'
+            # outputs) that merely sit inside the scope. Only the baseline
+            # diff — a file that appeared or changed *during this mission* —
+            # may be claimed, and only when the scope also contains it.
             candidate_paths = [
                 str(getattr(a, "path", ""))
                 for a in artifacts
                 if (not getattr(a, "mission_id", None) or a.mission_id == report.mission_id)
-                and (str(getattr(a, "path", "")) in scoped_changed or scope.contains(str(getattr(a, "path", ""))))
+                and str(getattr(a, "path", "")) in scoped_changed
+                and scope.contains(str(getattr(a, "path", "")))
             ]
             candidate_paths.extend(scoped_changed)
             report.artifacts = verified_deliverables(candidate_paths)

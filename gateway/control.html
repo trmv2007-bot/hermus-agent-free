@@ -51,17 +51,24 @@
 
     <!-- The real ARIA tablist: roving tabindex, arrow-key navigation.
          Eleven sections; the Doctor capability lives inside Diagnostics. -->
-    <nav class="tabrail" role="tablist" aria-label="ROVER contextual surfaces">
-      <button id="tabbtn-overview"     role="tab" aria-controls="tab-overview"     aria-selected="true"  tabindex="0"  data-tab="overview"     class="on" type="button"><span class="tab-ico" aria-hidden="true">◉</span>Overview</button>
-      <button id="tabbtn-jobs"         role="tab" aria-controls="tab-jobs"         aria-selected="false" tabindex="-1" data-tab="jobs"         type="button"><span class="tab-ico" aria-hidden="true">≡</span>Jobs</button>
-      <button id="tabbtn-missions"     role="tab" aria-controls="tab-missions"     aria-selected="false" tabindex="-1" data-tab="missions"     type="button"><span class="tab-ico" aria-hidden="true">▲</span>Missions</button>
-      <button id="tabbtn-approvals"    role="tab" aria-controls="tab-approvals"    aria-selected="false" tabindex="-1" data-tab="approvals"    type="button"><span class="tab-ico" aria-hidden="true">⚖</span>Approvals</button>
-      <button id="tabbtn-safety"       role="tab" aria-controls="tab-safety"       aria-selected="false" tabindex="-1" data-tab="safety"       type="button"><span class="tab-ico" aria-hidden="true">⛨</span>Safety</button>
-      <button id="tabbtn-capabilities" role="tab" aria-controls="tab-capabilities" aria-selected="false" tabindex="-1" data-tab="capabilities" type="button"><span class="tab-ico" aria-hidden="true">◇</span>Capabilities</button>
+    <!-- The real ARIA tablist: roving tabindex, arrow-key navigation.
+         Eleven sections in four plain groups - Today, Your work, Rover
+         itself, System. The Doctor capability lives inside Diagnostics. -->
+<nav class="tabrail" role="tablist" aria-label="ROVER sections">
+      <p class="tabrail-group" aria-hidden="true">Today</p>
+      <button id="tabbtn-overview"     role="tab" aria-controls="tab-overview"     aria-selected="true"  tabindex="0"  data-tab="overview"     class="on" type="button"><span class="tab-ico" aria-hidden="true">◉</span>Home</button>
+      <button id="tabbtn-approvals"    role="tab" aria-controls="tab-approvals"    aria-selected="false" tabindex="-1" data-tab="approvals"    type="button"><span class="tab-ico" aria-hidden="true">⚖</span>Waiting for you</button>
+      <p class="tabrail-group" aria-hidden="true">Your work</p>
+      <button id="tabbtn-missions"     role="tab" aria-controls="tab-missions"     aria-selected="false" tabindex="-1" data-tab="missions"     type="button"><span class="tab-ico" aria-hidden="true">▲</span>Goals</button>
+      <button id="tabbtn-jobs"         role="tab" aria-controls="tab-jobs"         aria-selected="false" tabindex="-1" data-tab="jobs"         type="button"><span class="tab-ico" aria-hidden="true">≡</span>Running now</button>
+      <button id="tabbtn-agents"       role="tab" aria-controls="tab-agents"       aria-selected="false" tabindex="-1" data-tab="agents"       type="button"><span class="tab-ico" aria-hidden="true">⬡</span>Helpers</button>
+      <button id="tabbtn-computer"     role="tab" aria-controls="tab-computer"     aria-selected="false" tabindex="-1" data-tab="computer"     type="button"><span class="tab-ico" aria-hidden="true">▣</span>Your computer</button>
+      <p class="tabrail-group" aria-hidden="true">Rover itself</p>
+      <button id="tabbtn-presence"     role="tab" aria-controls="tab-presence"     aria-selected="false" tabindex="-1" data-tab="presence"     type="button"><span class="tab-ico" aria-hidden="true">☾</span>Who Rover is</button>
       <button id="tabbtn-memory"       role="tab" aria-controls="tab-memory"       aria-selected="false" tabindex="-1" data-tab="memory"       type="button"><span class="tab-ico" aria-hidden="true">◆</span>Memory</button>
-      <button id="tabbtn-presence"     role="tab" aria-controls="tab-presence"     aria-selected="false" tabindex="-1" data-tab="presence"     type="button"><span class="tab-ico" aria-hidden="true">☾</span>Presence</button>
-      <button id="tabbtn-computer"     role="tab" aria-controls="tab-computer"     aria-selected="false" tabindex="-1" data-tab="computer"     type="button"><span class="tab-ico" aria-hidden="true">▣</span>Computer</button>
-      <button id="tabbtn-agents"       role="tab" aria-controls="tab-agents"       aria-selected="false" tabindex="-1" data-tab="agents"       type="button"><span class="tab-ico" aria-hidden="true">⬡</span>Agents</button>
+      <button id="tabbtn-capabilities" role="tab" aria-controls="tab-capabilities" aria-selected="false" tabindex="-1" data-tab="capabilities" type="button"><span class="tab-ico" aria-hidden="true">◇</span>What it can do</button>
+      <button id="tabbtn-safety"       role="tab" aria-controls="tab-safety"       aria-selected="false" tabindex="-1" data-tab="safety"       type="button"><span class="tab-ico" aria-hidden="true">⛨</span>Safety</button>
+      <p class="tabrail-group" aria-hidden="true">System</p>
       <button id="tabbtn-systems"      role="tab" aria-controls="tab-systems"      aria-selected="false" tabindex="-1" data-tab="systems"      type="button"><span class="tab-ico" aria-hidden="true">⌁</span>Diagnostics</button>
     </nav>
 
@@ -219,8 +226,8 @@
       <!-- ============ JOBS ============ -->
       <section id="tab-jobs" class="tab" role="tabpanel" aria-labelledby="tabbtn-jobs" hidden>
         <div class="page-head">
-          <h2>Job queue</h2>
-          <p class="meta">Snapshot of the canonical queue — the UI is a projection and never owns truth.</p>
+          <h2>Running now</h2>
+          <p class="meta">Work in progress right now, and what finished recently.</p>
         </div>
         <div class="card">
           <div class="card-head">
@@ -254,8 +261,8 @@
       <!-- ============ MISSIONS ============ -->
       <section id="tab-missions" class="tab" role="tabpanel" aria-labelledby="tabbtn-missions" hidden>
         <div class="page-head">
-          <h2>Missions</h2>
-          <p class="meta">approval-aware lifecycle: pre-flight → run → verify → repair. Listing lives at <code>/missions/</code>; an approved mission resumes via <code>/resume</code> (approve+retry).</p>
+          <h2>Goals</h2>
+          <p class="meta">What you have asked Rover to do, and how each one is going. Nothing counts as done until it is checked.</p>
         </div>
         <div class="card">
           <div class="card-head"><h2>New mission</h2></div>
@@ -308,8 +315,8 @@
       <!-- ============ APPROVALS ============ -->
       <section id="tab-approvals" class="tab" role="tabpanel" aria-labelledby="tabbtn-approvals" hidden>
         <div class="page-head">
-          <h2>Approvals</h2>
-          <p class="meta">Approval bundles · Pending yellow-action approval prompts.</p>
+          <h2>Waiting for you</h2>
+          <p class="meta">Things Rover will not do until you say yes. Approve once, or let it ask next time.</p>
         </div>
         <div class="card">
           <div class="card-head">
@@ -353,7 +360,7 @@
       <section id="tab-safety" class="tab" role="tabpanel" aria-labelledby="tabbtn-safety" hidden>
         <div class="page-head">
           <h2>Safety</h2>
-          <p class="meta">The Jarvis Safety Core tracks pending actions and blocked missions. Emergency stop is always one click away.</p>
+          <p class="meta">The guardrails. Suspicious or risky actions stop here for your say-so.</p>
         </div>
 
         <div class="card safety-core">
@@ -437,8 +444,8 @@
       <!-- ============ CAPABILITIES ============ -->
       <section id="tab-capabilities" class="tab" role="tabpanel" aria-labelledby="tabbtn-capabilities" hidden>
         <div class="page-head">
-          <h2>Capabilities</h2>
-          <p class="meta">Capability ledger · Capability readiness / activation registry.</p>
+          <h2>What it can do</h2>
+          <p class="meta">Everything Rover can do on this machine - and honestly, what it cannot yet.</p>
         </div>
 
         <div class="card">
@@ -496,7 +503,7 @@
       <section id="tab-memory" class="tab" role="tabpanel" aria-labelledby="tabbtn-memory" hidden>
         <div class="page-head">
           <h2>Memory</h2>
-          <p class="meta">What ROVER remembers, how it recalls it, and the skills proven runs have distilled. Promotion is evidence-gated.</p>
+          <p class="meta">What Rover remembers about you, and what it has learned from work it finished.</p>
         </div>
         <div class="card">
           <div class="card-head">
@@ -528,8 +535,8 @@
       <!-- ============ PRESENCE ============ -->
       <section id="tab-presence" class="tab" role="tabpanel" aria-labelledby="tabbtn-presence" hidden>
         <div class="page-head">
-          <h2>Presence &amp; continuity</h2>
-          <p class="meta">Who ROVER is to you, what it is working toward, and the moments between.</p>
+          <h2>Who Rover is</h2>
+          <p class="meta">Who Rover is to you, what it is working toward, and the moments in between.</p>
         </div>
         <div class="presence-grid">
           <div class="card presence-card">
@@ -574,8 +581,8 @@
       <!-- ============ COMPUTER ============ -->
       <section id="tab-computer" class="tab" role="tabpanel" aria-labelledby="tabbtn-computer" hidden>
         <div class="page-head">
-          <h2>Computer</h2>
-          <p class="meta">Desktop control through the typed Command contract — status from <code>/computer/status</code>, runs via <code>/computer/run</code>, hard stop at <code>/computer/control/emergency-stop</code>. Error-aware execution, never a raw side-effect.</p>
+          <h2>Your computer</h2>
+          <p class="meta">Desktop control through the typed Command contract — what Rover can see and do here, and what needs your permission first.</p>
         </div>
         <div class="card">
           <div class="card-head"><h2>Status</h2></div>
@@ -608,16 +615,16 @@
           <div class="kpi-row" id="health"><div class="kpi"><div class="v">…</div><div class="l">probing</div></div></div>
         </div>
         <div class="card">
-          <div class="card-head"><h2>Doctor</h2></div>
-          <p class="meta">The doctor capability runs as a Systems console panel — open the Systems tab to probe it. Health below is the live <code>/api/v1/system/health</code> snapshot.</p>
+          <div class="card-head"><h2>Doctor</h2><div class="card-actions"><button class="btn small" id="doctorFixBtn" type="button">Apply safe fixes</button></div></div>
+          <p class="meta" id="doctorFixStatus">Checks Rover and fixes the small safe things: stale names, stuck work, a dead engine. Nothing is changed without being listed here.</p>
         </div>
       </section>
 
       <!-- ============ AGENTS ============ -->
       <section id="tab-agents" class="tab" role="tabpanel" aria-labelledby="tabbtn-agents" hidden>
         <div class="page-head">
-          <h2>Agents</h2>
-          <p class="meta">Pooled specialists, crew mail and GPU telemetry. Pooled agents run real jobs through the canonical queue.</p>
+          <h2>Helpers</h2>
+          <p class="meta">The extra hands Rover can call on for bigger jobs.</p>
         </div>
         <div class="agents-grid">
           <div class="card">
@@ -678,7 +685,7 @@
       <section id="tab-systems" class="tab" role="tabpanel" aria-labelledby="tabbtn-systems" hidden>
         <div class="page-head">
           <h2>Diagnostics</h2>
-          <p class="meta">Developer telemetry. Each panel reads one real endpoint of the gateway through the server-side manifest; nothing here is simulated, and nothing here is needed to use Rover.</p>
+          <p class="meta">Under the hood: live readings from the gateway. For when something looks wrong.</p>
         </div>
 
         <div class="card console-toolbar">

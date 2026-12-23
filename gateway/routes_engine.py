@@ -242,6 +242,18 @@ async def doctor_status():
     return result
 
 
+@router.post("/doctor/fix")
+async def doctor_fix():
+    """Apply the safe local repairs (see ``RoverDoctor.apply_fixes``)."""
+    try:
+        from core.doctor import RoverDoctor
+
+        result = await asyncio.to_thread(RoverDoctor().apply_fixes)
+        return {"success": True, **result}
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"success": False, "error": str(exc)}, status_code=500)
+
+
 @router.post("/doctor/run")
 async def doctor_run(payload: dict[str, Any] = None):
     """Run a full examination and return the report."""

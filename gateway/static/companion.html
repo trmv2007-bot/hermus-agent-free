@@ -15,11 +15,22 @@
 
 <header class="room-top">
   <span class="room-name" id="roomName">Rover</span>
+  <span class="model-badge" id="modelBadge" hidden>
+    <span class="model-badge-dot" aria-hidden="true"></span>
+    <span class="model-badge-name" id="modelBadgeName"></span>
+    <span class="model-badge-kind" id="modelBadgeKind"></span>
+  </span>
+  <span class="topbar-spacer"></span>
   <button class="systems" id="systemsBtn" type="button"
           aria-haspopup="dialog" aria-expanded="false" aria-controls="systems">
     Systems
   </button>
 </header>
+
+<div class="offline-banner" id="offlineBanner" role="status" hidden>
+  <span class="offline-dot" aria-hidden="true"></span>
+  <span id="offlineText">You are offline — local answers still work, cloud models cannot answer.</span>
+</div>
 
 <div class="room-notice" id="homeNotice" role="status" hidden></div>
 
@@ -118,6 +129,20 @@
     <li class="sheet-row" data-row="computer"><span class="sheet-label">Computer</span><div class="sheet-value"></div></li>
     <li class="sheet-row" data-row="memory"><span class="sheet-label">Memory</span><div class="sheet-value"></div></li>
   </ul>
+  <div class="sheet-section" id="voicePicker" hidden>
+    <h3 class="sheet-section-title">Voice</h3>
+    <p class="sheet-section-sub" id="voicePickerNote">A local neural voice, downloaded only when you ask.</p>
+    <ul class="voice-list" id="voiceList" aria-label="Available voices"></ul>
+  </div>
+  <div class="sheet-section" id="backupSection" hidden>
+    <h3 class="sheet-section-title">Backup</h3>
+    <p class="sheet-section-sub">Your data, zipped. Keys and <code>.env</code> are never included.</p>
+    <div class="backup-row">
+      <button class="btn primary" id="backupCreate" type="button">Back up now</button>
+      <span class="backup-status" id="backupStatus" role="status"></span>
+    </div>
+    <ul class="backup-list" id="backupList" aria-label="Backups"></ul>
+  </div>
   <details class="sheet-diagnostics" id="systemsDiagnostics">
     <summary>
       <span class="sheet-diagnostics-label">Diagnostics</span>

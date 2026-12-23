@@ -75,6 +75,62 @@ async def speech_status():
     return speech_engine.status()
 
 
+@router.get("/speech/voices")
+async def speech_voices():
+    """The piper voice catalog, marked with what is already on disk.
+
+    Reading the catalog is local (pip ships it); *downloading* a voice is
+    the POST below, on the person's click only.
+    """
+    from core.speech import speech_engine
+
+    voice_dir = speech_engine.voice_dir()
+    installed = {p.stem for p in voice_dir.glob("*.onnx")}
+    try:
+        from piper.download_voices import list_voices
+
+        catalog = list_voices()
+    except Exception as exc:  # noqa: BLE001
+        return {"available": False, "reason": f"{type(exc).__name__}: {exc}", "voices": []}
+    voices = []
+    for name in sorted(catalog):
+        if not name.startswith("en_"):
+            continue
+        voices.append({"name": name, "installed": name in installed})
+    return {"available": True, "voice_dir": str(voice_dir), "installed_count": len(installed), "voices": voices}
+
+
+@router.post("/speech/voices/download")
+async def speech_voice_download(payload: dict):
+    """Download one piper voice into the voice dir. The person's click is the
+    consent: this is the only voice-download path, and it never runs on load."""
+    import subprocess
+    import sys as _sys
+
+    from core.speech import speech_engine
+
+    name = str((payload or {}).get("name") or "").strip()
+    if not name:
+        return JSONResponse({"success": False, "error": "name a voice first"}, status_code=400)
+    allowed = {v["name"] for v in (await speech_voices()).get("voices") or []}
+    if name not in allowed:
+        return JSONResponse({"success": False, "error": f"unknown voice: {name}"}, status_code=400)
+    voice_dir = speech_engine.voice_dir()
+    proc = await asyncio.to_thread(
+        subprocess.run,
+        [_sys.executable, "-m", "piper.download_voices", name, "--download-dir", str(voice_dir)],
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    if proc.returncode != 0:
+        return JSONResponse(
+            {"success": False, "error": (proc.stderr or proc.stdout or "download failed")[-500:]},
+            status_code=502,
+        )
+    return {"success": True, "name": name, "voice_dir": str(voice_dir), "installed": (voice_dir / f"{name}.onnx").exists()}
+
+
 @router.get("/speech/transcription/status")
 async def speech_transcription_status():
     """Which backend owns voice commands: the NPU engine, or faster-whisper.

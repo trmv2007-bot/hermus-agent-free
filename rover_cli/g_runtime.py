@@ -201,11 +201,30 @@ def _configure_doctor(subparsers) -> None:
     doctor_parser.add_argument("--no-llm", action="store_true", help="Deterministic triage only (no model call)")
     doctor_parser.add_argument("--reap", action="store_true", help="Close out runs/jobs stuck in a non-terminal state")
     doctor_parser.add_argument(
+        "--fix",
+        action="store_true",
+        help="Apply the safe local repairs (legacy env names, stuck work, gateway restart) and report each one",
+    )
+    doctor_parser.add_argument(
         "--harness", action="store_true", help="Also report always-on/harness health (suites, sentinel, last runs)"
     )
 
 
 def _run_doctor(args, ctx: CLIContext) -> None:
+    if getattr(args, "fix", False):
+        from core.doctor import RoverDoctor
+
+        result = RoverDoctor().apply_fixes()
+        if getattr(args, "json", False):
+            print(__import__("json").dumps(result, indent=2, default=str))
+        else:
+            for item in result["applied"]:
+                print(f"fixed: {item['fix']} — {item['detail']}")
+            for item in result["skipped"]:
+                print(f"skipped: {item['fix']} — {item['reason']}")
+            if not result["applied"] and not result["skipped"]:
+                print("nothing to fix")
+        raise SystemExit(0)
     if getattr(args, "self_repair", False):
         # The Rover doctor's patient is Rover itself: runtime errors,
         # stuck runs/jobs, engine health — explained with a management plan.
