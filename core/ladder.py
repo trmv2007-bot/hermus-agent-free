@@ -570,13 +570,25 @@ def _failure_step(steps: list[dict[str, Any]], configured: str) -> dict[str, Any
 
 
 def _route_signature(route: dict[str, Any]) -> tuple[Any, ...]:
-    downgrade = route.get("downgrade") or {}
+    downgrade = route.get("downgrade")
+    if not isinstance(downgrade, dict):
+        downgrade = {}
+    answering = route.get("answering")
+    answering_ref = answering.get("ref") if isinstance(answering, dict) else ""
+    # The configured and answering refs belong in the signature even when no
+    # downgrade is active: otherwise switching to a healthy model never rewrites
+    # route.json, and a restart reads the model that answered before the switch.
+    configured = str(route.get("configured") or "")
     if not downgrade.get("active"):
-        return (False,)
+        return (False, configured, str(answering_ref or ""))
+    failed = downgrade.get("failed") if isinstance(downgrade.get("failed"), dict) else {}
+    backup = downgrade.get("answering") if isinstance(downgrade.get("answering"), dict) else {}
     return (
         True,
-        (downgrade.get("failed") or {}).get("ref"),
-        (downgrade.get("answering") or {}).get("ref"),
+        configured,
+        str(answering_ref or ""),
+        failed.get("ref"),
+        backup.get("ref"),
         bool(downgrade.get("notice_pending")),
     )
 

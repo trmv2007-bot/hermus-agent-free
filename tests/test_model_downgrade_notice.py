@@ -200,6 +200,35 @@ def test_a_healthy_pool_answers_without_a_notice(monkeypatch):
     assert ladder.current_downgrade()["active"] is False
 
 
+def test_a_healthy_model_change_is_persisted_for_the_next_process(monkeypatch):
+    """Switching from one healthy model to another must rewrite ``route.json``.
+
+    Regression: the signature only tracked downgrade state, so a healthy answer
+    after a model change left the old ``configured``/``answering`` refs on disk
+    and a restarted gateway named the previous model.
+    """
+    def healthy(provider: str, model: str) -> None:
+        rung = ladder.Rung(provider, model)
+        trial = ladder.Trial(rung, ladder.ANSWERED, at=1.0)
+        ladder.record_route(trial, [ladder.step(trial.state, trial, "")], configured=rung.ref)
+
+    healthy(POOLED_PROVIDER, POOLED_MODEL)
+    on_disk = json.loads(ladder.route_path().read_text(encoding="utf-8"))
+    assert on_disk["configured"] == POOLED_REF
+    assert on_disk["answering"]["ref"] == POOLED_REF
+
+    other = "pollinations/openai-fast"
+    healthy("pollinations", "openai-fast")
+    on_disk = json.loads(ladder.route_path().read_text(encoding="utf-8"))
+    assert on_disk["configured"] == other
+    assert on_disk["answering"]["ref"] == other
+    assert on_disk["downgrade"]["active"] is False
+
+    # A fresh process (no in-memory route) reads the model that actually answered.
+    ladder._current_route = None
+    assert ladder.current_route()["answering"]["ref"] == other
+
+
 # ----------------------------------------------------------------------- state
 
 
