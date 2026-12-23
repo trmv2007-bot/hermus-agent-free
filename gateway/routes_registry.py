@@ -3,6 +3,8 @@ providers, eval/counsel status, model fleet, and key health/rates/models."""
 
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
@@ -84,7 +86,9 @@ async def models_catalog(probe: bool = False, refresh: bool = False):
     """Dynamic, secret-free model deployments discovered from configured backends."""
     from core.models import get_model_gateway
 
-    return get_model_gateway().catalog(probe=probe, refresh=refresh)
+    # catalog() probes providers over the network; run it off the event loop
+    # so a slow/dead provider cannot stall /healthz and every other route.
+    return await asyncio.to_thread(get_model_gateway().catalog, probe=probe, refresh=refresh)
 
 
 @router.get("/models/selected")
@@ -123,7 +127,7 @@ async def models_refresh():
     """Force a live model catalog refresh."""
     from core.models import get_model_gateway
 
-    return get_model_gateway().catalog(probe=True, refresh=True)
+    return await asyncio.to_thread(get_model_gateway().catalog, probe=True, refresh=True)
 
 
 @router.get("/providers")
