@@ -712,6 +712,43 @@ def test_uia_empty_table_is_honest():
     assert len(empty) == 0
 
 
+def _browser_table():
+    # Live case: Chromium held focus and its "View site information" button
+    # partial-matched the word "View". UIA returned that instead of Notepad's
+    # actual View menu item, so three "successful" invokes changed nothing.
+    table = uia_elements.ElementTable(window_title="rover - Chromium", hwnd=101)
+    table.elements = {
+        1: uia_elements.ElementRecord(1, "ButtonControl", "View site information", 126, 51, 24, 24),
+    }
+    return table
+
+
+def test_uia_search_windows_prefers_exact_menu_match_over_foreground_partial():
+    browser = _browser_table()
+    notepad = _fake_table()
+    notepad.hwnd = 202
+    notepad.elements[7] = uia_elements.ElementRecord(7, "MenuItemControl", "View", 129, 68, 44, 32)
+    tables = {101: browser, 202: notepad}
+    with patch.object(uia_elements, "visible_window_handles", return_value=[101, 202]), patch.object(
+        uia_elements, "build_table", side_effect=lambda hwnd=None, **kw: tables[hwnd]
+    ):
+        found = uia_elements.search_windows("View menu")
+    assert found is not None
+    table, element = found
+    assert table.window_title == "Untitled - Notepad"
+    assert element.name == "View" and element.role == "MenuItemControl"
+
+
+def test_uia_role_mismatched_partial_is_not_a_candidate():
+    browser = _browser_table()
+    # Asked for a menu: a button whose name merely starts with "View" is not
+    # an acceptable stand-in (it produced an invoke + zero screen change).
+    assert uia_elements.find_candidates(browser, "View menu") == []
+    # Without a role word the same partial still matches.
+    hits = uia_elements.find_candidates(browser, "View")
+    assert [h.name for h in hits] == ["View site information"]
+
+
 def test_click_target_refuses_stale_uia_element():
     # The click must not land when the element moved between find and click.
     controller = ComputerActionController(mouse=FakeMouse(), keyboard=FakeKeyboard(), window_manager=FocusActivateBackend())
@@ -766,3 +803,56 @@ def test_repair_engine_default_does_not_use_llm():
     )
     assert plan.steps == [], plan.steps
     assert plan.retry_original is True
+
+
+# --- skill recall must not swap the target ---------------------------------
+# Live failure: after learning "click the Edit menu", the task "click the
+# View menu" recalled that skill (bag-of-words overlap: click + menu) and
+# invoked Edit instead. The plan source said skill:click-the-edit-menu and
+# the action targeted "Edit menu" — the wrong element entirely.
+
+
+def _skill_store_with_edit_skill(tmp_path):
+    from core.computer.skills import ComputerSkillStore
+
+    store = ComputerSkillStore(str(tmp_path / "skills"))
+    store.save_skill(
+        "click the Edit menu",
+        [{"name": "CLICK_TARGET_1", "action": {"kind": "click_target", "target": "Edit menu"}, "expected": "Edit menu open"}],
+        duration=1.0,
+    )
+    return store
+
+
+def test_skill_recall_rejects_swapped_target(tmp_path):
+    store = _skill_store_with_edit_skill(tmp_path)
+    # Same task (case/whitespace) still recalls.
+    assert store.recall("click the Edit menu") is not None
+    # Swapped distinguishing word must NOT replay the Edit procedure.
+    assert store.recall("click the View menu") is None
+    assert store.recall("click the File menu") is None
+    # An added clause is not a substitution either — the task is longer, so
+    # do not blindly replay a single-target skill for it.
+    assert store.recall("bake a cake") is None
+
+
+def test_planner_does_not_replay_skill_for_swapped_target(tmp_path):
+    import json
+
+    from core.computer.planner import ComputerPlanner
+
+    store = _skill_store_with_edit_skill(tmp_path)
+
+    class _NoLLM:
+        def chat(self, *a, **kw):
+            raise RuntimeError("no llm in test")
+
+    planner = ComputerPlanner(llm=_NoLLM(), skills=store)
+    graph = planner.plan_graph("click the View menu")
+    raw = json.dumps(graph.to_dict(), default=str)
+    assert "click-the-edit-menu" not in raw, raw
+    assert "Edit menu" not in raw, raw
+
+    # The exact learned task still uses the learned procedure.
+    exact = planner.plan_graph("click the Edit menu")
+    assert exact.source == "skill:click-the-edit-menu", exact.source

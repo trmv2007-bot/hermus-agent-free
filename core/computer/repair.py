@@ -131,7 +131,10 @@ class RepairEngine:
     ):
         self.llm = llm or get_model_gateway().llm()
         self.max_steps = max(1, min(int(max_steps), 5))
-        self.use_llm = bool(use_llm)
+        # An explicitly injected llm enables LLM repair planning; the default
+        # (no llm passed, use_llm=False) stays deterministic and never calls
+        # the model, which is what the default RepairEngine() contract is.
+        self.use_llm = bool(use_llm or llm is not None)
         self.known_repairs: list[dict[str, Any]] = []
 
     def set_known_repairs(self, repairs: list[dict[str, Any]] | None) -> None:

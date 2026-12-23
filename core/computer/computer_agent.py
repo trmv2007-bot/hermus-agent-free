@@ -18,7 +18,7 @@ from .permissions import RecordingPolicy, recording_policy
 from .planner import ComputerPlanner
 from .recorder import ImageGrabSource, ScreenRecorder
 from .repair import RepairEngine
-from .replanner import AdaptiveReplanner, ReplanContext
+from .replanner import AdaptiveReplanner, ReplanContext, ReplanStrategy
 from .skills import ComputerSkillStore
 from .state_machine import VisualStateMachine, dispatch_action
 from .task_control import get_task_control
@@ -88,6 +88,10 @@ class ComputerAgent:
         self.planner_engine = ComputerPlanner(skills=self.skills, world_state=self.world_state)
         self.planner = planner
         self.analyzer = analyzer
+        # A caller-supplied verifier is an explicit contract (tests and
+        # embedders rely on it); never shadow it with the analyzer's semantic
+        # verification path in _verify().
+        self._verifier_injected = verifier is not None
         self.verifier = verifier or ScreenVerifier()
         # Vision grounding/semantics need a vision callable. Nothing injected
         # one before, so click_target's vision fallback and semantic
@@ -471,10 +475,14 @@ class ComputerAgent:
                                 else:
                                     past_plan.append(p)
 
+                        expected_state = next(
+                            (p.get("expected", "") for p in plan if p.get("name") == current_name),
+                            plan[0].get("expected", "") if plan else "",
+                        )
                         replan_context = ReplanContext(
                             original_task=task,
                             current_state=report.get("final_state") or "unknown",
-                            expected_state=plan[0].get("expected", "") if plan else "",
+                            expected_state=expected_state,
                             observed_state=self.world_state.to_dict(include_history=False),
                             world_state=self.world_state,
                             plan_so_far=past_plan,
@@ -482,8 +490,20 @@ class ComputerAgent:
                             failure_reason=failure.get("reason", report.get("error", "")),
                         )
                         new_graph, deltas = self.replanner.replan(replan_context)
+                        # A delta that inserts/replaces/skips nothing changes
+                        # nothing: re-running the rebuilt graph would just
+                        # replay the same steps (already-completed states
+                        # included) up to max_replans times and report a pile
+                        # of duplicate actions. Treat it as "no replan".
+                        substantive = bool(deltas) and any(
+                            d.new_nodes
+                            or d.nodes_to_remove
+                            or d.nodes_to_reorder
+                            or d.strategy == ReplanStrategy.SKIP_CURRENT_STEP
+                            for d in deltas
+                        )
 
-                        if new_graph and deltas:
+                        if new_graph and substantive:
                             publish(
                                 "plan_updated",
                                 {
@@ -493,10 +513,35 @@ class ComputerAgent:
                                     "replan_attempt": replan_count,
                                 },
                             )
+                            # Continue from the failed step (or the first newly
+                            # inserted step before it) instead of replaying the
+                            # states that already completed.
+                            start_at = current_name
+                            for delta in deltas:
+                                if delta.new_nodes:
+                                    start_at = delta.new_nodes[0].name
+                                    break
                             # Run again with the updated plan
                             new_plan = new_graph.to_plan()
                             new_states = VisualStateMachine.plan_to_states(new_plan)
-                            report = machine.run(new_states, timeout_per_state=60.0, start_state=None, task_id=task_id)
+                            names = {state.name for state in new_states}
+                            if start_at not in names:
+                                # The failed step was skipped/removed: resume
+                                # at the next original step that still exists.
+                                after_failed = False
+                                start_at = None
+                                for p in plan or []:
+                                    if after_failed and p.get("name") in names:
+                                        start_at = p.get("name")
+                                        break
+                                    if p.get("name") == current_name:
+                                        after_failed = True
+                            report = machine.run(
+                                new_states,
+                                timeout_per_state=60.0,
+                                start_state=start_at,
+                                task_id=task_id,
+                            )
                         else:
                             break
 
@@ -773,8 +818,20 @@ class ComputerAgent:
 
     # -- verification ---------------------------------------------------
     def _verify(self, before: Any, after: Any, expected: str) -> dict[str, Any]:
-        if self.analyzer is not None and self.analyzer.vision_model is not None:
+        if not self._verifier_injected and self.analyzer is not None and self.analyzer.vision_model is not None:
             result = self.analyzer.evaluate_transition(before, after, expected or "the action had its intended effect")
+            error = result.get("error")
+            if error:
+                # A vision failure (quota, rate limit, cold catalog, network)
+                # says nothing about whether the action worked. Degrade to
+                # pixel evidence instead of failing the step: a real screen
+                # change proceeds-but-unverified, no change still fails. The
+                # vision error is kept on the record so the gap is visible.
+                fallback = ScreenVerifier(
+                    change_threshold=self.verifier.change_threshold
+                ).verify(before, after, expected)
+                fallback["vision_error"] = str(error)
+                return fallback
             result["ok"] = bool(result.get("matched"))
             return result
         return self.verifier.verify(before, after, expected)

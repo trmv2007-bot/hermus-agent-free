@@ -175,8 +175,18 @@ class ModelGateway:
             p, name = split(preferred)
             if p and name and (provider is None or p == provider):
                 row = next((r for r in rows if r.get("ref") == preferred), None)
-                caps = (row or {}).get("capabilities") or {}
-                if row is not None and not any(caps.get(req) == "no" for req in (required or [])):
+                if row is None:
+                    # The pin was validated against the catalog when it was
+                    # saved. A cold catalog (no probe in this process yet) or a
+                    # keyless tier whose model list is only discovered live has
+                    # no row here — dropping the person's pick made a pinned
+                    # vision model unresolvable ("no dynamically discovered
+                    # vision-capable model") on every call. Honor the saved
+                    # choice; a call to a truly dead model fails honestly at
+                    # call time. A row that exists still vetoes on capability.
+                    return p, name
+                caps = row.get("capabilities") or {}
+                if not any(caps.get(req) == "no" for req in (required or [])) and row.get("reachable") is not False:
                     return p, name
 
         candidates = []

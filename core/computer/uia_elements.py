@@ -270,8 +270,15 @@ def build_table(hwnd: int | None = None, *, max_elements: int = MAX_ELEMENTS, ma
     return table
 
 
-def find_candidates(table: ElementTable, description: str) -> list[ElementRecord]:
-    """Elements matching a described target, best first (name, then role hint)."""
+#: Minimum score a candidate must reach to be offered at all. An exact
+#: name match scores 4 and a role match adds 2; a role-mismatched partial
+#: name match ("View" in "View site information" when a menu was asked for)
+#: scores 1 and is dropped instead of misclicked.
+_MIN_CANDIDATE_SCORE = 2
+
+
+def scored_candidates(table: ElementTable, description: str) -> list[tuple[int, ElementRecord]]:
+    """Like :func:`find_candidates` but keeps the score (for cross-window ranking)."""
     if not description:
         return []
     text = description.lower()
@@ -291,20 +298,40 @@ def find_candidates(table: ElementTable, description: str) -> list[ElementRecord
             continue
         score = 0
         el_norm = _norm_name(el.name)
-        if want_norm and el_norm == want_norm:
+        exact = bool(want_norm) and el_norm == want_norm
+        role_exact = bool(want_role) and el.role == want_role
+        role_family = (
+            bool(want_role)
+            and not role_exact
+            and el.role
+            and want_role.lower().replace("control", "") in el.role.lower()
+        )
+        if exact:
             score += 4
-        elif want_norm and want_norm in el_norm:
-            score += 3
+        elif want_norm and el_norm and want_norm in el_norm:
+            # A partial name match is weak when the caller named a role and
+            # this element is a different one ("View site information" is a
+            # button, not a menu). Strong when the role agrees or none was
+            # asked for.
+            if want_role and not (role_exact or role_family):
+                score += 1
+            else:
+                score += 3
         elif want_norm and el_norm and el_norm in want_norm:
             score += 2
-        if want_role and el.role == want_role:
+        if role_exact:
             score += 2
-        elif want_role and el.role and want_role.lower().replace("control", "") in el.role.lower():
+        elif role_family:
             score += 1
-        if score:
+        if score >= _MIN_CANDIDATE_SCORE:
             scored.append((score, el))
     scored.sort(key=lambda pair: -pair[0])
-    return [el for _, el in scored]
+    return scored
+
+
+def find_candidates(table: ElementTable, description: str) -> list[ElementRecord]:
+    """Elements matching a described target, best first (name, then role hint)."""
+    return [el for _, el in scored_candidates(table, description)]
 
 
 def recheck(table: ElementTable, n: int, *, tolerance_px: int = 4) -> dict[str, Any]:
@@ -402,14 +429,18 @@ def search_windows(description: str, *, max_windows: int = 8) -> tuple[ElementTa
     """Search visible windows (foreground first) for a described element.
 
     Freefall searches only its target app; Rover's controller may not know
-    the target window yet, so we walk the visible windows and return the
-    first table that actually contains the target. Offscreen elements are
-    skipped by ``find_candidates``; a hidden window's elements are offscreen.
+    the target window yet, so we walk the visible windows and pick the
+    highest-scoring candidate across them (foreground wins ties). Returning
+    the first window with any hit was wrong: a foreground browser's
+    "View site information" button beat Notepad's actual "View" menu item
+    because the browser window was visited first. Offscreen elements are
+    skipped; a hidden window's elements are offscreen.
     """
     title_hint = ""
     m = re.search(r"\bin\s+(?:the\s+)?(.+?)(?:\s+window|\s*$)", description or "", re.I)
     if m:
         title_hint = _clean(m.group(1)) or ""
+    best: tuple[int, ElementTable, ElementRecord] | None = None
     for hwnd in visible_window_handles()[:max_windows]:
         table = build_table(hwnd)
         if not len(table):
@@ -417,10 +448,20 @@ def search_windows(description: str, *, max_windows: int = 8) -> tuple[ElementTa
         # If the user named a window, only accept a match in that window.
         if title_hint and title_hint.lower() not in (table.window_title or "").lower():
             continue
-        hits = find_candidates(table, description)
-        if hits:
-            return table, hits[0]
-    return None
+        ranked = scored_candidates(table, description)
+        if not ranked:
+            continue
+        score, element = ranked[0]
+        if best is None or score > best[0]:
+            best = (score, table, element)
+        if score >= 6:
+            # Exact name + exact role hint: nothing can beat it, and keeping
+            # foreground-first order resolves any tie in favour of the app
+            # the person is looking at.
+            break
+    if best is None:
+        return None
+    return best[1], best[2]
 
 
 def recheck_table(table: ElementTable, fresh: ElementTable | None, n: int, *, tolerance_px: int = 4) -> dict[str, Any]:

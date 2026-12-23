@@ -22,6 +22,14 @@ class ModelPreferences:
     ROLES = ("default", "reasoning", "vision", "coding", "background", "doctor", "voice")
 
     def __init__(self, path: str = "data/model_preferences.json") -> None:
+        # Honour ROVER_DATA_DIR for the default path (same rule as
+        # config.data_dir). Without this an isolated test home still read the
+        # real checkout's data/model_preferences.json — inheriting the
+        # person's pinned vision model and reaching the provider in tests.
+        if path == "data/model_preferences.json":
+            data_dir = (os.environ.get("ROVER_DATA_DIR") or "").strip()
+            if data_dir:
+                path = str(Path(data_dir) / "model_preferences.json")
         self.path = Path(path)
         self._lock = threading.RLock()
         self._data: dict[str, Any] = {"version": 1, "selections": {}}

@@ -288,9 +288,45 @@ class ComputerSkillStore:
             ranked.append({"skill": skill, "score": round(score, 4), "overlap": overlap})
         return sorted(ranked, key=lambda item: item["score"], reverse=True)[: max(1, int(limit))]
 
+    @staticmethod
+    def _near_miss_substitution(task: str, candidate: str) -> bool:
+        """True when task and candidate share an identical shell but one word
+        is swapped: "click the View menu" vs "click the Edit menu".
+
+        Bag-of-words overlap scores such a pair highly ("click", "menu"),
+        but the swapped word names a DIFFERENT target — replaying the learned
+        procedure would click Edit when the person asked for View. A real
+        paraphrase (extra words, missing filler) is not a substitution.
+        """
+        a = re.findall(r"[a-z0-9]+", str(task).lower())
+        b = re.findall(r"[a-z0-9]+", str(candidate).lower())
+        if not a or not b:
+            return False
+        prefix = 0
+        while prefix < min(len(a), len(b)) and a[prefix] == b[prefix]:
+            prefix += 1
+        suffix = 0
+        while suffix < min(len(a), len(b)) - prefix and a[len(a) - 1 - suffix] == b[len(b) - 1 - suffix]:
+            suffix += 1
+        a_mid = a[prefix : len(a) - suffix]
+        b_mid = b[prefix : len(b) - suffix]
+        return bool(a_mid) and bool(b_mid) and len(a_mid) + len(b_mid) <= 2
+
+    def _conflicts(self, task: str, skill: ComputerSkill) -> bool:
+        candidates = [skill.task or ""]
+        if skill.name:
+            candidates.append(str(skill.name).replace("-", " "))
+        return any(self._near_miss_substitution(task, item) for item in candidates)
+
     def recall(self, task: str, minimum_score: float = 0.12) -> ComputerSkill | None:
-        ranked = self.rank(task, limit=1)
-        return ranked[0]["skill"] if ranked and ranked[0]["score"] >= minimum_score else None
+        for item in self.rank(task, limit=5):
+            if item["score"] < minimum_score:
+                break
+            skill = item["skill"]
+            if self._conflicts(task, skill):
+                continue
+            return skill
+        return None
 
     def record_run(
         self,
