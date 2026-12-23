@@ -85,8 +85,28 @@ def test_memory2_hybrid_rrf_and_compaction(tmp_path):
     assert len(leftover) >= 1
 
 
-def test_skill_manager_test_generation_and_health(tmp_path):
+def test_skill_manager_test_generation_and_health(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+
     from core.skill_manager import SkillManager
+
+    skill_reply = json.dumps(
+        {
+            "name": "analyze_data",
+            "description": "Analyze a fetched dataset.",
+            "capabilities": ["read"],
+            "code": (
+                "CAPABILITIES = ['read']\n\n"
+                "def run(task: str = '', query: str = '', **context):\n"
+                "    return {'task': task or query, 'result': 'analyzed'}\n"
+            ),
+        }
+    )
+    monkeypatch.setattr(
+        "core.models.get_model_gateway",
+        lambda: SimpleNamespace(chat=lambda messages: SimpleNamespace(content=skill_reply)),
+    )
 
     mgr = SkillManager(str(tmp_path / "skills"))
     fake_traj = [
@@ -101,6 +121,7 @@ def test_skill_manager_test_generation_and_health(tmp_path):
     assert (skill_dir / "skill.py").exists()
     assert (skill_dir / "test_skill.py").exists()
     assert "def test_" in (skill_dir / "test_skill.py").read_text()
+    assert "def run(" in (skill_dir / "skill.py").read_text()
 
     # Health check for skill
     health = mgr.get_skill_health(res["name"])

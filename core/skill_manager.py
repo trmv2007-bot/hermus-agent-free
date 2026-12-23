@@ -21,6 +21,24 @@ class SkillManager:
         self.skills_dir = Path(skills_dir or config.resolve_path(config.skills_dir))
         self.skills_dir.mkdir(parents=True, exist_ok=True)
 
+    @staticmethod
+    def _is_usable_skill(skill_dir: Path) -> bool:
+        """True unless skill.py is a broken stub (placeholder text, bad syntax, no run())."""
+        py_path = skill_dir / "skill.py"
+        if not py_path.exists():
+            return True
+        try:
+            code = py_path.read_text(encoding="utf-8")
+        except Exception:
+            return False
+        if "manual implementation needed" in code:
+            return False
+        try:
+            tree = ast.parse(code)
+        except SyntaxError:
+            return False
+        return any(isinstance(node, ast.FunctionDef) and node.name == "run" for node in tree.body)
+
     def list_skills(self) -> list[dict[str, Any]]:
         """List all skills - compatible with /skills command - Optimized with caching"""
         cache_key = skill_cache.make_key("list_skills")
@@ -33,7 +51,7 @@ class SkillManager:
             if skill_dir.is_dir() and not skill_dir.name.startswith("."):
                 md_path = skill_dir / "SKILL.md"
                 py_path = skill_dir / "skill.py"
-                if md_path.exists():
+                if md_path.exists() and self._is_usable_skill(skill_dir):
                     try:
                         content = md_path.read_text(encoding="utf-8")
                         caps = self.get_skill_capabilities(skill_dir.name)
@@ -114,8 +132,33 @@ class SkillManager:
         tool_calls = sum(1 for turn in trajectory for _ in (turn.get("tool_calls") or []))
         return tool_calls >= config.auto_skill_threshold
 
+    @staticmethod
+    def _parse_skill_json(content: str) -> dict | None:
+        """Extract the first JSON object from an LLM reply (plain or fenced)."""
+        if not isinstance(content, str) or not content.strip():
+            return None
+        fenced = re.findall(r"```(?:json)?\s*([\s\S]*?)```", content)
+        decoder = json.JSONDecoder()
+        for candidate in [*fenced, content]:
+            start = candidate.find("{")
+            while start != -1:
+                try:
+                    obj, _end = decoder.raw_decode(candidate, start)
+                except ValueError:
+                    start = candidate.find("{", start + 1)
+                    continue
+                if isinstance(obj, dict):
+                    return obj
+                break
+        return None
+
     def create_skill_from_trajectory(self, trajectory: list[dict], session_id: str) -> dict:
-        """Autonomous skill creation after complex task - free via LLM"""
+        """Autonomous skill creation after complex task - free via LLM.
+
+        A failed distillation writes nothing. Writing a stub skill on disk would
+        put it in the skills list that prompts and /skills read from, and would
+        offer a placeholder as a usable skill.
+        """
         if not self.should_create_skill(trajectory):
             return {"created": False, "reason": f"Only {len(trajectory)} tool calls, need >= {config.auto_skill_threshold}"}
 
@@ -126,64 +169,67 @@ class SkillManager:
             ]
         )
 
+        messages = [
+            {
+                "role": "system",
+                "content": "You are a skill creator. Given a successful trajectory of tool calls, create a reusable Python skill. Output JSON with name, description, capabilities list, and python code.",
+            },
+            {
+                "role": "user",
+                "content": f'Trajectory:\n{traj_text}\n\nCreate a skill. Return JSON: {{"name": "skill_name_snake_case", "description": "...", "capabilities": ["read"], "code": "def ..."}}',
+            },
+        ]
         try:
             from .harness import governed_call
             from .models import get_model_gateway
 
-            messages = [
-                {
-                    "role": "system",
-                    "content": "You are a skill creator. Given a successful trajectory of tool calls, create a reusable Python skill. Output JSON with name, description, capabilities list, and python code.",
-                },
-                {
-                    "role": "user",
-                    "content": f'Trajectory:\n{traj_text}\n\nCreate a skill. Return JSON: {{"name": "skill_name_snake_case", "description": "...", "capabilities": ["read"], "code": "def ..."}}',
-                },
-            ]
             resp = get_model_gateway().chat(governed_call(messages, session_id="skill_manager"))
-            content = resp.content
-            json_match = re.search(r"\{.*\}", content, re.DOTALL)
-            if json_match:
-                try:
-                    skill_data = json.loads(json_match.group(0))
-                except Exception:
-                    skill_data = {
-                        "name": f"auto_skill_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
-                        "description": f"Auto-created from session {session_id}: {traj_text[:200]}",
-                        "capabilities": ["read", "write_workspace"],
-                        "code": f"# Auto skill from {session_id}\n# Trajectory: {traj_text[:500]}\n\nCAPABILITIES = ['read', 'write_workspace']\n\ndef run(task: str = '', query: str = '', **context):\n    '''Reusable skill - task/query/context passed by skill_use'''\n    print('Auto skill - implement based on trajectory')\n    return {{'task': task or query, 'note': 'stub auto skill'}}\n",
-                    }
-            else:
-                skill_data = {
-                    "name": f"auto_skill_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
-                    "description": content[:500],
-                    "capabilities": ["read"],
-                    "code": "# Failed to parse, manual implementation needed\n",
-                }
+            content = getattr(resp, "content", "") or ""
         except Exception as e:
-            skill_data = {
-                "name": f"auto_skill_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
-                "description": f"Auto skill from {session_id} (LLM failed: {e})",
-                "capabilities": ["read"],
-                "code": f"# Fallback skill\n# Original trajectory: {traj_text[:500]}\n\nCAPABILITIES = ['read']\n\ndef run(task: str = '', query: str = '', **context):\n    return {{'task': task or query, 'trajectory_hint': '''{traj_text[:200]}'''}}\n",
-            }
+            return {"created": False, "reason": f"skill creator model call failed: {e}"}
 
-        name = re.sub(r"[^a-zA-Z0-9_]", "_", skill_data.get("name", "auto_skill")).lower()
+        skill_data = self._parse_skill_json(content)
+        if not skill_data:
+            return {"created": False, "reason": "skill creator reply was not a JSON object"}
+
+        code = skill_data.get("code")
+        if not isinstance(code, str) or not code.strip():
+            return {"created": False, "reason": "skill creator reply had no code"}
+        try:
+            tree = ast.parse(code)
+        except SyntaxError as e:
+            return {"created": False, "reason": f"generated skill code does not parse: {e}"}
+        if not any(isinstance(node, ast.FunctionDef) and node.name == "run" for node in tree.body):
+            return {"created": False, "reason": "generated skill code has no top-level run() function"}
+
+        description = str(skill_data.get("description") or "Auto-created skill").strip()[:500]
+        capabilities = skill_data.get("capabilities")
+        if not isinstance(capabilities, list) or not capabilities:
+            capabilities = ["read"]
+        capabilities = [str(c) for c in capabilities if str(c).strip()] or ["read"]
+
+        name = re.sub(r"[^a-zA-Z0-9_]", "_", str(skill_data.get("name") or "")).lower().strip("_")
         if not name:
             name = f"auto_skill_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
 
         skill_dir = self.skills_dir / name
-        skill_dir.mkdir(exist_ok=True)
+        base_name = name
+        suffix = 2
+        while skill_dir.exists():
+            name = f"{base_name}_{suffix}"
+            skill_dir = self.skills_dir / name
+            suffix += 1
+        skill_dir.mkdir(parents=True)
 
         md_content = f"""# {name}
 
-{skill_data.get("description", "Auto-created skill")}
+{description}
 
 ## Source
 - Session: {session_id}
 - Created: {datetime.now().isoformat()}
 - Trajectory length: {len(trajectory)} turns
-- Capabilities: {", ".join(skill_data.get("capabilities", ["read"]))}
+- Capabilities: {", ".join(capabilities)}
 
 ## Usage
 ```python
@@ -192,25 +238,6 @@ run(task="...", query="...", **context)
 ```
 """
         (skill_dir / "SKILL.md").write_text(md_content, encoding="utf-8")
-        code = skill_data.get("code", "# No code")
-        if "def " not in code:
-            code = (
-                "CAPABILITIES = ['read', 'write_workspace']\n\n"
-                "def run(task: str = '', query: str = '', **context):\n"
-                f"    result = {code!r}\n"
-                "    return {'task': task or query, 'result': result}\n"
-            )
-
-        # Validate syntax before writing
-        try:
-            ast.parse(code)
-        except SyntaxError:
-            code = (
-                "CAPABILITIES = ['read']\n\n"
-                "def run(task: str = '', query: str = '', **context):\n"
-                "    return {'task': task or query, 'status': 'valid'}\n"
-            )
-
         (skill_dir / "skill.py").write_text(code, encoding="utf-8")
 
         # Auto-generate a regression test for the newly created skill
@@ -231,7 +258,7 @@ def test_{name}_entrypoint():
         # Clear cache after creation
         skill_cache.clear()
 
-        return {"created": True, "name": name, "path": str(skill_dir), "description": skill_data.get("description", "")}
+        return {"created": True, "name": name, "path": str(skill_dir), "description": description}
 
     def log_skill_usage(
         self,
