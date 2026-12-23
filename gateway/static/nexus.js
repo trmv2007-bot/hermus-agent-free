@@ -327,20 +327,20 @@
     const topLabel=$('#stateLabel');
     const dot=$('#stateDot');
     if(online){
-      if(topLabel) topLabel.textContent='ONLINE';
+      if(topLabel) topLabel.textContent='Online';
       if(dot) dot.className='state-dot';
-      if(label) label.textContent='ONLINE';
+      if(label) label.textContent='Online';
       if(badge){
-        badge.textContent=healthy ? 'HEALTHY' : 'DEGRADED';
+        badge.textContent=healthy ? 'Healthy' : 'Degraded';
         badge.classList.toggle('warn', !healthy);
         badge.title=badgeTitle(healthy, health);
       }
     } else {
-      if(topLabel) topLabel.textContent='OFFLINE';
+      if(topLabel) topLabel.textContent='Offline';
       if(dot) dot.className='state-dot bad';
-      if(label) label.textContent='OFFLINE';
+      if(label) label.textContent='Offline';
       if(badge){
-        badge.textContent='OFFLINE';
+        badge.textContent='Offline';
         badge.classList.remove('warn');
         badge.title='Gateway unreachable — the page keeps its last snapshot and keeps retrying. Check the gateway process or network.';
       }
@@ -755,7 +755,7 @@
         +'<button type="button" class="btn ghost" data-goto="systems">Show me how →</button></div>';
     }
 
-    if(pill) pill.textContent='MODEL · ' + (select.value==='auto' ? 'AUTO' : select.value).toUpperCase();
+    if(pill) pill.textContent='Model · ' + (select.value==='auto' ? 'Auto' : select.value);
   }
 
   async function refreshModels(probe){
@@ -784,7 +784,7 @@
       const meta=$('#modelMeta');
       if(meta) meta.textContent='Models are temporarily unavailable. Everything else still works.';
       const pill=$('#modelPill');
-      if(pill) pill.textContent='MODEL · UNAVAILABLE';
+      if(pill) pill.textContent='Model · unavailable';
       const fleet=$('#modelFleet');
       if(fleet) fleet.innerHTML='<div class="model-state unavailable"><span>RUNTIME UNAVAILABLE</span><small>The model hub could not be reached. It usually comes back on its own; if not, check the gateway process or open Systems → Local engine.</small><button type="button" class="btn ghost" data-goto="systems">Open Systems →</button></div>';
     }finally{
@@ -859,7 +859,7 @@
     // Single-writer rule: while a user command is in flight the run stream
     // owns the hero chip. The kernel poller only writes when nothing is live,
     // otherwise the label said THINKING while the line under it said "Idle.".
-    if(!state.missionLive && !state.busy) setState(String(summary.state || 'idle').replace(/_/g,' ').toUpperCase(), String(summary.detail || 'ready'));
+    if(!state.missionLive && !state.busy) setState(String(summary.state || 'idle').replace(/_/g,' '), String(summary.detail || 'ready'));
 
     const active=Number(summary.active_runs || 0);
     const attentionCount=Number(summary.attention_count || 0);
@@ -895,13 +895,13 @@
         const item=host.querySelector(sel);
         if(item) item.remove();
         const status=$('#attentionStatus');
-        if(status) status.textContent=host.querySelector('.attention-item') ? status.textContent : 'CLEAR';
+        if(status) status.textContent=host.querySelector('.attention-item') ? status.textContent : 'Nothing needs you right now';
       }));
     }
 
     const status=$('#attentionStatus');
     const visibleAttention=host ? host.querySelectorAll('.attention-item').length : attentionCount;
-    if(status) status.textContent=visibleAttention ? (visibleAttention+' ACTIVE') : 'CLEAR';
+    if(status) status.textContent=visibleAttention ? (visibleAttention===1 ? '1 item needs you' : visibleAttention+' items need you') : 'Nothing needs you right now';
 
     const recent=(kernel.events && kernel.events.recent) || [];
     recent.slice(-4).forEach(ev=>{

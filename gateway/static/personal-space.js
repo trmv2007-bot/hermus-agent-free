@@ -37,7 +37,7 @@
     const headline=$('#personalSpaceHeadline');
     const detail=$('#personalSpaceDetail');
     const proposal=$('#personalSpaceProposal');
-    if(status) status.textContent=String(data.status||'quiet').replace(/_/g,' ').toUpperCase();
+    if(status) status.textContent=String(data.status||'quiet').replace(/_/g,' ').replace(/^./, function(c){ return c.toUpperCase(); });
     if(headline){
       headline.textContent=data.status==='proposal_ready'
         ? 'ROVER found something worth showing you.'

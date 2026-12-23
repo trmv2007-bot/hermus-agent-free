@@ -29,14 +29,14 @@
   var harnessTurn = document.getElementById("harnessTurn");
 
   var COLORS = {
-    offline: "#80808a",
-    idle: "#d6ff4b",
-    listening: "#3ddc97",
-    thinking: "#e9ff9a",
-    acting: "#ffb84d",
-    verifying: "#a9b8ff",
-    blocked: "#ffb84d",
-    error: "#ff5c7a"
+    offline: "#7c7c83",
+    idle: "#ececee",
+    listening: "#63c78f",
+    thinking: "#c9c9cf",
+    acting: "#d9a441",
+    verifying: "#9aa7c7",
+    blocked: "#d9a441",
+    error: "#dd6b74"
   };
 
   var state = "offline";
