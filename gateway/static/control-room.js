@@ -934,11 +934,15 @@ async function refreshComputer(){
   try {
     const { j: st } = await getJSON("/computer/status");
     const cells = $("#compStatus");
-    cells.innerHTML = kpi(st.active ? "active" : "halted", "control") + kpi(String(st.stats?.running ?? st.running ?? 0), "running")
-      + kpi(String(st.stats?.total ?? 0), "total tasks") + kpi(String((st.recorder||{}).running ? "on" : "off"), "recorder");
+    // /computer/status reports task_stats (total/running/success/failed) and
+    // the recorder lives under `recorder`, not `recording` - reading st.stats
+    // is what kept the counters at 0 while tasks existed.
+    const stats = st.task_stats || st.stats || {};
+    cells.innerHTML = kpi(st.active ? "active" : "halted", "control") + kpi(String(stats.running ?? st.running ?? 0), "running")
+      + kpi(String(stats.total ?? 0), "total tasks") + kpi(String((st.recorder||{}).running ? "on" : "off"), "recorder");
     const body = $("#compTasks tbody");
     const tasks = st.tasks || st.list || [];
-    body.innerHTML = tasks.slice(0, 30).map((t) => `<tr><td><code>${esc(t.task_id || t.id || "")}</code></td><td><span class="status s-${esc(t.status)}">${esc(t.status)}</span></td><td>${relCell(t.updated_at)}</td><td>${esc(t.goal || t.task || t.summary || "")}</td></tr>`).join("")
+    body.innerHTML = tasks.slice(0, 30).map((t) => `<tr><td><code>${esc(t.task_id || t.id || "")}</code></td><td><span class="status s-${esc(t.status)}">${esc(t.status)}</span></td><td>${relCell(t.updated_at || t.created_at || "")}</td><td>${esc(t.task || t.goal || t.summary || "")}</td></tr>`).join("")
       || stateRowHtml({ empty: "no computer tasks" }, 4);
   } catch(e){
     $("#compStatus").innerHTML = stateHtml({ error: e.envelope || { message: e.message } },
@@ -946,14 +950,32 @@ async function refreshComputer(){
   }
 }
 RETRY_ACTIONS.computer = refreshComputer;
+// A computer task runs on a background thread after the POST returns; the
+// table used to be read once, before the task row existed, and never again.
+if (window.RoverBus) window.RoverBus.every("computer", 4000, () => {
+  const panel = $("#tab-computer");
+  if (panel && panel.hidden) return true;
+  return refreshComputer();
+}, { immediate: false });
 function compRun(){
   const out = $("#compOut");
   const task = $("#compTask").value.trim();
   if (!task) { out.innerHTML = '<div class="note">enter an objective first</div>'; return; }
+  const liveBox = $("#compLive");
+  const live = !!(liveBox && liveBox.checked);
   out.innerHTML = '<div class="note">submitting ' + esc(task) + '…</div>';
   fetch("/computer/run", { method:"POST", headers:{ "Content-Type":"application/json" },
-    body: JSON.stringify({ task: task }) })
-    .then((r)=>r.json()).then((d)=>{ out.innerHTML = '<div>ok: <span class="e">' + esc(d.ok ?? d.success) + '</span> task <code>' + esc(d.task_id || d.run_id || "") + '</code></div>'; refreshComputer(); })
+    body: JSON.stringify({ task: task, dry_run: !live }) })
+    .then((r)=>r.json()).then((d)=>{
+      if (d && d.success === false) {
+        out.innerHTML = '<div><span class="e">not started</span> ' + esc(d.error || d.message || "the gateway refused the task") + '</div>';
+        return;
+      }
+      out.innerHTML = '<div>ok: <span class="e">' + esc(d.ok ?? d.success) + '</span> task <code>' + esc(d.task_id || d.run_id || "") + '</code> '
+        + (d.dry_run ? '<span class="tag">dry run - the screen was not touched</span>' : '<span class="tag warn">live input</span>') + '</div>';
+      refreshComputer();
+      [1200, 3000, 6000].forEach((ms) => setTimeout(refreshComputer, ms));
+    })
     .catch((e)=>{ out.innerHTML = '<div class="note">run failed: ' + esc(e.message) + '</div>'; });
 }
 function compStop(){

@@ -84,6 +84,18 @@ def test_mission_promotes_approval_required_to_blocked_state():
     assert '"approval_request": self.approval_request' in src
 
 
+def test_control_room_computer_tab_reads_real_status_and_keeps_watching():
+    """The Computer tab used to show 0 tasks while tasks existed because it
+    read st.stats (the route sends task_stats), never re-polled after a run,
+    and had no way to opt out of the default dry run."""
+    src = control_room_source()
+    assert "st.task_stats" in src
+    assert 'RoverBus.every("computer"' in src
+    assert "dry_run: !live" in src
+    assert 'id="compLive"' in src
+    assert 'id="compRun"' in src
+
+
 def test_control_room_exposes_mission_approval_resume_controls():
     src = control_room_source()
     assert 'id="tab-missions"' in src

@@ -751,6 +751,20 @@ button.tag { height: 26px; cursor: pointer; }
 .msg.error .msg-who { color: var(--bad); }
 .msg .msg-actions { display: flex; gap: 8px; margin-top: 8px; }
 .msg .msg-actions .btn { padding: 3px 12px; font-size: 12px; }
+/* One inline approval, never a modal in front of the conversation. */
+.msg.approval-card {
+  border-color: var(--warn-line);
+  background: linear-gradient(180deg, rgba(255, 200, 107, 0.08), transparent 70%), var(--surface-2);
+}
+.msg.approval-card .msg-who { color: var(--warn); }
+.msg.approval-card .approval-title { color: var(--warn); font-size: 13px; font-weight: 650; }
+.msg.approval-card .approval-targets { font-family: var(--mono); font-size: 11px; color: var(--dim); overflow-wrap: anywhere; }
+.msg.approval-card .approval-note { align-self: center; font-size: 11px; color: var(--dim); }
+.msg.approval-card .approval-result { margin-top: 6px; font-size: 12px; color: var(--ink-2); }
+.msg.approval-card .approval-orphan { margin-top: 6px; font-size: 11px; color: var(--warn); }
+.msg.approval-card.resolved { border-color: var(--line); background: var(--surface-2); }
+.msg.approval-card.resolved .msg-who { color: var(--dim); }
+.msg.approval-card.resolved .approval-title { color: var(--dim); }
 
 /* Clickable job rows: a row is a door into the job's payload and result. */
 tr.job-row { cursor: pointer; }

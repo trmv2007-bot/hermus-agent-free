@@ -241,28 +241,30 @@
   }
 
   /* ------------------------------------------------------------------ *
-   * 3. Transcript skin — the assistant speaks as FAIRY.
+   * 3. Transcript skin - the assistant speaks as ROVER.
    * nexus.js writes the rows (and owns persistence); we only re-voice
-   * the speaker label on the way past. The greeting is a transient
-   * bubble: it is never persisted to localStorage. */
+   * the speaker label on the way past. An approval card is left alone:
+   * its label is "Needs your approval", not a persona name. The greeting
+   * is a transient bubble: it is never persisted to localStorage. */
   function skinRow(row) {
     if (!row || row.dataset.fairySkinned) return;
     row.dataset.fairySkinned = "1";
+    if (row.classList.contains("approval-card")) return;
     if (row.classList.contains("rover")) {
       var who = row.querySelector(".msg-who");
-      if (who) who.textContent = "FAIRY";
+      if (who) who.textContent = "ROVER";
     }
   }
 
   function greet() {
     var body = $("#transcriptBody");
     if (!body) return;
-    if (body.querySelector(".msg")) return; // history exists — stay quiet
+    if (body.querySelector(".msg")) return; // history exists - stay quiet
     var row = el("div", "msg rover");
     row.dataset.fairySkinned = "1";
     row.innerHTML =
-      '<div class="msg-who">FAIRY</div>' +
-      '<div class="msg-text">Fairy online. The core is live and the queue is clear — tell me what you need.</div>';
+      '<div class="msg-who">ROVER</div>' +
+      '<div class="msg-text">Rover online. The core is live and the queue is clear — tell me what you need.</div>';
     body.innerHTML = "";
     body.appendChild(row);
   }

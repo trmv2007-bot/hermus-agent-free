@@ -132,6 +132,105 @@
     rows.forEach(r=>body.appendChild(messageEl(r.role==='user'?'user':'rover', String(r.text||''), !!r.error)));
     body.scrollTop=body.scrollHeight;
   }
+  /* ---------------------------------------------------------- approvals
+   * A yellow action stops the run and waits for a person. The run stream
+   * publishes 'approval_required' with the card; the dashboard used to ignore
+   * that event, so the turn sat silent for its whole wait and then died on the
+   * job timeout - it looked stuck. One inline card per request, deduped by id
+   * because a reconnect replays the run from the start. */
+  function findApprovalCards(id){
+    const body=$('#transcriptBody'); if(!body) return [];
+    return [...body.querySelectorAll('[data-approval-id]')].filter(el=>el.dataset.approvalId===String(id||''));
+  }
+  function settleApprovalCard(id, text, decision){
+    const cards=findApprovalCards(id);
+    const label=decision==='deny' ? 'Denied' : decision==='approve' ? 'Approved' : '';
+    cards.forEach(card=>{
+      if(card.dataset.resolved) return;
+      card.dataset.resolved='true';
+      const actions=card.querySelector('.approval-actions');
+      if(actions) actions.remove();
+      if(label){ const title=card.querySelector('.approval-title'); if(title) title.textContent=label; }
+      if(text){ const line=document.createElement('div'); line.className='approval-result'; line.textContent=text; (card.querySelector('.msg-text')||card).appendChild(line); }
+      card.classList.toggle('resolved',true);
+    });
+    return cards.length;
+  }
+  function approvalCard(request, resolvedDecision=null){
+    const data=request || {};
+    const id=String(data.id || '');
+    if(!id) return null;
+    const body=$('#transcriptBody'); if(!body) return null;
+    if(body.querySelector('.note')) body.innerHTML='';
+    const existing=findApprovalCards(id)[0];
+    if(existing){ if(resolvedDecision) settleApprovalCard(id,'',resolvedDecision); return existing; }
+    const card=document.createElement('div');
+    card.className='msg rover approval-card';
+    card.dataset.approvalId=id;
+    const title=esc(data.title || ('Approve '+String(data.tool || 'this action')));
+    const what=esc(data.summary || data.suggested_purpose || 'ROVER wants to change something on this computer.');
+    const targets=Array.isArray(data.suggested_resources) ? data.suggested_resources.join(', ') : '';
+    card.innerHTML='<div class="msg-who">Needs your approval</div>'
+      +'<div class="msg-text"><strong class="approval-title">'+title+'</strong><br>'+what
+      +(targets?'<br><span class="approval-targets">'+esc(targets)+'</span>':'')
+      +'</div>'
+      +'<div class="msg-actions approval-actions">'
+      +'<button type="button" class="btn primary" data-approval-act="approve">Approve</button>'
+      +'<button type="button" class="btn ghost" data-approval-act="deny">Deny</button>'
+      +'<span class="approval-note" role="status"></span></div>';
+    body.appendChild(card);
+    body.scrollTop=body.scrollHeight;
+    // The card lands at the end of a long transcript, sometimes below the
+    // fold of the page: a waiting person must see the Approve/Deny buttons.
+    if(card.scrollIntoView) try{ card.scrollIntoView({block:'nearest'}); }catch{}
+    const note=card.querySelector('.approval-note');
+    card.querySelector('.approval-actions')?.addEventListener('click', async (e)=>{
+      const btn=e.target.closest('[data-approval-act]');
+      if(!btn || card.dataset.resolved) return;
+      const decision=btn.dataset.approvalAct==='deny' ? 'deny' : 'approve';
+      const buttons=[...card.querySelectorAll('[data-approval-act]')];
+      buttons.forEach(b=>{ b.disabled=true; });
+      if(note) note.textContent='recording '+decision+'...';
+      try{
+        const out=await api('/permissions/pending/resolve',{method:'POST',body:JSON.stringify({id, decision, retry:decision==='approve'})});
+        if(out && (out.success===false || out.error) && !out.grant && !out.retry){
+          if(note) note.textContent=String(out.error || out.message || 'the request could not be resolved');
+          buttons.forEach(b=>{ b.disabled=false; });
+          return;
+        }
+        if(decision==='approve'){
+          const retried=out && out.retry;
+          const outcome=String(
+            (retried && retried.result && (retried.result.output || retried.result.message))
+            || (retried && (retried.output || retried.message || retried.error))
+            || (out && out.success ? 'allowed' : (out && out.error) || 'allowed')
+          ).slice(0,400);
+          settleApprovalCard(id, 'Approved. '+outcome, 'approve');
+          addEvent('Approved: '+String(data.tool || 'action'),'info');
+        } else {
+          settleApprovalCard(id, 'Denied. Nothing was changed.', 'deny');
+          addEvent('Denied: '+String(data.tool || 'action'),'info');
+        }
+      }catch(err){
+        if(note) note.textContent='could not record that: '+err.message;
+        buttons.forEach(b=>{ b.disabled=false; });
+      }
+    });
+    if(resolvedDecision) settleApprovalCard(id,'',resolvedDecision);
+    return card;
+  }
+  function markApprovalsOrphaned(){
+    const body=$('#transcriptBody'); if(!body) return;
+    body.querySelectorAll('[data-approval-id]').forEach(card=>{
+      if(card.dataset.resolved) return;
+      if(card.querySelector('.approval-orphan')) return;
+      const line=document.createElement('div');
+      line.className='approval-orphan';
+      line.textContent='This run has stopped waiting. You can still approve or deny here, or later under Waiting for you.';
+      (card.querySelector('.msg-text')||card).appendChild(line);
+    });
+  }
+
   $('#transcriptClear')?.addEventListener('click',()=>{
     transcriptSave([]);
     const body=$('#transcriptBody');
@@ -349,11 +448,22 @@
       state.busy=false;
       state.commandInFlight='';
       mission.terminal=true;
+      markApprovalsOrphaned();
       if(!state.lastResponse && (type==='run_finished'||type==='mission_finished')){
         addMessage('rover',
           'The run finished'+(data.duration_ms?` in ${data.duration_ms}ms`:'')+' but returned no response text. Open the Jobs tab and click the job row for its event log.',
           {error:false});
       }
+    } else if(type==='approval_required'){
+      const request=data.approval_request || data.request || {};
+      status='WAITING'; detail='needs your approval'; progress=String(request.title || 'Waiting for you to approve or deny');
+      approvalCard(request);
+      addEvent('Approval needed: '+String(request.title || request.tool || 'action'),'info');
+    } else if(type==='approval_resolved'){
+      const id=String(data.approval_id || data.id || (data.approval_request && data.approval_request.id) || '');
+      const decision=String(data.decision || '').toLowerCase()==='deny' ? 'deny' : 'approve';
+      if(id) settleApprovalCard(id,'',decision);
+      status='WORKING'; detail='approval recorded'; progress=decision==='deny' ? 'Denied - continuing without that action' : 'Approved - continuing';
     } else if(type==='agent_response'){
       status='WORKING'; detail='final response ready'; progress='Response received';
       // Round 3: the response text IS the product. Render it, remember it,
@@ -397,7 +507,7 @@
     const query=token ? `?token=${encodeURIComponent(token)}` : '';
     const source=new EventSource('/stream/run/'+encodeURIComponent(runId)+query);
     state.runStream=source;
-    const types=['run_started','job_started','step_started','llm_delta','llm_finished','tool_call','tool_result','subagent','verification','mission_verification','plan_ready','plan_step','routing_decision','receipt','cancel_requested','run_cancelled','run_error','mission_error','run_finished','mission_finished','stream_end','agent_response','job_status'];
+    const types=['run_started','job_started','step_started','llm_delta','llm_finished','tool_call','tool_result','subagent','verification','mission_verification','plan_ready','plan_step','routing_decision','receipt','cancel_requested','run_cancelled','run_error','mission_error','run_finished','mission_finished','stream_end','agent_response','job_status','approval_required','approval_resolved','acknowledgement_required','acknowledgement_resolved'];
     types.forEach(type=>source.addEventListener(type,e=>handleRunEvent(type,e)));
     source.onopen=()=>{ addEvent('Mission stream connected'); };
     source.onerror=()=>{
@@ -416,6 +526,32 @@
       addMessage('rover','The live stream for this run delivered no events, so the answer is not in this conversation. The run itself is recorded: open Jobs and click the newest job row to read its result.',{error:true});
       setState('ATTENTION','live stream did not connect');
     }, STREAM_FIRST_EVENT_MS);
+  }
+
+  /* A reload used to forget the run that was still going: the stream stopped,
+   * the approval card disappeared, and the person came back to a quiet page
+   * while the turn sat waiting (or timing out). Presence carries the active
+   * run id; ask the run endpoint whether it still exists, then reattach -
+   * /stream/run replays what was missed from event 0. */
+  const ACTIVE_PRESENCE_STATES=new Set(['thinking','working','verifying','learning','waiting_approval']);
+  async function resumeActiveRun(){
+    if(state.busy || state.runStream) return false;
+    try{
+      const data=await api('/presence');
+      const presence=(data && data.presence) || {};
+      const runId=String(presence.run_id || '');
+      if(!runId || !ACTIVE_PRESENCE_STATES.has(String(presence.state || ''))) return false;
+      let run;
+      try{ run=await api('/api/nexus/runs/'+encodeURIComponent(runId)+'?after=0'); }
+      catch{ return false; } // the bus no longer knows this run (restart) - leave the page quiet
+      const status=String(((run && run.run) || {}).status || '').toLowerCase();
+      if(['finished','failed','cancelled','error'].includes(status)) return false;
+      state.busy=true; state.lastResponse=null; state.mission=runId;
+      state.commandInFlight=String(presence.last_goal || presence.active_goal || '').slice(0,48);
+      addEvent('Reattached to active run '+runId);
+      connectRun(runId);
+      return true;
+    }catch{ return false; }
   }
 
   async function sendCommand(value=null) {
@@ -530,6 +666,7 @@
   if (window.RoverBus) window.RoverBus.every('nexus-refresh', 10000, refresh, {immediate:false});
   refresh();
   transcriptRestore();
+  resumeActiveRun();
 
   // Discoverable capability vocabulary for contextual ROVER surfaces:
   // Snapshot, Replay, Emergency stop, Missions, approval-aware lifecycle,
@@ -546,7 +683,7 @@
   // Command palette: PALETTE_ITEMS, Ctrl K focus, Ctrl P palette, e.key.toLowerCase()==='p'.
   window.RoverNexus = { api, sendCommand, contextualAction, actions, state,
     // Exposed for the Node test harness; not part of the page contract.
-    __test: { addMessage, transcriptLoad, transcriptRestore, renderPalette, paletteMove, paletteRunActive, messageEl, attentionKey, attentionDismissed, dismissAttention, handleRunEvent, connectRun, addEvent, setState, badgeTitle, healthFacts, renderCapabilities } };
+    __test: { addMessage, transcriptLoad, transcriptRestore, renderPalette, paletteMove, paletteRunActive, messageEl, attentionKey, attentionDismissed, dismissAttention, handleRunEvent, connectRun, approvalCard, settleApprovalCard, resumeActiveRun, addEvent, setState, badgeTitle, healthFacts, renderCapabilities } };
 
   const MODEL_ROLES = new Set(['default','reasoning','vision','coding','background','doctor','voice']);
   const modelState = { catalog:null, selected:null, health:null, inFlight:false, probed:false };

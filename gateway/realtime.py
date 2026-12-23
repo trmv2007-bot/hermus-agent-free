@@ -111,6 +111,23 @@ def _ts() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
+def _turn_timeout() -> float:
+    """Job budget for one full runtime turn when the caller gave none.
+
+    A turn that stops on an approval card waits up to ``approval_wait_seconds``
+    for a person. The queue's default timeout was the same length as that
+    wait, so the job was cancelled at the very moment the agent would have
+    answered "Waiting for approval before continuing" - the run died with a
+    TimeoutError instead and the approval card was orphaned. Leave room for
+    the wait plus the turn's own work; an explicit timeout still wins.
+    """
+    from core.config import config
+
+    base = float(getattr(config, "gateway_queue_timeout", 300.0) or 300.0)
+    wait = float(getattr(config, "approval_wait_seconds", 0) or 0)
+    return base + wait + 30.0
+
+
 # ------------------------------------------------------------------ job intake
 @router.post("/jobs")
 async def submit_job(payload: dict[str, Any] = None):
@@ -123,13 +140,16 @@ async def submit_job(payload: dict[str, Any] = None):
     if not body.get("text") and payload.get("text"):
         body["text"] = payload["text"]
     session_key = str(payload.get("session_key") or f"{body.get('platform', 'api')}:{body.get('user_id', 'anonymous')}")
+    timeout = payload.get("timeout")
+    if timeout is None and kind == "runtime.turn":
+        timeout = _turn_timeout()
     try:
         job = job_queue.submit(
             kind,
             body,
             session_key=session_key,
             priority=int(payload.get("priority", 0)),
-            timeout=payload.get("timeout"),
+            timeout=timeout,
             max_attempts=payload.get("max_attempts"),
             dedupe_key=str(payload.get("dedupe_key") or ""),
         )
@@ -258,7 +278,7 @@ async def stream_command(payload: dict[str, Any] = None, request: Request = None
         "runtime.turn",
         body,
         session_key=f"{payload.get('platform', 'api')}:{payload.get('user_id', 'anonymous')}",
-        timeout=payload.get("timeout"),
+        timeout=payload.get("timeout") if payload.get("timeout") is not None else _turn_timeout(),
     )
     session_id = str(payload.get("session_id") or "")
     if session_id:

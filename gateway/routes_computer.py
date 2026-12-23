@@ -611,6 +611,14 @@ async def computer_run(payload: dict = None):
         return JSONResponse({"success": False, "error": "task is required"}, status_code=400)
     dry_run = bool(payload.get("dry_run", True))
     task_id = str(payload.get("task_id") or "").strip() or None
+    if task_id is None:
+        # Same id the agent would generate for itself a moment later, decided
+        # here so the caller gets a real handle to poll instead of null.
+        from datetime import datetime
+
+        from core.computer.computer_agent import _slug
+
+        task_id = f"{datetime.now().strftime('%Y-%m-%d')}-{_slug(task)}"
     denied = _permission_guard("computer_task", {"task": task, "task_id": task_id, "dry_run": dry_run})
     if denied is not None:
         return denied
