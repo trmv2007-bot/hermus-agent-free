@@ -211,11 +211,42 @@ def test_tool_is_registered_and_offered_on_a_roomy_turn():
     assert "rover_state" in {tool_name(tool) for tool in chosen}
 
 
-def test_prompts_point_at_rover_state():
+def test_prompts_point_at_rover_state(monkeypatch):
     from core.agent import RoverAgent
 
     assert "rover_state" in rover_state.prompt_hint()
     assert "rover_state" in rover_state.prompt_hint(compact=True)
+    schema = {
+        "type": "function",
+        "function": {"name": "rover_state", "description": "", "parameters": {"type": "object", "properties": {}}},
+    }
     agent = RoverAgent(model="pollinations/openai-fast", mode="agent")
+    monkeypatch.setattr(agent, "_tools_for_turn", lambda message: [schema])
     compact = agent._build_compact_system_prompt("which model are you?")
     assert "rover_state" in compact
+    full = agent._build_system_prompt("which model are you?")
+    assert "rover_state" in full
+
+
+def test_prompt_only_points_at_rover_state_when_the_tool_is_offered(monkeypatch):
+    """A tools-free turn that is told to call rover_state emits the call as prose.
+
+    Live chat turns carry no tools (``tools_available: 0``); the real reply came
+    back as the literal text ``{"tool": "rover_state", "arguments": {}}``. The
+    hint must only appear when the tool is actually on offer.
+    """
+    from core.agent import RoverAgent
+
+    schema = {
+        "type": "function",
+        "function": {"name": "rover_state", "description": "", "parameters": {"type": "object", "properties": {}}},
+    }
+    agent = RoverAgent(model="pollinations/openai-fast", mode="agent")
+
+    monkeypatch.setattr(agent, "_tools_for_turn", lambda message: [])
+    assert "rover_state" not in agent._build_compact_system_prompt("which model are you?")
+    assert "rover_state" not in agent._build_system_prompt("which model are you?")
+
+    monkeypatch.setattr(agent, "_tools_for_turn", lambda message: [schema])
+    assert "rover_state" in agent._build_compact_system_prompt("which model are you?")
+    assert "rover_state" in agent._build_system_prompt("which model are you?")

@@ -527,12 +527,13 @@ class RoverAgent:
         import tempfile
 
         state_hint = ""
-        try:
-            from .rover_state import prompt_hint as state_prompt_hint
+        if any(schema_name(tool) == "rover_state" for tool in (offered or [])):
+            try:
+                from .rover_state import prompt_hint as state_prompt_hint
 
-            state_hint = state_prompt_hint(compact=True)
-        except Exception:  # noqa: BLE001 - a turn without the pointer is better than no turn
-            state_hint = ""
+                state_hint = state_prompt_hint(compact=True)
+            except Exception:  # noqa: BLE001 - a turn without the pointer is better than no turn
+                state_hint = ""
         today = datetime.now().strftime("%Y-%m-%d")
         return f"""{self_model}
 
@@ -699,13 +700,18 @@ Project: {self.project}
         # read-only `rover_state` tool, so it can read the measured brain,
         # capabilities, awareness, missions, helpers and jobs instead of
         # guessing about its own model or what is running.
+        # Only when the tool is actually on offer this turn: a tools-free or
+        # filtered turn that is told to call it emits a raw JSON call as prose.
         state_hint = ""
-        try:
-            from .rover_state import prompt_hint as state_prompt_hint
+        if any(schema_name(tool) == "rover_state" for tool in (offered_tools or [])):
+            try:
+                from .rover_state import prompt_hint as state_prompt_hint
 
-            state_hint = state_prompt_hint() + "\n"
-        except Exception as exc:  # noqa: BLE001 - a turn without the pointer is better than no turn
-            record_issue("rover_state", "prompt_hint", exc, retryable=False, fallback="turn continues without the rover_state hint")
+                state_hint = state_prompt_hint() + "\n"
+            except Exception as exc:  # noqa: BLE001 - a turn without the pointer is better than no turn
+                record_issue(
+                    "rover_state", "prompt_hint", exc, retryable=False, fallback="turn continues without the rover_state hint"
+                )
 
         dashboard_block = ""
         try:
