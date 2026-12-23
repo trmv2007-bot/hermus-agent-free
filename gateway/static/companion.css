@@ -179,7 +179,7 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
   50% { transform: scaleX(0.9); opacity: 0.6; }
 }
 
-.being .orb-core { filter: drop-shadow(0 0 12px rgba(95, 216, 255, 0.5)); }
+.being .orb-core { filter: drop-shadow(0 0 12px rgba(214, 255, 75, 0.5)); }
 .being .spark { animation: twinkle 5s ease-in-out infinite; }
 .being .spark:nth-child(2) { animation-delay: -1.2s; }
 .being .spark:nth-child(3) { animation-delay: -2.4s; }
@@ -190,19 +190,19 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
 }
 
 .being[data-mood="busy"] .orb-ring { animation-duration: 5s; }
-.being[data-mood="busy"] .orb-core { filter: drop-shadow(0 0 22px rgba(95, 216, 255, 0.8)); }
-.being[data-mood="error"] .orb-core { filter: drop-shadow(0 0 16px rgba(255, 101, 132, 0.55)); }
-.being[data-mood="error"] .orb-ring { stroke: rgba(255, 101, 132, 0.5); }
+.being[data-mood="busy"] .orb-core { filter: drop-shadow(0 0 22px rgba(214, 255, 75, 0.8)); }
+.being[data-mood="error"] .orb-core { filter: drop-shadow(0 0 16px rgba(255, 92, 122, 0.55)); }
+.being[data-mood="error"] .orb-ring { stroke: rgba(255, 92, 122, 0.5); }
 
 /* Listening and speaking are states of the body, not decorations: the ring
    tightens while the microphone is open and the orb settles while sound is
    actually leaving the speakers. */
 .being[data-mood="listening"] .orb-ring {
   animation-duration: 3.4s;
-  stroke: rgba(167, 235, 255, 0.9);
+  stroke: rgba(233, 255, 154, 0.9);
 }
-.being[data-mood="listening"] .orb-core { filter: drop-shadow(0 0 18px rgba(167, 235, 255, 0.75)); }
-.being[data-mood="speaking"] .orb-core { filter: drop-shadow(0 0 26px rgba(95, 216, 255, 0.85)); }
+.being[data-mood="listening"] .orb-core { filter: drop-shadow(0 0 18px rgba(233, 255, 154, 0.75)); }
+.being[data-mood="speaking"] .orb-core { filter: drop-shadow(0 0 26px rgba(214, 255, 75, 0.85)); }
 .being[data-mood="speaking"] .orb-halo { animation: speakHalo 1.6s ease-in-out infinite; }
 
 @keyframes speakHalo {
@@ -331,7 +331,7 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
 .first-look-more summary:focus-visible {
   outline: none;
   color: var(--accent-ink);
-  box-shadow: 0 0 0 3px rgba(95, 216, 255, 0.14);
+  box-shadow: 0 0 0 3px rgba(214, 255, 75, 0.14);
   border-radius: 4px;
 }
 .first-look-list {
@@ -463,7 +463,7 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
 .plan-head:focus-visible {
   outline: none;
   color: var(--accent-ink);
-  box-shadow: 0 0 0 3px rgba(95, 216, 255, 0.14);
+  box-shadow: 0 0 0 3px rgba(214, 255, 75, 0.14);
   border-radius: 4px;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -523,7 +523,7 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
 .plan-step[data-state="verified"] .plan-dot {
   background: var(--accent);
   border-color: var(--accent);
-  box-shadow: 0 0 9px rgba(95, 216, 255, 0.45);
+  box-shadow: 0 0 9px rgba(214, 255, 75, 0.45);
 }
 .plan-step[data-state="failed"] .plan-dot {
   background: var(--bad);
@@ -531,8 +531,8 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
 }
 .plan-step[data-state="skipped"] .plan-dot { opacity: 0.45; }
 @keyframes ring {
-  0%, 100% { box-shadow: 0 0 0 3px rgba(95, 216, 255, 0.12); }
-  50% { box-shadow: 0 0 0 5px rgba(95, 216, 255, 0.04); }
+  0%, 100% { box-shadow: 0 0 0 3px rgba(214, 255, 75, 0.12); }
+  50% { box-shadow: 0 0 0 5px rgba(214, 255, 75, 0.04); }
 }
 
 /* the receipt: what the turn proved, under the sentence it proved it for.
@@ -623,7 +623,7 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
 }
 .line:focus-within {
   border-color: var(--accent-line);
-  box-shadow: 0 0 0 4px rgba(95, 216, 255, 0.07);
+  box-shadow: 0 0 0 4px rgba(214, 255, 75, 0.07);
 }
 .line .prefix { color: var(--accent); font-family: var(--mono); user-select: none; }.line input {
   flex: 1;
@@ -688,7 +688,7 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
 }
 .mic svg path:first-child { fill: currentColor; stroke: none; }
 .mic:hover { color: var(--accent-ink); border-color: var(--accent-line); }
-.mic:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(95, 216, 255, 0.18); }
+.mic:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(214, 255, 75, 0.18); }
 .mic[aria-disabled="true"] {
   color: var(--dim);
   border-color: var(--line);
@@ -916,7 +916,7 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
   .sheet-rows[data-settled="true"], .sheet-diagnostics-body, .plan, .receipt, .first-look {
     animation: none !important;
   }
-  .plan-step[data-state="running"] .plan-dot { animation: none !important; box-shadow: 0 0 0 3px rgba(95, 216, 255, 0.12); }
+  .plan-step[data-state="running"] .plan-dot { animation: none !important; box-shadow: 0 0 0 3px rgba(214, 255, 75, 0.12); }
   .sheet-diagnostics-mark { transition: none !important; }
   .being, .skip, .line, .systems { transition: none !important; }
   .plan-head, .plan-mark, .plan-dot, .plan-step { transition: none !important; }

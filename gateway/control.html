@@ -3,12 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#040912">
-  <title>ROVER — Holo Core</title>
+  <meta name="theme-color" content="#000000">
+  <title>Rover</title>
   <link rel="icon" type="image/svg+xml" href="/static/assets/favicon.svg">
   <link rel="stylesheet" href="/static/nexus.css">
   <link rel="stylesheet" href="/static/control.css">
   <link rel="stylesheet" href="/static/hud.css">
+  <link rel="stylesheet" href="/static/rover.css">
 </head>
 <body data-state="idle">
 
@@ -18,7 +19,7 @@
       <span class="brand-mark" aria-hidden="true"></span>
       <span class="brand-copy">
         <strong id="roverLogo">ROVER</strong>
-        <small>holo core · agent runtime</small>
+        <small>personal companion</small>
       </span>
     </a>
 
@@ -35,11 +36,10 @@
 
     <div class="conn-cluster">
       <span class="pill model-pill" id="modelPill" title="Selected model fleet">model: …</span>
-      <span class="pill" id="jarvisStatusBadge" tabindex="0" title="control plane status"><span id="jarvisStatusLabel">control plane</span></span>
+      <span class="pill" id="jarvisStatusBadge" tabindex="0" title="Rover status"><span id="jarvisStatusLabel">status</span></span>
     </div>
 
-    <button class="btn ghost" id="paletteBtn" type="button" title="Command palette (Ctrl+P)">
-      <span aria-hidden="true">⌘</span> Palette
+    <button class="btn ghost" id="paletteBtn" type="button" title="Command palette (Ctrl+P)"> Palette
       <kbd>Ctrl P</kbd>
     </button>
 
@@ -56,52 +56,49 @@
          itself, System. The Doctor capability lives inside Diagnostics. -->
 <nav class="tabrail" role="tablist" aria-label="ROVER sections">
       <p class="tabrail-group" aria-hidden="true">Today</p>
-      <button id="tabbtn-overview"     role="tab" aria-controls="tab-overview"     aria-selected="true"  tabindex="0"  data-tab="overview"     class="on" type="button"><span class="tab-ico" aria-hidden="true">◉</span>Home</button>
-      <button id="tabbtn-approvals"    role="tab" aria-controls="tab-approvals"    aria-selected="false" tabindex="-1" data-tab="approvals"    type="button"><span class="tab-ico" aria-hidden="true">⚖</span>Waiting for you</button>
+      <button id="tabbtn-overview"     role="tab" aria-controls="tab-overview"     aria-selected="true"  tabindex="0"  data-tab="overview"     class="on" type="button">Home</button>
+      <button id="tabbtn-approvals"    role="tab" aria-controls="tab-approvals"    aria-selected="false" tabindex="-1" data-tab="approvals"    type="button">Waiting for you</button>
       <p class="tabrail-group" aria-hidden="true">Your work</p>
-      <button id="tabbtn-missions"     role="tab" aria-controls="tab-missions"     aria-selected="false" tabindex="-1" data-tab="missions"     type="button"><span class="tab-ico" aria-hidden="true">▲</span>Goals</button>
-      <button id="tabbtn-jobs"         role="tab" aria-controls="tab-jobs"         aria-selected="false" tabindex="-1" data-tab="jobs"         type="button"><span class="tab-ico" aria-hidden="true">≡</span>Running now</button>
-      <button id="tabbtn-agents"       role="tab" aria-controls="tab-agents"       aria-selected="false" tabindex="-1" data-tab="agents"       type="button"><span class="tab-ico" aria-hidden="true">⬡</span>Helpers</button>
-      <button id="tabbtn-computer"     role="tab" aria-controls="tab-computer"     aria-selected="false" tabindex="-1" data-tab="computer"     type="button"><span class="tab-ico" aria-hidden="true">▣</span>Your computer</button>
+      <button id="tabbtn-missions"     role="tab" aria-controls="tab-missions"     aria-selected="false" tabindex="-1" data-tab="missions"     type="button">Goals</button>
+      <button id="tabbtn-jobs"         role="tab" aria-controls="tab-jobs"         aria-selected="false" tabindex="-1" data-tab="jobs"         type="button">Running now</button>
+      <button id="tabbtn-agents"       role="tab" aria-controls="tab-agents"       aria-selected="false" tabindex="-1" data-tab="agents"       type="button">Helpers</button>
+      <button id="tabbtn-computer"     role="tab" aria-controls="tab-computer"     aria-selected="false" tabindex="-1" data-tab="computer"     type="button">Your computer</button>
       <p class="tabrail-group" aria-hidden="true">Rover itself</p>
-      <button id="tabbtn-presence"     role="tab" aria-controls="tab-presence"     aria-selected="false" tabindex="-1" data-tab="presence"     type="button"><span class="tab-ico" aria-hidden="true">☾</span>Who Rover is</button>
-      <button id="tabbtn-memory"       role="tab" aria-controls="tab-memory"       aria-selected="false" tabindex="-1" data-tab="memory"       type="button"><span class="tab-ico" aria-hidden="true">◆</span>Memory</button>
-      <button id="tabbtn-capabilities" role="tab" aria-controls="tab-capabilities" aria-selected="false" tabindex="-1" data-tab="capabilities" type="button"><span class="tab-ico" aria-hidden="true">◇</span>What it can do</button>
-      <button id="tabbtn-safety"       role="tab" aria-controls="tab-safety"       aria-selected="false" tabindex="-1" data-tab="safety"       type="button"><span class="tab-ico" aria-hidden="true">⛨</span>Safety</button>
+      <button id="tabbtn-presence"     role="tab" aria-controls="tab-presence"     aria-selected="false" tabindex="-1" data-tab="presence"     type="button">Who Rover is</button>
+      <button id="tabbtn-memory"       role="tab" aria-controls="tab-memory"       aria-selected="false" tabindex="-1" data-tab="memory"       type="button">Memory</button>
+      <button id="tabbtn-capabilities" role="tab" aria-controls="tab-capabilities" aria-selected="false" tabindex="-1" data-tab="capabilities" type="button">What it can do</button>
+      <button id="tabbtn-safety"       role="tab" aria-controls="tab-safety"       aria-selected="false" tabindex="-1" data-tab="safety"       type="button">Safety</button>
       <p class="tabrail-group" aria-hidden="true">System</p>
-      <button id="tabbtn-systems"      role="tab" aria-controls="tab-systems"      aria-selected="false" tabindex="-1" data-tab="systems"      type="button"><span class="tab-ico" aria-hidden="true">⌁</span>Diagnostics</button>
+      <button id="tabbtn-systems"      role="tab" aria-controls="tab-systems"      aria-selected="false" tabindex="-1" data-tab="systems"      type="button">Diagnostics</button>
     </nav>
 
     <main class="content">
 
       <!-- ============ OVERVIEW ============ -->
       <section id="tab-overview" class="tab on" role="tabpanel" aria-labelledby="tabbtn-overview">
-        <div class="overview-grid">
+        <div class="today">
 
-          <!-- hero: core + command -->
-          <div class="hero card">
-            <div class="fairy-stage" id="fairyStage" aria-hidden="true"></div>
-            <div class="core-stage" aria-hidden="true">
-              <div class="core-rings" aria-hidden="true"><i></i><i></i><i></i></div>
-              <canvas id="roverCore" width="420" height="420" aria-hidden="true"></canvas>
+          <header class="today-head">
+            <div>
+              <h1 id="coreName">Rover</h1>
+              <p class="today-sub" id="coreSub">Personal companion on this PC.</p>
             </div>
-            <div class="hero-copy">
-              <p class="eyebrow">HOLO CORE // snapshot · replay · projection</p>
-              <h1 id="coreName">ROVER core</h1>
-              <p class="hero-sub" id="coreSub">personal agent runtime · online</p>
-              <div class="core-state">
-                <span class="tag ok" id="coreState">IDLE</span>
-                <span class="meta" id="coreNow">—</span>
-              </div>
-              <p class="meta" id="coreDetail">waiting for a command</p>
+            <div class="today-status">
+              <span class="tag ok" id="coreState">IDLE</span>
+              <span id="coreNow">-</span>
+              <span class="meta" id="coreDetail">waiting for a command</span>
             </div>
+          </header>
 
+          <!-- ask Rover -->
+          <section class="card today-card hero" aria-label="Ask Rover">
+            <canvas id="roverCore" width="420" height="420" hidden aria-hidden="true"></canvas>
             <div class="command-shell">
-              <span class="command-prefix" aria-hidden="true">›</span>
+              <span class="command-prefix" aria-hidden="true">&gt;</span>
               <input id="command" autocomplete="off" placeholder="Tell ROVER what you need"
                      aria-label="Command ROVER" autofocus>
               <button id="voiceButton" class="btn voice" type="button" title="Voice command" aria-label="Voice command">
-                <span aria-hidden="true">🎙</span>
+                <span aria-hidden="true">mic</span>
               </button>
               <button id="send" class="btn primary" type="button">Run</button>
             </div>
@@ -119,108 +116,108 @@
                         title="Clear the conversation history kept in this browser">Clear</button>
               </div>
               <div class="transcript-body" id="transcriptBody" aria-live="polite" aria-label="Conversation with ROVER">
-                <div class="note">Ask ROVER anything — answers stream here and are kept in this browser.</div>
+                <div class="note">Ask ROVER anything - answers stream here and are kept in this browser.</div>
+              </div>
+            </div>
+          </section>
+
+          <div class="today-grid">
+            <!-- left: what needs you, what is happening -->
+            <div class="today-col">
+              <div class="card">
+                <div class="card-head"><h2>Needs you</h2></div>
+                <p class="meta" id="attentionStatus">nothing needs you right now</p>
+                <ul class="attention-list" id="attention"></ul>
+              </div>
+
+              <div class="card">
+                <div class="card-head"><h2>Goal</h2><span class="pulse" id="missionPulse" aria-hidden="true"></span></div>
+                <div class="mission-line"><strong id="missionStatus">IDLE</strong><span class="meta" id="missionDetail">no active mission</span></div>
+                <p class="meta" id="missionProgress">Mission runs stream here - approval-aware lifecycle.</p>
+              </div>
+
+              <div class="card">
+                <div class="card-head"><h2>Activity</h2></div>
+                <div class="feed" id="activity"><div class="empty-event">listening.</div></div>
+              </div>
+
+              <div class="card telemetry-card">
+                <div class="card-head">
+                  <h2>Timeline</h2>
+                  <div class="card-actions">
+                    <input id="tmSearch" class="input" placeholder="filter events" aria-label="Filter timeline">
+                    <button id="tmClear" class="btn ghost" type="button">Clear</button>
+                  </div>
+                </div>
+                <div class="feed" id="tmFeed" aria-live="polite"><div class="note">connecting to the event stream.</div></div>
+              </div>
+            </div>
+
+            <!-- right: the machine and the models -->
+            <div class="today-col">
+              <div class="card">
+                <div class="card-head"><h2>This PC</h2><button id="healthDiagnose" class="btn ghost" type="button" data-goto="systems" title="Open Diagnostics and run the check">Diagnose</button></div>
+                <div class="kpi-row"><div class="kpi"><div class="v" id="healthValue">.</div><div class="l">gateway</div></div></div>
+                <ul class="cap-list" id="capabilities"></ul>
+              </div>
+
+              <div class="card">
+                <div class="card-head"><h2>Right now</h2></div>
+                <div class="kpi-row">
+                  <div class="kpi"><div class="v" id="nowModel">-</div><div class="l">model</div></div>
+                  <div class="kpi"><div class="v" id="nowQueue">-</div><div class="l">queue</div></div>
+                  <div class="kpi"><div class="v" id="nowAgents">-</div><div class="l">helpers</div></div>
+                  <div class="kpi"><div class="v" id="nowContext">-</div><div class="l">context</div></div>
+                </div>
+                <p class="meta" id="harnessTurn">No turn recorded yet.</p>
+                <div class="kpi-row" id="harnessContext"></div>
+              </div>
+
+              <div class="card model-surface">
+                <div class="card-head">
+                  <h2>Models</h2>
+                  <div class="card-actions">
+                    <button id="modelRefresh" class="btn ghost" type="button">Refresh</button>
+                    <button id="modelSave" class="btn primary" type="button">Save routes</button>
+                  </div>
+                </div>
+                <div class="model-toolbar">
+                  <label for="modelRole">Role</label>
+                  <select id="modelRole" aria-label="ROVER model role"><option value="default">Default</option><option value="reasoning">Reasoning</option><option value="vision">Vision</option><option value="coding">Coding</option><option value="background">Background</option><option value="doctor">Doctor</option><option value="voice">Voice</option></select>
+                  <label for="modelSelect">Model</label>
+                  <select id="modelSelect"><option value="">loading.</option></select>
+                </div>
+                <p class="meta" id="modelMeta">available models appear here</p>
+                <div class="model-fleet" id="modelFleet"></div>
+              </div>
+
+              <div class="card personal-space-card">
+                <div class="card-head">
+                  <h2 aria-label="PERSONAL SPACE">Personal Space</h2>
+                  <span class="tag" id="personalSpaceStatus">quiet</span>
+                </div>
+                <p class="headline" id="personalSpaceHeadline">ROVER has its own time.</p>
+                <p class="meta" id="personalSpaceDetail">Personal Space is a private curiosity loop - nothing here acts without your approval.</p>
+                <div class="proposal" id="personalSpaceProposal"><span>No proposal waiting for you.</span></div>
+                <button id="personalSpaceOpen" class="btn ghost" type="button">Open Personal Space</button>
               </div>
             </div>
           </div>
 
-          <!-- mission + attention -->
-          <div class="stack">
-            <div class="card">
-              <div class="card-head"><h2>Mission</h2><span class="pulse" id="missionPulse" aria-hidden="true"></span></div>
-              <div class="mission-line"><strong id="missionStatus">IDLE</strong><span class="meta" id="missionDetail">no active mission</span></div>
-              <p class="meta" id="missionProgress">Mission runs stream here — approval-aware lifecycle.</p>
-            </div>
-            <div class="card">
-              <div class="card-head"><h2>Attention</h2></div>
-              <p class="meta" id="attentionStatus">nothing needs you right now</p>
-              <ul class="attention-list" id="attention"></ul>
-            </div>
-            <div class="card">
-              <div class="card-head"><h2>System health</h2><button id="healthDiagnose" class="btn ghost" type="button" data-goto="systems" title="Open the Systems console and run the Doctor">Diagnose</button></div>
-              <div class="kpi-row"><div class="kpi"><div class="v" id="healthValue">…</div><div class="l">gateway</div></div></div>
-              <ul class="cap-list" id="capabilities"></ul>
-            </div>
-          </div>
-
-          <!-- model fleet -->
-          <div class="card model-surface">
-            <div class="card-head">
-              <h2>Model fleet</h2>
-              <div class="card-actions">
-                <button id="modelRefresh" class="btn ghost" type="button">Refresh</button>
-                <button id="modelSave" class="btn primary" type="button">Save routes</button>
-              </div>
-            </div>
-            <div class="model-toolbar">
-              <label for="modelRole">Role</label>
-              <select id="modelRole" aria-label="ROVER model role"><option value="default">Default</option><option value="reasoning">Reasoning</option><option value="vision">Vision</option><option value="coding">Coding</option><option value="background">Background</option><option value="doctor">Doctor</option><option value="voice">Voice</option></select>
-              <label for="modelSelect">Model</label>
-              <select id="modelSelect"><option value="">loading…</option></select>
-            </div>
-            <p class="meta" id="modelMeta">fleet health and reach appear here</p>
-            <div class="model-fleet" id="modelFleet"></div>
-          </div>
-
-          <!-- runtime now -->
-          <div class="card">
-            <div class="card-head"><h2>Runtime now</h2></div>
-            <div class="kpi-row">
-              <div class="kpi"><div class="v" id="nowModel">—</div><div class="l">model</div></div>
-              <div class="kpi"><div class="v" id="nowQueue">—</div><div class="l">queue</div></div>
-              <div class="kpi"><div class="v" id="nowAgents">—</div><div class="l">agents</div></div>
-              <div class="kpi"><div class="v" id="nowContext">—</div><div class="l">context</div></div>
-            </div>
-            <div class="kpi-row">
-              <div class="kpi"><div class="v" id="harnessTurn">—</div><div class="l">harness turns</div></div>
-              <div class="kpi"><div class="v" id="harnessContext">—</div><div class="l">harness context</div></div>
-            </div>
-          </div>
-
-          <!-- telemetry timeline -->
-          <div class="card telemetry-card">
-            <div class="card-head">
-              <h2>Telemetry · timeline</h2>
-              <div class="card-actions">
-                <input id="tmSearch" class="input" placeholder="filter events" aria-label="Filter telemetry">
-                <button id="tmClear" class="btn ghost" type="button">Clear</button>
-              </div>
-            </div>
-            <div class="feed" id="tmFeed" aria-live="polite"><div class="note">connecting to the event stream…</div></div>
-          </div>
-
-          <!-- activity -->
-          <div class="card">
-            <div class="card-head"><h2>Activity</h2></div>
-            <div class="feed" id="activity"><div class="empty-event">listening…</div></div>
-          </div>
-
-          <!-- personal space -->
-          <div class="card personal-space-card">
-            <div class="card-head">
-              <h2 aria-label="PERSONAL SPACE">Personal Space</h2>
-              <span class="tag" id="personalSpaceStatus">quiet</span>
-            </div>
-            <p class="headline" id="personalSpaceHeadline">ROVER has its own time.</p>
-            <p class="meta" id="personalSpaceDetail">Personal Space is a private curiosity loop — nothing here acts without your approval.</p>
-            <div class="proposal" id="personalSpaceProposal"><span>No proposal waiting for you.</span></div>
-            <button id="personalSpaceOpen" class="btn ghost" type="button">Open Personal Space</button>
-          </div>
+          <!-- quick surfaces -->
+          <nav class="dock" aria-label="ROVER systems">
+            <button data-open="System health" type="button">System health</button>
+            <button data-open="Capabilities" type="button">Capabilities</button>
+            <button data-open="Dashboard state" type="button">State</button>
+            <button data-open="Models" type="button">Models</button>
+            <button data-open="Console manifest" type="button">Console</button>
+            <button id="personalSpaceOpenDock" type="button">Personal Space</button>
+            <button data-open="Routines" type="button">Routines</button>
+            <button data-open="Devices" type="button">Devices</button>
+            <button data-open="Focus" type="button">Focus</button>
+            <button data-open="Learning" type="button">Learning</button>
+          </nav>
         </div>
-
-        <!-- quick surfaces -->
-        <nav class="dock" aria-label="ROVER systems">
-          <button data-open="System health" type="button"><span aria-hidden="true">◌</span>System health</button>
-          <button data-open="Capabilities" type="button"><span aria-hidden="true">◇</span>Capabilities</button>
-          <button data-open="Dashboard state" type="button"><span aria-hidden="true">◈</span>State</button>
-          <button data-open="Models" type="button"><span aria-hidden="true">◎</span>Models</button>
-          <button data-open="Console manifest" type="button"><span aria-hidden="true">⌁</span>Console</button>
-          <button id="personalSpaceOpenDock" type="button"><span aria-hidden="true">✦</span>Personal Space</button>
-          <button data-open="Routines" type="button"><span aria-hidden="true">◒</span>Routines</button>
-          <button data-open="Devices" type="button"><span aria-hidden="true">◫</span>Devices</button>
-          <button data-open="Focus" type="button"><span aria-hidden="true">✧</span>Focus</button>
-          <button data-open="Learning" type="button"><span aria-hidden="true">❂</span>Learning</button>
-        </nav>
       </section>
 
       <!-- ============ JOBS ============ -->
@@ -364,7 +361,7 @@
         </div>
 
         <div class="card safety-core">
-          <div class="card-head"><h2>Jarvis Safety Core</h2><span class="pill" id="safetyCore">safety core: —</span></div>
+          <div class="card-head"><h2>Safety core</h2><span class="pill" id="safetyCore">safety core: —</span></div>
           <div class="kpi-row">
             <div class="kpi"><div class="v" id="pendingCount">0</div><div class="l">pending</div></div>
             <div class="kpi"><div class="v" id="blockedMissionCount">0</div><div class="l">blocked missions</div></div>
@@ -557,7 +554,7 @@
           <div class="card">
             <div class="card-head"><h2>Identity</h2></div>
             <div class="form-grid">
-              <label for="identityName">Name</label><input id="identityName" class="input" placeholder="Jarvis">
+              <label for="identityName">Name</label><input id="identityName" class="input" placeholder="Rover">
               <label for="identityRole">Role</label><input id="identityRole" class="input" placeholder="personal agent">
               <label for="identityTone">Tone</label><input id="identityTone" class="input" placeholder="warm, precise">
               <label for="identityValues">Values</label><input id="identityValues" class="input" placeholder="honesty, calm, curiosity">
@@ -728,99 +725,6 @@
     </main>
   </div>
 
-  <!-- ================= JARVIS workspace (second space) =================
-       Opened by triple-clicking the ROVER mark. Everything here is a real
-       surface: quick actions hit real commands, the roster reads
-       /api/v1/agents/list, and the rail only links live capabilities. -->
-  <section id="jarvisWorkspace" class="jarvis-workspace" aria-hidden="true">
-    <header class="jw-top">
-      <div class="jw-brand">
-        <span class="eyebrow">ROVER · second space</span>
-        <strong id="heroGreeting">Good evening.</strong>
-        <small>Build · Think · Explore · Orchestrate</small>
-      </div>
-      <div class="jw-top-actions">
-        <span class="tag ok">CORE ONLINE</span>
-        <button type="button" data-deep-workshop class="btn ghost">Open Workshop ↗</button>
-        <button type="button" data-jarvis-close class="btn ghost" aria-label="Close JARVIS workspace">Close ×</button>
-      </div>
-    </header>
-    <div class="jw-body">
-      <aside class="jw-rail">
-        <div class="jw-section-title">Quick actions</div>
-        <button class="jw-rail-item" type="button" data-command="Research the latest AI news">⌕ <span>Research</span></button>
-        <button class="jw-rail-item" type="button" data-command="Analyze my current project">◫ <span>Analyze</span></button>
-        <button class="jw-rail-item" type="button" data-open="Routines">⟳ <span>Automate</span></button>
-        <button class="jw-rail-item" type="button" data-open="Devices">◫ <span>Devices</span></button>
-        <div class="jw-section-title">Surfaces</div>
-        <button class="jw-rail-item" type="button" data-open="Models">◉ <span>Model routing</span></button>
-        <button class="jw-rail-item" type="button" data-open="Capabilities">◇ <span>Capabilities</span></button>
-        <button class="jw-rail-item" type="button" data-open="Focus">◎ <span>Focus</span></button>
-        <button class="jw-rail-item" type="button" data-open="Learning">❂ <span>Learning</span></button>
-      </aside>
-      <main class="jw-main">
-        <section class="jw-hero">
-          <span class="eyebrow">JARVIS workspace</span>
-          <h1>READY</h1>
-          <p>Your private second workspace for orchestrating ROVER — same runtime, same command contract, a quieter room.</p>
-          <div class="jw-hero-actions">
-            <button type="button" data-command="Research the latest AI news">RESEARCH</button>
-            <button type="button" data-command="Build a web component">BUILD</button>
-            <button type="button" data-command="Analyze my current project">ANALYZE</button>
-            <button type="button" data-command="Create a visual concept">CREATE</button>
-          </div>
-        </section>
-        <section class="jw-cards">
-          <article class="jw-card">
-            <div class="jw-card-head"><span>AGENTS</span><b>LIVE</b></div>
-            <strong>Agent roster</strong>
-            <small>Live from /api/v1/agents/list — spawns appear here in real time.</small>
-            <div id="agentList"></div>
-          </article>
-          <article class="jw-card">
-            <div class="jw-card-head"><span>PERSONAL SPACE</span><b>QUIET</b></div>
-            <strong>Bounded curiosity</strong>
-            <small>ROVER explores within safe limits and proposes useful discoveries.</small>
-            <button type="button" class="jw-card-button" data-open="Personal Space">OPEN PERSONAL SPACE ↗</button>
-          </article>
-          <article class="jw-card">
-            <div class="jw-card-head"><span>DEEP WORK</span><b>WORKSHOP</b></div>
-            <strong>Project workbench</strong>
-            <small>Files, editor and mission context — policy-bound through ToolGateway.</small>
-            <button type="button" class="jw-card-button" data-deep-workshop>OPEN WORKSHOP ↗</button>
-          </article>
-        </section>
-        <section class="jw-bottom">
-          <div class="jw-command-title"><span class="eyebrow">JARVIS command</span><strong>Tell ROVER what to do.</strong></div>
-          <div class="jw-command">
-            <span aria-hidden="true">›</span>
-            <input id="jwCommand" autocomplete="off" placeholder="Research, build, analyze, automate…" aria-label="JARVIS command">
-            <button type="button" id="jwSend" aria-label="Send JARVIS command">↗</button>
-          </div>
-          <div class="jw-hints"><span>Enter</span> execute <span>Esc</span> back to the control center <span>Triple-click</span> the logo to reopen</div>
-        </section>
-      </main>
-      <aside class="jw-side">
-        <article class="jw-status-card">
-          <div class="jw-card-head"><span>JARVIS STATUS</span><b class="good-text">ONLINE</b></div>
-          <div class="jw-side-line"><i></i><span>Command contract live</span><b>READY</b></div>
-          <div class="jw-side-line"><i></i><span>Runs stream to the Jobs tab</span><b>LIVE</b></div>
-        </article>
-        <article class="jw-status-card">
-          <div class="jw-card-head"><span>ATTENTION</span><button type="button" class="ghost" data-open="Focus">FOCUS ↗</button></div>
-          <div class="jw-side-line"><i></i><span>Environment awareness</span><b>LIVE</b></div>
-          <div class="jw-side-line"><i></i><span>Mission context</span><b>READY</b></div>
-        </article>
-        <article class="jw-status-card">
-          <div class="jw-card-head"><span>MODEL ROUTING</span><button type="button" class="ghost" data-open="Models">MANAGE ↗</button></div>
-          <div class="jw-model-route"><span>ROLE</span><strong>AUTO</strong></div>
-          <div class="jw-model-route"><span>DEPLOYMENT</span><strong>BEST AVAILABLE</strong></div>
-          <small class="jw-side-note">Selection stays discovery-driven — nothing is hardcoded.</small>
-        </article>
-      </aside>
-    </div>
-  </section>
-
   <!-- ================= workshop ================= -->
   <div id="workshop" class="workshop" aria-hidden="true">
     <header class="workshop-top">
@@ -908,11 +812,10 @@
     function addPower(payload={}) { return window.RoverNexus?.api('/capabilities/ledger/discover',{method:'POST',body:JSON.stringify(payload)}); }
     function proposePower(payload={}) { return window.RoverNexus?.api('/capabilities/ledger/propose',{method:'POST',body:JSON.stringify(payload)}); }
     function startDownloadsScanMission(payload={}) { return window.RoverNexus?.api('/local-defense/missions',{method:'POST',body:JSON.stringify(payload)}); }
-    function missionPreflight(payload={}) { return window.RoverNexus?.api('/missions/preflight',{method:'POST',body:JSON.stringify(payload)}); }
     function startMission(payload={}) { return window.RoverNexus?.api('/missions',{method:'POST',body:JSON.stringify(payload)}); }
     function createMissionPrompts(payload={}) { return window.RoverNexus?.api('/safety/preflight/approvals',{method:'POST',body:JSON.stringify(payload)}); }
     function remoteAction(act,payload={}) { return window.RoverNexus?.api("/remote/" + act,{method:"POST",body:JSON.stringify(payload)}); }
-    function runComputerTask(task) { return window.RoverNexus?.api('/computer/run',{method:'POST',body: JSON.stringify({ task: task })}); }
+    function runComputerTask(task) { return window.RoverNexus?.api('/computer/run',{method:'POST',body: JSON.stringify({ task: task, dry_run: true })}); }
     function setPill(selector,value) { const node=document.querySelector(selector); if(node) node.textContent=String(value ?? 0); }
     function refreshSafetyEvents() { return window.RoverNexus?.api('/safety/events?limit=80'); }
     function updateSafetyCore() { return Promise.all([window.RoverNexus?.api('/permissions/pending'),window.RoverNexus?.api('/safety/events?limit=80')]).then(([pending,events])=>{setPill("#pendingCount",pending?.count ?? pending?.pending?.length ?? 0);setPill("#blockedMissionCount",events?.blockedMissionCount ?? 0);return {pending,events};}); }

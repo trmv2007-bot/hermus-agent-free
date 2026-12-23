@@ -31,7 +31,7 @@ def test_single_control_room_is_served_projection():
     assert "Things Rover will not do until you say yes" in page_text
     assert "Create draft approval prompts" in page_text
     assert "Approval bundles" in page_text and "approve all" in page_text and "deny all" in page_text
-    assert "Jarvis Safety Core" in page_text and "pendingCount" in page_text and "blockedMissionCount" in page_text
+    assert "Jarvis Safety Core" not in page_text and "Safety core" in page_text and "pendingCount" in page_text and "blockedMissionCount" in page_text
     assert (
         "Allow Downloads malware scan" in page_text
         and "Start Downloads scan mission" in page_text

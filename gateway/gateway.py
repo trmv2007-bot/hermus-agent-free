@@ -994,6 +994,12 @@ async def nexus_css():
     return _serve_control_asset("nexus.css", "text/css; charset=utf-8")
 
 
+@app.get("/static/rover.css")
+async def rover_css():
+    """ROVER total-black theme layer (loaded last on every page)."""
+    return _serve_control_asset("rover.css", "text/css; charset=utf-8")
+
+
 @app.get("/static/nexus.js")
 async def nexus_js():
     """Nexus dashboard application script."""

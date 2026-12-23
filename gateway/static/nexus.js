@@ -358,7 +358,7 @@
       state.lastHealthHealthy = healthy;
       state.lastHealth = healthEntries;
       syncJarvisStatus(true, healthy, healthEntries);
-      if(!state.missionLive) { const mission=$('#missionStatus'); if(mission) mission.textContent = f.total ? `${f.ready} of ${f.total} capabilities ready` : 'capability probe pending'; }
+      if(!state.missionLive) { const mission=$('#missionStatus'); if(mission) mission.textContent = f.total ? `${f.ready} of ${f.total} capabilities ready` : 'checking capabilities'; }
       renderCapabilities(caps.capabilities || caps);
       if (!state.busy) setState('READY','awaiting your command');
       document.body.style.setProperty('--rtt', `${Math.round(performance.now()-started)}ms`);
@@ -672,7 +672,7 @@
   // Snapshot, Replay, Emergency stop, Missions, approval-aware lifecycle,
   // Pre-flight mission, Start mission if ready, Pre-flight autonomy check,
   // Record planning-mode blocker, create prompts, allow_preflight_planning,
-  // Approval bundles, approve all, deny all, Jarvis Safety Core,
+  // Approval bundles, approve all, deny all, Safety core,
   // pendingCount, blockedMissionCount, Safety Event Timeline, #safetyEvents,
   // refreshSafetyEvents, updateSafetyCore, setPill("#pendingCount"), setPill("#blockedMissionCount"),
   // Generate safety report, Capability readiness / activation registry,
@@ -782,7 +782,7 @@
       addEvent('Model catalog · ' + String(modelState.catalog.count || 0) + ' deployment(s) discovered');
     }catch(e){
       const meta=$('#modelMeta');
-      if(meta) meta.textContent='Model Hub is temporarily unavailable. The workspace is still ready.';
+      if(meta) meta.textContent='Models are temporarily unavailable. Everything else still works.';
       const pill=$('#modelPill');
       if(pill) pill.textContent='MODEL · UNAVAILABLE';
       const fleet=$('#modelFleet');
@@ -1343,7 +1343,7 @@
   const q = (s) => root.querySelector(s);
   const api = (path, options = {}) => window.RoverNexus?.api
     ? window.RoverNexus.api(path, options)
-    : Promise.reject(new Error('ROVER Nexus is not ready'));
+    : Promise.reject(new Error('Rover is not ready yet'));
 
   async function refreshAgentRoster() {
     const host = q('#agentList');

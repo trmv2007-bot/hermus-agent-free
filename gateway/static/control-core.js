@@ -29,14 +29,14 @@
   var harnessTurn = document.getElementById("harnessTurn");
 
   var COLORS = {
-    offline: "#7d94ad",
-    idle: "#5fd8ff",
-    listening: "#43e8b8",
-    thinking: "#a7ebff",
-    acting: "#ffc86b",
-    verifying: "#7fa8ff",
-    blocked: "#ffc86b",
-    error: "#ff6584"
+    offline: "#80808a",
+    idle: "#d6ff4b",
+    listening: "#3ddc97",
+    thinking: "#e9ff9a",
+    acting: "#ffb84d",
+    verifying: "#a9b8ff",
+    blocked: "#ffb84d",
+    error: "#ff5c7a"
   };
 
   var state = "offline";
@@ -212,6 +212,7 @@
     if (typeof m.progress === "number") progress = m.progress;
     if (m.now && nowEl) nowEl.textContent = m.now;
     if (m.detail && detailEl) detailEl.textContent = m.detail;
+    else if (changed && detailEl) detailEl.textContent = "";
     if (m.name && nameEl) nameEl.textContent = m.name;
     if (m.sub && subEl) subEl.textContent = m.sub;
     if (changed) {
@@ -418,7 +419,7 @@
       if (!ready || !ready.ok) {
         setState("offline", {
           now: "Gateway unreachable. Nothing is running.",
-          detail: "The core mirrors /readyz. When the gateway is down it dims and says so; it never animates a fiction.",
+          detail: "Live from the gateway's readiness check. When the gateway is down, this page says so instead of pretending.",
           progress: 0
         });
         return;
@@ -429,17 +430,17 @@
       if (nexusAnswered) {
         setState("idle", { now: "Answered — the response is in the conversation under the command bar.", progress: 0 });
       } else if (now < errorUntil) {
-        setState("error", { now: "A run failed. Replay it from Telemetry.", progress: 0.02 });
+        setState("error", { now: "A run failed. Replay it from the Timeline.", progress: 0.02 });
       } else if (pending > 0) {
-        setState("blocked", { now: pending + " action(s) awaiting your approval.", detail: "Pending actions are listed on the Remote tab. Nothing yellow proceeds without a grant.", progress: 0.5 });
+        setState("blocked", { now: pending + " action(s) awaiting your approval.", detail: "Waiting items are listed under Waiting for you. Nothing risky runs without your say-so.", progress: 0.5 });
       } else if (now < verifyUntil) {
         setState("verifying", { now: "Verifying the last action against evidence.", progress: 0.75 });
       } else if (now < toolUntil || runningTasks > 0) {
-        setState("acting", { now: "Executing through the canonical tool path.", progress: 0.55 });
+        setState("acting", { now: "Working on it through tools you approved.", progress: 0.55 });
       } else if (active > 0) {
         setState("thinking", { now: active + " active job(s) on the queue.", progress: 0.25 });
       } else {
-        setState("idle", { now: "Idle. The queue is clear.", detail: "Every value on this page is a live probe, a persisted record or an event-log replay.", progress: 0 });
+        setState("idle", { now: "Idle. The queue is clear.", detail: "Everything here comes straight from the gateway.", progress: 0 });
       }
     }).then(function (value) {
       coreBusy = false;
@@ -448,7 +449,7 @@
       coreBusy = false;
       setState("offline", {
         now: "Gateway unreachable. Nothing is running.",
-        detail: "The core mirrors /readyz. When the gateway is down it dims and says so; it never animates a fiction.",
+        detail: "Live from the gateway's readiness check. When the gateway is down, this page says so instead of pretending.",
         progress: 0
       });
     });
@@ -506,7 +507,7 @@
       .then(function (body) {
         var security = (body && body.security) || null;
         if (!security || !security.note) return;
-        subEl.textContent = "personal agent runtime · online · " + security.note;
+        subEl.textContent = "Personal companion on this PC \u00b7 " + security.note;
       })
       .catch(function () { /* the core still runs without the note */ });
   }

@@ -1410,7 +1410,7 @@ $("#startDownloadsScanMission").addEventListener("click", startDownloadsScanMiss
 $("#refreshScanReports").addEventListener("click", listScanReports);
 document.querySelectorAll("button[data-safety-example]").forEach((b) => b.addEventListener("click", () => applySafetyExample(b.dataset.safetyExample)));
 
-// ---------- voice-first (Jarvis) mode ----------
+// ---------- voice-first mode ----------
 function vlog(kind, text){
   const feed = $("#voiceLog"); if (!feed) return;
   const note = feed.querySelector(".note"); if (note) note.remove();
