@@ -130,7 +130,7 @@ async def nexus_command(payload: dict | None = None):
         user_id=str(payload.get("user_id") or "default"),
         session_id=str(payload.get("session_id") or "") or None,
         platform=str(payload.get("channel") or payload.get("platform") or "nexus"),
-        mode=str(payload.get("mode") or "chat"),
+        mode=str(payload.get("mode") or "agent"),
         prefer=str(payload.get("prefer") or "") or None,
         priority=int(payload.get("priority") or 0),
     )

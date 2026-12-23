@@ -1150,7 +1150,7 @@ def _deep_subsystems() -> dict[str, dict[str, Any]]:
     try:
         from core.agent import RoverAgent
 
-        agent = RoverAgent(model=config.model, mode="chat", max_steps=1)
+        agent = RoverAgent(model=config.model, mode="agent", max_steps=1)
         out["agent_startup"] = _subsystem(
             "Core agent",
             INSTALLED_VERIFIED,

@@ -307,11 +307,14 @@ class SkinEngine:
 
     # Mode persistence - as requested
     def set_mode(self, mode: str) -> dict:
-        """Set current mode and persist - agent, chat, multi-agent, multi-chat - free"""
+        """Set current mode and persist - agent, multi-agent, multi-chat, swe"""
         try:
             from .modes import AgentMode
 
             mode_normalized = mode.lower().replace("_", "-")
+            # Legacy clients from the removed tools-free chat mode land on agent.
+            if mode_normalized == "chat":
+                mode_normalized = "agent"
             valid_modes = [m.value for m in AgentMode]
             if mode_normalized not in valid_modes:
                 return {"success": False, "error": f"Invalid mode {mode}. Valid: {', '.join(valid_modes)}"}
@@ -330,7 +333,12 @@ class SkinEngine:
             from .memory import memory
 
             model = memory.load_user_model()
-            return model.get("preferences", {}).get("mode", "agent")
+            stored = str(model.get("preferences", {}).get("mode") or "agent").lower()
+            from .modes import AgentMode
+
+            if stored not in {m.value for m in AgentMode}:
+                return "agent"
+            return stored
         except Exception:
             return "agent"
 

@@ -195,8 +195,9 @@ def test_custom_api_added_later_is_picked_up(mock_server, clean_custom_apis):
     from core.agent import RoverAgent
     from core.custom_api import custom_api_manager
 
+    # Chat mode was removed; every new agent is an Agent Mode agent with tools.
     agent = RoverAgent(model="mock/mock", mode="chat")
-    assert agent.tools == []
+    assert "laterapi" not in [t.get("function", {}).get("name") for t in agent.tools]
 
     custom_api_manager.add_api(
         {

@@ -130,7 +130,7 @@ def _sentinel_alert_checkin(env) -> dict | None:
                 "text": text,
                 "platform": "sentinel",
                 "user_id": "default",
-                "mode": "chat",
+                "mode": "agent",
                 "prefer": "chat",
                 "read_only": True,
                 "stream": True,
@@ -199,9 +199,9 @@ def _queue_due_presence_checkin(snapshot: dict) -> dict | None:
                 "text": text,
                 "platform": "presence",
                 "user_id": "default",
-                # Chat mode exposes no system tools; read_only also strips custom
-                # APIs, so proactive presence stays read-only on the queue.
-                "mode": "chat",
+                # read_only strips every tool (including custom APIs), so the
+                # proactive presence check-in stays read-only on the queue.
+                "mode": "agent",
                 "prefer": "chat",
                 "read_only": True,
                 "stream": True,

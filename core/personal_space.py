@@ -396,7 +396,7 @@ class PersonalSpace:
                     "text": prompt,
                     "platform": "personal-space",
                     "user_id": "default",
-                    "mode": "chat",
+                    "mode": "agent",
                     "prefer": "chat",
                     "read_only": True,
                     "stream": False,

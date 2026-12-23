@@ -535,9 +535,8 @@ def _read_only_chat(
 ) -> dict[str, Any]:
     """Run one chat turn with registered tools temporarily removed.
 
-    Chat Mode normally permits user-defined custom APIs for compatibility. A
-    presence check-in is stricter: snapshot the cached agent's tool state,
-    clear it for this turn, then restore it so ordinary chat is unaffected.
+    A presence check-in must not act: snapshot the cached agent's tool state,
+    clear it for this turn, then restore it so ordinary turns are unaffected.
     """
     missing = object()
     original_tools = getattr(agent, "tools", missing)

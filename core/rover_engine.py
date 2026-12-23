@@ -20,7 +20,7 @@ class Intent:
     user_id: str = "default"
     session_id: str | None = None
     channel: str = "unknown"
-    mode: str = "chat"
+    mode: str = "agent"
     priority: int = 0
     prefer: str | None = None
 

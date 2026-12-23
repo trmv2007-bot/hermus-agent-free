@@ -202,7 +202,7 @@ def _post_jobs_direct(base: str) -> float | None:
         return None
     payload = {
         "kind": "runtime.turn",
-        "payload": {"text": "measure direct", "platform": "web", "mode": "chat", "stream": False, "user_id": "default"},
+        "payload": {"text": "measure direct", "platform": "web", "mode": "agent", "stream": False, "user_id": "default"},
     }
     try:
         t0 = time.perf_counter()

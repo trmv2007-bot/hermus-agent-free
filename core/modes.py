@@ -1,4 +1,4 @@
-"""Modes - Agent Mode, Chat Mode, Multi Agent Mode, Multi Chat Mode, SWE Mode - Free as requested"""
+"""Modes - Agent Mode (default), Multi Agent Mode, Multi Chat Mode, SWE Mode."""
 
 from dataclasses import dataclass
 from enum import Enum
@@ -7,8 +7,7 @@ from enum import Enum
 class AgentMode(str, Enum):
     """Modes available in Rover"""
 
-    AGENT = "agent"  # Can control everything
-    CHAT = "chat"  # Let's u chat
+    AGENT = "agent"  # Can control everything (default; the old tools-free "chat" mode is gone)
     MULTI_AGENT = "multi-agent"  # Can use multiple keys at once and reach goal no matter how difficult
     MULTI_CHAT = (
         "multi-chat"  # Can get u as accurate and reliable information as possible with working of multiple ai models and api keys
@@ -81,20 +80,6 @@ Workflow:
 8. PACKAGE: Produce deliverables and generate change report.
 
 Rule: "Code generated" is NOT equivalent to "task completed" — always verify tests pass and artifacts exist.
-""",
-    ),
-    AgentMode.CHAT: ModeConfig(
-        name="Chat Mode",
-        description="Let's u chat - Simple conversation, no system tools - just chat and any custom APIs you added. Fast, low token usage",
-        tools_allowed=["none"],
-        max_tool_calls_per_turn=5,
-        use_multi_key=False,
-        use_multi_ai=False,
-        use_custom_api=True,
-        use_memory=True,
-        use_skills=False,
-        system_prompt_addition="""
-You are in CHAT MODE - Friendly conversational AI without system tools.
 """,
     ),
     AgentMode.MULTI_AGENT: ModeConfig(

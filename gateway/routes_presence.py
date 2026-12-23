@@ -200,9 +200,9 @@ def presence_check_in(payload: dict[str, Any] | None = None):
                 "platform": platform,
                 "user_id": user_id,
                 "model": payload.get("model"),
-                # Chat mode has no system tools; read_only also strips custom APIs
-                # for this one cached-agent turn, even when wording is custom.
-                "mode": "chat",
+                # read_only strips every tool (custom APIs too) for this one
+                # cached-agent turn, even when wording is custom.
+                "mode": "agent",
                 "prefer": "chat",
                 "read_only": True,
                 "stream": bool(payload.get("stream", True)),

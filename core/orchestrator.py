@@ -54,7 +54,7 @@ class ROVEROrchestrator:
         user_id: str = "default",
         session_id: str | None = None,
         platform: str = "unknown",
-        mode: str = "chat",
+        mode: str = "agent",
         prefer: str | None = None,
         priority: int = 0,
     ) -> CommandResult:

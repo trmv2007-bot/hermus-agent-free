@@ -669,7 +669,7 @@ Project: {self.project}
             record_issue("presence", "prompt_block", exc, retryable=False, fallback="turn continues without presence context")
 
         # Desktops awareness: a read-only picture of what is on this PC right
-        # now, rendered once per change and capped (core/awareness). Chat mode
+        # now, rendered once per change and capped (core/awareness). Agent turns
         # only, and off when the person paused awareness or set the env flag.
         desktop_block = ""
         try:

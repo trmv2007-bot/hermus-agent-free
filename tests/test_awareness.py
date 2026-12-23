@@ -248,24 +248,24 @@ def test_a_changed_focus_renders_again():
 
 def test_paused_awareness_injects_nothing(tmp_path):
     service = _service(tmp_path)
-    assert service.context_block(mode="chat")
+    assert service.context_block(mode="agent")
 
     service.pause(True)
 
-    assert service.context_block(mode="chat") == ""
+    assert service.context_block(mode="agent") == ""
     assert render_snapshot(service.snapshot()) == ""
     assert service.public_snapshot()["paused"] is True
 
 
-def test_context_is_chat_only_and_honours_the_env_flag(tmp_path, monkeypatch):
+def test_context_is_agent_turn_only_and_honours_the_env_flag(tmp_path, monkeypatch):
     service = _service(tmp_path)
 
-    assert service.context_block(mode="agent") == ""
-    assert service.context_block(mode="chat")
+    assert service.context_block(mode="swe") == ""
+    assert service.context_block(mode="agent")
 
     service.renderer.reset()
     monkeypatch.setenv("ROVER_AWARENESS_CONTEXT", "0")
-    assert service.context_block(mode="chat") == ""
+    assert service.context_block(mode="agent") == ""
 
 
 # -- the gate ----------------------------------------------------------------------

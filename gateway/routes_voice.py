@@ -131,7 +131,7 @@ def _llm_ack(transcript: str) -> str:
         # The shared factory is per-platform/user; using it without those
         # arguments silently forced every LLM acknowledgement into the fallback
         # canned phrase.
-        agent = _agent_factory("voice", "default", mode="chat")
+        agent = _agent_factory("voice", "default", mode="agent")
         llm = getattr(agent, "llm", None)
         if llm is None:
             return ""

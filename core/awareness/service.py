@@ -22,7 +22,7 @@ from .settings import AwarenessSettings, SettingsStore
 
 CONTEXT_ENV = "ROVER_AWARENESS_CONTEXT"
 POLLER_ENV = "ROVER_AWARENESS_POLLER"
-CONTEXT_MODES = ("chat",)
+CONTEXT_MODES = ("agent",)
 POLL_INTERVAL_SECONDS = 1.0
 
 
@@ -174,8 +174,8 @@ class AwarenessService:
 
     # -- prompt context -----------------------------------------------------
 
-    def context_block(self, *, mode: str = "chat") -> str:
-        """The chat-turn block, or ``""`` when the flag, mode or pause says no."""
+    def context_block(self, *, mode: str = "agent") -> str:
+        """The agent-turn block, or ``""`` when the flag, mode or pause says no."""
         if not _env_enabled(CONTEXT_ENV, True):
             return ""
         if mode not in CONTEXT_MODES:
