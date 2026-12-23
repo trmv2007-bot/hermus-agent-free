@@ -90,6 +90,9 @@ ROOMY_CORE_TOOLS: frozenset[str] = CORE_TOOLS | frozenset(
         "memory_recall",
         "task_status",
         "delegate_tasks",
+        # Rover's own core state: always offered on a roomy turn so it can
+        # answer about its model, capabilities, desktop, goals and helpers.
+        "rover_state",
     }
 )
 

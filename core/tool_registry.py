@@ -682,6 +682,14 @@ class ToolRegistry:
             register_computer_tools(self)
         except Exception as e:
             self._errors.append(f"computer: {e}")
+        # Rover's own core state (brain, capabilities, awareness, missions,
+        # helpers, jobs) - read-only, local-only, the data the Control Room shows.
+        try:
+            from .rover_state import register as register_rover_state_tool
+
+            register_rover_state_tool(self)
+        except Exception as e:
+            self._errors.append(f"rover_state: {e}")
         # Custom APIs as tools
         try:
             from core.custom_api import custom_api_manager

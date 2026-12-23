@@ -526,12 +526,20 @@ class RoverAgent:
         protocol = protocol_block(offered) if uses_text_tool_protocol(provider) and offered else ""
         import tempfile
 
+        state_hint = ""
+        try:
+            from .rover_state import prompt_hint as state_prompt_hint
+
+            state_hint = state_prompt_hint(compact=True)
+        except Exception:  # noqa: BLE001 - a turn without the pointer is better than no turn
+            state_hint = ""
         today = datetime.now().strftime("%Y-%m-%d")
         return f"""{self_model}
 
 You work by calling tools, one call at a time, then you see the result and continue. Today is {today}.
 
 {protocol or "The tools offered with this request are the ones you can call. If one is missing, call `expand_tools`."}
+{state_hint}
 
 Only a tool result in this conversation proves an action happened; never claim one without it. If a tool fails or a capability is missing, say so plainly.
 Do not say a listed tool is unavailable; it is available. Do not ask for permission in prose; the JSON call is the request. If the tool you need is not listed, call `expand_tools` with its name, then call the tool it adds.
@@ -687,6 +695,18 @@ Project: {self.project}
                 "self_model", "prompt_section", exc, retryable=False, fallback="turn continues without the self-model section"
             )
 
+        # Rover's own core state (core/rover_state.py): the pointer to the
+        # read-only `rover_state` tool, so it can read the measured brain,
+        # capabilities, awareness, missions, helpers and jobs instead of
+        # guessing about its own model or what is running.
+        state_hint = ""
+        try:
+            from .rover_state import prompt_hint as state_prompt_hint
+
+            state_hint = state_prompt_hint() + "\n"
+        except Exception as exc:  # noqa: BLE001 - a turn without the pointer is better than no turn
+            record_issue("rover_state", "prompt_hint", exc, retryable=False, fallback="turn continues without the rover_state hint")
+
         dashboard_block = ""
         try:
             from .dashboard_state import dashboard_state
@@ -739,7 +759,7 @@ Periodic Nudges:
 {dashboard_block}
 {desktop_block}
 {self_model_block}
-Rules:
+{state_hint}Rules:
 - Use tools when needed; do not hallucinate facts you can look up
 - After tools return, continue reasoning; call more tools if needed
 - When finished, respond with a clear final answer and NO further tool calls
