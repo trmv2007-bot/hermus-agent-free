@@ -26,6 +26,7 @@ from .task_store import TaskStore
 from .timeline import TaskArtifacts, Timeline
 from .verifier import ScreenVerifier
 from .video_analyzer import VideoAnalyzer
+from .vision_adapter import GatewayVisionModel
 from .video_writer import VideoWriter
 from .watcher import ScreenWatcher
 from .world_state import WorldState
@@ -88,6 +89,23 @@ class ComputerAgent:
         self.planner = planner
         self.analyzer = analyzer
         self.verifier = verifier or ScreenVerifier()
+        # Vision grounding/semantics need a vision callable. Nothing injected
+        # one before, so click_target's vision fallback and semantic
+        # verification always reported "no vision model configured" even with
+        # a vision-capable model pinned. Route through the model gateway's
+        # pinned `vision` role (same boundary as tools.vision); resolution is
+        # lazy, so a cold/unavailable catalog fails honestly at call time.
+        # The verifier's own slot stays empty on purpose: _verify() prefers
+        # the analyzer's evaluate_transition (which parses a matched verdict
+        # out of prose) and the verifier treats a bare string reply as
+        # matched=False — wiring the text adapter there would fail every
+        # verified step.
+        vision_model = GatewayVisionModel()
+        detector = getattr(self.controller, "target_detector", None)
+        if detector is not None and getattr(detector, "vision_model", None) is None:
+            detector.vision_model = vision_model
+        if self.analyzer is None:
+            self.analyzer = VideoAnalyzer(vision_model=vision_model)
         self.repair_engine = repair_engine or RepairEngine()
         self.replanner = AdaptiveReplanner()
         self.task_store = task_store or TaskStore(str(self.policy.root))

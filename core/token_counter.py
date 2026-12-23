@@ -54,12 +54,29 @@ class TokenCounter:
             return max(1, int(len(text) / 4))
 
     def count_messages(self, messages: list[dict]) -> int:
-        """Count tokens in messages list (like OpenAI format)"""
+        """Count tokens in messages list (like OpenAI format).
+
+        Vision messages carry their content as a list of parts
+        (``{"type": "text", ...}`` / ``{"type": "image_url", ...}``): count
+        the text parts normally and charge each image a flat estimate
+        (~85 tokens, matching OpenAI's low-detail tile cost) instead of
+        feeding the base64 blob to the text counter.
+        """
         total = 0
         for msg in messages:
             content = msg.get("content", "")
             # Add role overhead (approx 4 tokens per message)
-            total += self.count_text(content) + 4
+            if isinstance(content, list):
+                for part in content:
+                    if not isinstance(part, dict):
+                        total += self.count_text(str(part))
+                    elif part.get("type") == "image_url" or "image_url" in part:
+                        total += 85
+                    else:
+                        total += self.count_text(str(part.get("text") or ""))
+            else:
+                total += self.count_text(content)
+            total += 4
             # Tool calls overhead
             tool_calls = msg.get("tool_calls", [])
             for tc in tool_calls:

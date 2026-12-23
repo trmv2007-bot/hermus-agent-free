@@ -807,13 +807,16 @@ class FreeLLM:
         """Single-image vision completion through the provider adapter.
 
         The provider owns the HTTP call; the caller never issues a request to a
-        model backend. Only the free-local Ollama path is wired for image input
-        (native ``/api/generate``, stream off) — matching the legacy vision tool.
-        A 404 (model not pulled) raises a ``ValueError`` that the gateway maps to
-        ``model_unavailable`` rather than silently returning text.
+        model backend. Two wirings: the free-local Ollama path (native
+        ``/api/generate``, stream off — a 404 (model not pulled) raises a
+        ``ValueError`` that the gateway maps to ``model_unavailable`` rather
+        than silently returning text), and the OpenAI-compatible path for
+        every hosted provider, which sends the standard ``image_url`` content
+        part through ``chat_completions`` so keyless tiers (OVH anonymous) and
+        keyed providers resolve their bundle/budget the same way chat does.
         """
         if self.provider != "ollama":
-            raise ValueError(f"vision is not supported for provider '{self.provider}'")
+            return self._generate_image_openai_compat(prompt, image_base64)
         base = (self.base_url_override or config.ollama_base_url).rstrip("/")
         if base.endswith("/v1"):
             base = base[: -len("/v1")]
@@ -838,6 +841,69 @@ class FreeLLM:
         data = resp.json()
         content = data.get("response", "")
         return LLMResponse(content)
+
+    def _generate_image_openai_compat(self, prompt: str, image_base64: str) -> LLMResponse:
+        """Vision via the OpenAI-compatible chat endpoint (hosted providers).
+
+        Sends one user message with a text part and an ``image_url`` part
+        (``data:image/jpeg;base64,...`` — OVH and friends accept jpeg/png;
+        the callers encode JPEG). Bundle resolution (key/base_url), the
+        keyless free-tier budget, and the compat error taxonomy are shared
+        with ``_call_openai_compat`` so a vision call is accounted exactly
+        like a chat call. A provider with neither key nor ``no_auth`` preset
+        raises ``ValueError`` — the gateway maps it, never fabricates text.
+        """
+        from .openai_compat import CompatAPIError, chat_completions
+
+        bundle = self._resolve_bundle()
+        api_key = bundle.get("key") or ""
+        base_url = bundle.get("base_url") or ""
+        model = self.model_name or bundle.get("default_model")
+        preset = get_provider(self.provider)
+        if not api_key and not preset.get("no_auth") and not self.base_url_override:
+            raise ValueError(
+                f"vision needs a key for provider '{self.provider}' "
+                f"(add one: rover multikey add --provider {self.provider} --key YOUR_KEY)"
+            )
+        if model_catalog.is_keyless(self.provider):
+            waited = self._free_slot(self.provider, model)
+            if waited and waited.get("gave_up"):
+                raise ValueError(
+                    "the free vision allowance is busy right now ("
+                    + str(waited.get("sentence") or "limit reached")
+                    + ") — try again shortly"
+                )
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt},
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:image/jpeg;base64,{image_base64}"},
+                    },
+                ],
+            }
+        ]
+        extra_kwargs: dict[str, Any] = {}
+        if self.temperature is not None:
+            extra_kwargs["temperature"] = self.temperature
+        try:
+            resp = chat_completions(
+                provider=self.provider,
+                model=model,
+                messages=messages,
+                api_key=api_key or None,
+                base_url=base_url or None,
+                timeout=self.request_timeout,
+                **extra_kwargs,
+            )
+        except CompatAPIError as exc:
+            # Surface the provider's own words (429/402/404...) as a ValueError
+            # so the gateway's failure classifier sees the real reason.
+            raise ValueError(f"vision request failed ({self.provider}/{model}): {exc.message}") from exc
+        self._note_route(self.provider, model)
+        return LLMResponse(resp.content or "")
 
     def chat(self, messages: list[dict], tools: list[dict] = None) -> LLMResponse:
         """Route to provider. Any unknown provider → OpenAI-compatible HTTP."""
