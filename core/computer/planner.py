@@ -186,6 +186,13 @@ class ComputerPlanner:
 
     def plan_graph(self, task: str, world_state: WorldState | None = None) -> TaskGraph:
         world = world_state or self.world_state
+        # Instant commands first (Freefall pattern): "open notepad", "scroll
+        # down", "press ctrl+l" need no model call, no network, no key — and
+        # they still run through the full controller gate downstream.
+        instant = self._instant_graph(task, world)
+        if instant is not None:
+            self.last_graph = instant
+            return instant
         skill = self.skills.recall(task)
         if skill is not None and skill.procedure:
             graph = self._skill_graph(task, skill)
@@ -201,6 +208,50 @@ class ComputerPlanner:
             graph = fallback
         self.last_graph = graph
         return graph
+
+    def _instant_graph(self, task: str, world: WorldState | None) -> TaskGraph | None:
+        """Freefall-style instant match: simple one-step requests, no model."""
+        try:
+            from . import instant as _instant
+        except Exception:  # noqa: BLE001 - instant path is an optimisation, never a blocker
+            return None
+        app = None
+        pointer = None
+        try:
+            if world is not None:
+                app = getattr(world, "active_window", None) or getattr(world, "active_application", None)
+        except Exception:  # noqa: BLE001
+            app = None
+        plan = _instant.match_plan(task, app=str(app) if app else None, pointer=pointer)
+        if plan is None:
+            return None
+        nodes: list[PlanNode] = []
+        for raw in plan.nodes:
+            action = self._sanitize_action(raw.get("action"))
+            if action is None:
+                continue
+            nodes.append(
+                PlanNode(
+                    name=str(raw.get("name") or f"INSTANT_{len(nodes)}"),
+                    goal=f"Instant command for: {task}",
+                    action=action,
+                    expected=f"The instant command '{task}' has its intended visible effect",
+                    on_success="SUCCESS",
+                    metadata={"instant": True, "intent_kind": plan.intent.kind if plan.intent else ""},
+                )
+            )
+        if not nodes:
+            return None
+        return TaskGraph(
+            task=task,
+            goal=TaskGoal(
+                objective=task,
+                success_condition=f"The instant command '{task}' visibly takes effect",
+                constraints=["Never invent coordinates", "Verify every visual transition"],
+            ),
+            nodes=nodes,
+            source="instant",
+        )
 
     @staticmethod
     def _normalize_skill_action(step: dict[str, Any]) -> dict[str, Any] | None:

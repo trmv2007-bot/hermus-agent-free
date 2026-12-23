@@ -574,6 +574,185 @@ def test_windows_force_foreground_noop_off_windows():
 # task whose original action had actually worked. With use_llm off by
 # default, no-visual-change falls through to bounded retry.
 
+# --- instant commands (Freefall pattern) --------------------------------------
+# Simple one-step requests must not need a model call: "open notepad",
+# "scroll down", "press ctrl+l" match a small grammar first and become
+# ordinary plan nodes. Multi-clause tasks and tasky "type ..." still go to
+# the planner. Browser-only shortcuts refuse outside a browser.
+
+from core.computer import instant as _instant
+
+
+def test_instant_open_notepad():
+    plan = _instant.match_plan("open notepad")
+    assert plan is not None
+    assert plan.nodes[0]["action"] == {"kind": "open_application", "name": "notepad"}
+
+
+def test_instant_scroll_and_pages():
+    down = _instant.match_plan("scroll down")
+    assert down is not None and down.nodes[0]["action"]["amount"] == 9
+    pages = _instant.match_plan("scroll up 2 pages")
+    assert pages is not None and pages.nodes[0]["action"]["amount"] == -60
+    page_key = _instant.match_plan("page down")
+    assert page_key is not None and page_key.nodes[0]["action"] == {"kind": "press_key", "key": "pagedown"}
+
+
+def test_instant_press_and_hotkeys():
+    assert _instant.match_plan("press ctrl+l").nodes[0]["action"] == {"kind": "hotkey", "keys": ["ctrl", "l"]}
+    assert _instant.match_plan("press enter").nodes[0]["action"] == {"kind": "press_key", "key": "enter"}
+    assert _instant.match_plan("zoom in").nodes[0]["action"] == {"kind": "hotkey", "keys": ["ctrl", "="]}
+    assert _instant.match_plan("next tab").nodes[0]["action"] == {"kind": "hotkey", "keys": ["ctrl", "tab"]}
+    assert _instant.match_plan("undo").nodes[0]["action"] == {"kind": "hotkey", "keys": ["ctrl", "z"]}
+
+
+def test_instant_browser_only_shortcuts_gate_on_app():
+    assert _instant.match_plan("reload", app="Google Chrome") is not None
+    assert _instant.match_plan("reload", app="Notepad") is None
+    assert _instant.match_plan("find", app="rover - Chromium") is not None
+    assert _instant.match_plan("find", app="Untitled - Notepad") is None
+
+
+def test_instant_type_rules():
+    assert _instant.match_plan('type "quoted text"').nodes[0]["action"]["text"] == "quoted text"
+    # Tasky unquoted type goes to the model, per Freefall.
+    assert _instant.match_plan("type a reply to Anna") is None
+    # Multi-clause tasks never match instant; the planner decomposes them.
+    assert _instant.match_plan("open notepad and type hello from rover") is None
+
+
+def test_instant_click_needs_pointer():
+    assert _instant.match_plan("click") is None
+    with_pointer = _instant.match_plan("click", pointer=(100.0, 200.0))
+    assert with_pointer is not None
+    assert with_pointer.nodes[0]["action"] == {"kind": "click", "x": 100.0, "y": 200.0}
+
+
+def test_planner_uses_instant_before_model():
+    planner = ComputerPlanner()
+    graph = planner.plan_graph("open notepad")
+    assert graph.source == "instant", graph.source
+    assert graph.nodes[0].action["kind"] == "open_application"
+    assert graph.nodes[0].name == "INSTANT_OPEN_1"
+
+
+def test_is_browser_titles():
+    assert _instant.is_browser("GitHub - Google Chrome") is True
+    assert _instant.is_browser("Untitled - Notepad") is False
+    assert _instant.is_browser(None) is False
+
+
+# --- UIA element tables (Freefall elements.py pattern) ------------------------
+# click_target used to depend entirely on a vision model. The UIA fast path
+# matches named elements from the accessibility tree and re-reads the element
+# right before acting; a moved/renamed/gone element refuses as stale instead
+# of misclicking at old coordinates.
+
+from core.computer import uia_elements
+
+
+def _fake_table():
+    table = uia_elements.ElementTable(window_title="Untitled - Notepad")
+    table.elements = {
+        1: uia_elements.ElementRecord(1, "WindowControl", "Untitled - Notepad", 26, 26, 812, 789),
+        2: uia_elements.ElementRecord(2, "DocumentControl", "Text editor", 32, 101, 800, 676),
+        3: uia_elements.ElementRecord(3, "ButtonControl", "File", 36, 68, 41, 32),
+        4: uia_elements.ElementRecord(4, "ButtonControl", "Save", 500, 68, 60, 32),
+        5: uia_elements.ElementRecord(5, "ButtonControl", "Save As", 500, 110, 70, 32),
+        6: uia_elements.ElementRecord(6, "MenuItemControl", "Edit", 85, 68, 44, 32),
+    }
+    return table
+
+
+def test_uia_find_candidates_exact_name_beats_substring():
+    table = _fake_table()
+    hits = uia_elements.find_candidates(table, "the Save button")
+    assert hits and hits[0].name == "Save", [h.name for h in hits]
+
+
+def test_uia_find_candidates_role_hint():
+    table = _fake_table()
+    hits = uia_elements.find_candidates(table, "File menu")
+    names = [h.name for h in hits]
+    assert "File" in names, names
+
+
+def test_uia_table_lines_and_describe():
+    table = _fake_table()
+    lines = table.lines()
+    assert any('#4 button "Save"' in ln for ln in lines), lines
+    assert table.get(4).center == (530, 84)
+
+
+def test_uia_recheck_stale_when_element_gone():
+    table = _fake_table()
+    with patch.object(uia_elements, "build_table_from_handle", return_value=_fake_table()):
+        check = uia_elements.recheck(table, 4)
+    assert check["ok"] is True, check  # rebuilt from same table: fresh
+
+    moved = _fake_table()
+    moved_el = moved.elements[4]
+    moved.elements[4] = uia_elements.ElementRecord(4, moved_el.role, moved_el.name, 900, 300, 60, 32)
+    with patch.object(uia_elements, "build_table_from_handle", return_value=moved):
+        check = uia_elements.recheck(table, 4)
+    assert check["ok"] is False and check["stale"] is True, check
+    assert "moved" in check["reason"]
+
+
+def test_uia_recheck_stale_when_missing():
+    table = _fake_table()
+    with patch.object(uia_elements, "build_table_from_handle", return_value=uia_elements.ElementTable()):
+        check = uia_elements.recheck(table, 4)
+    assert check["ok"] is False and check["stale"] is True, check
+
+
+def test_uia_empty_table_is_honest():
+    empty = uia_elements.ElementTable()
+    assert uia_elements.find_candidates(empty, "Save button") == []
+    assert len(empty) == 0
+
+
+def test_click_target_refuses_stale_uia_element():
+    # The click must not land when the element moved between find and click.
+    controller = ComputerActionController(mouse=FakeMouse(), keyboard=FakeKeyboard(), window_manager=FocusActivateBackend())
+    table = _fake_table()
+    controller._uia_table = table
+    save = table.elements[4]
+
+    detection = {
+        "found": True,
+        "x": float(save.cx),
+        "y": float(save.cy),
+        "confidence": 0.9,
+        "source": "uia",
+        "element": save.to_dict(),
+    }
+    moved = _fake_table()
+    moved.elements[4] = uia_elements.ElementRecord(4, save.role, save.name, 1200, 400, 60, 32)
+    with patch.object(ComputerActionController, "find_on_screen", return_value=detection), patch.object(
+        uia_elements, "build_table_from_handle", return_value=moved
+    ):
+        result = controller.click_target("Save button")
+    assert result.get("ok") is False, result
+    assert result.get("stale_target") is True, result
+
+
+def test_typed_text_never_in_action_record():
+    # Freefall typed_text rule: durable records keep length, never content.
+    controller = ComputerActionController(mouse=FakeMouse(), keyboard=FakeKeyboard(), window_manager=FocusActivateBackend())
+    controller.expected_window = {"name": "notepad", "pid": None, "title": "Untitled - Notepad"}
+    record = controller._record(
+        "type_text",
+        "Type text (11 chars)",
+        {"text": "secret-code", "interval": 0.0},
+        {"allowed": True, "decision": "allow", "risk": "low"},
+        backend_result={"ok": True, "dry_run": False},
+    )
+    assert "text" not in record["args"], record["args"]
+    assert record["args"]["text_chars"] == 11
+    assert "secret-code" not in str(record)
+
+
 from core.computer.repair import RepairEngine
 
 

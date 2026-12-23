@@ -69,6 +69,23 @@ def _now() -> str:
     return datetime.now().astimezone().isoformat()
 
 
+def _redact_args(action: str, args: dict[str, Any]) -> dict[str, Any]:
+    """Freefall ``typed_text`` rule: typed content is never written to a record.
+
+    Action records and the undo journal are durable (files, logs, the Room
+    timeline). Typed text may be a password, a code, a private message — so
+    only its length is kept (``"Type text (16 chars)"`` already says this).
+    The live gate still matches acknowledgements on the real text in memory;
+    only the persisted copies are redacted.
+    """
+    if action != "type_text" or "text" not in args:
+        return dict(args)
+    out = dict(args)
+    text = str(out.pop("text", "") or "")
+    out["text_chars"] = len(text)
+    return out
+
+
 def _global_brake() -> dict[str, Any]:
     """The workspace-wide Red Line 1 brake, as the controller consumes it.
 
@@ -129,6 +146,10 @@ class ComputerActionController:
         # foreground and refuses when it does not match.
         self.expected_window: dict[str, Any] | None = None
         self.history: list[dict[str, Any]] = []
+        # Latest UIA element table (Freefall elements.py pattern): built on
+        # demand by find_on_screen/click_target; rechecked right before a
+        # click so a moved/renamed element refuses instead of misclicking.
+        self._uia_table: Any | None = None
 
     # -- safety ---------------------------------------------------------
     def _gate(self, action: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -239,7 +260,7 @@ class ComputerActionController:
             "ok": bool(backend_result.get("ok")) and not error,
             "action": action,
             "description": description,
-            "args": args,
+            "args": _redact_args(action, args),
             "ts": _now(),
             "backend": backend_result.get("backend") or getattr(self._backend_for(action), "name", ""),
             "dry_run": bool(backend_result.get("dry_run")),
@@ -523,7 +544,7 @@ class ComputerActionController:
             entry = begin_computer_action(
                 journal,
                 action,
-                args,
+                _redact_args(action, args),
                 steps=steps,
                 reversible=reversible,
                 reason=reason,
@@ -746,12 +767,68 @@ class ComputerActionController:
         return self._perform("focus_window", f"Focus window {name}", {"name": name}, _focus)
 
     # -- vision-driven --------------------------------------------------
+    def _uia_find(self, target: str) -> dict[str, Any] | None:
+        """Freefall elements pattern: match against UIA trees first.
+
+        Order: the controller's declared window (if any), then a search
+        across visible windows (foreground first) — a "click the Edit menu"
+        task must find Notepad's Edit even while the chat app holds focus.
+        The winning table is kept so ``click_target`` can re-check and
+        invoke the element itself. None when UIA is unavailable or the
+        target is in no visible window — the vision grounder then tries.
+        """
+        try:
+            from . import uia_elements
+
+            if not uia_elements.available():
+                return None
+            table = None
+            el = None
+            expected = self.expected_window or {}
+            if expected.get("hwnd"):
+                candidate = uia_elements.build_table(int(expected["hwnd"]))
+                hits = uia_elements.find_candidates(candidate, target)
+                if hits:
+                    table, el = candidate, hits[0]
+            if el is None:
+                found = uia_elements.search_windows(target)
+                if found is not None:
+                    table, el = found
+            if el is None or table is None:
+                return None
+            self._uia_table = table
+            return {
+                "found": True,
+                "x": float(el.cx),
+                "y": float(el.cy),
+                "confidence": 0.9,
+                "source": "uia",
+                "element": el.to_dict(),
+                "window_title": table.window_title,
+                "description": f"UIA element #{el.n}: {el.describe()}",
+            }
+        except Exception:  # noqa: BLE001 - UIA is a fast path; vision stays the fallback
+            return None
+
     def find_on_screen(self, target: str) -> dict[str, Any]:
-        """Locate a described UI target and return its screen coordinates."""
+        """Locate a described UI target and return its screen coordinates.
+
+        UIA (accessibility tree) first — exact, no vision model needed —
+        then the vision grounder. A target in neither is reported honestly.
+        """
         args = {"target": target}
         gate = self._gate("find_on_screen", args)
         if not gate.get("allowed"):
             return self._record("find_on_screen", f"Find '{target}'", args, gate, error=gate.get("reason"))
+        detection = self._uia_find(target)
+        if detection is not None and detection.get("found"):
+            detection["action"] = "find_on_screen"
+            detection["ts"] = _now()
+            detection["risk"] = gate.get("risk")
+            detection["decision"] = gate.get("decision")
+            detection["ok"] = True
+            self.history.append(detection)
+            return detection
         if self.frame_provider is None:
             return self._record(
                 "find_on_screen", f"Find '{target}'", args, gate, error="no frame provider configured for the controller"
@@ -769,23 +846,86 @@ class ComputerActionController:
         return detection
 
     def click_target(self, target: str) -> dict[str, Any]:
-        """Vision-driven click: locate ``target`` on screen, then click it."""
+        """Locate ``target`` (UIA first, then vision) and click it.
+
+        Freefall rule: a UIA element is re-read immediately before the
+        click; if it moved, was renamed or vanished, the click is refused
+        as stale instead of landing on whatever is under the old point.
+        """
         detection = self.find_on_screen(target)
-        if not detection.get("found"):
+        element = detection.get("element") if isinstance(detection.get("element"), dict) else None
+        invoked = None
+        if detection.get("source") == "uia" and element and self._uia_table is not None:
+            try:
+                from . import uia_elements
+
+                table = self._uia_table
+                fresh = uia_elements.build_table_from_handle(table.window_title, table.hwnd)
+                check = uia_elements.recheck_table(table, fresh, int(element["n"]))
+            except Exception as exc:  # noqa: BLE001
+                check = {"ok": False, "stale": True, "reason": f"UIA recheck failed: {exc}"}
+            if not check.get("ok"):
+                return {
+                    **detection,
+                    "action": "click_target",
+                    "ok": False,
+                    "stale_target": True,
+                    "error": f"stale target: {check.get('reason')}",
+                }
+            # Freefall rule: act on the element itself, not stale pixels.
+            # Invoke pattern first (works even off-foreground); fall back to
+            # a pixel click at the rechecked-live centre.
+            try:
+                invoked = uia_elements.invoke_element(table, int(element["n"]))
+            except Exception as exc:  # noqa: BLE001
+                invoked = {"ok": False, "error": str(exc)}
+            if invoked and invoked.get("ok"):
+                self.history.append(
+                    {
+                        "ok": True,
+                        "action": "click_target",
+                        "description": f"Invoke UIA element #{element['n']}",
+                        "ts": _now(),
+                        "backend": "uiautomation",
+                        "dry_run": False,
+                        "invoked": True,
+                        "element": element,
+                        "source": "uia",
+                    }
+                )
+                return {
+                    "ok": True,
+                    "action": "click_target",
+                    "target": target,
+                    "located_x": float(element.get("cx", detection["x"])),
+                    "located_y": float(element.get("cy", detection["y"])),
+                    "confidence": detection.get("confidence", 0.0),
+                    "source": "uia",
+                    "invoked": True,
+                    "element": element,
+                }
+            live = check.get("live") or {}
+            x = float(live.get("cx", detection["x"]))
+            y = float(live.get("cy", detection["y"]))
+        elif not detection.get("found"):
             return {
                 **detection,
                 "action": "click_target",
                 "ok": False,
                 "error": detection.get("description") or f"target not found: {target}",
             }
-        click = self.click(detection["x"], detection["y"])
+        else:
+            x, y = detection["x"], detection["y"]
+        click = self.click(x, y)
         return {
             **click,
             "action": "click_target",
             "target": target,
-            "located_x": detection["x"],
-            "located_y": detection["y"],
+            "located_x": x,
+            "located_y": y,
             "confidence": detection.get("confidence", 0.0),
+            "source": detection.get("source", "vision"),
+            "element": element,
         }
 
     # -- honest capability --------------------------------------------------

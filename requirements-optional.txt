@@ -16,6 +16,9 @@ discord.py>=2.3.0
 # when the host has no display or window manager.
 pyautogui>=0.9.54; platform_system=="Linux" or platform_system=="Darwin" or platform_system=="Windows"
 pygetwindow>=0.0.9; platform_system=="Windows"
+# UIA element grounding for computer use (core/computer/uia_elements.py).
+# Optional: without it, click_target falls back to the vision grounder.
+uiautomation>=2.0; platform_system=="Windows"
 
 # Speech in and out. Speech-to-text is the core dependency faster-whisper
 # (requirements.txt): it runs Whisper on the CPU, needs no account, and fetches

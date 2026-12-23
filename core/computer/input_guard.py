@@ -69,7 +69,42 @@ def declare_interactive(source: str = "rover", *, allow_in_tests: bool = False) 
             return False
     with _lock:
         _declared_by = str(source or "rover")
+    _ensure_dpi_aware()
     return True
+
+
+_DPI_ENSURED = False
+
+
+def _ensure_dpi_aware() -> None:
+    """Per-monitor DPI awareness, once (Freefall ``_win32.ensure_dpi_aware``).
+
+    Without it, Windows virtualizes this process's coordinates at display
+    scaling other than 100%: screenshots, cursor positions and injected
+    clicks stop agreeing, and pointer actions land at wrong places. Best
+    effort — a process that already has a DPI mode set keeps it.
+    """
+    global _DPI_ENSURED
+    if _DPI_ENSURED or sys.platform != "win32":
+        return
+    _DPI_ENSURED = True
+    try:
+        import ctypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4 (Win10 1703+)
+        set_context = getattr(user32, "SetProcessDpiAwarenessContext", None)
+        if set_context and set_context(ctypes.c_void_p(-4)):
+            return
+        shcore = ctypes.WinDLL("shcore", use_last_error=True)
+        per_monitor = 2
+        if shcore.SetProcessDpiAwareness(per_monitor) == 0:
+            return
+        current = ctypes.c_int()
+        if shcore.GetProcessDpiAwareness(None, ctypes.byref(current)) == 0 and current.value == per_monitor:
+            return
+    except Exception:  # noqa: BLE001 - best effort; coords remain in virtualized space
+        return
 
 
 def release_interactive() -> None:
