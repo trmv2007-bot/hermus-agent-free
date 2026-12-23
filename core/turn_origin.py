@@ -53,7 +53,7 @@ TURN_POINTER_REFUSAL = (
 
 #: The actions of ``computer_action`` that press, move or drag the real pointer.
 #: Typing and key presses are a separate question and are not covered here.
-POINTER_ACTIONS = frozenset({"move_mouse", "click", "double_click", "right_click", "scroll", "drag"})
+POINTER_ACTIONS = frozenset({"move_mouse", "click", "double_click", "right_click", "scroll", "drag", "click_target"})
 
 
 def is_loopback(host: str | None) -> bool:

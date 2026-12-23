@@ -454,6 +454,11 @@ COMPUTER_ACTIONS: dict[str, InventoryEntry] = {
         "a click cannot be replayed backwards; the product refuses it until the person accepts, by name, that this "
         "one cannot be undone",
     ),
+    "click_target": _ack(
+        "whatever the named control does in a foreign application",
+        "invoking or clicking a named control cannot be replayed backwards; the product refuses it until the person "
+        "accepts, by name, that this one cannot be undone",
+    ),
     "right_click": _ack(
         "whatever the click lands on in a foreign application",
         "a click cannot be replayed backwards; the product refuses it until the person accepts, by name, that this "

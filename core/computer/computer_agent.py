@@ -128,6 +128,31 @@ class ComputerAgent:
         return watcher.watch(condition, timeout=timeout, start_if_needed=False)
 
     # -- planning / resume ----------------------------------------------
+    def _seed_foreground_world(self) -> dict[str, Any]:
+        """Seed the active window from the free OS foreground read.
+
+        No screenshot and no model: the title alone is enough for the instant
+        grammar's browser gate ("reload", "find", ...) and gives the planner a
+        starting window without spending a vision call.
+        """
+        try:
+            foreground = self.controller.windows.foreground()
+        except Exception:  # noqa: BLE001 - a missing foreground is not a failure
+            return {}
+        if not isinstance(foreground, dict) or not foreground.get("ok"):
+            return {}
+        title = str(foreground.get("title") or "").strip()
+        if title:
+            self.world_state.active_window = title
+        return foreground
+
+    def _observe_initial_world(self) -> None:
+        if self.analyzer is None or self.analyzer.vision_model is None:
+            return
+        initial_frame = self.recorder.capture_now(store=False)
+        if initial_frame is not None:
+            self.world_state.update(self.analyzer.observe_world(initial_frame), source="initial_vision")
+
     def _make_plan(self, task: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         if self.planner is not None:
             plan = self.planner(task) or []
@@ -214,11 +239,26 @@ class ComputerAgent:
 
         if plan is None:
             self.world_state.reset(task)
-            if self.analyzer is not None and self.analyzer.vision_model is not None:
-                initial_frame = self.recorder.capture_now(store=False)
-                if initial_frame is not None:
-                    self.world_state.update(self.analyzer.observe_world(initial_frame), source="initial_vision")
-            plan, graph = self._make_plan(task)
+            if self.planner is not None:
+                # Caller-supplied planner seam: keep its previous contract
+                # (observe, then call the planner) untouched.
+                self._observe_initial_world()
+                plan, graph = self._make_plan(task)
+            else:
+                # Instant command grammar first, before any screenshot or
+                # model call: "open notepad", "scroll down", "reload" with
+                # the free foreground window title need no vision and no LLM.
+                self._seed_foreground_world()
+                instant = None
+                try:
+                    instant = self.planner_engine.instant_graph(task, self.world_state)
+                except Exception:  # noqa: BLE001 - instant is an optimisation, never a blocker
+                    instant = None
+                if instant is not None:
+                    plan, graph = instant.to_plan(), instant.to_dict()
+                else:
+                    self._observe_initial_world()
+                    plan, graph = self._make_plan(task)
         else:
             plan = list(plan)
             graph = dict(graph or {"task": task, "nodes": plan, "source": "persisted"})

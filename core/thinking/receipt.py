@@ -49,6 +49,7 @@ DESKTOP_ACTIONS = frozenset(
     {
         "move_mouse",
         "click",
+        "click_target",
         "double_click",
         "right_click",
         "scroll",

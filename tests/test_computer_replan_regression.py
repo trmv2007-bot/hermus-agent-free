@@ -856,3 +856,208 @@ def test_planner_does_not_replay_skill_for_swapped_target(tmp_path):
     # The exact learned task still uses the learned procedure.
     exact = planner.plan_graph("click the Edit menu")
     assert exact.source == "skill:click-the-edit-menu", exact.source
+
+# --- three rules: UIA grounding, instant-first, screenshot-as-check --------
+# 1. ComputerAgent.run must try the instant grammar before any screenshot or
+#    vision call: "open notepad" / "reload" need no model and no quota.
+# 2. ComputerPlanner must not resolve the model gateway at construction.
+# 3. The agent tool path exposes click_target (UIA first, vision fallback),
+#    and it is refused from a turn that came from another device.
+
+
+class _ExplodingAnalyzer:
+    """Vision is present (truthy slot) but must not be called for instant tasks."""
+
+    def __init__(self) -> None:
+        self.vision_model = object()
+        self.observe_calls = 0
+
+    def observe_world(self, frame):
+        self.observe_calls += 1
+        raise AssertionError("initial vision observation ran for an instant command")
+
+    def evaluate_transition(self, *args, **kwargs):
+        raise AssertionError("vision verification ran without an injected verifier")
+
+
+class _AlwaysOkVerifier:
+    change_threshold = 0.02
+
+    def verify(self, before, after, expected, **kwargs):
+        return {"ok": True, "matched": True, "changed": True, "diff": 1.0, "detail": "ok", "confidence": 1.0}
+
+
+def _dry_controller(foreground_title=None):
+    from core.computer.controller import ComputerActionController
+    from core.computer.keyboard import DryRunKeyboard
+    from core.computer.mouse import DryRunMouse
+    from core.computer.window_manager import DryRunWindowBackend, WindowBackend
+
+    class _ForegroundBackend(WindowBackend):
+        name = "fake_windows"
+
+        def available(self):
+            return {"available": True, "error": None}
+
+        def foreground(self):
+            return {"ok": True, "title": foreground_title or "", "hwnd": 1, "pid": 2, "dry_run": False}
+
+        def list_windows(self):
+            return {"ok": True, "windows": [foreground_title] if foreground_title else [], "dry_run": False}
+
+        def open_application(self, name, path=None):
+            return {"ok": True, "dry_run": True}
+
+        def close_application(self, name):
+            return {"ok": True, "dry_run": True}
+
+        def focus_window(self, name):
+            return {"ok": True, "dry_run": True}
+
+    backend = _ForegroundBackend() if foreground_title is not None else DryRunWindowBackend()
+    return ComputerActionController(
+        mouse=DryRunMouse(), keyboard=DryRunKeyboard(), window_manager=backend
+    )
+
+
+def _instant_agent(tmp_path, controller):
+    from PIL import Image
+
+    from core.computer import RecordingPolicy, ScreenRecorder, WorldState
+    from core.computer.computer_agent import ComputerAgent
+    from core.computer.recorder import CallableSource
+    from core.computer.skills import ComputerSkillStore
+
+    recorder = ScreenRecorder(source=CallableSource(lambda: Image.new("RGB", (64, 48), "white")), fps=20, max_seconds=20)
+    analyzer = _ExplodingAnalyzer()
+    agent = ComputerAgent(
+        controller=controller,
+        recorder=recorder,
+        analyzer=analyzer,
+        verifier=_AlwaysOkVerifier(),
+        policy=RecordingPolicy(str(tmp_path / "recordings")),
+        skills=ComputerSkillStore(str(tmp_path / "skills")),
+        learn_skills=False,
+        max_retries=0,
+    )
+    return agent, analyzer
+
+
+def test_agent_instant_run_skips_vision_and_llm(tmp_path):
+    agent, analyzer = _instant_agent(tmp_path, _dry_controller())
+    with patch("core.computer.planner.get_model_gateway", side_effect=AssertionError("gateway resolved for instant task")):
+        result = agent.run("open notepad", task_id="instant-open")
+    assert result["success"] is True, result.get("error")
+    assert analyzer.observe_calls == 0
+    checkpoint = agent.task_store.load("instant-open")
+    assert checkpoint.plan[0]["name"] == "INSTANT_OPEN_1"
+    assert checkpoint.graph.get("source") == "instant"
+    assert checkpoint.plan[0]["action"] == {"kind": "open_application", "name": "notepad"}
+
+
+def test_agent_instant_browser_shortcut_uses_free_foreground_title(tmp_path):
+    agent, analyzer = _instant_agent(tmp_path, _dry_controller(foreground_title="rover - Chromium"))
+    with patch("core.computer.planner.get_model_gateway", side_effect=AssertionError("gateway resolved for instant task")):
+        result = agent.run("reload", task_id="instant-reload")
+    assert result["success"] is True, result.get("error")
+    assert analyzer.observe_calls == 0
+    checkpoint = agent.task_store.load("instant-reload")
+    assert checkpoint.graph.get("source") == "instant"
+    assert checkpoint.plan[0]["action"] == {"kind": "hotkey", "keys": ["ctrl", "r"]}
+
+
+def test_browser_only_shortcut_refuses_outside_browser_even_with_seeded_title(tmp_path):
+    # Foreground is Notepad: "reload" is not a browser shortcut, so the task
+    # is not instant and the planner is consulted (here the gateway explodes,
+    # proving the planner path is reached rather than a wrong instant plan).
+    agent, analyzer = _instant_agent(tmp_path, _dry_controller(foreground_title="Untitled - Notepad"))
+    agent._seed_foreground_world()
+    assert agent.world_state.active_window == "Untitled - Notepad"
+    with patch("core.computer.planner.get_model_gateway", side_effect=AssertionError("gateway resolved")):
+        assert agent.planner_engine.instant_graph("reload", agent.world_state) is None
+        # The same free title still lets a plain instant command match.
+        assert agent.planner_engine.instant_graph("open notepad", agent.world_state) is not None
+
+
+def test_planner_does_not_resolve_gateway_at_construction():
+    with patch("core.computer.planner.get_model_gateway", side_effect=AssertionError("gateway resolved eagerly")):
+        planner = ComputerPlanner()
+        graph = planner.instant_graph("open notepad")
+    assert graph is not None and graph.source == "instant"
+
+
+def test_planner_llm_is_lazy_and_settable():
+    fake = MagicMock()
+    planner = ComputerPlanner(llm=fake)
+    assert planner.llm is fake
+    sentinel = object()
+    with patch("core.computer.planner.get_model_gateway") as gateway:
+        gateway.return_value.llm.return_value = sentinel
+        lazy = ComputerPlanner()
+        gateway.assert_not_called()
+        assert lazy.llm is sentinel
+        gateway.assert_called_once()
+        lazy.llm = fake
+        assert lazy.llm is fake
+
+
+def _computer_action_tool():
+    import core.computer.tools as computer_tools
+
+    class _Registry:
+        def __init__(self):
+            self.tools = {}
+
+        def register(self, name, fn, definition, source=""):
+            self.tools[name] = fn
+
+    registry = _Registry()
+    computer_tools.register_computer_tools(registry)
+    return computer_tools, registry.tools["computer_action"]
+
+
+def test_click_target_tool_routes_to_controller_with_frame_provider(monkeypatch):
+    computer_tools, action = _computer_action_tool()
+
+    class _FakeCtl:
+        def __init__(self):
+            self.frame_provider = None
+            self.target = None
+
+        def backend_capability(self):
+            return {"available": True, "reason": ""}
+
+        def click_target(self, target):
+            self.target = target
+            return {"ok": True, "action": "click_target", "target": target}
+
+    ctl = _FakeCtl()
+    monkeypatch.setattr(computer_tools, "ComputerActionController", lambda: ctl)
+    result = action("click_target", {"query": "Save button"})
+    assert result["ok"] is True and result["action"] == "click_target"
+    assert ctl.target == "Save button"
+    assert callable(ctl.frame_provider), "vision fallback needs a frame provider"
+
+    # Alias spelling the model uses ("element"/"label") resolves the same way.
+    again = action("click_target", {"label": "Edit menu"})
+    assert again["ok"] is True and ctl.target == "Edit menu"
+
+
+def test_click_target_tool_is_local_only(monkeypatch):
+    from core.turn_origin import TurnOrigin, turn_from
+
+    computer_tools, action = _computer_action_tool()
+    built = {"count": 0}
+
+    class _NeverBuilt:
+        def __init__(self):
+            built["count"] += 1
+            raise AssertionError("controller must not be built for a refused pointer action")
+
+    monkeypatch.setattr(computer_tools, "ComputerActionController", _NeverBuilt)
+    with turn_from(TurnOrigin(peer="192.168.1.50", channel="http")):
+        result = action("click_target", {"target": "Start"})
+    assert result["ok"] is False
+    assert result["error"] == "pointer_local_only"
+    assert built["count"] == 0
+    assert "local-only" in result["reason"]

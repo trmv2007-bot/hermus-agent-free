@@ -175,10 +175,32 @@ class ComputerPlanner:
         skills: ComputerSkillStore | None = None,
         world_state: WorldState | None = None,
     ):
-        self.llm = llm or get_model_gateway().llm()
+        # Lazy: constructing the planner (and the agent that owns it) must not
+        # resolve the model gateway. Instant commands and learned skills need
+        # no model at all; a task that really needs decomposition pays for the
+        # gateway resolution on first use.
+        self._llm = llm
         self.skills = skills or ComputerSkillStore()
         self.world_state = world_state
         self.last_graph: TaskGraph | None = None
+
+    @property
+    def llm(self) -> Any:
+        if self._llm is None:
+            self._llm = get_model_gateway().llm()
+        return self._llm
+
+    @llm.setter
+    def llm(self, value: Any) -> None:
+        self._llm = value
+
+    def instant_graph(self, task: str, world_state: WorldState | None = None) -> TaskGraph | None:
+        """Freefall-style deterministic match, or None when the task needs a model.
+
+        Public so callers (ComputerAgent.run) can try the instant grammar with
+        a free foreground title before capturing a screenshot or calling vision.
+        """
+        return self._instant_graph(task, world_state or self.world_state)
 
     def plan(self, task: str) -> list[dict[str, Any]]:
         """Compatibility API returning planner step dictionaries."""

@@ -79,6 +79,7 @@ class ScreenVerifier:
                 result["detail"] = "screen changed (no semantic vision model; goal state unverified)"
                 result["confidence"] = min(0.5, max(0.1, change["diff"] * 2))
                 result["ok"] = True
+                result["visual_result"] = result["detail"]
                 return result
             result["matched"] = False
             result["detail"] = "no screen change (no semantic vision model)"

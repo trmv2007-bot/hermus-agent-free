@@ -18,6 +18,7 @@ from typing import Any
 from core.turn_origin import pointer_refusal, pointer_refusal_result
 
 from .controller import ComputerActionController, detect_computer_capability
+from .recorder import ImageGrabSource
 
 # action -> (controller method, required keys); optional keys are passed through
 # when present. ``expect`` names the window a keystroke is allowed to land in.
@@ -34,6 +35,8 @@ _ACTIONS = {
     "close_application": ("close_application", ["name"]),
     "focus_window": ("focus_window", ["name"]),
     "find_on_screen": ("find_on_screen", ["target"]),
+    # UIA element grounding first (exact, free), vision fallback second.
+    "click_target": ("click_target", ["target"]),
 }
 
 _OPTIONAL_ARGS = {
@@ -66,6 +69,7 @@ _ACTION_ALIASES = {
         "name": ("name", "application", "app", "program", "window", "title", "target"),
     },
     "find_on_screen": {"target": ("target", "text", "query", "needle")},
+    "click_target": {"target": ("target", "text", "query", "needle", "element", "label")},
 }
 
 
@@ -140,6 +144,9 @@ def register_computer_tools(registry) -> None:
             if supplied.get(key) is not None:
                 kwargs[key] = supplied[key]
         ctl = ComputerActionController()
+        # click_target's vision fallback needs a frame; UIA hits never capture.
+        if getattr(ctl, "frame_provider", None) is None:
+            ctl.frame_provider = ImageGrabSource().capture
         cap = ctl.backend_capability()
         if not cap["available"] and not bool(allow_dry_run):
             return {"ok": False, "error": "computer_control_unavailable", "reason": cap["reason"], "capability": cap}
@@ -177,7 +184,9 @@ def register_computer_tools(registry) -> None:
         _tool_def(
             "computer_action",
             "Operate the live desktop: open_application (for example notepad), "
-            "focus_window, type, press_key, hotkey, click, move_mouse or find_on_screen. "
+            "focus_window, type, press_key, hotkey, click, move_mouse, find_on_screen "
+            "or click_target (locate a named control via the accessibility tree first, "
+            "then click it; vision is only the fallback). "
             "This is the tool that changes what is visible on screen. Returns "
             "computer_control_unavailable with a reason when real control is unavailable "
             "(pass allow_dry_run=True only for offline audit/testing).",

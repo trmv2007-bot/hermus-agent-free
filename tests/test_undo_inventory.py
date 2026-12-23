@@ -209,6 +209,7 @@ def test_the_listing_reports_an_unfinished_entry_for_recovery(tmp_path, monkeypa
 
 EXPECTED_ACKNOWLEDGED = {
     "computer_action:click",
+    "computer_action:click_target",
     "computer_action:close_application",
     "computer_action:double_click",
     "computer_action:hotkey",

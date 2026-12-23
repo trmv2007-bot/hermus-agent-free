@@ -47,6 +47,7 @@ KNOWN_ACTIONS = frozenset(
         "close_application",
         "focus_window",
         "find_on_screen",
+        "click_target",
     }
 )
 
@@ -777,6 +778,12 @@ class ComputerActionController:
         invoke the element itself. None when UIA is unavailable or the
         target is in no visible window — the vision grounder then tries.
         """
+        # A dry-run controller sends nothing to the real desktop, so it must
+        # not read (let alone invoke) real accessibility trees either: tests
+        # and dry-run audits saw elements from whatever windows happened to be
+        # open on the host and reported UIA coordinates for a fake click.
+        if any(getattr(backend, "name", "") == "dry_run" for backend in (self.mouse, self.keyboard, self.windows)):
+            return None
         try:
             from . import uia_elements
 
@@ -873,40 +880,87 @@ class ComputerActionController:
                     "error": f"stale target: {check.get('reason')}",
                 }
             # Freefall rule: act on the element itself, not stale pixels.
-            # Invoke pattern first (works even off-foreground); fall back to
-            # a pixel click at the rechecked-live centre.
+            # Invoking a control in someone else's window is the same
+            # irreversible act as clicking it, so it goes through the same
+            # gate, named acknowledgement and undo journal as a pixel click
+            # instead of bypassing them.
+            args = {"target": target}
+            gate = self._gate("click_target", args)
+            if not gate.get("allowed"):
+                entry = self._journal_abort("click_target", args, str(gate.get("reason") or "denied"), gate=gate)
+                record = self._record(
+                    "click_target", f"Click UI target '{target}'", args, gate, error=gate.get("reason")
+                )
+                if entry is not None:
+                    record["undo_id"] = entry.id
+                    record["journal"] = "aborted"
+                return record
+            entry = self._journal_begin("click_target", args, gate=gate)
+            _presence_announce("click_target", args)
             try:
                 invoked = uia_elements.invoke_element(table, int(element["n"]))
             except Exception as exc:  # noqa: BLE001
                 invoked = {"ok": False, "error": str(exc)}
             if invoked and invoked.get("ok"):
-                self.history.append(
+                _presence_result("click_target", invoked)
+                self._journal_finish(entry, ok=True, action="click_target")
+                record = self._record(
+                    "click_target",
+                    f"Click UI target '{target}'",
+                    args,
+                    gate,
+                    backend_result={"ok": True, "backend": "uiautomation", "dry_run": False},
+                )
+                record.update(
                     {
-                        "ok": True,
-                        "action": "click_target",
-                        "description": f"Invoke UIA element #{element['n']}",
-                        "ts": _now(),
-                        "backend": "uiautomation",
-                        "dry_run": False,
+                        "target": target,
+                        "located_x": float(element.get("cx", detection["x"])),
+                        "located_y": float(element.get("cy", detection["y"])),
+                        "confidence": detection.get("confidence", 0.0),
+                        "source": "uia",
                         "invoked": True,
                         "element": element,
-                        "source": "uia",
                     }
                 )
-                return {
-                    "ok": True,
-                    "action": "click_target",
-                    "target": target,
-                    "located_x": float(element.get("cx", detection["x"])),
-                    "located_y": float(element.get("cy", detection["y"])),
-                    "confidence": detection.get("confidence", 0.0),
-                    "source": "uia",
-                    "invoked": True,
-                    "element": element,
-                }
+                if entry is not None:
+                    record["undo_id"] = entry.id
+                return record
+            # Invoke pattern unavailable: click the rechecked centre with the
+            # pointer under the same gate and journal entry (no second
+            # acknowledgement demanded for the same target).
             live = check.get("live") or {}
             x = float(live.get("cx", detection["x"]))
             y = float(live.get("cy", detection["y"]))
+            try:
+                result = self.mouse.click(x, y)
+            except Exception as exc:  # noqa: BLE001
+                self._journal_finish(entry, ok=False, note=str(exc), action="click_target")
+                return self._record(
+                    "click_target", f"Click UI target '{target}'", args, gate, error=str(exc)
+                )
+            if result.get("dry_run"):
+                result.setdefault("ok", True)
+                self._journal_abort_existing(entry, "dry run: no desktop input was sent and nothing changed")
+            else:
+                self._journal_finish(entry, ok=bool(result.get("ok")), action="click_target")
+            result["backend"] = self.mouse.name
+            _presence_result("click_target", result)
+            record = self._record("click_target", f"Click UI target '{target}'", args, gate, backend_result=result)
+            if result.get("dry_run"):
+                record["journal"] = "dry_run"
+            if entry is not None:
+                record["undo_id"] = entry.id
+            record.update(
+                {
+                    "target": target,
+                    "located_x": x,
+                    "located_y": y,
+                    "confidence": detection.get("confidence", 0.0),
+                    "source": "uia",
+                    "element": element,
+                }
+            )
+            return record
         elif not detection.get("found"):
             return {
                 **detection,
