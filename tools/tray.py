@@ -39,8 +39,10 @@ def _icon(green: bool):
 def _icon_handle(green: bool):
     import win32gui
 
+    # Shell_NotifyIcon needs an .ico handle; a PNG will not load through
+    # LoadImage (that was the first tray crash). Save a small .ico instead.
     img = _icon(green)
-    tmp = ROOT / "data" / "tray-icon.png"
+    tmp = ROOT / "data" / "tray-icon.ico"
     tmp.parent.mkdir(parents=True, exist_ok=True)
     img.save(str(tmp))
     return win32gui.LoadImage(0, str(tmp), 1, 0, 0, 0x00000010 | 0x00000020)  # LR_LOADFROMFILE|LR_DEFAULTSIZE
