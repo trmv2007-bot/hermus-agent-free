@@ -28,7 +28,8 @@ def test_single_control_room_is_served_projection():
     assert "Missions" in page_text and "approval-aware lifecycle" in page_text
     assert "Pre-flight mission" in page_text and "Record planning-mode blocker" in page_text and "create prompts" in page_text
     assert "Safety" in page_text and "Create scoped approval grant" in page_text
-    assert "Pending yellow-action approval prompts" in page_text
+    assert "Things Rover will not do until you say yes" in page_text
+    assert "Create draft approval prompts" in page_text
     assert "Approval bundles" in page_text and "approve all" in page_text and "deny all" in page_text
     assert "Jarvis Safety Core" in page_text and "pendingCount" in page_text and "blockedMissionCount" in page_text
     assert (
@@ -187,5 +188,5 @@ def test_voice_llm_ack_uses_the_shared_factory(monkeypatch):
     monkeypatch.setattr("gateway.context._agent_factory", factory)
     assert _llm_ack("check the service") == "Starting now."
     assert calls["factory"][:2] == ("voice", "default")
-    assert calls["factory"][2]["mode"] == "chat"
+    assert calls["factory"][2]["mode"] == "agent"
     assert calls["tools"] is None

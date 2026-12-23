@@ -273,7 +273,12 @@
       const ttl = DIRECT_TTL_MS[path];
       if (ttl) {
         const hit = state.cache.get(path);
-        if (hit && (env.now() - hit.at) < ttl) {
+        // `fresh: true` is how a deliberate re-probe (the model status refresh,
+        // the warm-cache auto-probe) gets past this reuse window. The cache
+        // key ignores the query string, so without it `?probe=true` inside the
+        // 30s TTL returned the stale cold-catalog answer and no request left
+        // the browser at all.
+        if (!opts.fresh && hit && (env.now() - hit.at) < ttl) {
           state.stats.bundleHits += 1;
           return Promise.resolve({ ok: true, status: 200, data: hit.data, text: '', cached: true });
         }

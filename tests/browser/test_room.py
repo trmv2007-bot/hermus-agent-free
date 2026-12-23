@@ -212,7 +212,7 @@ class Room:
         self.page = self.context.new_page()
         self.base = base
         self.width = width
-        self.page.goto(base + "/", wait_until="load", timeout=60000)
+        self.page.goto(base + "/companion", wait_until="load", timeout=60000)
         self.page.wait_for_timeout(1200)
 
     def close(self):

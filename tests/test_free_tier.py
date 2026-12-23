@@ -435,7 +435,7 @@ def test_onboarding_never_asks_for_a_key_while_a_keyless_rung_answers(monkeypatc
     assert payload["speed"]
     rungs = [step["rung"] for step in payload["ladder"]]
     assert rungs.index("local") < rungs.index("keyless")
-    assert routes_onboarding.redirect_target() == "/companion", "a keyless answer opens the room"
+    assert routes_onboarding.redirect_target() == "/control", "a keyless answer opens the room"
 
 
 def test_onboarding_still_opens_the_room_when_nothing_can_answer(monkeypatch):
@@ -444,7 +444,7 @@ def test_onboarding_still_opens_the_room_when_nothing_can_answer(monkeypatch):
     monkeypatch.setattr(brain, "local_status", lambda force=False: NO_LOCAL)
     free_tier.mark_down("ovh", "HTTP 404")
     free_tier.mark_down("pollinations", "HTTP 503")
-    assert routes_onboarding.redirect_target() == "/companion"
+    assert routes_onboarding.redirect_target() == "/control"
 
 
 def test_the_first_answer_resolves_its_own_model_when_none_was_chosen(monkeypatch, tmp_path):

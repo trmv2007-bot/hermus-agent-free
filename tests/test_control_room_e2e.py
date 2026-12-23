@@ -29,13 +29,13 @@ def _client():
 # ---------------------------------------------------------------------------
 # Routing: root + the ONE production control room
 # ---------------------------------------------------------------------------
-def test_root_is_the_room_and_the_questionnaire_is_a_redirect():
-    """Root no longer branches on setup: the room is the first screen.
+def test_root_is_the_dashboard_and_the_questionnaire_is_a_redirect():
+    """Root no longer branches on setup: the full dashboard is the first screen.
 
-    A fresh install used to be sent to a three-choice welcome flow. The room
-    already says what is missing, and Systems is the one door to the model and
-    permissions, so every install goes to the same place. The old URL still
-    redirects for a bookmark. ``/control`` keeps its own address.
+    A fresh install used to be sent to a three-choice welcome flow, then to the
+    chat-only room. The dashboard already says what is missing and carries the
+    command line plus every panel, so every install lands on ``/control``. The
+    chat room stays at ``/companion``; the old welcome URL redirects too.
     """
     from core import onboarding
 
@@ -49,12 +49,12 @@ def test_root_is_the_room_and_the_questionnaire_is_a_redirect():
         onboarding.save(onboarding.record_brain(state, {"kind": "stub", "model": "mock/mock", "source": "test"}))
         r = c.get("/", follow_redirects=False)
         assert r.status_code in (307, 302)
-        assert r.headers.get("location") == "/companion"
+        assert r.headers.get("location") == "/control"
         # HEAD is allowed on root (health checks / proxies).
         assert c.head("/", follow_redirects=False).status_code in (307, 302)
         welcome = c.get("/welcome", follow_redirects=False)
         assert welcome.status_code in (307, 302)
-        assert welcome.headers.get("location") == "/companion"
+        assert welcome.headers.get("location") == "/control"
         assert c.get("/control").status_code == 200
         assert c.get("/companion").status_code == 200
     finally:

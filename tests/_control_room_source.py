@@ -14,7 +14,17 @@ ROOT = Path(__file__).resolve().parent.parent
 _ASSETS = (
     "gateway/control.html",
     "gateway/static/nexus.css",
+    "gateway/static/control.css",
+    "gateway/static/hud.css",
+    "gateway/static/scheduler.js",
+    "gateway/static/control-client.js",
     "gateway/static/nexus.js",
+    "gateway/static/control-room.js",
+    "gateway/static/control-core.js",
+    "gateway/static/control-agents.js",
+    "gateway/static/console.js",
+    "gateway/static/personal-space.js",
+    "gateway/static/hud.js",
 )
 
 

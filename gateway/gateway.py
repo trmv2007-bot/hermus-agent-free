@@ -798,10 +798,10 @@ app.include_router(_self_router, dependencies=_gate_control)
 
 @app.api_route("/", methods=["GET", "HEAD"])
 async def root(request: Request):
-    """The first screen is the room; the root only carries the door and its token.
+    """The first screen is the full dashboard; the root only carries the door and its token.
 
-    The developer console keeps its own address (``/control``) and everything it
-    can do stays one quiet control away from the companion.
+    ``/control`` is the landing screen and carries the command line plus every
+    panel. The quieter chat room lives at ``/companion``.
     """
     from gateway.routes_onboarding import redirect_target
 

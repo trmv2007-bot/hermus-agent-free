@@ -170,7 +170,7 @@ def test_root_opens_the_room_when_a_keyless_tier_can_answer():
     finally:
         brain.local_status = original
     assert r.status_code in (302, 307)
-    assert r.headers["location"] == "/companion"
+    assert r.headers["location"] == "/control"
 
 
 def test_the_room_is_told_a_model_was_found_not_chosen(monkeypatch):
@@ -210,14 +210,14 @@ def test_root_still_opens_the_room_when_nothing_can_answer():
     finally:
         brain.local_status = original
     assert r.status_code in (302, 307)
-    assert r.headers["location"] == "/companion"
+    assert r.headers["location"] == "/control"
 
 
 def test_welcome_bookmark_lands_in_the_room():
     """The old setup URL survives as a redirect, not as a second first screen."""
     r = _client().get("/welcome", follow_redirects=False)
     assert r.status_code in (302, 307)
-    assert r.headers["location"] == "/companion"
+    assert r.headers["location"] == "/control"
 
 
 def test_the_safe_profile_is_applied_without_asking():
@@ -261,7 +261,7 @@ def test_root_redirects_to_the_companion_once_proven():
     onboarding.record_check(state, ok=True, model="a")
     onboarding.save(state)
     r = _client().get("/", follow_redirects=False)
-    assert r.headers["location"] == "/companion"
+    assert r.headers["location"] == "/control"
 
 
 def test_the_room_is_served_without_a_control_token_and_the_questionnaire_is_gone():

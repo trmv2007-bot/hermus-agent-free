@@ -6,7 +6,8 @@ token yet, and the first screen they are supposed to see cannot be behind one.
 
 The contract this router implements:
 
-* ``/`` always sends a person to ``/companion``. There is no questionnaire.
+* ``/`` always sends a person to ``/control``, the full dashboard. The chat
+  room stays at ``/companion``. There is no questionnaire.
 * ``/welcome`` is a redirect for an old bookmark, not a second first screen.
 * The name and the safe permission policy are applied at startup, and the
   model is resolved by measurement. A model the install found is never named
@@ -60,15 +61,15 @@ def _asset(name: str, media_type: str) -> Response:
 
 
 def redirect_target() -> str:
-    """Where ``/`` goes: the room, always.
+    """Where ``/`` goes: the full dashboard, always.
 
-    There is no setup questionnaire to send a person through first. The room
-    already says what is missing when nothing can answer, and Systems is the one
-    door to the model, permissions and diagnostics. A wizard was a second place
-    to make the same decisions, so it is gone rather than folded one screen
-    deeper.
+    There is no setup questionnaire to send a person through first. The
+    dashboard already carries the command line and every panel (goals, jobs,
+    approvals, helpers, computer, memory, capabilities, safety, diagnostics),
+    so it is the landing screen; the quieter chat room lives at ``/companion``
+    behind the Room link and the Ctrl+P palette.
     """
-    return "/companion"
+    return "/control"
 
 
 def state_payload() -> dict[str, Any]:
@@ -243,8 +244,8 @@ async def room_capabilities():
 
 @router.get("/welcome")
 async def welcome_page():
-    """An old bookmark to the questionnaire lands in the room instead."""
-    return RedirectResponse("/companion", status_code=307)
+    """An old bookmark to the questionnaire lands on the dashboard instead."""
+    return RedirectResponse("/control", status_code=307)
 
 
 @router.get("/companion", response_class=HTMLResponse)
@@ -399,7 +400,7 @@ async def finish():
             {"ok": False, "reason": onboarding.incomplete_reason(state), "complete": False},
             status_code=409,
         )
-    return {"ok": True, "complete": True, "next": "/companion", "name": state.get("name")}
+    return {"ok": True, "complete": True, "next": "/control", "name": state.get("name")}
 
 
 # -- the real round trip -----------------------------------------------------

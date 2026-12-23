@@ -186,6 +186,27 @@ test('concurrent reads of one URL share a single socket', async () => {
   assert.deepEqual(a.data, b.data);
 });
 
+test('the model catalog TTL is reused unless the caller asks for fresh', async () => {
+  const { impl, calls } = makeFetch();
+  const bus = freshBus();
+  bus.configure({ fetch: impl });
+  await bus.prime();
+  const before = calls.length;
+  await bus.get('/models/catalog?probe=false&refresh=false');
+  assert.equal(calls.length - before, 1);
+  const cached = await bus.get('/models/catalog?probe=false&refresh=false');
+  assert.equal(calls.length - before, 1, 'a second read inside the TTL is served from the cache');
+  assert.equal(cached.cached, true);
+  // A deliberate probe must leave the browser even inside the reuse window;
+  // the cache key drops the query string, so the old answer was the wrong one.
+  await bus.get('/models/catalog?probe=true&refresh=true', { fresh: true });
+  assert.equal(calls.length - before, 2);
+  assert.equal(calls[calls.length - 1], '/models/catalog?probe=true&refresh=true');
+  const afterProbe = await bus.get('/models/catalog?probe=false&refresh=false');
+  assert.equal(calls.length - before, 2, 'a fresh probe replaces what the cache holds');
+  assert.deepEqual(afterProbe.data, { path: '/models/catalog?probe=true&refresh=true' });
+});
+
 test('the in-flight cap is respected and always under six sockets', async () => {
   const { impl } = makeFetch();
   let active = 0;

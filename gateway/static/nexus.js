@@ -549,7 +549,7 @@
     __test: { addMessage, transcriptLoad, transcriptRestore, renderPalette, paletteMove, paletteRunActive, messageEl, attentionKey, attentionDismissed, dismissAttention, handleRunEvent, connectRun, addEvent, setState, badgeTitle, healthFacts, renderCapabilities } };
 
   const MODEL_ROLES = new Set(['default','reasoning','vision','coding','background','doctor','voice']);
-  const modelState = { catalog:null, selected:null, health:null, inFlight:false };
+  const modelState = { catalog:null, selected:null, health:null, inFlight:false, probed:false };
 
   function currentModelRole(){
     const select=$('#modelRole');
@@ -624,16 +624,23 @@
   async function refreshModels(probe){
     if(modelState.inFlight) return;
     modelState.inFlight=true;
+    let autoProbe=false;
+    if(probe) modelState.probed=true;
     try{
       const query=probe ? '?probe=true&refresh=true' : '?probe=false&refresh=false';
+      const fresh=probe ? {fresh:true} : undefined;
       const results=await Promise.all([
-        api('/models/catalog' + query),
-        api('/models/selected'),
-        api('/models/health')
+        api('/models/catalog' + query, fresh),
+        api('/models/selected', fresh),
+        api('/models/health', fresh)
       ]);
       modelState.catalog=results[0];
       modelState.selected=results[1];
       modelState.health=results[2];
+      // First paint on a machine with stored keys but a cold catalog: a cache
+      // read finds nothing until providers are probed once. Probe automatically
+      // instead of claiming no model is reachable when the brain is answering.
+      if(!probe && !Number(modelState.catalog.count || 0) && !modelState.probed) autoProbe=true;
       renderModelSelect();
       addEvent('Model catalog · ' + String(modelState.catalog.count || 0) + ' deployment(s) discovered');
     }catch(e){
@@ -645,6 +652,13 @@
       if(fleet) fleet.innerHTML='<div class="model-state unavailable"><span>RUNTIME UNAVAILABLE</span><small>The model hub could not be reached. It usually comes back on its own; if not, check the gateway process or open Systems → Local engine.</small><button type="button" class="btn ghost" data-goto="systems">Open Systems →</button></div>';
     }finally{
       modelState.inFlight=false;
+      if(autoProbe){
+        const meta=$('#modelMeta');
+        if(meta) meta.textContent='Scanning model providers…';
+        const fleet=$('#modelFleet');
+        if(fleet) fleet.innerHTML='<div class="empty-event">Looking for models from your configured providers…</div>';
+        refreshModels(true);
+      }
     }
   }
 

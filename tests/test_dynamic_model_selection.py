@@ -80,7 +80,7 @@ def test_model_selection_route_is_runtime_validated(monkeypatch, tmp_path):
             "count": 1,
         },
     )
-    pref_mod.model_preferences._data = {"version": 1, "selections": {}}
+    monkeypatch.setattr(pref_mod.model_preferences, "_data", {"version": 1, "selections": {}})
     client = TestClient(app)
 
     ok = client.post("/models/select", json={"role": "default", "model": "fake/tool-model"})

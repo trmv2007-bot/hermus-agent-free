@@ -43,7 +43,7 @@
       <kbd>Ctrl P</kbd>
     </button>
 
-    <a class="btn ghost" id="roomLink" href="/" title="Back to the room">Room</a>
+    <a class="btn ghost" id="roomLink" href="/companion" title="Open the chat room">Room</a>
   </header>
 
   <!-- ================= shell ================= -->
@@ -878,7 +878,13 @@
   <div id="toasts" class="toasts" aria-live="polite" aria-label="Notifications"></div>
 
   <script src="/static/scheduler.js" defer></script>
-  <script src="/static/nexus-mock.js" defer></script>
+  <script>
+    // The mock layer is opt-in and development-only; loading it unconditionally
+    // logs a 404 on every real install. `?mock=1` plus ROVER_MOCK_UI=1 enables it.
+    if (new URLSearchParams(location.search).get('mock') === '1') {
+      document.write('<script src="/static/nexus-mock.js"><\/script>');
+    }
+  </script>
   <script src="/static/control-client.js" defer></script>
   <script src="/static/nexus.js" defer></script>
   <script src="/static/control-room.js" defer></script>

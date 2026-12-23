@@ -206,6 +206,13 @@ class PresenceManager:
                 if not isinstance(identity.get("values"), list):
                     identity["values"] = []
                 identity["values"] = [_safe_text(v, 80) for v in identity["values"] if str(v).strip()][:12]
+                # A state file written by an older release carries the old
+                # product name (Hermus / Cato / Fairy) as the default identity.
+                # Move it to the current name once, preserving any real custom
+                # name the person set themselves.
+                migrated_name = str(identity.get("name") or "").strip().lower() in {"hermus", "cato", "fairy"}
+                if migrated_name:
+                    identity["name"] = "Rover"
                 presence_state = self._data["presence"]
                 loaded_state = str(presence_state.get("state") or "idle").lower()
                 presence_state["state"] = loaded_state if loaded_state in PRESENCE_STATES else "idle"
@@ -263,6 +270,9 @@ class PresenceManager:
                             "last_seen": _now(),
                         }
                     )
+                if migrated_name:
+                    identity["updated_at"] = _now()
+                    self._save_locked()
         except (OSError, ValueError, TypeError):
             # Presence is helpful state, never a reason for Rover not to boot.
             return

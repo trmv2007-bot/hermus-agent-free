@@ -32,6 +32,23 @@ def test_corrupt_shape_is_ignored_without_breaking_boot(tmp_path):
     assert snapshot["presence"]["heartbeat_count"] == 0
 
 
+def test_legacy_default_identity_name_migrates_to_rover(tmp_path):
+    """A state file from an older release shows HERMUS on the dashboard.
+
+    Only the old default names migrate; a custom name the person chose stays.
+    """
+    path = tmp_path / "presence.json"
+    path.write_text(json.dumps({"identity": {"name": "Hermus", "role": "kept"}}), encoding="utf-8")
+    manager = PresenceManager(path)
+    assert manager.identity()["name"] == "Rover"
+    assert manager.identity()["role"] == "kept"
+    assert json.loads(path.read_text(encoding="utf-8"))["identity"]["name"] == "Rover"
+
+    custom = tmp_path / "custom.json"
+    custom.write_text(json.dumps({"identity": {"name": "Ada"}}), encoding="utf-8")
+    assert PresenceManager(custom).identity()["name"] == "Ada"
+
+
 def test_presence_has_identity_and_survives_restart(tmp_path):
     path = tmp_path / "presence.json"
     first = PresenceManager(path)

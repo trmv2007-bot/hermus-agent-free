@@ -445,7 +445,7 @@ def test_the_migration_opens_the_companion_and_names_what_it_replaced(monkeypatc
     state = onboarding.load()
     assert state["upgrade"]["from"] == "mistral/open-mistral-nemo"
     assert state["upgrade"]["to"] == "ollama/lfm2.5:8b"
-    assert routes_onboarding.redirect_target() == "/companion"
+    assert routes_onboarding.redirect_target() == "/control"
     assert routes_onboarding.state_payload()["upgrade"]["from"] == "mistral/open-mistral-nemo"
 
 
@@ -469,7 +469,7 @@ def test_an_install_with_no_recorded_model_adopts_the_best_and_still_opens(monke
     assert state["brain"]["model"] == "ollama/lfm2.5:8b"
     assert state["upgrade"]["from"] is None
     assert onboarding.upgrade_pending(state) is True
-    assert routes_onboarding.redirect_target() == "/companion"
+    assert routes_onboarding.redirect_target() == "/control"
 
 
 def test_a_real_first_run_is_not_hijacked_by_a_pulled_model(monkeypatch, tmp_path):
@@ -492,7 +492,7 @@ def test_a_real_first_run_is_not_hijacked_by_a_pulled_model(monkeypatch, tmp_pat
     assert picked["model"] == "ollama/lfm2.5:8b"
     assert "recorded" not in picked
     assert onboarding.load()["brain"] is None
-    assert routes_onboarding.redirect_target() == "/companion"
+    assert routes_onboarding.redirect_target() == "/control"
 
 
 def test_an_install_with_nothing_to_answer_with_still_opens_the_room(monkeypatch, tmp_path):
@@ -501,7 +501,7 @@ def test_an_install_with_nothing_to_answer_with_still_opens_the_room(monkeypatch
     state_file = tmp_path / "onboarding.json"
     monkeypatch.setattr(onboarding, "state_path", lambda: state_file)
     monkeypatch.setattr(brain, "local_status", lambda force=False: NO_LOCAL)
-    assert routes_onboarding.redirect_target() == "/companion"
+    assert routes_onboarding.redirect_target() == "/control"
 
 
 def test_an_install_already_configured_names_its_model_when_the_record_is_absent(monkeypatch, tmp_path):

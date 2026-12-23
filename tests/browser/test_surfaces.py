@@ -165,7 +165,7 @@ def shots(tmp_path_factory):
 def _open(browser, base: str, width: int):
     context = browser.new_context(viewport={"width": width, "height": 900})
     page = context.new_page()
-    page.goto(base + "/", wait_until="load", timeout=60000)
+    page.goto(base + "/companion", wait_until="load", timeout=60000)
     page.wait_for_timeout(1200)
     return context, page
 
