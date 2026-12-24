@@ -73,7 +73,11 @@ FAMILIES: tuple[Family, ...] = (
     Family("files", "files", ("file_read", "file_write", "file_edit", "file_search")),
     Family("shell", "commands", ("shell_execute", "sandbox_run")),
     Family("web", "web and research", ("web_search", "web_fetch", "research_deep")),
-    Family("memory", "memory and skills", ("memory2_recall", "memory2_remember", "skill_use")),
+    Family(
+        "memory",
+        "memory and skills",
+        ("memory2_recall", "memory2_remember", "memory_update", "memory_forget", "skill_use"),
+    ),
     Family("missions", "missions and subagents", ("mission_start", "subagent_spawn", "harness_message")),
     Family(
         "browser",

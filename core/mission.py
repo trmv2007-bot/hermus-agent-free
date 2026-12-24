@@ -594,6 +594,8 @@ GOAL_TOOL_PREFIXES = ("pentest_", "browser_", "screen_", "sast_", "dast_", "cust
 SUPPORTING_TOOLS = {
     "memory_add",
     "memory2_remember",
+    "memory_update",
+    "memory_forget",
     "memory_search",
     "embeddings_add",
     "embeddings_ingest",

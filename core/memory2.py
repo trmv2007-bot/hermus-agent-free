@@ -457,8 +457,16 @@ class MemoryStore:
         return self.get(memory_id)
 
     def restore_row(self, row: dict[str, Any]) -> bool:
-        """Put a journaled row's fields back, by id, without touching anything else."""
-        memory_id = int(row.get("id") or 0)
+        """Put a journaled row's fields back, by id, without touching anything else.
+
+        A row that is gone (the undo of a forget) is re-inserted with the same
+        id, so links, tombstones and the journal still name the same memory.
+        FTS follows by trigger and the vector is refreshed best-effort.
+        """
+        try:
+            memory_id = int(row.get("id") or 0)
+        except (TypeError, ValueError):
+            return False
         if not memory_id:
             return False
         fields = {
@@ -486,9 +494,22 @@ class MemoryStore:
             return False
         with self._lock:
             conn = self.conn()
-            assignments = ", ".join(f"{name} = ?" for name in fields)
-            conn.execute(f"UPDATE memories SET {assignments} WHERE id = ?", (*fields.values(), memory_id))
+            exists = conn.execute("SELECT 1 FROM memories WHERE id = ?", (memory_id,)).fetchone() is not None
+            if exists:
+                assignments = ", ".join(f"{name} = ?" for name in fields)
+                conn.execute(f"UPDATE memories SET {assignments} WHERE id = ?", (*fields.values(), memory_id))
+            else:
+                if not fields.get("kind") or not fields.get("ts"):
+                    return False
+                cols = ["id", *fields.keys()]
+                placeholders = ", ".join("?" for _ in cols)
+                conn.execute(
+                    f"INSERT INTO memories ({', '.join(cols)}) VALUES ({placeholders})",
+                    (memory_id, *fields.values()),
+                )
             conn.commit()
+        if fields.get("content") is not None:
+            self._index_add(memory_id, str(fields["content"]))
         return True
 
     def forget(self, memory_id: int, *, reason: str = "manual", tombstone: bool = True) -> bool:
@@ -535,6 +556,143 @@ class MemoryStore:
             conn.execute("UPDATE memories SET pinned = ? WHERE id = ?", (1 if pinned else 0, int(memory_id)))
             conn.commit()
         return True
+
+    def update(
+        self,
+        memory_id: int,
+        *,
+        content: str | None = None,
+        kind: str | None = None,
+        importance: float | None = None,
+        project: str | None = None,
+        pinned: bool | None = None,
+    ) -> dict[str, Any]:
+        """Edit one live memory in place.
+
+        Unknown ids and archived rows are refused cleanly (forgotten rows are
+        hard-deleted, so they are simply unknown). Changing content, kind or
+        project recomputes the dedupe key and refuses a collision with another
+        live row instead of silently merging two memories. The edited row's
+        ``ts`` is bumped — that column is the memory's only timestamp — FTS
+        follows by trigger and the vector is refreshed best-effort.
+        """
+        try:
+            mid = int(memory_id)
+        except (TypeError, ValueError):
+            return {"success": False, "id": memory_id, "code": "invalid", "error": "memory id must be an integer"}
+        updates: dict[str, Any] = {}
+        if content is not None:
+            if not isinstance(content, str):
+                return {"success": False, "id": mid, "code": "invalid", "error": "content must be a string"}
+            text = content.strip()
+            if not text:
+                return {"success": False, "id": mid, "code": "invalid", "error": "empty content"}
+            updates["content"] = text
+        if kind is not None:
+            if kind not in KINDS:
+                return {
+                    "success": False,
+                    "id": mid,
+                    "code": "invalid",
+                    "error": f"unknown kind '{kind}' (choose {KINDS})",
+                }
+            updates["kind"] = kind
+        if importance is not None:
+            try:
+                imp = float(importance)
+            except (TypeError, ValueError):
+                return {"success": False, "id": mid, "code": "invalid", "error": "importance must be a number"}
+            if not math.isfinite(imp) or imp < 0.0 or imp > 10.0:
+                return {
+                    "success": False,
+                    "id": mid,
+                    "code": "invalid",
+                    "error": "importance must be between 0 and 10",
+                }
+            updates["importance"] = imp
+        if project is not None:
+            if not isinstance(project, str):
+                return {"success": False, "id": mid, "code": "invalid", "error": "project must be a string"}
+            updates["project"] = project.strip() or "default"
+        if pinned is not None:
+            updates["pinned"] = 1 if bool(pinned) else 0
+        if not updates:
+            row = self.get(mid)
+            if row is None:
+                return {"success": False, "id": mid, "code": "not_found", "error": f"memory {mid} not found"}
+            if int(row.get("archived") or 0):
+                return {
+                    "success": False,
+                    "id": mid,
+                    "code": "archived",
+                    "error": f"memory {mid} is archived and cannot be edited",
+                }
+            return {"success": True, "id": mid, "merged": False, "updated": []}
+        with self._lock:
+            conn = self.conn()
+            row = conn.execute("SELECT * FROM memories WHERE id = ?", (mid,)).fetchone()
+            if row is None:
+                return {"success": False, "id": mid, "code": "not_found", "error": f"memory {mid} not found"}
+            current = dict(row)
+            if int(current.get("archived") or 0):
+                return {
+                    "success": False,
+                    "id": mid,
+                    "code": "archived",
+                    "error": f"memory {mid} is archived and cannot be edited",
+                }
+            changes: dict[str, Any] = {}
+            if "content" in updates and updates["content"] != (current.get("content") or ""):
+                changes["content"] = updates["content"]
+            if "kind" in updates and updates["kind"] != (current.get("kind") or ""):
+                changes["kind"] = updates["kind"]
+            if "project" in updates and updates["project"] != (current.get("project") or "default"):
+                changes["project"] = updates["project"]
+            if "importance" in updates:
+                try:
+                    same_importance = float(current.get("importance") or 0.0) == updates["importance"]
+                except (TypeError, ValueError):
+                    same_importance = False
+                if not same_importance:
+                    changes["importance"] = updates["importance"]
+            if "pinned" in updates and int(current.get("pinned") or 0) != int(updates["pinned"]):
+                changes["pinned"] = updates["pinned"]
+            if not changes:
+                return {"success": True, "id": mid, "merged": False, "updated": []}
+            new_kind = str(changes.get("kind", current.get("kind") or ""))
+            new_content = str(changes.get("content", current.get("content") or ""))
+            new_project = str(changes.get("project", current.get("project") or "default"))
+            key = str(current.get("key") or self._dedupe_key(new_kind, new_content, new_project))
+            if any(name in changes for name in ("content", "kind", "project")):
+                key = self._dedupe_key(new_kind, new_content, new_project)
+                other = conn.execute(
+                    "SELECT id FROM memories WHERE archived = 0 AND id != ? AND (key = ? OR key = ?)",
+                    (mid, key, self._legacy_key(new_kind, new_content)),
+                ).fetchone()
+                if other is not None:
+                    return {
+                        "success": False,
+                        "id": mid,
+                        "code": "conflict",
+                        "conflict_id": int(other["id"]),
+                        "error": f"memory {int(other['id'])} already holds that content",
+                    }
+            changes["key"] = key
+            changes["ts"] = _now()
+            assignments = ", ".join(f"{name} = ?" for name in changes)
+            try:
+                conn.execute(f"UPDATE memories SET {assignments} WHERE id = ?", (*changes.values(), mid))
+                conn.commit()
+            except sqlite3.Error as exc:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                return {"success": False, "id": mid, "code": "conflict", "error": f"could not update memory {mid}: {exc}"}
+            updated = sorted(name for name in changes if name not in ("key", "ts"))
+        if "content" in changes:
+            self._index_add(mid, str(changes["content"]))
+        return {"success": True, "id": mid, "merged": False, "updated": updated}
 
     def set_expiry(self, memory_id: int, ttl_hours: float | None) -> bool:
         expires = (datetime.now() + timedelta(hours=float(ttl_hours))).isoformat(timespec="seconds") if ttl_hours else None
@@ -687,6 +845,120 @@ class MemoryStore:
             "frequent": frequent,
         }
 
+    def graph(self, *, limit: int = 300, kind: str | None = None) -> dict[str, Any]:
+        """Read-only node/link snapshot of live memory for the 3D memory graph.
+
+        Nodes are the live (not archived) rows, pinned first then most recent,
+        capped at ``limit`` (clamped 20..800). Links are deterministic: two
+        memories connect when they share meaningful tokens (stopwords dropped)
+        and/or the same kind with the same named project; every node keeps its
+        strongest three pairs and the graph is capped at four links per node.
+        """
+        try:
+            limit_n = max(20, min(int(limit), 800))
+        except (TypeError, ValueError):
+            limit_n = 300
+        conds = ["archived = 0"]
+        args: list[Any] = []
+        if kind:
+            conds.append("kind = ?")
+            args.append(str(kind))
+        where = " AND ".join(conds)
+        with self._lock:
+            conn = self.conn()
+            total = int(conn.execute(f"SELECT COUNT(*) FROM memories WHERE {where}", args).fetchone()[0])
+            fetched = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT id, kind, content, project, importance, pinned, ts, access_count "
+                    f"FROM memories WHERE {where} ORDER BY pinned DESC, ts DESC, id DESC LIMIT ?",
+                    (*args, limit_n),
+                )
+            ]
+        nodes: list[dict[str, Any]] = []
+        tokens: dict[int, set[str]] = {}
+        projects: dict[int, str] = {}
+        for row in fetched:
+            mid = int(row["id"])
+            content = str(row.get("content") or "")
+            ts = str(row.get("ts") or "")
+            clipped = len(content) > 240
+            nodes.append(
+                {
+                    "id": mid,
+                    "kind": str(row.get("kind") or ""),
+                    "content": content[:239] + "\u2026" if clipped else content,
+                    "truncated": clipped,
+                    "importance": float(row.get("importance") or 0.0),
+                    "pinned": bool(row.get("pinned")),
+                    "created_at": ts,
+                    "updated_at": ts,
+                    "used": int(row.get("access_count") or 0),
+                }
+            )
+            # Single characters and bare numbers are noise, not topics.
+            tokens[mid] = {tok for tok in _tokens(content) if len(tok) > 1 and not tok.isdigit()}
+            projects[mid] = str(row.get("project") or "default")
+        links = self._graph_links(nodes, tokens, projects)
+        return {"nodes": nodes, "links": links, "total": total, "truncated": total > len(nodes)}
+
+    @staticmethod
+    def _graph_links(
+        nodes: list[dict[str, Any]],
+        tokens: dict[int, set[str]],
+        projects: dict[int, str],
+        *,
+        per_node: int = 3,
+    ) -> list[dict[str, Any]]:
+        """Deterministic links between nodes: shared topics and shared context."""
+        by_id = {int(node["id"]): node for node in nodes}
+        ids = sorted(by_id)
+        if len(ids) < 2:
+            return []
+        candidates: dict[int, list[tuple[float, str, int]]] = {mid: [] for mid in ids}
+        for index, a in enumerate(ids):
+            na = by_id[a]
+            ta = tokens.get(a) or set()
+            for b in ids[index + 1 :]:
+                nb = by_id[b]
+                tb = tokens.get(b) or set()
+                shared = ta & tb
+                same_kind = na["kind"] == nb["kind"]
+                pa, pb = projects.get(a) or "default", projects.get(b) or "default"
+                same_project = pa == pb and pa != "default"
+                if shared:
+                    jaccard = len(shared) / len(ta | tb)
+                    score = 0.55 * min(1.0, len(shared) / 3.0) + 0.35 * jaccard
+                    score += 0.05 if same_kind else 0.0
+                    score += 0.05 if same_project else 0.0
+                    reasons = ["shared topic"]
+                    if same_kind:
+                        reasons.append("same kind")
+                    if same_project:
+                        reasons.append("same project")
+                elif same_kind and same_project:
+                    score = 0.2
+                    reasons = ["same kind", "same project"]
+                else:
+                    continue
+                weight = round(score, 4)
+                if weight <= 0:
+                    continue
+                reason = " + ".join(reasons)
+                candidates[a].append((weight, reason, b))
+                candidates[b].append((weight, reason, a))
+        edges: dict[tuple[int, int], dict[str, Any]] = {}
+        for mid in ids:
+            best = sorted(candidates[mid], key=lambda item: (-item[0], item[2]))[:per_node]
+            for weight, reason, other in best:
+                lo, hi = (mid, other) if mid < other else (other, mid)
+                kept = edges.get((lo, hi))
+                if kept is None or weight > kept["weight"]:
+                    edges[(lo, hi)] = {"source": lo, "target": hi, "weight": weight, "reason": reason}
+        cap = max(1, 4 * len(ids))
+        ranked = sorted(edges.values(), key=lambda e: (-e["weight"], e["source"], e["target"]))[:cap]
+        return sorted(ranked, key=lambda e: (e["source"], e["target"]))
+
     def index_stats(self) -> dict[str, Any]:
         r = self.retriever()
         return r.stats() if r is not None else {"available": False}
@@ -804,6 +1076,14 @@ class Memory2:
 
     def remember(self, kind: str, content: str, **kwargs) -> dict[str, Any]:
         return self.store.remember(kind, content, **kwargs)
+
+    def update(self, memory_id: int, **kwargs) -> dict[str, Any]:
+        """Edit one live memory in place (content/kind/importance/project/pinned)."""
+        return self.store.update(memory_id, **kwargs)
+
+    def graph(self, *, limit: int = 300, kind: str | None = None) -> dict[str, Any]:
+        """Read-only node/link snapshot of live memory for the memory graph."""
+        return self.store.graph(limit=limit, kind=kind)
 
     # Undo support: the row a write would touch, and putting its fields back.
     def row_for(self, kind: str, content: str, project: str | None = None) -> dict[str, Any] | None:

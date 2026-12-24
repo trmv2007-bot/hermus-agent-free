@@ -120,6 +120,94 @@ def register_architecture_tools(registry) -> None:
         source="core.integrations",
     )
 
+    def memory_update(
+        memory_id: int,
+        content: str | None = None,
+        kind: str | None = None,
+        importance: float | None = None,
+        pinned: bool | None = None,
+    ) -> dict[str, Any]:
+        from .memory import memory
+
+        out = memory.update(
+            int(memory_id),
+            content=content,
+            kind=kind,
+            importance=importance,
+            pinned=pinned,
+        )
+        if isinstance(out, dict) and out.get("success"):
+            row = memory.row_by_id("typed", int(memory_id))
+            if row is not None:
+                out = {**out, "memory": row}
+        return out
+
+    registry.register(
+        "memory_update",
+        memory_update,
+        {
+            "type": "function",
+            "function": {
+                "name": "memory_update",
+                "description": (
+                    "Edit one typed long-term memory in place: its content, kind, importance (0-10) or pinned flag. "
+                    "Use memory2_recall first to find the id. Unknown or archived ids are refused, and content that "
+                    "duplicates another live memory is refused instead of merged."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "memory_id": {"type": "integer", "description": "The memory row id to edit."},
+                        "content": {"type": "string", "description": "New text (non-empty, at most 4000 chars)."},
+                        "kind": {
+                            "type": "string",
+                            "description": "New kind: working, episodic, semantic, procedural or project.",
+                        },
+                        "importance": {"type": "number", "description": "New importance, 0 to 10."},
+                        "pinned": {"type": "boolean", "description": "Pin (true) or unpin (false) the memory."},
+                    },
+                    "required": ["memory_id"],
+                },
+            },
+        },
+        source="core.integrations",
+    )
+
+    def memory_forget(memory_id: int, reason: str = "manual") -> dict[str, Any]:
+        from .memory import memory
+
+        try:
+            mid = int(memory_id)
+        except (TypeError, ValueError):
+            return {"success": False, "error": "memory_id must be an integer"}
+        if memory.row_by_id("typed", mid) is None:
+            return {"success": False, "id": mid, "error": f"memory {mid} not found"}
+        return memory.forget(mid, reason=reason or "manual")
+
+    registry.register(
+        "memory_forget",
+        memory_forget,
+        {
+            "type": "function",
+            "function": {
+                "name": "memory_forget",
+                "description": (
+                    "Forget one typed long-term memory by id: it is removed from recall and a tombstone keeps the "
+                    "audit trail. Reversible until a later edit; refuses an unknown id."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "memory_id": {"type": "integer", "description": "The memory row id to forget."},
+                        "reason": {"type": "string", "description": "Short reason recorded with the tombstone."},
+                    },
+                    "required": ["memory_id"],
+                },
+            },
+        },
+        source="core.integrations",
+    )
+
     # ---- Model router ------------------------------------------------------
     def router_choose(text: str) -> dict[str, Any]:
         from .router2 import router2

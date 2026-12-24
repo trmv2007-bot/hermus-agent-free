@@ -139,7 +139,16 @@ DIR_SNAPSHOT_TOOLS: dict[str, str] = {
 # A memory write either creates a row or bumps one. Curated memory is addressed
 # by its unique key, typed memory by the id it mints; which happened is only
 # visible in the state before the call, so that is what is journaled.
-MEMORY_ROW_TOOLS: dict[str, str] = {"memory_add": "curated", "memory2_remember": "typed"}
+MEMORY_ROW_TOOLS: dict[str, str] = {
+    "memory_add": "curated",
+    "memory2_remember": "typed",
+    "memory_update": "typed",
+    "memory_forget": "typed",
+}
+# Row tools addressed by an existing memory id rather than by content: the
+# journal snapshots that row before the call, and the undo puts it back (or
+# re-inserts it after a forget) while its editable fields are still unchanged.
+MEMORY_ID_TOOLS = frozenset({"memory_update", "memory_forget"})
 
 # The semantic index mints a chunk id per text, so "which rows did this call add"
 # is a set the journal can hold before the call and diff afterwards.
@@ -1332,6 +1341,7 @@ class UndoJournal:
         store = str(step.get("store") or "")
         expected = str(step.get("expected_sha") or "")
         prior = dict(step.get("row") or {})
+        edit = str(step.get("digest") or "") == "edit"
         if not prior:
             return {"op": "restore_memory", "ok": False, "error": "the entry holds no prior row to put back"}
         row_id = int(prior.get("id") or 0)
@@ -1343,7 +1353,10 @@ class UndoJournal:
                 label = f"the memory keyed {key!r}"
             else:
                 live_row = memory.row_by_id(store, row_id) if row_id else None
-                live = _memory_row_sha(live_row, store) if live_row else ""
+                if edit:
+                    live = _memory_edit_sha(live_row) if live_row else ""
+                else:
+                    live = _memory_row_sha(live_row, store) if live_row else ""
                 label = f"memory {row_id}"
         except Exception as exc:  # noqa: BLE001 - an unreadable store is a refusal
             return {"op": "restore_memory", "ok": False, "error": f"could not read {store} memory: {exc}"}
@@ -1957,6 +1970,33 @@ def _memory_row_sha(row: dict[str, Any] | None, store: str) -> str:
     return hashlib.sha256(json.dumps(fields, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
 
+#: Every field an edit or a forget can touch (including the pin and the timestamp),
+#: used by the id-addressed memory tools instead of the content-keyed digest.
+_MEMORY_EDIT_FIELDS = (
+    "kind",
+    "content",
+    "project",
+    "importance",
+    "success",
+    "key",
+    "metadata",
+    "ts",
+    "session",
+    "expires_ts",
+    "pinned",
+    "decay",
+    "archived",
+)
+
+
+def _memory_edit_sha(row: dict[str, Any] | None) -> str:
+    """The digest of a typed row's editable fields; empty for a missing row."""
+    if not row:
+        return ""
+    fields = {name: row.get(name) for name in _MEMORY_EDIT_FIELDS}
+    return hashlib.sha256(json.dumps(fields, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+
 def memory_state_snapshot(tool: str, args: dict[str, Any]) -> dict[str, Any] | None:
     """The memory row this call would create or bump, as it is right now.
 
@@ -1969,6 +2009,17 @@ def memory_state_snapshot(tool: str, args: dict[str, Any]) -> dict[str, Any] | N
     try:
         from .memory import memory
 
+        if tool in MEMORY_ID_TOOLS:
+            raw = args.get("memory_id")
+            if raw is None:
+                raw = args.get("id")
+            try:
+                mid = int(raw)
+            except (TypeError, ValueError):
+                return None
+            if mid <= 0:
+                return None
+            return {"store": store, "by_id": True, "row_id": mid, "row": memory.row_by_id("typed", mid)}
         if store == "curated":
             key = str(args.get("key") or "").strip()
             if not key:
@@ -2359,6 +2410,9 @@ def describe_tool(tool: str, args: dict[str, Any]) -> str:
         return f"restore checkpoint {args.get('checkpoint_id') or '(no id)'} over the working tree"
     if tool in MEMORY_ROW_TOOLS:
         store = MEMORY_ROW_TOOLS[tool]
+        if tool in MEMORY_ID_TOOLS:
+            verb = "update" if tool == "memory_update" else "forget"
+            return f"{verb} typed memory {args.get('memory_id') if args.get('memory_id') is not None else '(no id)'}"
         if store == "curated":
             return f"curate the memory keyed {args.get('key') or '(no key)'}"
         return f"remember a {args.get('kind') or 'typed'} memory"
@@ -2653,6 +2707,34 @@ def _finish_memory_row(journal: UndoJournal, entry: UndoEntry, result: Any, *, o
     store = str(snapshot.get("store") or "")
     prior = snapshot.get("row") or None
     try:
+        if snapshot.get("by_id"):
+            # Id-addressed edit or forget: the prior row is the inverse, and the
+            # guard is every editable field (pin and timestamp included).
+            row_id = int(snapshot.get("row_id") or 0)
+            live = memory.row_by_id("typed", row_id) if row_id else None
+            if prior is None:
+                # Nothing existed before the call, so it created nothing to undo.
+                return journal.finalize(entry, ok=ok, note=note, steps=[], effect=False)
+            if live is None:
+                step = {
+                    "op": "restore_memory",
+                    "store": "typed",
+                    "row": prior,
+                    "expected_sha": "",
+                    "digest": "edit",
+                }
+                return journal.finalize(entry, ok=ok, note=note, steps=[step], effect=True)
+            live_sha = _memory_edit_sha(live)
+            if _memory_edit_sha(prior) == live_sha:
+                return journal.finalize(entry, ok=ok, note=note, steps=[], effect=False)
+            step = {
+                "op": "restore_memory",
+                "store": "typed",
+                "row": prior,
+                "expected_sha": live_sha,
+                "digest": "edit",
+            }
+            return journal.finalize(entry, ok=ok, note=note, steps=[step], effect=True)
         if store == "curated":
             key = str(snapshot.get("key") or "")
             live = memory.row_state("curated", key=key)

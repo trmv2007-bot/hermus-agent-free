@@ -407,6 +407,12 @@ class Config(BaseSettings):
     gateway_queue_enabled: EnvFlag = Field(default=True, validation_alias="ROVER_QUEUE_ENABLED")
     gateway_queue_workers: int = Field(default=4, validation_alias="ROVER_QUEUE_WORKERS")
     gateway_queue_maxsize: int = Field(default=500, validation_alias="ROVER_QUEUE_MAXSIZE")
+    # Retention: finished jobs kept in memory (list_jobs / Running now) and
+    # finished result files kept in data/jobs/results/. The durable jobs.jsonl
+    # log stays append-only either way, so dropped jobs are still discoverable
+    # by id, in recent_jobs() and in the usage/brief reports.
+    gateway_queue_keep_finished: int = Field(default=20, validation_alias="ROVER_QUEUE_KEEP_FINISHED")
+    gateway_queue_keep_results: int = Field(default=100, validation_alias="ROVER_QUEUE_KEEP_RESULTS")
     gateway_queue_timeout: float = Field(default=300.0, validation_alias="ROVER_QUEUE_TIMEOUT")
     # inprocess | redis (redis is optional; falls back to inprocess)
     gateway_queue_retry_backoff: float = Field(default=1.5, validation_alias="ROVER_QUEUE_RETRY_BACKOFF")

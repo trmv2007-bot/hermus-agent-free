@@ -178,6 +178,43 @@ class MemoryFacade:
         except Exception as exc:
             return {"success": False, "id": int(memory_id), "pinned": bool(pinned), "error": str(exc)}
 
+    def update(
+        self,
+        memory_id: int,
+        *,
+        content: str | None = None,
+        kind: str | None = None,
+        importance: float | None = None,
+        project: str | None = None,
+        pinned: bool | None = None,
+    ) -> dict[str, Any]:
+        """Edit one live typed memory in place, refusing unknown/archived/colliding rows."""
+        try:
+            updater = getattr(self._store, "update", None) or getattr(self._store.store, "update", None)
+            if updater is None:
+                return {"success": False, "id": memory_id, "code": "invalid", "error": "update unavailable"}
+            return updater(
+                memory_id,
+                content=content,
+                kind=kind,
+                importance=importance,
+                project=project,
+                pinned=pinned,
+            )
+        except Exception as exc:
+            return {"success": False, "id": memory_id, "error": str(exc)}
+
+    def graph(self, *, limit: int = 300, kind: str | None = None) -> dict[str, Any]:
+        """Read-only node/link snapshot of live memory; empty shape when unavailable."""
+        empty: dict[str, Any] = {"nodes": [], "links": [], "total": 0, "truncated": False}
+        try:
+            st = getattr(self._store, "store", None)
+            if st is not None and hasattr(st, "graph"):
+                return st.graph(limit=limit, kind=kind)
+        except Exception:
+            return empty
+        return empty
+
     def overview(self, *, recent_limit: int = 10, pinned_limit: int = 50, top_limit: int = 5) -> dict[str, Any]:
         """Read-only snapshot of typed memory for the "What Rover remembers" card."""
         st = getattr(self._store, "store", None)

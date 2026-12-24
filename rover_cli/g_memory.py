@@ -39,6 +39,14 @@ def _configure_mem2(subparsers) -> None:
     mem2_pin = mem2_sub.add_parser("pin", help="Pin/unpin a memory so decay never evicts it")
     mem2_pin.add_argument("id", type=int)
     mem2_pin.add_argument("--off", action="store_true", help="Unpin")
+    mem2_update = mem2_sub.add_parser("update", help="Edit one memory's content, kind, importance, project or pinned flag")
+    mem2_update.add_argument("id", type=int)
+    mem2_update.add_argument("--content", default=None)
+    mem2_update.add_argument("--kind", default=None)
+    mem2_update.add_argument("--importance", type=float, default=None)
+    mem2_update.add_argument("--project", default=None)
+    mem2_update.add_argument("--pin", action="store_true", help="Pin the memory")
+    mem2_update.add_argument("--unpin", action="store_true", help="Unpin the memory")
     mem2_compact = mem2_sub.add_parser("compact", help="Evict aged working-memory rows into episodic")
     mem2_compact.add_argument("--age-hours", type=float, default=24.0)
     mem2_context = mem2_sub.add_parser("context", help="Show the budget-packed prompt block + eviction report")
@@ -102,6 +110,20 @@ def _run_mem2(args, ctx: CLIContext) -> None:
     elif action == "pin":
         r = memory2.pin(args.id, not args.off)
         print(f"{'✅' if r.get('success') else '❌'} id={args.id} pinned={r.get('pinned')}")
+    elif action == "update":
+        pinned = True if getattr(args, "pin", False) else (False if getattr(args, "unpin", False) else None)
+        r = memory2.update(
+            args.id,
+            content=args.content,
+            kind=args.kind,
+            importance=args.importance,
+            project=args.project,
+            pinned=pinned,
+        )
+        if r.get("success"):
+            print(f"✅ updated memory id={args.id} fields={','.join(r.get('updated') or []) or 'none'}")
+        else:
+            print(f"❌ {r.get('error', 'update failed')}")
     elif action == "compact":
         r = memory2.compact_working_memory(max_age_hours=args.age_hours)
         print(f"compacted {r.get('deleted_count', 0)} working rows -> {r.get('promoted_to') or 'no promotion'}")

@@ -60,6 +60,10 @@ STATUS_FAILED = "failed"
 STATUS_CANCELLED = "cancelled"
 STATUS_INTERRUPTED = "interrupted"
 
+#: Statuses a job never leaves again. Only these count toward the in-memory
+#: ``keep_finished`` retention cap; active jobs are never dropped by it.
+_TERMINAL_STATUSES = (STATUS_DONE, STATUS_FAILED, STATUS_CANCELLED)
+
 
 def _now() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
@@ -279,9 +283,22 @@ class JobQueue:
         bus: RunBus | None = None,
         persist: str | None = None,
         backend: str | None = None,
+        keep_finished: int | None = None,
+        keep_results: int | None = None,
     ):
         self.workers = int(workers if workers is not None else getattr(config, "gateway_queue_workers", 4))
         self.maxsize = int(maxsize if maxsize is not None else getattr(config, "gateway_queue_maxsize", 500))
+        # Retention: at most ``keep_finished`` terminal jobs stay in memory
+        # (the durable log still has every job for status/result/history), and
+        # at most ``keep_results`` newest job_*.json files stay in results_dir.
+        self.keep_finished = max(
+            0,
+            int(keep_finished if keep_finished is not None else getattr(config, "gateway_queue_keep_finished", 20)),
+        )
+        self.keep_results = max(
+            0,
+            int(keep_results if keep_results is not None else getattr(config, "gateway_queue_keep_results", 100)),
+        )
         self.default_timeout = float(
             default_timeout if default_timeout is not None else getattr(config, "gateway_queue_timeout", 300)
         )
@@ -331,6 +348,8 @@ class JobQueue:
         self._stopped = False
         self._draining = False
         recovered = self._load_durable_log()
+        # Trim any result-file backlog left by earlier runs (or a lower cap).
+        self._prune_results()
         if self.backend == "redis":
             try:
                 from gateway.redis_backend import RedisStreamsConsumer, redis_available
@@ -653,6 +672,9 @@ class JobQueue:
             error=job.error if status == STATUS_FAILED else "",
             extra={"duration_ms": job.brief()["duration_ms"]},
         )
+        # Drop the oldest finished jobs from memory once over the retention cap;
+        # started/running/queued jobs are never touched here.
+        self._trim_finished()
 
     # ------------------------------------------------------------------ control
     def cancel(self, job_id: str) -> dict[str, Any]:
@@ -707,6 +729,7 @@ class JobQueue:
             "backend": self.backend,
             "workers": self.workers,
             "maxsize": self.maxsize,
+            "keep_finished": self.keep_finished,
             "default_timeout": self.default_timeout,
             "registered_kinds": sorted(self.handlers),
             "by_status": by_status,
@@ -807,6 +830,38 @@ class JobQueue:
                 encoding="utf-8",
             )
         except Exception:
+            return
+        # Keep the results directory bounded; only runs when over the cap.
+        self._prune_results()
+
+    def _prune_results(self) -> None:
+        """Keep at most ``keep_results`` newest ``job_*.json`` result files.
+
+        Only regular files named ``job_*.json`` inside ``results_dir`` are ever
+        considered — anything else (notes, other agents' files) is left alone.
+        Oldest are removed first by mtime; errors are swallowed like the rest
+        of the persistence code. ``keep_results == 0`` keeps none.
+        """
+        try:
+            if not self.results_dir.is_dir():
+                return
+            files = []
+            for entry in self.results_dir.iterdir():
+                if entry.name.startswith("job_") and entry.name.endswith(".json") and entry.is_file():
+                    try:
+                        files.append((entry.stat().st_mtime, entry.name, entry))
+                    except OSError:
+                        continue
+            excess = len(files) - self.keep_results
+            if excess <= 0:
+                return
+            files.sort(key=lambda item: (item[0], item[1]))
+            for _mtime, _name, path in files[:excess]:
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+        except Exception:
             pass
 
     def set_log_path(self, path) -> Path:
@@ -876,14 +931,23 @@ class JobQueue:
                     "result_brief": _brief_result(job.result),
                 }
         out = sorted(rows.values(), key=_row_time, reverse=True)
-        return out[: max(1, int(limit))]
+        out = out[: max(1, int(limit))]
+        # Log rows carry ``job_id``; live rows carry ``id``. Expose both so
+        # callers merging live + log rows see one stable key.
+        for row in out:
+            if "id" not in row and row.get("job_id"):
+                row["id"] = row["job_id"]
+        return out
 
     def _load_durable_log(self, *, replay_limit: int = 50) -> dict[str, Any]:
-        """Rehydrate recent jobs from the append-only log after a restart.
+        """Rehydrate unfinished jobs from the append-only log after a restart.
 
-        Two things this buys: a job that was running when the process died is
-        reported as ``interrupted`` instead of pretending to still be in flight,
-        and ``rover jobs list`` / ``GET /jobs`` still show history after a restart.
+        Only jobs that were still queued/running when the previous process
+        stopped are loaded into memory — as ``interrupted`` so they are not
+        silently lost. Finished jobs are NOT rehydrated: the durable log and
+        ``results/`` already answer for them via ``status()``, ``result()``,
+        ``recent_jobs()`` and ``rover jobs list``, and loading them would make
+        the live queue (``list_jobs`` / Running now) look busy after restart.
         """
         latest, order, seen = self.read_records(self.persist_path)
         if not latest:
@@ -894,9 +958,12 @@ class JobQueue:
         for jid in order[-replay_limit:]:
             rec = latest[jid]
             status = rec.get("status") or STATUS_INTERRUPTED
-            if status in (STATUS_QUEUED, STATUS_RUNNING):
-                status = STATUS_INTERRUPTED
-                interrupted += 1
+            if status not in (STATUS_QUEUED, STATUS_RUNNING):
+                continue  # already finished (or interrupted) in a previous process
+            if rec.get("deduped_into"):
+                continue  # a deduped submission never ran; its target owns the work
+            status = STATUS_INTERRUPTED
+            interrupted += 1
             if jid in self.jobs:
                 continue
             job = Job(
@@ -905,30 +972,50 @@ class JobQueue:
                 session_key=str(rec.get("session_key") or "default"),
                 run_id=str(rec.get("run_id") or jid),
                 status=status,
-                error_message=str(rec.get("error") or "")
-                or ("interrupted by gateway restart" if status == STATUS_INTERRUPTED else ""),
+                error_message=str(rec.get("error") or "") or "interrupted by gateway restart",
             )
             self.jobs[job.id] = job
             self._order.append(job.id)
             recovered += 1
         return {"seen": seen, "interrupted": interrupted, "recovered": recovered, "jobs": len(latest)}
 
+    def _drop_job(self, jid: str) -> None:
+        """Remove one job from the in-memory maps (log + result file untouched)."""
+        try:
+            self._order.remove(jid)
+        except ValueError:
+            pass
+        job = self.jobs.pop(jid, None)
+        if job and job.dedupe_key and self._recent_keys.get(job.dedupe_key) == jid:
+            self._recent_keys.pop(job.dedupe_key, None)
+
+    def _trim_finished(self) -> None:
+        """Keep at most ``keep_finished`` finished jobs in memory.
+
+        Active jobs (queued/running/retrying) are never dropped, even when they
+        outnumber the cap. The oldest terminal jobs (by submission order) go
+        first; the durable log and results dir still answer for them.
+        """
+        finished = [
+            jid for jid in self._order if (job := self.jobs.get(jid)) is not None and job.status in _TERMINAL_STATUSES
+        ]
+        excess = len(finished) - self.keep_finished
+        if excess <= 0:
+            return
+        for jid in finished[:excess]:
+            self._drop_job(jid)
+
     def _evict_old(self) -> None:
-        keep_running = True
         for _ in range(200):
             victim = None
             for jid in list(self._order)[:]:
                 job = self.jobs.get(jid)
-                if job and job.status in (STATUS_DONE, STATUS_FAILED, STATUS_CANCELLED):
+                if job and job.status in _TERMINAL_STATUSES:
                     victim = jid
                     break
             if victim is None:
                 break
-            self._order.popleft() if self._order and self._order[0] == victim else self._order.remove(victim)
-            job = self.jobs.pop(victim, None)
-            if job and job.dedupe_key:
-                self._recent_keys.pop(job.dedupe_key, None)
-            _ = keep_running
+            self._drop_job(victim)
         self.stats_counts["rejected"] += 1
 
     def recent_jobs(self, limit: int = 10) -> list[dict[str, Any]]:

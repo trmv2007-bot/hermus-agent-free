@@ -64,7 +64,15 @@ for _name in ("shell", "shell_execute", "run_backend"):
     CASES[_name] = ("shell", _name)
 for _name in ("setting_set", "perms_set", "config_set"):
     CASES[_name] = ("setting", _name)
-for _name in ("memory_add", "memory2_remember", "embeddings_add", "embeddings_ingest", "memory_ingest"):
+for _name in (
+    "memory_add",
+    "memory2_remember",
+    "memory_update",
+    "memory_forget",
+    "embeddings_add",
+    "embeddings_ingest",
+    "memory_ingest",
+):
     CASES[_name] = ("memory", _name)
 for _name in ("mission_start", "mission_resume"):
     CASES[_name] = ("mission", _name)
@@ -242,6 +250,36 @@ def _memory_case(journal, tool: str, ctx, tmp_path) -> None:
         assert journal.undo(entry.id)["success"] is True
         found = memory.row_state("typed", kind="semantic", content="the studio is upstairs", project="default")
         assert found is None
+        return
+    if tool == "memory_update":
+        made = memory.remember("semantic", "bright lamp by the window", project="default", importance=2.0)
+        assert made.get("success") is True, made
+        mid = int(made["id"])
+        entry = begin_tool(journal, tool, {"memory_id": mid})
+        res = memory.update(mid, content="the lamp was moved to the desk", importance=7.5, pinned=True)
+        assert res.get("success") is True, res
+        finish_tool(journal, entry, res)
+        edited = memory.row_by_id("typed", mid)
+        assert edited["content"] == "the lamp was moved to the desk" and edited["pinned"]
+        assert journal.undo(entry.id)["success"] is True
+        row = memory.row_by_id("typed", mid)
+        assert row is not None
+        assert row["content"] == "bright lamp by the window"
+        assert float(row["importance"]) == 2.0
+        assert not row["pinned"]
+        return
+    if tool == "memory_forget":
+        made = memory.remember("semantic", "a note to forget later", project="default")
+        assert made.get("success") is True, made
+        mid = int(made["id"])
+        entry = begin_tool(journal, tool, {"memory_id": mid})
+        res = memory.forget(mid, reason="test")
+        finish_tool(journal, entry, res)
+        assert memory.row_by_id("typed", mid) is None
+        assert journal.undo(entry.id)["success"] is True
+        row = memory.row_by_id("typed", mid)
+        assert row is not None, "undo of a forget re-inserts the row under its old id"
+        assert row["content"] == "a note to forget later"
         return
     if tool == "embeddings_add":
         entry = begin_tool(journal, tool, {"text": "a line to index", "source": "manual"})

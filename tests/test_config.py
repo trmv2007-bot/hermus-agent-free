@@ -25,7 +25,7 @@ def test_singleton_exposes_all_settings():
     # approval card instead of ending at the first mutating step (gate 3).
     # 211 → 212: allow_local_models — local runtimes are kept and set aside unless a person turns them on.
     # 212 → 213: fast_chat — plain conversation answers from a short prompt instead of the agent prompt.
-    assert len(Config.model_fields) == 213
+    assert len(Config.model_fields) == 219
     assert {
         "personal_space_enabled",
         "personal_space_state_path",

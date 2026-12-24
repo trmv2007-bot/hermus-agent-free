@@ -136,6 +136,16 @@ INVENTORY: dict[str, InventoryEntry] = {
         "the store is asked which row the call would merge into; the undo forgets the new row, or puts the merged "
         "row's prior fields back, and only while the content is still the one the call wrote",
     ),
+    "memory_update": _rev(
+        "one typed memory row's fields",
+        "the row for that id is journaled before the call; the undo puts its prior fields back (content, kind, "
+        "importance, project, pinned and timestamp) and only while the row is still the one the call wrote",
+    ),
+    "memory_forget": _rev(
+        "one typed memory row",
+        "the whole row is journaled before the call; the undo re-inserts it under the same id with its prior fields "
+        "and refreshes its index entry",
+    ),
     "memory_ingest": _rev(
         "index rows for the documents",
         "every chunk id under that source is listed before the call; the undo removes exactly the chunk ids that "

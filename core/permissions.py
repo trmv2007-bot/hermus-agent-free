@@ -136,6 +136,10 @@ DEFAULT_POLICY: dict[str, tuple] = {
     # ---- upgrades: hybrid memory, sandbox, delegation, skill forge --------
     "memory_hybrid_search": (Risk.READ, Decision.ALLOW, [Capability.READ]),
     "memory2_recall": (Risk.READ, Decision.ALLOW, [Capability.READ]),
+    # Editing and forgetting a typed memory are ordinary memory writes, journaled
+    # with the prior row so both are undoable.
+    "memory_update": (Risk.WRITE, Decision.ALLOW, [Capability.WRITE_WORKSPACE]),
+    "memory_forget": (Risk.WRITE, Decision.ALLOW, [Capability.WRITE_WORKSPACE]),
     # These four are refused by the undo inventory, not here: the registry gate
     # reads that table so a write with no inverse is refused in one place. The
     # permission risk stays what it is (a lifecycle sweep may still be previewed

@@ -8,6 +8,7 @@ import asyncio
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 router = APIRouter()
 
@@ -171,6 +172,142 @@ async def memory2_stats():
     except Exception as exc:  # noqa: BLE001
         out["skills"] = {"error": str(exc)}
     return out
+
+
+class Memory2UpdateIn(BaseModel):
+    """Editable fields of one typed memory. Unknown keys are refused, not kept."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    content: str | None = Field(default=None, max_length=4000)
+    kind: str | None = None
+    importance: float | None = Field(default=None, ge=0.0, le=10.0, allow_inf_nan=False)
+    project: str | None = Field(default=None, max_length=120)
+    pinned: bool | None = None
+
+    @field_validator("content")
+    @classmethod
+    def _content_not_blank(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("content must not be empty")
+        return value
+
+    @field_validator("kind")
+    @classmethod
+    def _known_kind(cls, value: str | None) -> str | None:
+        if value is not None:
+            from core.memory import KINDS
+
+            if value not in KINDS:
+                raise ValueError(f"unknown kind '{value}' (choose {KINDS})")
+        return value
+
+    @field_validator("project")
+    @classmethod
+    def _project_not_blank(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("project must not be empty")
+        return value
+
+    @model_validator(mode="after")
+    def _at_least_one_field(self) -> "Memory2UpdateIn":
+        if all(value is None for value in (self.content, self.kind, self.importance, self.project, self.pinned)):
+            raise ValueError("no fields to update")
+        return self
+
+
+@router.get("/memory2/graph")
+async def memory2_graph(limit: int = 300, kind: str | None = None):
+    """Read-only node/link graph of live memories for the Memory tab's 3D view.
+
+    ``limit`` is clamped to 20..800; an optional ``kind`` narrows the graph.
+    Best-effort like ``/memory2/stats``: a missing or uninitialised store comes
+    back as the empty graph shape, never a 500.
+    """
+    empty: dict = {"nodes": [], "links": [], "total": 0, "truncated": False}
+    try:
+        from core.memory import memory
+
+        out = await asyncio.to_thread(memory.graph, limit=limit, kind=kind or None)
+    except Exception:  # noqa: BLE001 - the tab must not turn into a 500
+        return empty
+    if not isinstance(out, dict):
+        return empty
+    return {
+        "nodes": out.get("nodes") or [],
+        "links": out.get("links") or [],
+        "total": int(out.get("total") or 0),
+        "truncated": bool(out.get("truncated")),
+    }
+
+
+@router.get("/memory2/{memory_id}")
+async def memory2_get(memory_id: int):
+    """One live typed memory by id, with its full (untruncated) content.
+
+    The graph clips content to 240 chars so the 3D view stays light; the editor
+    reads the whole row from here. Unknown, archived and forgotten ids are 404,
+    a broken store is 503 — never an empty success.
+    """
+    try:
+        from core.memory import memory
+
+        row = await asyncio.to_thread(memory.row_by_id, "typed", memory_id)
+    except Exception as exc:  # noqa: BLE001 - a broken store is a clean error, never a 500
+        return JSONResponse(
+            {"success": False, "id": memory_id, "code": "unavailable", "error": str(exc)},
+            status_code=503,
+        )
+    if row is None:
+        return JSONResponse(
+            {"success": False, "id": memory_id, "code": "not_found", "error": f"memory {memory_id} not found"},
+            status_code=404,
+        )
+    if int(row.get("archived") or 0):
+        return JSONResponse(
+            {
+                "success": False,
+                "id": memory_id,
+                "code": "archived",
+                "error": f"memory {memory_id} is archived and cannot be read",
+            },
+            status_code=404,
+        )
+    return {"success": True, "memory": row}
+
+
+@router.patch("/memory2/{memory_id}")
+@router.post("/memory2/{memory_id}")
+async def memory2_update(memory_id: int, payload: Memory2UpdateIn):
+    """Edit one live typed memory: content, kind, importance, project or pinned.
+
+    The body is validated before the store is touched (422); an unknown or
+    archived id is 404; content that would collide with another live row is 409.
+    """
+    from core.memory import memory
+
+    try:
+        res = await asyncio.to_thread(
+            memory.update,
+            memory_id,
+            content=payload.content,
+            kind=payload.kind,
+            importance=payload.importance,
+            project=payload.project,
+            pinned=payload.pinned,
+        )
+    except Exception as exc:  # noqa: BLE001 - a broken store is a clean error, never a 500
+        return JSONResponse({"success": False, "id": memory_id, "error": str(exc)}, status_code=503)
+    if not isinstance(res, dict) or not res.get("success"):
+        res = res if isinstance(res, dict) else {"success": False, "id": memory_id, "error": "update failed"}
+        code = str(res.get("code") or "")
+        status = {"not_found": 404, "archived": 404, "conflict": 409, "invalid": 422}.get(code, 400)
+        return JSONResponse(res, status_code=status)
+    try:
+        row = memory.row_by_id("typed", memory_id)
+    except Exception:  # noqa: BLE001 - the write succeeded; the echo is best-effort
+        row = None
+    return {"success": True, "id": memory_id, "updated": res.get("updated") or [], "memory": row}
 
 
 @router.get("/permissions/log")
