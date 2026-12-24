@@ -277,6 +277,10 @@ class Config(BaseSettings):
     # multi-step workflow has to survive the approval pause; 0 keeps the old
     # stop-at-the-first-card behavior.
     approval_wait_seconds: int = Field(default=300, validation_alias="ROVER_APPROVAL_WAIT_SECONDS")
+    # How long an unanswered approval card stays actionable. The turn that
+    # asked for it is long gone after this, so the card is shown as expired
+    # instead of claiming to wait, and approving it later is refused.
+    approval_request_ttl_minutes: int = Field(default=1440, validation_alias="ROVER_APPROVAL_REQUEST_TTL_MINUTES")
     # Memory 2.0: typed + scored recall injected into the system prompt + auto-persist.
     memory2_enabled: EnvFlag = Field(default=True, validation_alias="ROVER_MEMORY2_ENABLED")
     # Model Router 2.0: per-turn model selection.

@@ -27,6 +27,79 @@ from .log import get_logger
 
 _LOG = get_logger(__name__)
 
+#: Fallback lifetime of an unanswered approval card (24 hours). Overridable via
+#: ROVER_APPROVAL_REQUEST_TTL_MINUTES; kept here so the store's clock logic has
+#: one home even when config is unavailable.
+DEFAULT_REQUEST_TTL_MINUTES = 24 * 60
+
+
+def _request_ttl_minutes() -> float:
+    try:
+        from .config import config
+
+        value = float(getattr(config, "approval_request_ttl_minutes", DEFAULT_REQUEST_TTL_MINUTES) or 0)
+        if value > 0:
+            return value
+    except Exception:
+        pass
+    return float(DEFAULT_REQUEST_TTL_MINUTES)
+
+
+def _parse_iso(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except Exception:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def request_expiry(
+    request: ApprovalRequest | dict[str, Any],
+    *,
+    now: datetime | None = None,
+    ttl_minutes: float | None = None,
+) -> dict[str, Any]:
+    """When an unanswered approval card stops being actionable.
+
+    A pending card belongs to the turn that asked for it. Once that turn is
+    long gone, approving it later would start an action nobody is waiting for,
+    so the card is honestly marked expired instead of claiming to wait. The
+    expiry is computed from ``created_at`` at read time so existing stored
+    cards get it without a migration.
+    """
+    raw_created = request.get("created_at") if isinstance(request, dict) else getattr(request, "created_at", None)
+    created = _parse_iso(raw_created)
+    if created is None:
+        return {"expires_at": None, "expired": False, "expires_in_seconds": None}
+    ttl = float(ttl_minutes) if ttl_minutes is not None else _request_ttl_minutes()
+    expires = created + timedelta(minutes=ttl)
+    now_dt = now or datetime.now(timezone.utc)
+    if now_dt.tzinfo is None:
+        now_dt = now_dt.replace(tzinfo=timezone.utc)
+    remaining = (expires - now_dt).total_seconds()
+    return {
+        "expires_at": expires.isoformat(),
+        "expired": remaining <= 0,
+        "expires_in_seconds": int(remaining) if remaining > 0 else 0,
+    }
+
+
+def is_expired(request: ApprovalRequest | dict[str, Any], *, now: datetime | None = None) -> bool:
+    return bool(request_expiry(request, now=now).get("expired"))
+
+
+def _with_expiry(data: dict[str, Any], *, now: datetime | None = None) -> dict[str, Any]:
+    out = dict(data)
+    out.update(request_expiry(data, now=now))
+    # A resolved request is history, not a ticking card.
+    if out.get("status") != "pending":
+        out["expired"] = False
+    return out
+
 
 @dataclass
 class ApprovalRequest:
@@ -312,7 +385,8 @@ class ApprovalStore:
         requests = self._read_requests()
         if not include_resolved:
             requests = [r for r in requests if r.status == "pending"]
-        return [r.to_dict() for r in requests]
+        now = datetime.now(timezone.utc)
+        return [_with_expiry(r.to_dict(), now=now) for r in requests]
 
     def _read_bundles(self) -> list[ApprovalBundle]:
         if not self.bundles_path.exists():
@@ -336,11 +410,16 @@ class ApprovalStore:
         bundles = self._read_bundles()
         if not include_resolved:
             bundles = [b for b in bundles if b.status == "pending"]
-        requests = {r.id: r.to_dict() for r in self._read_requests()}
+        now = datetime.now(timezone.utc)
+        requests = {r.id: _with_expiry(r.to_dict(), now=now) for r in self._read_requests()}
         out = []
         for bundle in bundles:
             data = bundle.to_dict()
             data["requests"] = [requests[rid] for rid in bundle.request_ids if rid in requests]
+            pending_requests = [r for r in data["requests"] if r.get("status") == "pending"]
+            data["pending_count"] = sum(1 for r in pending_requests if not r.get("expired"))
+            data["expired_count"] = sum(1 for r in pending_requests if r.get("expired"))
+            data["expired"] = bool(pending_requests) and data["pending_count"] == 0
             out.append(data)
         return out
 
@@ -360,19 +439,21 @@ class ApprovalStore:
         # Avoid flooding the inbox with exact duplicates while one is pending.
         candidate = ApprovalRequest.create(tool_name, args, safety)
         requests = self._read_requests()
+        now = datetime.now(timezone.utc)
         for existing in requests:
             if (
                 existing.status == "pending"
+                and not is_expired(existing, now=now)
                 and existing.tool == candidate.tool
                 and existing.args_redacted == candidate.args_redacted
                 and existing.safety == candidate.safety
             ):
-                return {"success": True, "request": existing.to_dict(), "deduped": True}
+                return {"success": True, "request": _with_expiry(existing.to_dict(), now=now), "deduped": True}
         requests.append(candidate)
         self._write_requests(requests)
         self._audit("approval_requested", candidate.to_dict())
         self._publish("permission.approval.requested", candidate.to_dict(), status="pending")
-        return {"success": True, "request": candidate.to_dict(), "deduped": False}
+        return {"success": True, "request": _with_expiry(candidate.to_dict(), now=now), "deduped": False}
 
     def create_bundle(self, title: str, request_ids: list[str], *, mission_id: str = "", goal: str = "") -> dict[str, Any]:
         request_ids = [str(x) for x in request_ids if x]
@@ -431,7 +512,19 @@ class ApprovalStore:
                 )
             else:
                 results.append({"id": req_id, "success": True, "request": req.to_dict(), "already": req.status})
-        target.status = "approved" if decision == "approve" else "denied"
+        if decision == "approve":
+            approved_any = any(
+                r.get("success") and ((r.get("request") or {}).get("status") == "approved") for r in results
+            )
+            if results and not approved_any:
+                # Nothing was approved: an expired bundle must not claim to be
+                # approved (or stay waiting) just because the click happened.
+                all_expired = all(r.get("expired") or "expired" in str(r.get("error", "")) for r in results)
+                target.status = "expired" if all_expired else "pending"
+            else:
+                target.status = "approved"
+        else:
+            target.status = "denied"
         target.resolved_at = datetime.now(timezone.utc).isoformat()
         target.resolution = notes or decision
         self._write_bundles(bundles)
@@ -463,6 +556,14 @@ class ApprovalStore:
             return {"success": False, "error": "approval request not found", "id": request_id}
         if target.status != "pending":
             return {"success": False, "error": f"approval request already {target.status}", "request": target.to_dict()}
+        if decision == "approve" and is_expired(target):
+            return {
+                "success": False,
+                "error": "approval request expired; nothing was approved - create a fresh request if it is still needed",
+                "expired": True,
+                "id": request_id,
+                "request": _with_expiry(target.to_dict()),
+            }
 
         target.status = "approved" if decision == "approve" else "denied"
         target.resolved_at = datetime.now(timezone.utc).isoformat()
@@ -813,4 +914,12 @@ def await_resolution(
         sleep(poll)
 
 
-__all__ = ["ApprovalBundle", "ApprovalGrant", "ApprovalRequest", "ApprovalStore", "await_resolution"]
+__all__ = [
+    "ApprovalBundle",
+    "ApprovalGrant",
+    "ApprovalRequest",
+    "ApprovalStore",
+    "await_resolution",
+    "is_expired",
+    "request_expiry",
+]

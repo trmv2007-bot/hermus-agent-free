@@ -258,11 +258,16 @@ class _AckLLM:
         return LLMResponse("Typed ROVER gate 3; the acknowledgement was accepted and the keystroke landed.")
 
 
-def _accept_cards_and_acknowledgements(seen_approvals: set[str], seen_acknowledgements: set[str]):
+def _accept_cards_and_acknowledgements(
+    seen_approvals: set[str], seen_acknowledgements: set[str], stop: threading.Event
+):
     from core.acknowledgement import get_acknowledgements
 
     deadline = time.time() + 15
-    while time.time() < deadline:
+    # Stop when the agent turn under test finishes: the loop reads the global
+    # permission manager, so a thread left polling after its test would resolve
+    # or retry cards that belong to whatever test runs next.
+    while time.time() < deadline and not stop.is_set():
         for request in permission_manager.approval_pending():
             if request["id"] in seen_approvals:
                 continue
@@ -295,9 +300,10 @@ def test_an_accepted_acknowledgement_resumes_the_exact_type_call(tmp_path, monke
 
     seen_approvals: set[str] = set()
     seen_acknowledgements: set[str] = set()
+    stop = threading.Event()
     thread = threading.Thread(
         target=_accept_cards_and_acknowledgements,
-        args=(seen_approvals, seen_acknowledgements),
+        args=(seen_approvals, seen_acknowledgements, stop),
         daemon=True,
     )
     thread.start()
@@ -306,11 +312,14 @@ def test_an_accepted_acknowledgement_resumes_the_exact_type_call(tmp_path, monke
     agent.llm = _AckLLM()
     agent.max_steps = 8
     events: list[str] = []
-    result = agent._chat_impl(
-        "Type ROVER gate 3 into the note, and accept the named confirmation when it appears.",
-        on_event=lambda event_type, data=None: events.append(event_type),
-        stream=False,
-    )
+    try:
+        result = agent._chat_impl(
+            "Type ROVER gate 3 into the note, and accept the named confirmation when it appears.",
+            on_event=lambda event_type, data=None: events.append(event_type),
+            stream=False,
+        )
+    finally:
+        stop.set()
     thread.join(timeout=5)
 
     assert keyboard.typed == ["ROVER gate 3"]

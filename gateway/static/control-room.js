@@ -1069,6 +1069,27 @@ async function refreshSafetyReport(){
   } catch(e){ feed.innerHTML = stateHtml({ error: e.envelope || { message: e.message } },
     { label: "safety report", onRetryId: "safetyReport" }); }
 }
+function approvalIsExpired(p){
+  if (!p) return false;
+  if (p.expired) return true;
+  const exp = p.expires_at ? Date.parse(p.expires_at) : NaN;
+  return Number.isFinite(exp) && exp <= Date.now();
+}
+function approvalWaitLabel(p){
+  const exp = p && p.expires_at ? Date.parse(p.expires_at) : NaN;
+  if (!Number.isFinite(exp)) {
+    if (p && p.expired) return "expired";
+    return p && p.expires_at ? String(p.expires_at) : "expiry unknown";
+  }
+  const mins = Math.round((exp - Date.now()) / 60000);
+  if (approvalIsExpired(p) || mins <= 0) {
+    const ago = Math.max(0, -mins);
+    if (ago >= 60) return "expired " + Math.round(ago / 60) + "h ago";
+    return ago > 0 ? "expired " + ago + "m ago" : "expired";
+  }
+  if (mins >= 120) return "expires in " + Math.round(mins / 60) + "h";
+  return "expires in " + Math.max(1, mins) + "m";
+}
 async function refreshSafety(){
   try {
     const { j: policy } = await getJSON("/red-lines/policy");
@@ -1083,32 +1104,52 @@ async function refreshSafety(){
     const rows = bundles.bundles || [];
     pendingBundles = rows;
     const body = $("#approvalBundles tbody");
-    body.innerHTML = rows.map((b) => `<tr>
-      <td><code>${esc(b.id)}</code></td><td>${esc(b.mission_id || "")}</td><td>${esc((b.request_ids||[]).length)}</td><td>${esc(b.title || "")}</td>
-      <td><button class="ghost" data-bundle-act="approve" data-bundle-id="${esc(b.id)}">approve bundle</button>
+    body.innerHTML = rows.map((b) => {
+      const total = (b.request_ids || []).length;
+      const waiting = b.pending_count == null ? total : b.pending_count;
+      const stale = !!b.expired || b.pending_count === 0;
+      const label = total
+        + (b.pending_count != null ? " (" + waiting + " still waiting)" : "")
+        + (b.expired ? " — expired" : (stale ? " — nothing left waiting" : ""));
+      return `<tr>
+      <td><code>${esc(b.id)}</code></td><td>${esc(b.mission_id || "")}</td><td>${esc(label)}</td><td>${esc(b.title || "")}</td>
+      <td><button class="ghost" data-bundle-act="approve" data-bundle-id="${esc(b.id)}"${stale ? " disabled" : ""}>approve bundle</button>
       <button class="ghost" data-bundle-act="deny" data-bundle-id="${esc(b.id)}">deny bundle</button></td>
-    </tr>`).join("") || '<tr><td colspan="5" class="hint">no pending approval bundles</td></tr>';
+    </tr>`;
+    }).join("") || '<tr><td colspan="5" class="hint">no pending approval bundles</td></tr>';
     body.querySelectorAll("button[data-bundle-id]").forEach((b) => b.addEventListener("click", () => resolveBundle(b.dataset.bundleId, b.dataset.bundleAct)));
     wireBundleBulkButtons(rows);
   } catch(e){ pendingBundles = []; wireBundleBulkButtons([]); $("#approvalBundles tbody").innerHTML = `<tr><td colspan="5" class="hint">approval bundles unavailable: ${esc(e.message)}</td></tr>`; }
   try {
     const { j: pending } = await getJSON("/permissions/pending");
     const rows = pending.pending || [];
+    const waiting = rows.filter((p) => !approvalIsExpired(p));
+    const expiredRows = rows.filter((p) => approvalIsExpired(p));
     const body = $("#pendingApprovals tbody");
-    setPill("#pendingCount", "approvals: " + rows.length, rows.length ? "warn" : "ok");
+    setPill("#pendingCount", "approvals: " + waiting.length + (expiredRows.length ? " · " + expiredRows.length + " expired" : ""), waiting.length ? "warn" : (expiredRows.length ? "" : "ok"));
     updateSafetyCore();
-    body.innerHTML = rows.map((p) => `<tr>
+    body.innerHTML = rows.map((p) => {
+      const expired = approvalIsExpired(p);
+      const wait = `<span class="${expired ? "tag" : ""}">${esc(approvalWaitLabel(p))}</span>`;
+      return `<tr>
       <td><code>${esc(p.id)}</code></td><td>${esc(p.tool)}</td><td>${esc((p.safety?.red_lines||[]).join(","))}</td>
       <td>${esc((p.suggested_resources||[]).join(", "))}</td><td>${esc(p.suggested_purpose || "")}</td><td>${esc(p.created_at || "")}</td>
-      <td><button class="ghost" data-pending-act="approve" data-pending-id="${esc(p.id)}">approve</button>
-      <button class="ghost" data-pending-act="deny" data-pending-id="${esc(p.id)}">deny</button></td>
-    </tr>`).join("") || '<tr><td colspan="7" class="hint">no pending approvals</td></tr>';
+      <td>${wait}</td>
+      <td>${expired
+        ? `<button class="ghost" data-pending-act="deny" data-pending-id="${esc(p.id)}" title="Expired cards cannot be approved; dismiss to clear it">dismiss</button>`
+        : `<button class="ghost" data-pending-act="approve" data-pending-id="${esc(p.id)}">approve</button>
+      <button class="ghost" data-pending-act="deny" data-pending-id="${esc(p.id)}">deny</button>`}</td>
+    </tr>`;
+    }).join("") || '<tr><td colspan="8" class="hint">no pending approvals</td></tr>';
     body.querySelectorAll("button[data-pending-id]").forEach((b) => b.addEventListener("click", () => resolvePending(b.dataset.pendingId, b.dataset.pendingAct)));
     const feed = $("#approvals");
-    if (feed) feed.innerHTML = rows.length
-      ? `<div class="note">${rows.length} pending approval${rows.length === 1 ? "" : "s"} waiting for your yes - approve or deny each one in the table above.</div>`
-      : '<div class="note">no pending approvals</div>';
-  } catch(e){ setPill("#pendingCount", "approvals: ?", "warn"); updateSafetyCore(); $("#pendingApprovals tbody").innerHTML = `<tr><td colspan="7" class="hint">pending prompts unavailable: ${esc(e.message)}</td></tr>`; const feed = $("#approvals"); if (feed) feed.innerHTML = '<div class="note">pending approvals unavailable: ' + esc(e.message) + '</div>'; }
+    if (feed) {
+      const parts = [];
+      if (waiting.length) parts.push(`${waiting.length} pending approval${waiting.length === 1 ? "" : "s"} waiting for your yes - approve or deny each one in the table above.`);
+      if (expiredRows.length) parts.push(`${expiredRows.length} expired approval${expiredRows.length === 1 ? "" : "s"} - no longer waiting; they cannot be approved, dismiss them or leave them.`);
+      feed.innerHTML = parts.length ? `<div class="note">${esc(parts.join(" "))}</div>` : '<div class="note">no pending approvals</div>';
+    }
+  } catch(e){ setPill("#pendingCount", "approvals: ?", "warn"); updateSafetyCore(); $("#pendingApprovals tbody").innerHTML = `<tr><td colspan="8" class="hint">pending prompts unavailable: ${esc(e.message)}</td></tr>`; const feed = $("#approvals"); if (feed) feed.innerHTML = '<div class="note">pending approvals unavailable: ' + esc(e.message) + '</div>'; }
   try {
     const { j: grants } = await getJSON("/permissions/approvals");
     const rows = grants.approvals || [];
@@ -1339,19 +1380,31 @@ function applySafetyExample(kind){
   }
 }
 let pendingBundles = [];
+function bundleActionable(b){
+  if (!b || !b.id) return false;
+  if (b.expired) return false;
+  if (b.pending_count == null) return true; // older gateway: every returned bundle is pending
+  return b.pending_count > 0;
+}
 function wireBundleBulkButtons(rows){
+  const actionable = (rows || []).filter(bundleActionable);
+  const ids = actionable.map((b) => b.id);
   const pair = [[$("#bundleApproveAll"), "approve"], [$("#bundleDenyAll"), "deny"]];
   pair.forEach(([btn, decision]) => {
     if (!btn) return;
-    const n = (rows || []).length;
+    const n = ids.length;
     btn.disabled = !n;
-    btn.title = n ? "Resolve all " + n + " pending bundle" + (n === 1 ? "" : "s") + " (" + decision + ")" : "No pending bundles";
-    btn.onclick = n ? () => resolveBundlesBulk(decision) : null;
+    btn.title = n
+      ? "Resolve all " + n + " pending bundle" + (n === 1 ? "" : "s") + " with requests waiting (" + decision + ")"
+      : "No pending bundles with requests waiting";
+    btn.onclick = n ? () => resolveBundlesBulk(decision, ids) : null;
   });
 }
-async function resolveBundlesBulk(decision){
+async function resolveBundlesBulk(decision, idsArg){
   const out = $("#grantOut");
-  const ids = pendingBundles.map((b) => b && b.id).filter(Boolean);
+  const ids = Array.isArray(idsArg)
+    ? idsArg.filter(Boolean)
+    : pendingBundles.filter(bundleActionable).map((b) => b && b.id);
   if (!ids.length) return;
   if (decision === "approve" && typeof window.confirm === "function"
       && !window.confirm("Approve all " + ids.length + " pending bundle(s)? Each approved bundle gets a 30-minute grant with one use.")) return;
@@ -1379,7 +1432,18 @@ function resolveBundle(id, decision){
 function resolvePending(id, decision){
   fetch("/permissions/pending/resolve", { method:"POST", headers:{ "Content-Type":"application/json" },
     body: JSON.stringify({ id, decision, ttl_minutes: decision === "approve" ? 30 : null, max_uses: decision === "approve" ? 1 : null, retry: decision === "approve" }) })
-    .then((r)=>r.json()).then((d)=>{ $("#grantOut").innerHTML = '<div>' + esc(decision) + ' pending <code>' + esc(id) + '</code> ' + (d.grant ? 'grant <code>' + esc(d.grant.id) + '</code>' : '') + (d.retry ? ' retry <span class="e">' + esc(d.retry.success) + '</span>' : '') + '</div>'; refreshSafety(); })
+    .then((r)=>r.json()).then((d)=>{
+      const failed = d && d.success === false;
+      const retryErr = d && d.retry && d.retry.success === false
+        ? ((d.retry.result && (d.retry.result.error_message || d.retry.result.error)) || d.retry.error || "failed")
+        : "";
+      const outcome = failed
+        ? '<span class="e">' + esc(d.error || "failed") + '</span>'
+        : (d.grant ? 'grant <code>' + esc(d.grant.id) + '</code>' : '')
+          + (d.retry ? ' retry <span class="e">' + esc(d.retry.success) + (retryErr ? ' — ' + esc(retryErr) : '') + '</span>' : '');
+      $("#grantOut").innerHTML = '<div>' + esc(decision) + ' pending <code>' + esc(id) + '</code> ' + outcome + '</div>';
+      refreshSafety();
+    })
     .catch((e)=>{ $("#grantOut").innerHTML = '<div class="note">resolve failed: ' + esc(e.message) + '</div>'; });
 }
 

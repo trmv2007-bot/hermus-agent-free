@@ -380,7 +380,21 @@ class PermissionManager:
         tool_name: str,
         agent: str | None = None,
         args: dict[str, Any] | None = None,
+        *,
+        preview: bool = False,
+        create_request: bool = True,
     ) -> dict[str, Any]:
+        """Classify one call and decide ALLOW / ASK / DENY.
+
+        ``preview`` is for dry-run / plan-only route probes: the decision is
+        still computed honestly (red lines and emergency stop still DENY), but
+        the ASK branch does not consume a grant or leave a pending approval
+        card behind for work that never ran.
+
+        ``create_request=False`` keeps the ASK branch consuming a matching grant
+        while refusing to open a new card; an approval retry uses it so a
+        retried call can never silently ask a second time.
+        """
         info = self.classify(tool_name, args)
         decision = Decision(info["default"])
 
@@ -416,7 +430,7 @@ class PermissionManager:
         elif emergency is not None:
             decision = Decision.DENY
             info["emergency_stop"] = emergency
-        elif decision == Decision.ASK and safety.get("zone") in {"green", "yellow"} and self.approvals is not None:
+        elif decision == Decision.ASK and safety.get("zone") in {"green", "yellow"} and self.approvals is not None and not preview:
             # A green ASK only waits when the operator asked for confirmation
             # (ROVER_ASK_POLICY=ask). Under the default "allow" it is audited
             # and runs, so creating a pending card for it would fill the inbox
@@ -428,7 +442,7 @@ class PermissionManager:
                 approval_match = self.approvals.allowed(tool_name, args or {}, safety, consume=True)
                 if approval_match:
                     decision = Decision.ALLOW
-                else:
+                elif create_request:
                     request = self.approvals.create_request(tool_name, args or {}, safety)
                     if request.get("success"):
                         info["approval_request"] = request.get("request")
@@ -664,25 +678,95 @@ class PermissionManager:
             return {"success": False, "error": "approval request not found", "id": request_id}
         if req.status != "approved":
             return {"success": False, "error": f"approval request is {req.status}, not approved", "request": req.to_dict()}
+        if req.retry_state == "running":
+            return {"success": False, "error": "this approval is already retrying", "request": req.to_dict()}
+        if req.retry_state in {"done", "error"}:
+            # One approval authorizes one retry. A second click (or the retry
+            # endpoint after the resolve endpoint already retried) must not
+            # run the action again or overwrite the recorded outcome.
+            return {
+                "success": req.retry_state == "done",
+                "error": "" if req.retry_state == "done" else (req.retry_error or "retry failed"),
+                "already_retried": True,
+                "request": req.to_dict(),
+                "result": self.approvals.get_retry_result(request_id),
+            }
         if self.approvals is not None:
             self.approvals.mark_retry(request_id, state="running")
         try:
-            from .tools import get_tool_gateway
+            if req.tool == "computer_task":
+                payload = self._retry_computer_task(req)
+            else:
+                from .tool_registry import tool_registry
 
-            result = get_tool_gateway().execute(req.tool, dict(req.args_redacted), actor="approval-retry")
-            payload = result.to_dict() if hasattr(result, "to_dict") else dict(result)
+                tool_registry.load()
+                if req.tool not in tool_registry.executors:
+                    # Saying "not registered, check DISCOVER_MODULES" to the
+                    # person is developer jargon for a dead end. Say plainly
+                    # that nothing ran and do not trip the gateway's
+                    # capability-ledger path.
+                    payload = {
+                        "ok": False,
+                        "status": "blocked",
+                        "error_code": "TOOL_NOT_FOUND",
+                        "error_message": f"'{req.tool}' is not a tool Rover can run from the tool registry; nothing was executed.",
+                    }
+                else:
+                    from .tools import get_tool_gateway
+
+                    result = get_tool_gateway().execute(req.tool, dict(req.args_redacted), actor="approval-retry")
+                    payload = result.to_dict() if hasattr(result, "to_dict") else dict(result)
+            ok = bool(payload.get("ok", False))
+            error = "" if ok else str(payload.get("error_message") or payload.get("error_code") or "")
             if self.approvals is not None:
                 self.approvals.mark_retry(
                     request_id,
-                    state="done" if payload.get("ok", False) else "error",
+                    state="done" if ok else "error",
                     result=payload,
-                    error=str(payload.get("error_message") or payload.get("error_code") or ""),
+                    error=error,
                 )
-            return {"success": bool(payload.get("ok", False)), "request": req.to_dict(), "result": payload}
+                updated = self.approvals.get_request(request_id)
+                if updated is not None:
+                    req = updated
+            return {"success": ok, "request": req.to_dict(), "result": payload}
         except Exception as exc:
             if self.approvals is not None:
                 self.approvals.mark_retry(request_id, state="error", error=str(exc))
+                updated = self.approvals.get_request(request_id)
+                if updated is not None:
+                    req = updated
             return {"success": False, "error": str(exc), "request": req.to_dict()}
+
+    def _retry_computer_task(self, req) -> dict[str, Any]:
+        """Start an approved ``computer_task`` the way its route would.
+
+        ``computer_task`` is the route-level guard name for the computer
+        dashboard routes and has no ToolRegistry executor; executing it through
+        the ToolGateway could only ever return TOOL_NOT_FOUND. Re-run the same
+        permission gate here (without opening a second card) so the freshly
+        minted single-use grant is consumed and red lines still block, then
+        start the work the stored args describe.
+        """
+        args = dict(req.args_redacted or {})
+        info = self.check("computer_task", args=args, create_request=False)
+        decision = info.get("decision")
+        if decision == Decision.DENY.value:
+            return {
+                "ok": False,
+                "status": "blocked",
+                "error_code": "POLICY_DENIED",
+                "error_message": "blocked by policy; nothing was started",
+            }
+        if decision != Decision.ALLOW.value:
+            return {
+                "ok": False,
+                "status": "blocked",
+                "error_code": "APPROVAL_REQUIRED",
+                "error_message": "the approval grant for this request is missing, expired or already used; approve a fresh request",
+            }
+        from .computer.approval_retry import start_approved_computer_task
+
+        return start_approved_computer_task(args)
 
     def recent(self, limit: int = 20) -> list[dict[str, Any]]:
         path = workspace.dirs["logs"] / "permissions.jsonl"

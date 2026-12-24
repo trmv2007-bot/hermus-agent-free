@@ -37,7 +37,10 @@ def _permission_guard(tool: str, args: dict | None = None):
 
         args = args or {}
         dry_run = bool(args.get("dry_run") or args.get("plan_only") or args.get("preview"))
-        check = permission_manager.check(tool, args=args)
+        # A dry-run probe is evaluated honestly (red lines and emergency stop
+        # still DENY) but must not leave a pending approval card behind or burn
+        # a grant for work that never runs.
+        check = permission_manager.check(tool, args=args, preview=dry_run)
         if dry_run and check.get("decision") != Decision.DENY.value:
             # Planning allows the user to inspect the plan before approving.
             # The real execution path still runs through the same permission
@@ -576,7 +579,7 @@ async def computer_benchmark_run(request: Request, payload: dict = None):
     if not dry_run:
         # A real benchmark drives the pointer, so it answers on this machine only.
         require_local_pointer(request)
-        denied = _permission_guard("computer_task", {"task": "computer benchmark", **payload})
+        denied = _permission_guard("computer_task", {"task": "computer benchmark", **payload, "action": "benchmark"})
         if denied is not None:
             return denied
     result = run_benchmark(

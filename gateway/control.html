@@ -328,8 +328,8 @@
             <tbody><tr><td colspan="5" class="note">loading…</td></tr></tbody>
           </table>
           <table id="pendingApprovals">
-            <thead><tr><th>prompt</th><th>tool</th><th>red lines</th><th>resources</th><th>purpose</th><th>created</th><th>actions</th></tr></thead>
-            <tbody><tr><td colspan="7" class="note">loading…</td></tr></tbody>
+            <thead><tr><th>prompt</th><th>tool</th><th>red lines</th><th>resources</th><th>purpose</th><th>created</th><th>expires</th><th>actions</th></tr></thead>
+            <tbody><tr><td colspan="8" class="note">loading…</td></tr></tbody>
           </table>
           <table id="approvalGrants">
             <thead><tr><th>grant</th><th>tool</th><th>red lines</th><th>resources</th><th>purpose</th><th>uses</th><th>expires</th><th>actions</th></tr></thead>
@@ -804,7 +804,7 @@
     // Thin helpers over the shared client: every control maps to a real
     // backend route — the page never simulates success and never owns truth.
     function resolveBundle(payload={}) { return window.RoverNexus?.api('/permissions/bundles/resolve',{method:'POST',body:JSON.stringify(payload)}); }
-    function approveRetry(id) { return window.RoverNexus?.api('/permissions/pending/resolve',{method:'POST',body:JSON.stringify({prompt_id:id,decision:'approve',retry:true})}); }
+    function approveRetry(id) { return window.RoverNexus?.api('/permissions/pending/resolve',{method:'POST',body:JSON.stringify({id:id,decision:'approve',retry:true})}); }
     function refreshMissions() { return window.RoverNexus?.api('/missions'); }
     function runPreflight(payload={}) { return window.RoverNexus?.api('/safety/preflight',{method:'POST',body:JSON.stringify(payload)}); }
     function createPreflightApprovals(payload={}) { return window.RoverNexus?.api('/safety/preflight/approvals',{method:'POST',body:JSON.stringify(payload)}); }
@@ -818,7 +818,7 @@
     function runComputerTask(task) { return window.RoverNexus?.api('/computer/run',{method:'POST',body: JSON.stringify({ task: task, dry_run: true })}); }
     function setPill(selector,value) { const node=document.querySelector(selector); if(node) node.textContent=String(value ?? 0); }
     function refreshSafetyEvents() { return window.RoverNexus?.api('/safety/events?limit=80'); }
-    function updateSafetyCore() { return Promise.all([window.RoverNexus?.api('/permissions/pending'),window.RoverNexus?.api('/safety/events?limit=80')]).then(([pending,events])=>{setPill("#pendingCount",pending?.count ?? pending?.pending?.length ?? 0);setPill("#blockedMissionCount",events?.blockedMissionCount ?? 0);return {pending,events};}); }
+    function updateSafetyCore() { return Promise.all([window.RoverNexus?.api('/permissions/pending'),window.RoverNexus?.api('/safety/events?limit=80')]).then(([pending,events])=>{const rows=pending?.pending||[];const waiting=pending?.count ?? rows.filter((p)=>p&&!p.expired).length;const expired=pending?.expired_count ?? rows.filter((p)=>p&&p.expired).length;setPill("#pendingCount",String(waiting)+(expired?" · "+expired+" expired":""),waiting?"warn":(expired?"":"ok"));setPill("#blockedMissionCount",events?.blockedMissionCount ?? 0);return {pending,events};}); }
     function refreshSafetyReport() { return window.RoverNexus?.api('/safety/report?format=markdown'); }
   </script>
 </body>

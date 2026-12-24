@@ -228,7 +228,16 @@ async def permissions_revoke(payload: dict):
 async def permissions_pending(include_resolved: bool = False):
     from core.permissions import permission_manager
 
-    return {"pending": permission_manager.approval_pending(include_resolved=include_resolved)}
+    pending = permission_manager.approval_pending(include_resolved=include_resolved)
+    active = [p for p in pending if p.get("status") == "pending" and not p.get("expired")]
+    expired = [p for p in pending if p.get("status") == "pending" and p.get("expired")]
+    return {
+        "pending": pending,
+        # count is the number still waiting for a person; expired cards are
+        # listed separately and do not claim to be waiting.
+        "count": len(active),
+        "expired_count": len(expired),
+    }
 
 
 @router.get("/permissions/bundles")
