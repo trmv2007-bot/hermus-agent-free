@@ -128,6 +128,13 @@ class RollbackManager:
             "checkpoints",
             "artifacts",
             "missions",
+            # Rover's own runtime state under the home - logs, memory, undo and
+            # uploads grew every mission checkpoint to ~1.7 MB (99% logs/*.jsonl)
+            # and are not what a restore of the person's workspace is for.
+            "logs",
+            "memory",
+            "undo",
+            "uploads",
         }
         return any(p in ignored_names or p.endswith(".pyc") for p in parts)
 
@@ -202,6 +209,17 @@ class RollbackManager:
 
         meta_file = snapshot_path / "meta.json"
         meta_file.write_text(json.dumps(cp.to_dict(), indent=2), encoding="utf-8")
+
+        # Retention runs only when configured (ROVER_CHECKPOINT_KEEP /
+        # ROVER_CHECKPOINT_MAX_MB); both default to 0 so an existing backlog is
+        # never deleted without the person opting in.
+        try:
+            from .config import config as _cfg
+
+            if int(getattr(_cfg, "checkpoint_keep", 0) or 0) > 0 or int(getattr(_cfg, "checkpoint_max_mb", 0) or 0) > 0:
+                self.prune()
+        except Exception:
+            pass
         return cp
 
     def list_checkpoints(self) -> list[Checkpoint]:
@@ -320,6 +338,128 @@ class RollbackManager:
             except Exception:
                 return False
         return False
+
+    @staticmethod
+    def _dir_size(path: Path) -> int:
+        total = 0
+        try:
+            for f in path.rglob("*"):
+                try:
+                    if f.is_file():
+                        total += f.stat().st_size
+                except OSError:
+                    continue
+        except OSError:
+            pass
+        return total
+
+    def prune(
+        self,
+        keep: int | None = None,
+        max_bytes: int | None = None,
+        dry_run: bool = False,
+    ) -> dict[str, Any]:
+        """Checkpoint retention: keep the newest ``keep`` and cap the store size.
+
+        The newest ``keep`` checkpoints are never candidates for the count cap,
+        and the newest checkpoint is never removed by the size cap. Orphan
+        directories without ``meta.json`` sort below real checkpoints and are
+        the first to go. ``0``/``None`` for both limits disables that limit;
+        ``None`` falls back to the config values (``checkpoint_keep``,
+        ``checkpoint_max_mb``). ``dry_run`` reports what would go without
+        deleting anything.
+        """
+        if keep is None or max_bytes is None:
+            try:
+                from .config import config as _cfg
+
+                if keep is None:
+                    keep = int(getattr(_cfg, "checkpoint_keep", 0) or 0)
+                if max_bytes is None:
+                    mb = int(getattr(_cfg, "checkpoint_max_mb", 0) or 0)
+                    max_bytes = mb * 1024 * 1024 if mb > 0 else 0
+            except Exception:
+                keep = keep or 0
+                max_bytes = max_bytes or 0
+        keep = max(0, int(keep or 0))
+        max_bytes = max(0, int(max_bytes or 0))
+        if not self.storage_dir.exists():
+            return {
+                "success": True,
+                "total": 0,
+                "kept": 0,
+                "deleted": 0,
+                "freed_bytes": 0,
+                "remaining_bytes": 0,
+                "dry_run": bool(dry_run),
+                "ids": [],
+            }
+
+        entries: list[dict[str, Any]] = []
+        for p in self.storage_dir.iterdir():
+            if not p.is_dir():
+                continue
+            meta = p / "meta.json"
+            has_meta = meta.exists()
+            ts = ""
+            if has_meta:
+                try:
+                    ts = str(json.loads(meta.read_text(encoding="utf-8")).get("timestamp") or "")
+                except Exception:
+                    ts = ""
+            try:
+                mtime = meta.stat().st_mtime if has_meta else p.stat().st_mtime
+            except OSError:
+                mtime = 0.0
+            entries.append(
+                {
+                    "path": p,
+                    "id": p.name,
+                    "ts": ts,
+                    "mtime": mtime,
+                    "has_meta": has_meta,
+                    "size": self._dir_size(p),
+                }
+            )
+        entries.sort(key=lambda x: (x["has_meta"], x["ts"], x["mtime"]), reverse=True)
+        total = len(entries)
+
+        victims: list[dict[str, Any]] = []
+        if keep > 0 and len(entries) > keep:
+            victims.extend(entries[keep:])
+            entries = entries[:keep]
+        if max_bytes > 0:
+            remaining = sum(x["size"] for x in entries)
+            cut = len(entries)
+            while remaining > max_bytes and cut > 1:
+                cut -= 1
+                victims.append(entries[cut])
+                remaining -= entries[cut]["size"]
+            entries = entries[:cut]
+
+        if dry_run:
+            removed = [x["id"] for x in victims]
+            freed = sum(x["size"] for x in victims)
+        else:
+            removed = []
+            freed = 0
+            for x in victims:
+                try:
+                    shutil.rmtree(x["path"])
+                    removed.append(x["id"])
+                    freed += x["size"]
+                except Exception:
+                    continue
+        return {
+            "success": True,
+            "total": total,
+            "kept": len(entries),
+            "deleted": len(removed),
+            "freed_bytes": freed,
+            "remaining_bytes": sum(x["size"] for x in entries),
+            "dry_run": bool(dry_run),
+            "ids": removed[:50],
+        }
 
     # -- Hardened Git-aware transactional state machine -----------------
     def start_git_transaction(

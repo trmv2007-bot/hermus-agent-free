@@ -18,7 +18,9 @@ from pathlib import Path
 
 SECRET_NAMES = {".env", ".env.local"}
 SECRET_SUFFIXES = {".key", ".pem", ".p12", ".pfx"}
-SKIP_DIRS = {"node_modules", "__pycache__", ".git"}
+# ``checkpoints`` is Rover's own rollback store (gigabytes of mission snapshots);
+# a backup is the person's data, not the snapshot history.
+SKIP_DIRS = {"node_modules", "__pycache__", ".git", "checkpoints"}
 
 
 def home_dir() -> Path:

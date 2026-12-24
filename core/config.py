@@ -259,6 +259,12 @@ class Config(BaseSettings):
 
     # Workspace — per-project isolation (agent OS layout)
     workspace_dir: str = Field(default="~/.rover", validation_alias="ROVER_HOME")
+    # Checkpoint retention: keep the newest N checkpoints and cap the store at
+    # M MB after each new checkpoint. 0 = no limit (default: an existing
+    # backlog is only pruned when the person opts in via `rover rollback prune`
+    # or by setting these).
+    checkpoint_keep: int = Field(default=0, validation_alias="ROVER_CHECKPOINT_KEEP")
+    checkpoint_max_mb: int = Field(default=0, validation_alias="ROVER_CHECKPOINT_MAX_MB")
 
     # ---- Architecture upgrades (full wiring) -------------------------------
     # Permissions: enforce ALLOW/ASK/DENY on every tool call (always audited).

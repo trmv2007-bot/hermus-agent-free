@@ -749,6 +749,10 @@ def _configure_rollback(subparsers) -> None:
     rb_diff = rb_sub.add_parser("diff", help="Compare workspace state against checkpoint")
     rb_diff.add_argument("checkpoint_id")
     rb_sub.add_parser("list", help="List saved checkpoints")
+    rb_prune = rb_sub.add_parser("prune", help="Delete checkpoints beyond a keep count or size cap")
+    rb_prune.add_argument("--keep", type=int, default=None, help="Keep the newest N checkpoints (0 = no count cap)")
+    rb_prune.add_argument("--max-mb", type=int, default=None, help="Cap the checkpoint store at M MB (0 = no cap)")
+    rb_prune.add_argument("--dry-run", action="store_true", help="Report what would be deleted without deleting")
 
 
 def _run_rollback(args, ctx: CLIContext) -> None:
@@ -770,6 +774,10 @@ def _run_rollback(args, ctx: CLIContext) -> None:
         print(f"Checkpoints ({len(cps)}):")
         for c in cps:
             print(f" - {c.id} [{c.timestamp}] {c.label} ({len(c.files)} files)")
+    elif args.rollback_action == "prune":
+        max_bytes = None if args.max_mb is None else max(0, args.max_mb) * 1024 * 1024
+        res = rollback_manager.prune(keep=args.keep, max_bytes=max_bytes, dry_run=args.dry_run)
+        print(json_lib.dumps(res, indent=2))
     else:
         no_action(ctx, "rollback")
 
