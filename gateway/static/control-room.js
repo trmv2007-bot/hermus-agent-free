@@ -1250,6 +1250,7 @@ function memoryGraphDraw(){
     ctx.stroke();
   });
   const ordered = MG.nodes.filter(memoryGraphVisible).slice().sort((a, b) => proj[b.id].z - proj[a.id].z);
+  const labelCandidates = [];
   ordered.forEach((n) => {
     const p = proj[n.id];
     const r = Math.max(1.4, n.d * Math.pow(p.s, 1.6) * 0.5);
@@ -1290,19 +1291,42 @@ function memoryGraphDraw(){
       ctx.stroke();
     }
     const near = p.s > 1.02;
-    const always = n.pinned || (sel && sel.id === n.id) || MG.hoverId === n.id;
-    if ((near || always) && !dimmed) {
-      const raw = String(n.content || "").replace(/\s+/g, " ").trim();
-      const label = raw.length > 30 ? raw.slice(0, 29) + "…" : raw;
-      if (label) {
-        ctx.font = "11.5px system-ui, sans-serif";
-        ctx.fillStyle = "rgba(236,236,242,0.95)";
-        ctx.textAlign = "center";
-        ctx.fillText(label, p.x, p.y + r + 14);
-      }
+    const focus = (sel && sel.id === n.id) || MG.hoverId === n.id;
+    if (focus || n.pinned || near) {
+      const rank = focus ? 0 : (n.pinned ? 1 : 2);
+      if (!dimmed) labelCandidates.push({ n: n, p: p, r: r, rank: rank, focus: focus });
     }
     ctx.globalAlpha = 1;
   });
+  /* Labels only for the few nodes that read cleanly, like the 3D project map:
+     selected/hovered first, then pinned, then the biggest near memories; never
+     overlapping each other and never cut off at the stage edge. */
+  labelCandidates.sort((a, b) => (a.rank - b.rank) || (b.r - a.r));
+  const maxLabels = W < 520 ? 5 : 12;
+  const placed = [];
+  let drawnLabels = 0;
+  for (const c of labelCandidates) {
+    if (drawnLabels >= maxLabels) break;
+    const raw = String(c.n.content || "").replace(/\s+/g, " ").trim();
+    const label = raw.length > 26 ? raw.slice(0, 25) + "…" : raw;
+    if (!label) continue;
+    ctx.font = (c.focus || c.n.pinned ? "600 " : "") + "11.5px system-ui, sans-serif";
+    const tw = (ctx.measureText ? ctx.measureText(label).width : label.length * 6.5);
+    const half = tw / 2 + 4;
+    const lx = Math.max(half, Math.min(W - half, c.p.x));
+    const ly = c.p.y + c.r + 14;
+    if (ly < (c.focus ? 12 : 52) || ly > H - 4) continue;
+    const box = { x1: lx - half, y1: ly - 11, x2: lx + half, y2: ly + 3 };
+    if (placed.some((b) => box.x1 < b.x2 && box.x2 > b.x1 && box.y1 < b.y2 && box.y2 > b.y1)) continue;
+    placed.push(box);
+    const alpha = Math.max(0.12, Math.min(1, Math.pow(c.p.s, 1.4)));
+    ctx.globalAlpha = c.focus ? 1 : Math.min(1, alpha + 0.15);
+    ctx.fillStyle = c.n.pinned ? "#c9c1ff" : "rgba(236,236,242,0.95)";
+    ctx.textAlign = "center";
+    ctx.fillText(label, lx, ly);
+    drawnLabels++;
+  }
+  ctx.globalAlpha = 1;
   const zoom = $("#memoryGraphZoom");
   if (zoom) zoom.textContent = Math.round((720 / MG.cam.dist) * 100) + "%";
 }
