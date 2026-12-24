@@ -26,6 +26,7 @@ not replace them.
 | 17 | Distributed ROVER | Shared identity + memory + device workers | ✅ Complete |
 | 18 | Reliability & recovery | Queue + distributed control plane + state | ✅ Complete |
 | 19 | JARVIS × FAIRY adaptive model environment | ModelGateway + Control Room + World Model | ✅ Complete |
+| 20 | ROVER-native AI (an agent-class model built specially for Rover) | Later - not now (owner decision 2026-12-24) | Planned |
 
 ## Architectural invariants
 
@@ -182,6 +183,26 @@ than more hardcoded model lists:
 
 These follow-on items remain subordinate to the existing approval, red-line,
 sandbox, verification and emergency-stop controls.
+
+
+## Phase 20 - ROVER-native AI / agent-class model (planned, later - not now)
+
+Owner decision 2026-12-24: ROVER will eventually get an AI built specifically
+for it, as an agent class - a model/agent tuned for ROVER's own loop (planning,
+tool use, approval-gated PC control, verification, memory and house style)
+rather than only swapping general-purpose models through ModelGateway. This is
+a later plan item, explicitly not current work: no training, no fine-tuning and
+no local model pulls now.
+
+Also on 2026-12-24 the owner said local models are not needed for now, so the
+item-19 local 8B-class bake-off row is dropped; item 19 stays hosted-only
+(Groq measured 4/15; Mistral key present; Gemini/OpenRouter need keys).
+
+Until this phase starts, ROVER keeps using hosted free/keyed model tiers
+through the existing ModelGateway, tier routing and the counsel free-quota
+gate. When it starts it must keep the invariants above: ModelGateway stays the
+single model boundary, every tool call goes through ToolGateway, and approval,
+red-line, sandbox, verification and emergency-stop controls stay authoritative.
 
 
 ## Research-driven environment layer
