@@ -48,6 +48,11 @@ def get_telegram_token() -> str | None:
     return os.getenv("TELEGRAM_BOT_TOKEN") or config.telegram_bot_token
 
 
+def get_telegram_chat_id() -> str:
+    """Where sentinel alerts go on Telegram (env wins, then the saved config)."""
+    return os.getenv("TELEGRAM_CHAT_ID") or getattr(config, "telegram_chat_id", None) or ""
+
+
 def telegram_api(method: str, payload: dict = None, token: str = None) -> dict:
     token = token or get_telegram_token()
     if not token:
@@ -58,7 +63,10 @@ def telegram_api(method: str, payload: dict = None, token: str = None) -> dict:
         data = resp.json()
         return data
     except Exception as e:
-        return {"ok": False, "error": str(e)}
+        # requests puts the full URL (which carries the bot token) in the
+        # exception text; never let the token reach a log line or a result.
+        msg = str(e).replace(token, "<token>") if token else str(e)
+        return {"ok": False, "error": msg}
 
 
 def telegram_send_message(

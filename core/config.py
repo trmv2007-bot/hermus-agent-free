@@ -583,6 +583,9 @@ class Config(BaseSettings):
 
     # Gateway + channels
     telegram_bot_token: str | None = Field(default=None, validation_alias="TELEGRAM_BOT_TOKEN")
+    # Where sentinel alerts are pushed (set by `rover telegram setup`; read by
+    # gateway.channels.get_telegram_chat_id). Without it notifications stay local.
+    telegram_chat_id: str | None = Field(default=None, validation_alias="TELEGRAM_CHAT_ID")
     discord_bot_token: str | None = Field(default=None, validation_alias="DISCORD_BOT_TOKEN")
     # Optional secret for the Telegram *webhook* route (setWebhook secret_token).
     # When set, /webhook/telegram requires the matching X-Telegram-Bot-Api-Secret-Token

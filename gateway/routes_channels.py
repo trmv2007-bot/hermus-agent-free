@@ -107,6 +107,12 @@ async def telegram_webhook(request: Request):
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
 
+def _notify_status() -> dict:
+    from core.telegram_setup import notify_status
+
+    return notify_status()
+
+
 @control_router.get("/channels/status")
 async def channels_status():
     """Telegram/Discord channel runtime status"""
@@ -115,7 +121,18 @@ async def channels_status():
         "telegram_token_set": bool(get_telegram_token()),
         "discord_token_set": bool(get_discord_token()),
         "agents": len(AGENTS),
+        "notify": _notify_status(),
     }
+
+
+@control_router.get("/channels/notify-status")
+async def channels_notify_status():
+    """Is phone notification set up? Read-only, no network, no secrets.
+
+    Configuration goes through the CLI (``rover telegram setup``) so a token is
+    never posted over HTTP; this endpoint only reports what the sentinel will do.
+    """
+    return _notify_status()
 
 
 @control_router.post("/channels/start")

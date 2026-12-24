@@ -493,10 +493,10 @@ class Sentinel:
         except Exception:
             pass
         try:
-            from gateway.channels import get_telegram_token, telegram_send_message
+            from gateway.channels import get_telegram_chat_id, get_telegram_token, telegram_send_message
 
             token = get_telegram_token()
-            chat_id = getattr(config, "telegram_chat_id", "") or ""
+            chat_id = get_telegram_chat_id()
             if token and chat_id:
                 r = telegram_send_message(chat_id, f"⚡ ROVER sentinel [{severity}]: {text}", token=token)
                 result.update(ok=True, channel="telegram", telegram=r)
