@@ -1501,7 +1501,7 @@
       var state = document.createElement("span");
       state.className = "voice-state";
       state.setAttribute("data-installed", voice.installed ? "true" : "false");
-      state.textContent = voice.installed ? "installed" : (~60 + " MB");
+      state.textContent = voice.installed ? "installed" : ("~60 MB");
       li.appendChild(name);
       li.appendChild(state);
       if (!voice.installed) {
