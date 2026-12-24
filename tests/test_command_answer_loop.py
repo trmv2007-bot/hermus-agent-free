@@ -442,7 +442,7 @@ def test_command_bar_starts_a_real_run_not_a_ledger_entry():
 
 ROOM_FIXTURES = """
     const JOB = {
-      id: "job_abc123", kind: "runtime.turn", status: "succeeded",
+      id: "job_abc123", kind: "runtime.turn", status: "running",
       attempts: 1, max_attempts: 1, run_id: "run_abc123",
       created_at: Date.now() / 1000 - 120, wait_ms: 210, duration_ms: 431,
       payload: { text: "list the files in this repo" }, has_result: true,

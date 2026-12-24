@@ -765,6 +765,63 @@ button:not(.btn):not([role="tab"]):focus-visible { outline: 2px solid #ececee; o
 .memory-item .memory-meta { color: var(--muted); font-size: 11.5px; }
 .memory-item .card-actions { margin-top: 4px; }
 
+/* ============ memory map: 3D graph of what Rover remembers ============ */
+/* Canvas force graph styled after the 3D Rover map: black stage, glowing
+   spheres, depth-faded edges. Text stays sentence case (no uppercase). */
+.memgraph-stage {
+  position: relative;
+  height: 460px;
+  min-height: 280px;
+  margin-top: 10px;
+  border: 1px solid #23232e;
+  border-radius: 12px;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 45%, #101018 0%, #000000 72%);
+}
+.memgraph-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+.memgraph-stage canvas:active { cursor: grabbing; }
+.memgraph-top { position: absolute; left: 10px; right: 10px; top: 9px; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; pointer-events: none; z-index: 1; }
+.memgraph-filters { display: flex; flex-wrap: wrap; gap: 6px; pointer-events: auto; max-width: calc(100% - 70px); }
+.memgraph-filter { font: inherit; font-size: 12.5px; line-height: 1.2; padding: 6px 11px; border-radius: 999px; border: 1px solid #38384a; background: #23232e; color: #ececf2; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.memgraph-filter:hover { border-color: #8b7cf6; }
+.memgraph-filter.on { background: #8b7cf6; border-color: #8b7cf6; color: #fff; font-weight: 600; }
+.memgraph-filter:focus-visible { outline: 2px solid #8b7cf6; outline-offset: 2px; }
+.memgraph-count { font-size: 11.5px; opacity: 0.78; }
+.memgraph-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; }
+.memgraph-zoom { font-size: 12px; color: #a9a9bd; background: rgba(0,0,0,0.85); padding: 4px 8px; border-radius: 6px; white-space: nowrap; }
+.memgraph-hint { position: absolute; left: 12px; bottom: 10px; color: #a9a9bd; font-size: 12px; background: rgba(0,0,0,0.85); padding: 4px 8px; border-radius: 6px; pointer-events: none; max-width: calc(100% - 24px); }
+.memgraph-detail { position: absolute; right: 12px; top: 50px; width: min(360px, calc(100% - 24px)); max-height: calc(100% - 64px); overflow: auto; background: rgba(33,33,45,0.97); border: 1px solid #38384a; border-radius: 12px; padding: 12px; box-shadow: 0 14px 44px rgba(0,0,0,0.55); color: #ececf2; z-index: 2; touch-action: pan-y; }
+.memgraph-detail[hidden] { display: none; }
+.memgraph-detail-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.memgraph-kind { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: #a9a9bd; }
+.memgraph-close { font: inherit; font-size: 12px; padding: 3px 8px; background: transparent; border: 1px solid #38384a; color: #a9a9bd; border-radius: 6px; cursor: pointer; }
+.memgraph-close:hover { color: #fff; border-color: #8b7cf6; }
+.memgraph-content { margin: 9px 0 6px; font-size: 13.5px; line-height: 1.55; color: #ececf2; overflow-wrap: anywhere; white-space: pre-wrap; }
+.memgraph-meta { color: #a9a9bd; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.memgraph-detail-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.memgraph-kind-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: #a9a9bd; }
+.memgraph-kind-pick select { font: inherit; font-size: 12.5px; background: #1b1b24; color: #ececf2; border: 1px solid #38384a; border-radius: 6px; padding: 4px 6px; }
+.memgraph-detail .btn { font: inherit; font-size: 12.5px; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
+.memgraph-detail .btn.primary { background: #8b7cf6; border: 1px solid #8b7cf6; color: #fff; font-weight: 600; }
+.memgraph-detail .btn.ghost { background: transparent; border: 1px solid #38384a; color: #ececf2; }
+.memgraph-detail .btn:disabled { opacity: 0.55; cursor: default; }
+.memgraph-detail .btn:focus-visible { outline: 2px solid #8b7cf6; outline-offset: 2px; }
+.memgraph-detail textarea.memgraph-edit { width: 100%; box-sizing: border-box; margin-top: 9px; font: inherit; font-size: 13px; line-height: 1.5; border: 1px solid #38384a; border-radius: 8px; padding: 8px; background: #1b1b24; color: #ececf2; resize: vertical; min-height: 84px; }
+.memgraph-note { margin: 8px 0 0; font-size: 12px; color: #a9a9bd; min-height: 0; }
+.memgraph-note.is-error { color: #f4736b; }
+.memory-item-editor { margin-top: 6px; }
+.memory-item-editor .memory-edit-input { width: 100%; box-sizing: border-box; min-height: 70px; resize: vertical; }
+.memory-item-editor .memory-edit-note { margin-left: 6px; }
+.memory-item .card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 720px) {
+  .memgraph-stage { height: 360px; }
+  .memgraph-detail { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 62%; }
+  .memgraph-hint { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .memgraph-filter { transition: none; }
+}
+
 /* ============ goals: evidence-backed report + "Rover learned" ============ */
 /* Plain paper: hairline rows, sentence-case headings, no pills or glow. The
    verdict is written in words; colour only echoes the state. */
@@ -788,3 +845,4 @@ button:not(.btn):not([role="tab"]):focus-visible { outline: 2px solid #ececee; o
 .learned-meta { color: var(--muted); font-size: 11.5px; line-height: 1.5; }
 .learned-item .learned-actions { margin-top: 6px; }
 .learned-more { padding-top: 8px; border-top: 1px solid var(--line); }
+

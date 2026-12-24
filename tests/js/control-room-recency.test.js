@@ -252,26 +252,29 @@ function jobFixture(id, status, ageDays, extra) {
   }, extra || {});
 }
 
-test('Running now default: active/recent jobs shown, old ones counted behind a toggle', async () => {
+test('Running now default: only active jobs shown; finished jobs sit behind Show N recent', async () => {
   const routes = {
     '/jobs': { jobs: [
       jobFixture('job_queued_old', 'queued', 30),
-      jobFixture('job_recent', 'succeeded', 1),
+      jobFixture('job_running', 'running', 0),
+      jobFixture('job_recent_ok', 'succeeded', 0),
       jobFixture('job_old_ok', 'succeeded', 30),
       jobFixture('job_old_failed', 'failed', 31),
     ] },
-    '/queue/status': { queue: { backend: 'inprocess', workers: 4, by_status: { succeeded: 2, failed: 1 } } },
+    '/queue/status': { queue: { backend: 'inprocess', workers: 4, by_status: { running: 1, succeeded: 2, failed: 1 } } },
   };
   const { ctx, el } = boot(routes);
   await settle();
   await ctx.refreshJobs();
-  const body = el('#jobs tbody').innerHTML;
-  assert.equal(el('#jobFilterNote').textContent, '2 active or recent · 2 old hidden');
-  assert.equal(el('#jobsShowOld').textContent, 'Show 2 old');
+  let body = el('#jobs tbody').innerHTML;
+  assert.equal(el('#jobFilterNote').textContent, '2 running now · 3 recent hidden');
+  assert.equal(el('#jobsShowOld').textContent, 'Show 3 recent');
   assert.equal(el('#jobsShowOld').hidden, false);
-  assert.equal(el('#jobcount').textContent, '4 jobs');
+  assert.equal(el('#jobsShowOld').getAttribute('aria-expanded'), 'false');
+  assert.equal(el('#jobcount').textContent, '2 running');
   assert.ok(body.includes('job_queued_old'), 'a still-queued job stays visible however old it is');
-  assert.ok(body.includes('job_recent'));
+  assert.ok(body.includes('job_running'));
+  assert.ok(!body.includes('job_recent_ok'), 'a finished job must not appear while Show recent is off');
   assert.ok(!body.includes('job_old_ok'));
   assert.ok(!body.includes('job_old_failed'));
 
@@ -279,46 +282,60 @@ test('Running now default: active/recent jobs shown, old ones counted behind a t
   await settle();
   await ctx.refreshJobs();
   const shown = el('#jobs tbody').innerHTML;
-  assert.equal(el('#jobFilterNote').textContent, '2 active or recent · 2 old shown');
-  assert.equal(el('#jobsShowOld').textContent, 'Hide old');
+  assert.equal(el('#jobFilterNote').textContent, '2 running now · 3 recent shown');
+  assert.equal(el('#jobsShowOld').textContent, 'Hide recent');
   assert.equal(el('#jobsShowOld').getAttribute('aria-expanded'), 'true');
+  assert.ok(shown.includes('job_running'));
+  assert.ok(shown.includes('job_recent_ok'));
   assert.ok(shown.includes('job_old_ok'));
   assert.ok(shown.includes('job_old_failed'));
 
   el('#jobsShowOld').click();
   await settle();
   await ctx.refreshJobs();
-  assert.equal(el('#jobsShowOld').textContent, 'Show 2 old');
-  assert.ok(!el('#jobs tbody').innerHTML.includes('job_old_ok'));
+  assert.equal(el('#jobsShowOld').textContent, 'Show 3 recent');
+  assert.ok(!el('#jobs tbody').innerHTML.includes('job_recent_ok'));
 });
 
-test('Running now with nothing old hides the toggle; nothing at all keeps the idle empty state', async () => {
-  const routes = { '/jobs': { jobs: [jobFixture('job_r1', 'succeeded', 0)] }, '/queue/status': { queue: {} } };
-  const { ctx, el } = boot(routes);
-  await settle();
-  await ctx.refreshJobs();
-  assert.equal(el('#jobFilterNote').textContent, '1 active or recent');
-  assert.equal(el('#jobsShowOld').hidden, true);
-  assert.ok(el('#jobs tbody').innerHTML.includes('job_r1'));
-
-  routes['/jobs'] = { jobs: [] };
-  await ctx.refreshJobs();
-  assert.equal(el('#jobFilterNote').textContent, '');
-  assert.equal(el('#jobsShowOld').hidden, true);
-  assert.ok(el('#jobs tbody').innerHTML.includes('queue idle'));
-});
-
-test('Running now with only old jobs says so instead of showing an idle-looking empty state', async () => {
-  const routes = { '/jobs': { jobs: [jobFixture('job_old_1', 'succeeded', 30)] }, '/queue/status': { queue: {} } };
+test('Running now with nothing active says so and keeps finished jobs behind the toggle', async () => {
+  const routes = { '/jobs': { jobs: [jobFixture('job_done', 'succeeded', 0)] }, '/queue/status': { queue: {} } };
   const { ctx, el } = boot(routes);
   await settle();
   await ctx.refreshJobs();
   const body = el('#jobs tbody').innerHTML;
-  assert.equal(el('#jobFilterNote').textContent, '0 active or recent · 1 old hidden');
-  assert.equal(el('#jobsShowOld').textContent, 'Show 1 old');
-  assert.ok(body.includes('no active or recent jobs in the last 7 days'));
-  assert.ok(body.includes('1 old hidden'));
-  assert.ok(!body.includes('queue idle'));
+  assert.equal(el('#jobFilterNote').textContent, '0 running now · 1 recent hidden');
+  assert.equal(el('#jobsShowOld').textContent, 'Show 1 recent');
+  assert.equal(el('#jobsShowOld').hidden, false);
+  assert.equal(el('#jobcount').textContent, '0 running');
+  assert.ok(body.includes('Nothing is running right now.'));
+  assert.ok(!body.includes('job_done'));
+});
+
+test('Running now with no jobs at all hides the toggle and shows the idle line', async () => {
+  const routes = { '/jobs': { jobs: [] }, '/queue/status': { queue: {} } };
+  const { ctx, el } = boot(routes);
+  await settle();
+  await ctx.refreshJobs();
+  assert.equal(el('#jobFilterNote').textContent, '');
+  assert.equal(el('#jobsShowOld').hidden, true);
+  assert.equal(el('#jobcount').textContent, '0 running');
+  assert.ok(el('#jobs tbody').innerHTML.includes('Nothing is running right now.'));
+});
+
+test('splitJobs and jobViewSummary stay plain sentence case with visible counts', () => {
+  const R = helperCtx();
+  const view = R.splitJobs([
+    { id: 'j_run', status: 'running' },
+    { id: 'j_done', status: 'succeeded' },
+    { id: 'j_fail', status: 'failed' },
+    { id: 'j_queue', status: 'queued' },
+  ]);
+  assert.equal(view.active.map((j) => j.id).join(','), 'j_run,j_queue');
+  assert.equal(view.finished.map((j) => j.id).join(','), 'j_done,j_fail');
+  assert.equal(R.jobViewSummary(2, 3, false), '2 running now · 3 recent hidden');
+  assert.equal(R.jobViewSummary(2, 3, true), '2 running now · 3 recent shown');
+  assert.equal(R.jobViewSummary(1, 0, false), '1 running now');
+  assert.equal(R.jobViewSummary(0, 5, false), '0 running now · 5 recent hidden');
 });
 
 // ---------------------------------------------------------------------------

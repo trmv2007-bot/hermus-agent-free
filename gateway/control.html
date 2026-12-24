@@ -132,14 +132,14 @@
       <section id="tab-jobs" class="tab" role="tabpanel" aria-labelledby="tabbtn-jobs" hidden>
         <div class="page-head">
           <h2>Running now</h2>
-          <p class="meta">Work in progress right now, and what finished recently.</p>
+          <p class="meta">What Rover is running right now. Finished jobs stay behind the Show recent button.</p>
         </div>
         <div class="card">
           <div class="card-head">
             <h2>Jobs</h2>
             <div class="card-actions">
               <span class="meta" id="jobFilterNote" aria-live="polite"></span>
-              <button id="jobsShowOld" class="btn ghost" type="button" aria-expanded="false" aria-controls="jobs" hidden>Show old</button>
+              <button id="jobsShowOld" class="btn ghost" type="button" aria-expanded="false" aria-controls="jobs" hidden>Show recent</button>
               <span class="tag" id="jobcount">0 jobs</span>
               <span class="tag" id="qstatus">queue: —</span>
             </div>
@@ -472,6 +472,22 @@
           <h3 class="memory-subhead">Recent</h3>
           <div class="feed" id="memoryRecentList"><div class="note">loading recent memories.</div></div>
           <p class="meta" id="memorySummaryNote"></p>
+        </div>
+        <div class="card" id="memoryGraphCard">
+          <div class="card-head">
+            <h2>Memory map</h2>
+            <div class="card-actions"><button id="memoryGraphRefresh" class="btn ghost" type="button">Refresh</button></div>
+          </div>
+          <p class="meta" id="memoryGraphNote">A 3D map of what Rover remembers. Related memories sit together as a cluster. Drag to spin, scroll to zoom, right-drag to pan, and click a memory to read, edit or pin it.</p>
+          <div class="memgraph-stage" id="memoryGraphStage">
+            <canvas id="memoryGraphCanvas" role="img" aria-label="3D map of what Rover remembers. Click a memory to read, edit or pin it."></canvas>
+            <div class="memgraph-top">
+              <div class="memgraph-filters" id="memoryGraphFilters" role="group" aria-label="Show one kind of memory"></div>
+              <span class="memgraph-zoom" id="memoryGraphZoom">100%</span>
+            </div>
+            <div class="memgraph-hint" id="memoryGraphHint">drag to spin &middot; scroll to zoom &middot; right-drag to pan &middot; click a memory</div>
+            <div class="memgraph-detail" id="memoryGraphDetail" hidden></div>
+          </div>
         </div>
         <div class="card">
           <div class="card-head">

@@ -589,18 +589,22 @@ function renderMemoryStats(data){
 // /memory/summary is read-only; saving posts /memory/profile and pinning posts
 // /memory/{id}/pin. No timer here - the tab refresh and the buttons drive it.
 let MEMORY_ABOUT_SAVED = "";
+const MEMORY_ITEMS = {};
 function memoryItemHtml(m){
   const id = Number(m && m.id) || 0;
   const kind = esc(String((m && m.kind) || "memory"));
   const when = m && m.ts ? esc(presenceTime(m.ts)) : "";
   const used = m && Number(m.access_count) > 0 ? " - used " + esc(String(m.access_count)) + "x" : "";
   const text = esc(String((m && m.content) || ""));
+  const rawText = String((m && m.content) || "");
+  if (id) MEMORY_ITEMS[id] = { id: id, content: rawText, kind: String((m && m.kind) || "memory"), pinned: !!(m && m.pinned) };
   const pinned = !!(m && m.pinned);
   const label = pinned ? "Unpin" : "Pin";
-  return '<div class="memory-item">'
+  return '<div class="memory-item" data-memory-id="' + id + '">'
     + '<div class="memory-meta">' + kind + (when ? " - " + when : "") + used + '</div>'
     + '<div class="memory-text">' + text + '</div>'
-    + '<div class="card-actions"><button class="btn ghost" type="button" data-memory-pin="' + id + '" data-pinned="' + (pinned ? "1" : "0") + '">' + label + '</button></div>'
+    + '<div class="card-actions"><button class="btn ghost" type="button" data-memory-edit="' + id + '">Edit</button>'
+    + '<button class="btn ghost" type="button" data-memory-pin="' + id + '" data-pinned="' + (pinned ? "1" : "0") + '">' + label + '</button></div>'
     + '</div>';
 }
 function renderMemorySummary(data){
@@ -662,6 +666,7 @@ async function refreshMemory(){
     const e = summary.reason || {};
     renderMemorySummary({ success: false, error: (e.envelope && e.envelope.message) || e.message || "summary could not be read" });
   }
+  refreshMemoryGraph();
 }
 function memoryJsonHeaders(){
   return Object.assign({ "Content-Type": "application/json", "Accept": "application/json" },
@@ -732,6 +737,778 @@ async function recallMemory(){
       }).join("")
     : '<div class="note">Nothing matched “' + esc(q) + '”. Memories appear as turns run; try another wording.</div>';
 }
+
+// ---------- MEMORY MAP (3D graph of what Rover remembers) ----------
+/* A self-contained canvas force graph over GET /memory2/graph, styled after
+ * the 3D Rover map: black stage, glowing spheres, depth-faded edges, orbit
+ * camera (drag the background), wheel zoom, right-drag pan and a slow
+ * auto-spin. No timers: one requestAnimationFrame loop that skips work while
+ * the stage is hidden, and stays still when the OS asks for reduced motion.
+ * Clicking a sphere opens a panel to read, edit (PATCH /memory2/{id}) or pin
+ * that memory; the Edit buttons on the Pinned and recent rows open the same
+ * kind of inline editor. The code lives in this file and rover.css so the
+ * shipped asset list does not grow. */
+const MEMORY_GRAPH_KINDS = {
+  episodic: { label: "Episodic", color: "#8b7cf6" },
+  semantic: { label: "Semantic", color: "#4cc38a" },
+  procedural: { label: "Procedural", color: "#e8a33d" },
+  working: { label: "Working", color: "#5aa9f5" },
+  project: { label: "Project", color: "#f4736b" },
+};
+const MG = {
+  nodes: [], links: [], byId: {}, adj: {}, total: 0, truncated: false,
+  filter: "all", selectedId: null, hoverId: null,
+  editing: null, note: "", noteKind: "",
+  autoSpin: true, running: false, staticFrame: false,
+  cam: { rotY: -0.45, rotX: 0.58, dist: 720, panX: 0, panY: 0 },
+  canvas: null, ctx: null, stage: null, detail: null, filters: null,
+  W: 0, H: 0, DPR: 1,
+  dragNode: null, orbiting: false, panning: false, lastPt: null, moved: 0,
+  pointers: {}, pinch: null,
+  loaded: false, loading: false, loadError: "",
+};
+
+function memoryGraphKindMeta(kind){
+  const key = String(kind || "");
+  if (MEMORY_GRAPH_KINDS[key]) return MEMORY_GRAPH_KINDS[key];
+  return { label: key ? key.charAt(0).toUpperCase() + key.slice(1) : "Memory", color: "#8b7cf6" };
+}
+
+/* Pure: turn the graph route payload into positioned nodes + links. Nodes
+ * already on screen keep their place so a refresh does not reshuffle the
+ * cloud; new ones are seeded on a deterministic golden spiral
+ * (radius grows with the graph size, no Math.random jumps). */
+function buildMemoryGraph(raw, prevById){
+  const src = (raw && typeof raw === "object") ? raw : {};
+  const rawNodes = Array.isArray(src.nodes) ? src.nodes : [];
+  const prev = prevById || {};
+  const nodes = [];
+  const seen = {};
+  const count = rawNodes.length;
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  rawNodes.forEach((r, idx) => {
+    const id = Number(r && r.id);
+    if (!id || seen[id]) return;
+    seen[id] = true;
+    const importance = Number(r && r.importance) || 0;
+    const pinned = !!(r && r.pinned);
+    const used = Math.max(0, Number(r && r.used) || 0);
+    const d = 7.5 + Math.max(0, Math.min(10, importance)) * 1.05 + (pinned ? 4 : 0) + Math.min(20, used) * 0.12;
+    const old = prev[id];
+    let x;
+    let y;
+    let z;
+    if (old && Number.isFinite(old.x)) { x = old.x; y = old.y; z = old.z; }
+    else {
+      const t = count > 1 ? idx / (count - 1) : 0;
+      const yy = 1 - t * 2;
+      const rad = Math.sqrt(Math.max(0, 1 - yy * yy));
+      const theta = golden * idx + 0.6;
+      const R = 170 + Math.min(120, count * 0.8);
+      x = Math.cos(theta) * rad * R;
+      y = yy * R * 0.8;
+      z = Math.sin(theta) * rad * R + Math.sin(idx * 2.39996) * 60;
+    }
+    nodes.push({
+      id: id,
+      kind: String((r && r.kind) || "memory"),
+      content: String((r && r.content) || ""),
+      importance: importance,
+      pinned: pinned,
+      used: used,
+      truncated: !!(r && r.truncated),
+      created_at: String((r && (r.updated_at || r.created_at)) || ""),
+      d: d, x: x, y: y, z: z,
+      vx: old && Number.isFinite(old.vx) ? old.vx : 0,
+      vy: old && Number.isFinite(old.vy) ? old.vy : 0,
+      vz: old && Number.isFinite(old.vz) ? old.vz : 0,
+      held: false,
+    });
+  });
+  const links = [];
+  const linkSeen = {};
+  (Array.isArray(src.links) ? src.links : []).forEach((l) => {
+    const s = Number(l && l.source);
+    const t = Number(l && l.target);
+    if (!s || !t || s === t || !seen[s] || !seen[t]) return;
+    const key = s < t ? s + "-" + t : t + "-" + s;
+    if (linkSeen[key]) return;
+    linkSeen[key] = true;
+    links.push({ source: s, target: t, weight: Number(l && l.weight) || 1, reason: String((l && l.reason) || "") });
+  });
+  const total = Number(src.total);
+  return {
+    nodes: nodes, links: links,
+    total: Number.isFinite(total) && total > 0 ? total : nodes.length,
+    truncated: !!src.truncated,
+  };
+}
+window.RoverMemoryGraph = { buildMemoryGraph, kinds: MEMORY_GRAPH_KINDS, memoryGraphKindMeta, MG };
+
+function memoryGraphApply(data){
+  const built = buildMemoryGraph(data, MG.byId);
+  MG.nodes = built.nodes; MG.links = built.links;
+  MG.total = built.total; MG.truncated = built.truncated;
+  MG.byId = {}; MG.adj = {};
+  MG.nodes.forEach((n) => { MG.byId[n.id] = n; MG.adj[n.id] = {}; });
+  MG.links.forEach((l) => {
+    if (MG.adj[l.source] && MG.adj[l.target]) { MG.adj[l.source][l.target] = true; MG.adj[l.target][l.source] = true; }
+  });
+  MG.nodes.forEach((n) => { MEMORY_ITEMS[n.id] = { id: n.id, content: n.content, kind: n.kind, pinned: n.pinned }; });
+  if (MG.selectedId && !MG.byId[MG.selectedId]) { MG.selectedId = null; MG.editing = null; }
+  renderMemoryGraphFilters();
+  renderMemoryGraphDetail();
+  if (MG.detail) MG.detail.hidden = !MG.selectedId;
+  updateMemoryGraphNote();
+  memoryGraphResize();
+  memoryGraphStart();
+}
+
+function updateMemoryGraphNote(){
+  const el = $("#memoryGraphNote");
+  if (!el) return;
+  if (MG.loading) { el.textContent = "Loading the memory map…"; return; }
+  if (MG.loadError) { el.textContent = "The memory map could not be loaded: " + MG.loadError + ". Press Refresh to try again."; return; }
+  if (!MG.nodes.length) { el.textContent = "No memories to map yet. Memories appear here as Rover remembers things."; return; }
+  const n = MG.nodes.length;
+  const parts = [];
+  parts.push(MG.truncated || MG.total > n
+    ? "Showing the newest and pinned " + n + " of " + MG.total + " memories."
+    : n + (n === 1 ? " memory" : " memories") + " mapped.");
+  if (MG.links.length) parts.push(MG.links.length + (MG.links.length === 1 ? " link" : " links") + " between related memories.");
+  parts.push("Drag to spin, scroll to zoom, right-drag to pan. Click a memory to read, edit or pin it.");
+  el.textContent = parts.join(" ");
+}
+
+async function refreshMemoryGraph(){
+  if (MG.loading) return;
+  initMemoryGraph();
+  MG.loading = true;
+  MG.loadError = "";
+  updateMemoryGraphNote();
+  try {
+    const { j } = await getJSON("/memory2/graph");
+    MG.loaded = true;
+    MG.loading = false;
+    memoryGraphApply(j);
+  } catch (e) {
+    MG.loading = false;
+    MG.loadError = (e && e.message) || "no answer";
+    updateMemoryGraphNote();
+  }
+}
+
+function renderMemoryGraphFilters(){
+  const host = MG.filters || $("#memoryGraphFilters");
+  if (!host) return;
+  const counts = {};
+  let pinnedN = 0;
+  MG.nodes.forEach((n) => { counts[n.kind] = (counts[n.kind] || 0) + 1; if (n.pinned) pinnedN += 1; });
+  const known = Object.keys(MEMORY_GRAPH_KINDS).filter((k) => counts[k]);
+  const extra = Object.keys(counts).filter((k) => !MEMORY_GRAPH_KINDS[k]);
+  const items = [{ key: "all", label: "All", count: MG.nodes.length, color: "" }];
+  if (pinnedN) items.push({ key: "pinned", label: "Pinned", count: pinnedN, color: "#ececf2" });
+  known.concat(extra).forEach((k) => {
+    const meta = memoryGraphKindMeta(k);
+    items.push({ key: k, label: meta.label, count: counts[k], color: meta.color });
+  });
+  if (MG.filter !== "all" && !items.some((it) => it.key === MG.filter)) MG.filter = "all";
+  host.innerHTML = MG.nodes.length ? items.map((it) => {
+    const on = MG.filter === it.key;
+    return '<button type="button" class="memgraph-filter' + (on ? " on" : "") + '" data-mg-filter="' + esc(it.key)
+      + '" aria-pressed="' + (on ? "true" : "false") + '">'
+      + (it.color ? '<span class="memgraph-dot" style="background:' + it.color + '"></span>' : "")
+      + esc(it.label) + ' <span class="memgraph-count">' + esc(String(it.count)) + '</span></button>';
+  }).join("") : "";
+}
+
+function memoryGraphVisible(n){
+  if (MG.filter === "all") return true;
+  if (MG.filter === "pinned") return !!n.pinned;
+  return n.kind === MG.filter;
+}
+
+/* ---------- graph <-> detail panel ---------- */
+function memoryGraphDetailHtml(){
+  const n = MG.byId[MG.selectedId];
+  if (!n) return "";
+  const meta = memoryGraphKindMeta(n.kind);
+  const when = n.created_at ? "updated " + esc(presenceTime(n.created_at)) : "";
+  const imp = Number(n.importance) > 0 ? "importance " + esc(String(Math.round(n.importance * 10) / 10)) : "";
+  const used = n.used > 0 ? "used " + esc(String(n.used)) + "x" : "";
+  const metas = [when, imp, used].filter(Boolean);
+  let html = '<div class="memgraph-detail-head">'
+    + '<span class="memgraph-kind"><span class="memgraph-dot" style="background:' + meta.color + '"></span>'
+    + esc(meta.label) + (n.pinned ? " · pinned" : "") + '</span>'
+    + '<button class="btn ghost memgraph-close" type="button" data-mg-action="close" aria-label="Close memory details">Close</button>'
+    + '</div>';
+  const ed = MG.editing && MG.editing.id === n.id ? MG.editing : null;
+  if (ed) {
+    const kinds = Object.keys(MEMORY_GRAPH_KINDS).slice();
+    const currentKind = ed.kind || n.kind;
+    if (kinds.indexOf(currentKind) === -1) kinds.push(currentKind);
+    html += '<textarea id="memoryGraphEditText" class="input memgraph-edit" rows="4" maxlength="4000" aria-label="Edit memory text"'
+      + (ed.loading ? " disabled" : "") + '>' + esc(ed.loading ? "" : (ed.draft || "")) + '</textarea>'
+      + '<div class="memgraph-detail-row">'
+      + '<label class="memgraph-kind-pick">Kind <select id="memoryGraphEditKind"' + (ed.loading || ed.busy ? " disabled" : "") + '>'
+      + kinds.map((k) => '<option value="' + esc(k) + '"' + (k === currentKind ? " selected" : "") + '>' + esc(memoryGraphKindMeta(k).label) + '</option>').join("")
+      + '</select></label>'
+      + '<button class="btn primary" type="button" data-mg-action="save"' + (ed.loading || ed.busy ? " disabled" : "") + '>'
+      + (ed.busy ? "Saving…" : "Save") + '</button>'
+      + '<button class="btn ghost" type="button" data-mg-action="cancel-edit"' + (ed.busy ? " disabled" : "") + '>Cancel</button>'
+      + '</div>';
+    if (ed.loading) html += '<p class="meta memgraph-note" role="status">Loading the full memory…</p>';
+  } else {
+    html += '<div class="memgraph-content">' + esc(n.content || "(empty)") + '</div>';
+    if (metas.length) html += '<div class="memgraph-meta">' + metas.join(" · ") + '</div>';
+    html += '<div class="memgraph-detail-row">'
+      + '<button class="btn primary" type="button" data-mg-action="edit">Edit</button>'
+      + '<button class="btn ghost" type="button" data-mg-action="pin" data-pinned="' + (n.pinned ? "1" : "0") + '">'
+      + (n.pinned ? "Unpin" : "Pin") + '</button>'
+      + '</div>';
+  }
+  if (MG.note) html += '<p class="meta memgraph-note' + (MG.noteKind === "error" ? " is-error" : "") + '" role="status">' + esc(MG.note) + '</p>';
+  return html;
+}
+
+function renderMemoryGraphDetail(){
+  const el = MG.detail || $("#memoryGraphDetail");
+  if (!el) return;
+  const html = memoryGraphDetailHtml();
+  if (!html) { el.hidden = true; el.innerHTML = ""; return; }
+  el.hidden = false;
+  el.innerHTML = html;
+}
+
+function selectMemoryNode(id){
+  MG.selectedId = id && MG.byId[id] ? Number(id) : null;
+  MG.editing = null; MG.note = ""; MG.noteKind = "";
+  renderMemoryGraphDetail();
+}
+
+async function startMemoryGraphEdit(){
+  const n = MG.byId[MG.selectedId];
+  if (!n || MG.editing) return;
+  const mayBeCut = n.truncated === true || String(n.content || "").length >= 240;
+  MG.note = ""; MG.noteKind = "";
+  if (!mayBeCut) {
+    MG.editing = { id: n.id, draft: n.content, kind: n.kind, loading: false, busy: false };
+    renderMemoryGraphDetail();
+    const ta = $("#memoryGraphEditText");
+    if (ta && ta.focus) ta.focus();
+    return;
+  }
+  // The graph payload shortens long memories; edit the whole text, never the cut one.
+  MG.editing = { id: n.id, draft: "", kind: n.kind, loading: true, busy: false };
+  renderMemoryGraphDetail();
+  const res = await requestJSON("/memory2/" + encodeURIComponent(String(n.id)));
+  if (!MG.editing || MG.editing.id !== n.id) return;
+  if (!res.ok) {
+    MG.editing = null;
+    MG.note = "Could not open the full memory: " + (res.message || ("HTTP " + res.status));
+    MG.noteKind = "error";
+    renderMemoryGraphDetail();
+    return;
+  }
+  const row = (res.data && res.data.memory) || {};
+  MG.editing = { id: n.id, draft: String(row.content != null ? row.content : n.content), kind: row.kind || n.kind, loading: false, busy: false };
+  renderMemoryGraphDetail();
+  const ta = $("#memoryGraphEditText");
+  if (ta && ta.focus) ta.focus();
+}
+
+function updateLocalMemoryNode(id, row){
+  const n = MG.byId[id];
+  if (!n) return;
+  if (row && typeof row === "object") {
+    if (row.content != null) n.content = String(row.content);
+    if (row.kind != null) n.kind = String(row.kind);
+    if (row.importance != null && Number.isFinite(Number(row.importance))) n.importance = Number(row.importance);
+    if (row.pinned != null) n.pinned = !!row.pinned;
+    n.truncated = false;
+    if (Array.isArray(row.updated)) n.created_at = String(row.updated[0] || n.created_at);
+    MEMORY_ITEMS[id] = { id: id, content: n.content, kind: n.kind, pinned: n.pinned };
+  }
+}
+
+async function saveMemoryGraphEdit(btn){
+  const n = MG.byId[MG.selectedId];
+  const ed = MG.editing;
+  if (!n || !ed || ed.busy || ed.loading) return;
+  const ta = $("#memoryGraphEditText");
+  const sel = $("#memoryGraphEditKind");
+  const content = String(ta && ta.value || "").trim();
+  const kind = String(sel && sel.value || ed.kind || n.kind);
+  if (!content) { MG.note = "Write something first."; MG.noteKind = "error"; renderMemoryGraphDetail(); return; }
+  if (content.length > 4000) { MG.note = "Keep it under 4000 characters."; MG.noteKind = "error"; renderMemoryGraphDetail(); return; }
+  const patch = { content: content };
+  if (kind && kind !== n.kind) patch.kind = kind;
+  ed.busy = true; MG.note = ""; MG.noteKind = "";
+  renderMemoryGraphDetail();
+  const res = await requestJSON("/memory2/" + encodeURIComponent(String(n.id)), {
+    method: "PATCH",
+    headers: memoryJsonHeaders(),
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) {
+    ed.busy = false;
+    MG.note = "Could not save: " + (res.message || ("HTTP " + res.status));
+    MG.noteKind = "error";
+    renderMemoryGraphDetail();
+    return;
+  }
+  const row = (res.data && res.data.memory) || patch;
+  updateLocalMemoryNode(n.id, row);
+  MG.editing = null;
+  MG.note = "Saved."; MG.noteKind = "";
+  renderMemoryGraphFilters();
+  renderMemoryGraphDetail();
+  const sn = $("#memorySummaryNote");
+  if (sn) sn.textContent = "Memory updated.";
+  refreshMemory();
+}
+
+async function pinMemoryFromGraph(btn){
+  const n = MG.byId[MG.selectedId];
+  if (!n || !btn || btn.disabled) return;
+  const next = !(btn.dataset.pinned === "1");
+  btn.disabled = true;
+  const res = await requestJSON("/memory/" + encodeURIComponent(String(n.id)) + "/pin", {
+    method: "POST",
+    headers: memoryJsonHeaders(),
+    body: JSON.stringify({ pinned: next }),
+  });
+  if (!res.ok) {
+    MG.note = "Could not update that memory: " + (res.message || ("HTTP " + res.status));
+    MG.noteKind = "error";
+    renderMemoryGraphDetail();
+    return;
+  }
+  n.pinned = next;
+  MEMORY_ITEMS[n.id] = { id: n.id, content: n.content, kind: n.kind, pinned: next };
+  MG.note = next ? "Pinned." : "Unpinned."; MG.noteKind = "";
+  renderMemoryGraphFilters();
+  renderMemoryGraphDetail();
+  refreshMemory();
+}
+
+function memoryGraphDetailClick(ev){
+  const btn = ev.target && ev.target.closest ? ev.target.closest("[data-mg-action]") : null;
+  if (!btn) return;
+  const action = btn.getAttribute("data-mg-action");
+  if (action === "close") selectMemoryNode(null);
+  else if (action === "edit") startMemoryGraphEdit();
+  else if (action === "cancel-edit") { MG.editing = null; MG.note = ""; MG.noteKind = ""; renderMemoryGraphDetail(); }
+  else if (action === "save") saveMemoryGraphEdit(btn);
+  else if (action === "pin") pinMemoryFromGraph(btn);
+}
+
+function memoryGraphFilterClick(ev){
+  const btn = ev.target && ev.target.closest ? ev.target.closest("[data-mg-filter]") : null;
+  if (!btn) return;
+  MG.filter = btn.getAttribute("data-mg-filter") || "all";
+  MG.editing = null; MG.note = ""; MG.noteKind = "";
+  renderMemoryGraphFilters();
+}
+
+/* ---------- canvas: physics, projection, picking, drawing ---------- */
+function memoryGraphResize(){
+  const canvas = MG.canvas;
+  const stage = MG.stage;
+  if (!canvas || !stage) return;
+  const r = stage.getBoundingClientRect();
+  const w = Math.max(0, Math.round(r.width));
+  const h = Math.max(0, Math.round(r.height));
+  if (!w || !h) return;
+  MG.W = w; MG.H = h;
+  MG.DPR = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+  const bw = Math.round(w * MG.DPR);
+  const bh = Math.round(h * MG.DPR);
+  if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
+  if (MG.ctx && MG.ctx.setTransform) MG.ctx.setTransform(MG.DPR, 0, 0, MG.DPR, 0, 0);
+  if (MG.staticFrame) memoryGraphDraw();
+}
+
+function memoryGraphStep(){
+  const nodes = MG.nodes;
+  const n = nodes.length;
+  if (n < 2) return;
+  for (let i = 0; i < n; i++) {
+    const a = nodes[i];
+    if (!a.held) { a.vx *= 0.84; a.vy *= 0.84; a.vz *= 0.84; }
+  }
+  const cut = 360;
+  for (let i = 0; i < n; i++) {
+    const a = nodes[i];
+    for (let j = i + 1; j < n; j++) {
+      const b = nodes[j];
+      const dx = a.x - b.x;
+      const dy = a.y - b.y;
+      const dz = a.z - b.z;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 > cut * cut || d2 < 0.01) continue;
+      const dist = Math.sqrt(d2);
+      const f = 2200 / d2;
+      const ux = (dx / dist) * f;
+      const uy = (dy / dist) * f;
+      const uz = (dz / dist) * f;
+      if (!a.held) { a.vx += ux; a.vy += uy; a.vz += uz; }
+      if (!b.held) { b.vx -= ux; b.vy -= uy; b.vz -= uz; }
+    }
+  }
+  MG.links.forEach((l) => {
+    const a = MG.byId[l.source];
+    const b = MG.byId[l.target];
+    if (!a || !b) return;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dz = b.z - a.z;
+    const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+    const rest = (a.pinned || b.pinned) ? 118 : 92;
+    const f = (dist - rest) * 0.0085;
+    const ux = (dx / dist) * f;
+    const uy = (dy / dist) * f;
+    const uz = (dz / dist) * f;
+    if (!a.held) { a.vx += ux; a.vy += uy; a.vz += uz; }
+    if (!b.held) { b.vx -= ux; b.vy -= uy; b.vz -= uz; }
+  });
+  for (let i = 0; i < n; i++) {
+    const a = nodes[i];
+    if (a.held) continue;
+    a.vx += -a.x * 0.0028;
+    a.vy += -a.y * 0.0028;
+    a.vz += -a.z * 0.0028;
+    const speed = Math.sqrt(a.vx * a.vx + a.vy * a.vy + a.vz * a.vz);
+    if (speed > 9) { const k = 9 / speed; a.vx *= k; a.vy *= k; a.vz *= k; }
+    a.x += a.vx; a.y += a.vy; a.z += a.vz;
+  }
+}
+
+/* Rotate (Y then X) + perspective projection, same camera as the 3D map. */
+function memoryGraphProject(x, y, z){
+  const cam = MG.cam;
+  const cy = Math.cos(cam.rotY);
+  const sy = Math.sin(cam.rotY);
+  const cx = Math.cos(cam.rotX);
+  const sx = Math.sin(cam.rotX);
+  const x1 = x * cy + z * sy;
+  const z1 = -x * sy + z * cy;
+  const y1 = y;
+  const y2 = y1 * cx - z1 * sx;
+  const z2 = y1 * sx + z1 * cx;
+  const denom = Math.max(120, cam.dist + z2);
+  const s = cam.dist / denom;
+  return { x: MG.W / 2 + cam.panX + x1 * s, y: MG.H / 2 + cam.panY + y2 * s, s: s, z: z2 };
+}
+
+function memoryGraphScreenDelta(dx, dy, scale){
+  const cam = MG.cam;
+  const cy = Math.cos(cam.rotY);
+  const sy = Math.sin(cam.rotY);
+  const cx = Math.cos(cam.rotX);
+  const sx = Math.sin(cam.rotX);
+  const y1 = dy * cx;
+  const z1 = -dy * sx;
+  const x1 = dx;
+  return { x: (x1 * cy - z1 * sy) * scale, y: y1 * scale, z: (x1 * sy + z1 * cy) * scale };
+}
+
+function memoryGraphPick(cx, cy){
+  let best = null;
+  let bestD = 1e9;
+  MG.nodes.forEach((n) => {
+    if (!memoryGraphVisible(n)) return;
+    const p = memoryGraphProject(n.x, n.y, n.z);
+    const r = Math.max(12, n.d * Math.pow(p.s, 1.6) * 0.55);
+    const d = Math.hypot(cx - p.x, cy - p.y);
+    if (d < r && d < bestD) { bestD = d; best = n; }
+  });
+  return best;
+}
+
+function memoryGraphDraw(){
+  const ctx = MG.ctx;
+  if (!ctx || !MG.W || !MG.H) return;
+  const W = MG.W;
+  const H = MG.H;
+  ctx.clearRect(0, 0, W, H);
+  const sel = MG.byId[MG.selectedId] || null;
+  const selAdj = sel ? (MG.adj[sel.id] || {}) : null;
+  const proj = {};
+  MG.nodes.forEach((n) => { proj[n.id] = memoryGraphProject(n.x, n.y, n.z); });
+  const edges = MG.links.map((l) => ({ l: l, p1: proj[l.source], p2: proj[l.target] }))
+    .filter((o) => o.p1 && o.p2 && MG.byId[o.l.source] && MG.byId[o.l.target]
+      && memoryGraphVisible(MG.byId[o.l.source]) && memoryGraphVisible(MG.byId[o.l.target]));
+  edges.sort((a, b) => (b.p1.z + b.p2.z) - (a.p1.z + a.p2.z));
+  edges.forEach((o) => {
+    const hot = sel && (sel.id === o.l.source || sel.id === o.l.target);
+    ctx.beginPath();
+    ctx.moveTo(o.p1.x, o.p1.y);
+    ctx.lineTo(o.p2.x, o.p2.y);
+    ctx.strokeStyle = hot ? "rgba(236,236,242,0.95)" : (sel ? "rgba(150,150,170,0.10)" : "rgba(169,169,189,0.30)");
+    ctx.lineWidth = hot ? 1.8 : 1;
+    ctx.stroke();
+  });
+  const ordered = MG.nodes.filter(memoryGraphVisible).slice().sort((a, b) => proj[b.id].z - proj[a.id].z);
+  ordered.forEach((n) => {
+    const p = proj[n.id];
+    const r = Math.max(1.4, n.d * Math.pow(p.s, 1.6) * 0.5);
+    const dimmed = sel && !(sel.id === n.id || selAdj[n.id]);
+    const depthAlpha = Math.max(0.12, Math.min(1, Math.pow(p.s, 1.4)));
+    ctx.globalAlpha = (dimmed ? 0.16 : 1) * depthAlpha;
+    const col = memoryGraphKindMeta(n.kind).color;
+    let grad = null;
+    if (r > 1.6 && ctx.createRadialGradient) {
+      try {
+        grad = ctx.createRadialGradient(p.x - r * 0.35, p.y - r * 0.35, r * 0.1, p.x, p.y, r);
+        grad.addColorStop(0, "#ffffff"); grad.addColorStop(0.25, col); grad.addColorStop(1, col);
+      } catch (e) { grad = null; }
+    }
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = grad || col;
+    ctx.fill();
+    if (n.pinned) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r + 2.4, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(236,236,242,0.85)";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+    if (sel && sel.id === n.id) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r + 4, 0, Math.PI * 2);
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    if (MG.hoverId === n.id && !(sel && sel.id === n.id)) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r + 3, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(255,255,255,0.6)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    const near = p.s > 1.02;
+    const always = n.pinned || (sel && sel.id === n.id) || MG.hoverId === n.id;
+    if ((near || always) && !dimmed) {
+      const raw = String(n.content || "").replace(/\s+/g, " ").trim();
+      const label = raw.length > 30 ? raw.slice(0, 29) + "…" : raw;
+      if (label) {
+        ctx.font = "11.5px system-ui, sans-serif";
+        ctx.fillStyle = "rgba(236,236,242,0.95)";
+        ctx.textAlign = "center";
+        ctx.fillText(label, p.x, p.y + r + 14);
+      }
+    }
+    ctx.globalAlpha = 1;
+  });
+  const zoom = $("#memoryGraphZoom");
+  if (zoom) zoom.textContent = Math.round((720 / MG.cam.dist) * 100) + "%";
+}
+
+function memoryGraphLoop(){
+  if (!MG.running) return;
+  if (!MG.W || !MG.H) { requestAnimationFrame(memoryGraphLoop); return; }
+  if (MG.autoSpin && !MG.orbiting && !MG.dragNode && !MG.panning && !MG.staticFrame) MG.cam.rotY += 0.0016;
+  if (!MG.staticFrame) memoryGraphStep();
+  memoryGraphDraw();
+  requestAnimationFrame(memoryGraphLoop);
+}
+
+function memoryGraphStart(){
+  if (MG.running || !MG.canvas) return;
+  MG.running = true;
+  requestAnimationFrame(memoryGraphLoop);
+}
+
+function memoryGraphStagePoint(ev){
+  const r = MG.stage ? MG.stage.getBoundingClientRect() : { left: 0, top: 0 };
+  return { x: ev.clientX - r.left, y: ev.clientY - r.top };
+}
+
+function memoryGraphPointerDown(ev){
+  const pt = memoryGraphStagePoint(ev);
+  MG.lastPt = pt;
+  MG.moved = 0;
+  try { MG.canvas.setPointerCapture(ev.pointerId); } catch (e) { /* not fatal */ }
+  MG.pointers[ev.pointerId] = pt;
+  const ids = Object.keys(MG.pointers);
+  if (ids.length === 2) {
+    const a = MG.pointers[ids[0]];
+    const b = MG.pointers[ids[1]];
+    MG.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, id1: ids[0], id2: ids[1] };
+    MG.orbiting = false; MG.panning = false;
+    return;
+  }
+  const n = memoryGraphPick(pt.x, pt.y);
+  if (ev.button === 2 || ev.button === 1) MG.panning = true;
+  else if (n) { MG.dragNode = n; n.held = true; }
+  else MG.orbiting = true;
+}
+
+function memoryGraphPointerMove(ev){
+  const pt = memoryGraphStagePoint(ev);
+  if (MG.pointers[ev.pointerId]) MG.pointers[ev.pointerId] = pt;
+  const ids = Object.keys(MG.pointers);
+  if (ids.length === 2 && MG.pinch) {
+    const a = MG.pointers[ids[0]];
+    const b = MG.pointers[ids[1]];
+    const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+    const ratio = MG.pinch.dist / dist;
+    MG.cam.dist = Math.max(260, Math.min(2400, MG.cam.dist * Math.max(0.85, Math.min(1.18, ratio))));
+    MG.pinch.dist = dist;
+    return;
+  }
+  if (MG.lastPt) MG.moved += Math.hypot(pt.x - MG.lastPt.x, pt.y - MG.lastPt.y);
+  if (MG.dragNode && MG.lastPt) {
+    const p = memoryGraphProject(MG.dragNode.x, MG.dragNode.y, MG.dragNode.z);
+    const d = memoryGraphScreenDelta(pt.x - MG.lastPt.x, pt.y - MG.lastPt.y, 1 / Math.max(0.2, p.s));
+    MG.dragNode.x += d.x; MG.dragNode.y += d.y; MG.dragNode.z += d.z;
+    MG.dragNode.vx = 0; MG.dragNode.vy = 0; MG.dragNode.vz = 0;
+  } else if (MG.orbiting && MG.lastPt) {
+    MG.cam.rotY -= (pt.x - MG.lastPt.x) * 0.005;
+    MG.cam.rotX += (pt.y - MG.lastPt.y) * 0.005;
+    MG.cam.rotX = Math.max(-1.35, Math.min(1.35, MG.cam.rotX));
+  } else if (MG.panning && MG.lastPt) {
+    MG.cam.panX += pt.x - MG.lastPt.x;
+    MG.cam.panY += pt.y - MG.lastPt.y;
+  }
+  const hover = MG.dragNode ? MG.dragNode : memoryGraphPick(pt.x, pt.y);
+  MG.hoverId = hover ? hover.id : null;
+  if (MG.canvas) MG.canvas.style.cursor = MG.dragNode ? "grabbing" : (hover ? "pointer" : "grab");
+  MG.lastPt = pt;
+}
+
+function memoryGraphPointerUp(ev){
+  delete MG.pointers[ev.pointerId];
+  if (Object.keys(MG.pointers).length < 2) MG.pinch = null;
+  const wasClick = MG.moved < 6;
+  if (MG.dragNode) {
+    const n = MG.dragNode;
+    n.held = false;
+    MG.dragNode = null;
+    if (wasClick) selectMemoryNode(n.id);
+    else if (MG.selectedId === n.id) { MG.editing = null; }
+  } else if (MG.orbiting && wasClick) {
+    const pt = MG.lastPt || memoryGraphStagePoint(ev);
+    const n = memoryGraphPick(pt.x, pt.y);
+    if (n) selectMemoryNode(n.id);
+    else if (MG.selectedId) selectMemoryNode(null);
+  }
+  MG.orbiting = false;
+  MG.panning = false;
+  MG.lastPt = null;
+}
+
+function memoryGraphWheel(ev){
+  ev.preventDefault();
+  const f = ev.deltaY < 0 ? 0.9 : 1.11;
+  MG.cam.dist = Math.max(260, Math.min(2400, MG.cam.dist * f));
+}
+
+function initMemoryGraph(){
+  if (MG.canvas) return true;
+  const canvas = $("#memoryGraphCanvas");
+  if (!canvas || typeof canvas.getContext !== "function") return false;
+  let ctx = null;
+  try { ctx = canvas.getContext("2d"); } catch (e) { ctx = null; }
+  if (!ctx) return false;
+  MG.canvas = canvas;
+  MG.ctx = ctx;
+  MG.stage = $("#memoryGraphStage");
+  MG.detail = $("#memoryGraphDetail");
+  MG.filters = $("#memoryGraphFilters");
+  canvas.style.cursor = "grab";
+  canvas.addEventListener("pointerdown", memoryGraphPointerDown);
+  canvas.addEventListener("pointermove", memoryGraphPointerMove);
+  canvas.addEventListener("pointerup", memoryGraphPointerUp);
+  canvas.addEventListener("pointercancel", memoryGraphPointerUp);
+  canvas.addEventListener("pointerleave", () => { MG.hoverId = null; });
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  canvas.addEventListener("wheel", memoryGraphWheel, { passive: false });
+  canvas.addEventListener("dblclick", () => { MG.cam.panX = 0; MG.cam.panY = 0; });
+  if (MG.detail) MG.detail.addEventListener("click", memoryGraphDetailClick);
+  if (MG.filters) MG.filters.addEventListener("click", memoryGraphFilterClick);
+  let calm = false;
+  try { calm = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); } catch (e) { calm = false; }
+  MG.staticFrame = calm;
+  MG.autoSpin = !calm;
+  if (typeof ResizeObserver !== "undefined" && MG.stage) {
+    try { new ResizeObserver(() => memoryGraphResize()).observe(MG.stage); } catch (e) { /* fine */ }
+  }
+  if (window.addEventListener) window.addEventListener("resize", () => { memoryGraphResize(); });
+  memoryGraphResize();
+  return true;
+}
+
+/* ---------- inline edit on the Pinned and recent rows ---------- */
+function openMemoryItemEditor(btn){
+  const item = btn && btn.closest ? btn.closest(".memory-item") : null;
+  if (!item) return;
+  const old = item.querySelector(".memory-item-editor");
+  if (old) { old.remove(); return; }
+  const id = Number(btn.dataset.memoryEdit || 0);
+  if (!id) return;
+  const textEl = item.querySelector(".memory-text");
+  const cached = MEMORY_ITEMS[id] || {};
+  const content = cached.content != null ? cached.content : (textEl ? String(textEl.textContent || "") : "");
+  const wrap = document.createElement("div");
+  wrap.className = "memory-item-editor";
+  wrap.innerHTML = '<textarea class="input memory-edit-input" rows="3" maxlength="4000" aria-label="Edit memory text"></textarea>'
+    + '<div class="card-actions">'
+    + '<button class="btn primary" type="button" data-memory-edit-save="' + id + '">Save</button>'
+    + '<button class="btn ghost" type="button" data-memory-edit-cancel="1">Cancel</button>'
+    + '<span class="meta memory-edit-note" role="status"></span>'
+    + '</div>';
+  const ta = wrap.querySelector("textarea");
+  if (ta) {
+    ta.value = content;
+    ta.addEventListener("input", () => { ta.dataset.dirty = "1"; });
+  }
+  item.appendChild(wrap);
+  if (ta && ta.focus) ta.focus();
+  // The list shows the stored text, which may be shorter than the row; load the
+  // whole memory in the background unless the person already started typing.
+  requestJSON("/memory2/" + encodeURIComponent(String(id))).then((res) => {
+    const row = res && res.ok && res.data ? res.data.memory : null;
+    if (!row || !ta || ta.dataset.dirty === "1") return;
+    if (row.content != null) ta.value = String(row.content);
+    MEMORY_ITEMS[id] = { id: id, content: String(row.content || ""), kind: String(row.kind || cached.kind || "memory"), pinned: !!row.pinned };
+  }).catch(() => {});
+}
+
+function closeMemoryItemEditor(btn){
+  const wrap = btn && btn.closest ? btn.closest(".memory-item-editor") : null;
+  if (wrap) wrap.remove();
+}
+
+async function saveMemoryItemEdit(btn){
+  const id = Number(btn && btn.dataset ? btn.dataset.memoryEditSave : 0);
+  const wrap = btn && btn.closest ? btn.closest(".memory-item-editor") : null;
+  if (!id || !wrap) return;
+  const ta = wrap.querySelector("textarea");
+  const note = wrap.querySelector(".memory-edit-note");
+  const content = String(ta && ta.value || "").trim();
+  if (!content) { if (note) note.textContent = "Write something first."; return; }
+  if (content.length > 4000) { if (note) note.textContent = "Keep it under 4000 characters."; return; }
+  btn.disabled = true;
+  if (note) note.textContent = "Saving…";
+  const res = await requestJSON("/memory2/" + encodeURIComponent(String(id)), {
+    method: "PATCH",
+    headers: memoryJsonHeaders(),
+    body: JSON.stringify({ content: content }),
+  });
+  btn.disabled = false;
+  if (!res.ok) {
+    if (note) note.textContent = "Could not save: " + (res.message || ("HTTP " + res.status));
+    return;
+  }
+  const sn = $("#memorySummaryNote");
+  if (sn) sn.textContent = "Memory updated.";
+  refreshMemory();
+}
+
 async function refreshOverview(){
   // Readiness first: the connection pill must not wait behind the slowest
   // capability probe. bootstrap.doctor() can take seconds on a cold machine.
@@ -792,12 +1569,17 @@ function postCommand(){
 }
 
 // ---------- ACTIVE / RECENT VIEW ----------
-/* Goals (missions) and Running now (jobs) open on what can still use a
- * person: rows in an active state, rows with a pending approval, and anything
- * touched in the last RECENT_DAYS days. Older finished or long-blocked
- * history sits behind an explicit "Show N old/blocked" toggle, and its count
- * stays on screen so nothing disappears silently. A row with no readable
- * timestamp is never hidden: unknown age is not the same as stale. */
+/* Goals (missions) open on what can still use a person: rows in an active
+ * state, rows with a pending approval, and anything touched in the last
+ * RECENT_DAYS days. Older finished or long-blocked history sits behind an
+ * explicit "Show N old/blocked" toggle, and its count stays on screen so
+ * nothing disappears silently. A row with no readable timestamp is never
+ * hidden: unknown age is not the same as stale.
+ *
+ * Running now (jobs) is stricter: it lists only jobs that are actually
+ * active (queued/running/pending/retrying). Finished rows stay behind a
+ * "Show N recent" toggle so an idle page reads "Nothing is running right now."
+ * instead of a wall of yesterday's turns. */
 const RECENT_DAYS = 7;
 const RECENT_WINDOW_MS = RECENT_DAYS * 24 * 60 * 60 * 1000;
 const JOB_ACTIVE_STATES = new Set(["queued", "running", "pending", "retrying"]);
@@ -841,10 +1623,20 @@ function viewSummary(currentN, oldN, showOld, oldLabel, capNote){
 function viewToggleLabel(oldN, showOld, oldLabel){
   return showOld ? "Hide " + oldLabel : "Show " + oldN + " " + oldLabel;
 }
+function splitJobs(rows){
+  const active = [];
+  const finished = [];
+  for (const r of rows || []) (jobIsActive(r) ? active : finished).push(r);
+  return { active, finished };
+}
+function jobViewSummary(activeN, finishedN, showFinished){
+  return activeN + " running now"
+    + (finishedN ? " · " + finishedN + " recent " + (showFinished ? "shown" : "hidden") : "");
+}
 window.RoverRecency = {
   RECENT_DAYS, RECENT_WINDOW_MS, JOB_ACTIVE_STATES,
   latestStampMs, missionIsActive, jobIsActive, rowIsCurrent, partitionCurrent,
-  viewSummary, viewToggleLabel,
+  viewSummary, viewToggleLabel, splitJobs, jobViewSummary,
 };
 
 // ---------- JOBS ----------
@@ -920,26 +1712,22 @@ async function refreshJobs(){
   try {
     const { j } = await getJSON("/jobs");
     const allRows = Array.isArray(j) ? j : (j.jobs || []);
-    // Active jobs first; finished ones stay while they are recent. Old
-    // finished history is counted on screen and listed on request only.
-    const view = partitionCurrent(allRows, jobIsActive, Date.now(), RECENT_WINDOW_MS);
-    const rows = (SHOW_OLD_JOBS ? allRows : view.current).slice(0, 60);
+    // Only jobs that are active right now are listed by default; finished
+    // rows stay behind the explicit "Show N recent" toggle.
+    const view = splitJobs(allRows);
+    const rows = (SHOW_OLD_JOBS ? view.active.concat(view.finished) : view.active).slice(0, 60);
     const toggle = $("#jobsShowOld");
     if (toggle) {
-      toggle.hidden = !view.old.length;
-      toggle.textContent = viewToggleLabel(view.old.length, SHOW_OLD_JOBS, "old");
+      toggle.hidden = !view.finished.length;
+      toggle.textContent = viewToggleLabel(view.finished.length, SHOW_OLD_JOBS, "recent");
       toggle.setAttribute("aria-expanded", SHOW_OLD_JOBS ? "true" : "false");
     }
     const note = $("#jobFilterNote");
     if (note) note.textContent = allRows.length
-      ? viewSummary(view.current.length, view.old.length, SHOW_OLD_JOBS, "old")
+      ? jobViewSummary(view.active.length, view.finished.length, SHOW_OLD_JOBS)
       : "";
     if (!rows.length) {
-      const empty = allRows.length
-        ? "no active or recent jobs in the last " + RECENT_DAYS + " days — " + view.old.length
-          + " old hidden; the Show " + view.old.length + " old button lists them"
-        : "queue idle — no jobs yet";
-      body.innerHTML = stateRowHtml({ empty }, 6);
+      body.innerHTML = stateRowHtml({ empty: "Nothing is running right now." }, 6);
     } else body.innerHTML = rows.map(jobRowHtml).join("");
     body.querySelectorAll("tr.job-row").forEach((tr) => {
       tr.addEventListener("click", () => toggleJobDetail(tr));
@@ -947,7 +1735,7 @@ async function refreshJobs(){
       // A poll refresh must not slam shut the detail row the user is reading.
       if (EXPANDED_JOBS.has(String(tr.dataset.job || ""))) toggleJobDetail(tr, true);
     });
-    $("#jobcount").textContent = allRows.length + " jobs";
+    $("#jobcount").textContent = view.active.length + " running";
     const { j: st } = await getJSON("/queue/status");
     const q = (st && st.queue) || st || {};
     const bs = q.by_status || {};
@@ -2018,10 +2806,19 @@ $("#memoryAboutCancel")?.addEventListener("click", cancelMemoryAbout);
   const host = $(sel);
   if (!host) return;
   host.addEventListener("click", (ev) => {
-    const btn = ev.target && ev.target.closest ? ev.target.closest("[data-memory-pin]") : null;
-    if (btn) toggleMemoryPin(btn);
+    const target = ev.target && ev.target.closest ? ev.target : null;
+    if (!target) return;
+    const pinBtn = target.closest("[data-memory-pin]");
+    if (pinBtn) { toggleMemoryPin(pinBtn); return; }
+    const editBtn = target.closest("[data-memory-edit]");
+    if (editBtn) { openMemoryItemEditor(editBtn); return; }
+    const saveBtn = target.closest("[data-memory-edit-save]");
+    if (saveBtn) { saveMemoryItemEdit(saveBtn); return; }
+    const cancelBtn = target.closest("[data-memory-edit-cancel]");
+    if (cancelBtn) closeMemoryItemEditor(cancelBtn);
   });
 });
+$("#memoryGraphRefresh")?.addEventListener("click", refreshMemoryGraph);
 $("#memoryRecallBtn").addEventListener("click", recallMemory);
 $("#memoryRecallQuery").addEventListener("keydown", (e) => { if (e.key === "Enter") recallMemory(); });
 $("#safetyEventsRefresh").addEventListener("click", refreshSafetyEvents);
