@@ -482,7 +482,7 @@
         state.answeredAt=Date.now();
         const activeTab=document.querySelector('nav [role=tab].on');
         if(activeTab && activeTab.dataset.tab!=='overview' && window.toast){
-          window.toast('ROVER answered — see the conversation on Overview','info');
+          window.toast('ROVER answered — see the conversation on Home','info');
         }
       }
     } else if(type==='job_status'){
@@ -530,7 +530,7 @@
       renderMission({status:'ATTENTION',detail:'live stream did not connect',
         progress:'the run is still recorded server-side',step:0,total:0,terminal:true});
       addEvent('run stream delivered no events in '+Math.round(STREAM_FIRST_EVENT_MS/1000)+'s','error');
-      addMessage('rover','The live stream for this run delivered no events, so the answer is not in this conversation. The run itself is recorded: open Jobs and click the newest job row to read its result.',{error:true});
+      addMessage('rover','The live stream for this run delivered no events, so the answer is not in this conversation. The run itself is recorded: open Running now and click the newest job row to read its result.',{error:true});
       setState('ATTENTION','live stream did not connect');
     }, STREAM_FIRST_EVENT_MS);
   }
@@ -643,7 +643,7 @@
     const path=(surfaces[name] || [])[0];
     if(!path){$('#modalLog').textContent='Contextual ROVER surface available through command and subsystem actions.';return;}
     try {
-      if(path.endsWith('/')) { $('#modalLog').textContent='Replay surface — source: '+path+' · mode: replay. Live mission state streams on the Overview board.'; return; }
+      if(path.endsWith('/')) { $('#modalLog').textContent='Replay surface — source: '+path+' · mode: replay. Live mission state streams on the Goals board.'; return; }
       const value=await api(path);
       if(typeof value==='string'){ $('#modalLog').textContent=value; }
       else { $('#modalLog').innerHTML=window.humanSummary ? window.humanSummary(value) : '<div class="note">done — open Diagnostics for the full probe results.</div>'; }
@@ -793,7 +793,7 @@
       const pill=$('#modelPill');
       if(pill) pill.textContent='Model · unavailable';
       const fleet=$('#modelFleet');
-      if(fleet) fleet.innerHTML='<div class="model-state unavailable"><span>RUNTIME UNAVAILABLE</span><small>The model hub could not be reached. It usually comes back on its own; if not, check the gateway process or open Systems → Local engine.</small><button type="button" class="btn ghost" data-goto="systems">Open Systems →</button></div>';
+      if(fleet) fleet.innerHTML='<div class="model-state unavailable"><span>RUNTIME UNAVAILABLE</span><small>The model hub could not be reached. It usually comes back on its own; if not, check the gateway process or open Diagnostics → Local engine.</small><button type="button" class="btn ghost" data-goto="systems">Open Diagnostics →</button></div>';
     }finally{
       modelState.inFlight=false;
       if(autoProbe){

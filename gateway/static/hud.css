@@ -3,8 +3,8 @@
    companion rendered as an ice-blue hologram.
 
    This is the living layer only — nexus.css owns every layout, a11y and
-   honesty contract; this sheet paints the ceremony: the boot sequence, the
-   floating companion, the bottom ticker and the ambient hologram field.
+   honesty contract; this sheet paints the ceremony: the floating companion
+   and the ambient hologram field.
    One accent family (ice cyan over deep space), no second voice. Every
    animation is optional and dies under prefers-reduced-motion and .calm.
    =========================================================================== */
@@ -144,127 +144,6 @@ body::after {
   50% { opacity: 1; }
 }
 
-/* ============ ticker: the street voice of real events ============ */
-.ticker {
-  position: fixed;
-  left: 0; right: 0; bottom: 0;
-  z-index: 60;
-  height: 28px;
-  display: flex;
-  align-items: stretch;
-  background: rgba(2, 5, 11, 0.92);
-  border-top: 1px solid rgba(236, 236, 238, 0.22);
-  font-family: var(--mono);
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  backdrop-filter: blur(8px);
-  overflow: hidden;
-}
-.ticker[hidden] { display: none; }
-.ticker-tag {
-  display: flex;
-  align-items: center;
-  padding: 0 12px;
-  color: var(--accent-ink);
-  background: linear-gradient(90deg, rgba(236, 236, 238, 0.16), rgba(236, 236, 238, 0.05));
-  border-right: 1px solid rgba(236, 236, 238, 0.28);
-  font-weight: 700;
-  flex: none;
-  z-index: 2;
-}
-.ticker-track {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  white-space: nowrap;
-  overflow: hidden;
-  position: relative;
-}
-.ticker-run {
-  display: inline-flex;
-  align-items: center;
-  padding-left: 100%;
-  animation: ticker-scroll linear infinite;
-  will-change: transform;
-}
-.ticker:hover .ticker-run { animation-play-state: paused; }
-.ticker-run span { padding: 0 26px; color: var(--ink-2); }
-.ticker-run span::before { content: "// "; color: var(--accent); opacity: 0.7; }
-.ticker-run span.k-warn { color: var(--warn); }
-.ticker-run span.k-error { color: var(--bad); }
-.ticker-run span.k-good { color: var(--good); }
-@keyframes ticker-scroll {
-  from { transform: translateX(0); }
-  to { transform: translateX(-100%); }
-}
-body.has-ticker { padding-bottom: 28px; }
-
-/* ============ boot sequence ============ */
-.hud-boot {
-  position: fixed;
-  inset: 0;
-  z-index: 300;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  background:
-    radial-gradient(760px 460px at 50% 38%, rgba(236, 236, 238, 0.06), transparent 70%),
-    radial-gradient(420px 260px at 62% 66%, rgba(200, 200, 210, 0.04), transparent 70%),
-    #02050b;
-  font-family: var(--mono);
-  transition: opacity 0.5s var(--ease);
-}
-.hud-boot.done { opacity: 0; pointer-events: none; }
-.boot-mark {
-  font-size: 44px;
-  font-weight: 700;
-  letter-spacing: 0.22em;
-  background: var(--holo-grad, linear-gradient(135deg, #f4f4f5, #ececee 45%, #b9b9bf));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 0 18px rgba(236, 236, 238, 0.35));
-  padding-left: 0.22em; /* optical centering against tracking */
-}
-.boot-sub {
-  font-size: 11px;
-  letter-spacing: 0.34em;
-  color: var(--accent);
-  text-transform: uppercase;
-}
-.boot-lines {
-  min-height: 92px;
-  width: 340px;
-  font-size: 11.5px;
-  line-height: 1.7;
-  color: var(--muted);
-  text-align: left;
-}
-.boot-lines b { color: var(--accent-strong); font-weight: 400; }
-.boot-bar {
-  width: 340px;
-  height: 2px;
-  background: rgba(236, 236, 238, 0.12);
-  overflow: hidden;
-}
-.boot-bar i {
-  display: block;
-  height: 100%;
-  width: 0;
-  background: linear-gradient(90deg, #ececee, #b9b9bf);
-  box-shadow: 0 0 12px rgba(236, 236, 238, 0.6);
-  transition: width 0.3s var(--ease);
-}
-.boot-skip {
-  margin-top: 18px;
-  font-size: 10px;
-  color: var(--dim);
-  letter-spacing: 0.12em;
-}
-
 /* ============ shared chrome details ============ */
 :focus-visible {
   outline: 2px solid var(--accent);
@@ -280,13 +159,10 @@ body[data-calm] body::after { animation: none; }
   body::after { animation: none; }
   .brand-mark { animation: none !important; }
   .fairy .wing, .fairy .orb, .fairy .orb-ring, .fairy .orb-halo, .fairy .spark, .fairy-stage { animation: none !important; }
-  .ticker-run { animation: none !important; padding-left: 12px; }
-  .hud-boot { transition: none; }
 }
 
 @media print {
-  body::before, body::after, .ticker, .hud-boot, .fairy-stage { display: none !important; }
-  body.has-ticker { padding-bottom: 0; }
+  body::before, body::after, .fairy-stage { display: none !important; }
 }
 
 /* Narrow screens: the fairy shrinks politely instead of covering data. */

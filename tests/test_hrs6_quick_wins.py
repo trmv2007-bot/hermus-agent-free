@@ -208,7 +208,7 @@ def test_silent_run_stream_says_where_the_answer_is():
         return {
           busy: nx.state.busy,
           missionLive: nx.state.missionLive,
-          rendered: transcript.includes("Jobs"),
+          rendered: transcript.includes("Running now"),
           transcript: transcript.slice(-320),
         };
         """,
