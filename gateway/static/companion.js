@@ -16,17 +16,17 @@
      Systems sheet deliberately does not list them: it answers what the room can
      do here, and hands developer telemetry to one disclosure. */
   var SECTIONS = [
-    { tab: "overview", name: "Overview", note: "what it is doing right now" },
-    { tab: "jobs", name: "Jobs", note: "every run and its result" },
-    { tab: "missions", name: "Missions", note: "goals it works through in steps" },
-    { tab: "approvals", name: "Approvals", note: "requests waiting for your yes" },
+    { tab: "overview", name: "Home", note: "what it is doing right now" },
+    { tab: "jobs", name: "Running now", note: "every run and its result" },
+    { tab: "missions", name: "Goals", note: "goals it works through in steps" },
+    { tab: "approvals", name: "Waiting for you", note: "requests waiting for your yes" },
     { tab: "safety", name: "Safety", note: "the stop, and what it will never do" },
     { tab: "safety", name: "Undo journal", note: "put the last change back", anchor: "undoJournal" },
-    { tab: "capabilities", name: "Capabilities", note: "what it can and cannot do" },
+    { tab: "capabilities", name: "What it can do", note: "what it can and cannot do" },
     { tab: "memory", name: "Memory", note: "what it remembers" },
-    { tab: "presence", name: "Presence", note: "the companion on your desktop" },
-    { tab: "computer", name: "Computer", note: "what it can see and click" },
-    { tab: "agents", name: "Agents", note: "helpers working in parallel" },
+    { tab: "presence", name: "Who Rover is", note: "the companion on your desktop" },
+    { tab: "computer", name: "Your computer", note: "what it can see and click" },
+    { tab: "agents", name: "Helpers", note: "helpers working in parallel" },
     { tab: "systems", name: "Diagnostics", note: "the developer console" }
   ];
 
@@ -1234,6 +1234,7 @@
     var voice = res[1];
     var computer = res[2];
     var memory = res[3];
+    var micInv = res[4];
     var wait = $("#systemsWait");
     var rows = $("#systemsRows");
 
@@ -1277,6 +1278,11 @@
       var tts = voice.tts || {};
       if (!stt.available) {
         fillRow("voice", "off", "Off: " + clause(stt.reason || "local speech-to-text is not installed") + ".", stt.fix);
+      } else if (micInv && Array.isArray(micInv.openable) && !micInv.openable.length) {
+        /* the speech model is installed but no capture device on this PC can be
+           opened: say that here too, not only under the dock. */
+        fillRow("voice", "off", "No microphone is openable on this PC yet, so it cannot hear you." +
+          (tts.available ? " Answers can still be spoken aloud." : ""));
       } else {
         fillRow("voice", "on", tts.available ? "Listening, and answers are spoken." : "Listening, with answers on the screen.");
       }
@@ -1360,7 +1366,8 @@
       readJSON("/api/v1/onboarding/state"),
       readJSON("/voice/live/status"),
       readJSON("/computer/status"),
-      readJSON("/memory/stats")
+      readJSON("/memory/stats"),
+      readJSON("/mic/devices")
     ]).then(function (res) {
       systems.busy = false;
       systems.at = Date.now();

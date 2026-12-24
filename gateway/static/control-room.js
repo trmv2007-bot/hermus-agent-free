@@ -441,9 +441,13 @@ function renderPresence(data){
   if (momentsEl) {
     momentsEl.innerHTML = moments.slice().reverse().map((m)=>`<div><span class="t">${esc(presenceTime(m.at))}</span> <span class="e">${esc(m.kind)}</span> ${esc(m.summary)}</div>`).join("") || '<div class="note">No moments yet.</div>';
   }
+
   const out = $("#presenceOut");
-  if (out && due.length) out.innerHTML = '<div class="note">' + due.length + ' check-in(s) due: ' + due.map((g)=>esc(g.title)).join(" · ") + '</div>';
-  else if (out && !out.dataset.message) out.innerHTML = '<div class="note">No check-ins due. Heartbeat is healthy.</div>';
+  if (out) {
+    if (due.length) out.innerHTML = '<div class="note">' + due.length + ' check-in(s) due: ' + due.map((g)=>esc(g.title)).join(" · ") + '</div>';
+    else if (state === "error") out.innerHTML = '<div class="note">No check-ins due. Presence reported an error - the heartbeat is not confirmed.</div>';
+    else if (!out.dataset.message) out.innerHTML = '<div class="note">No check-ins due. Heartbeat is healthy.</div>';
+  }
 }
 async function refreshPresence(){
   try {
@@ -889,6 +893,8 @@ function tmAppend(e){
   const human = tmHumanType(t);
   const f = $("#tmSearch").value.trim().toLowerCase();
   if (f && !(t.toLowerCase().includes(f) || human.toLowerCase().includes(f))) return;
+  const placeholder = feed.querySelector(".note");
+  if (placeholder) placeholder.remove();
   const el = document.createElement("div");
   const when = relCell(e.ts || e.timestamp || "");
   el.innerHTML = `<span class="t">${when}</span> <span class="e">${esc(human || t)}</span> ${esc(e.command || e.status || "")}`;
@@ -902,7 +908,9 @@ async function refreshTelemetry(force){
     const feed = $("#tmFeed");
     if (force || !feed.dataset.ready) {
       feed.innerHTML = "";
-      (j.events || []).slice().reverse().forEach(tmAppend);
+      const events = (j.events || []).slice().reverse();
+      if (!events.length) feed.innerHTML = '<div class="note">No activity yet - events appear here as Rover works.</div>';
+      events.forEach(tmAppend);
       feed.dataset.ready = "1";
     }
   } catch(e){
@@ -993,16 +1001,18 @@ async function refreshRemote(){
       + kpi(((st.control?.active ?? st.active ?? false)) ? "on" : "off", "active")
       + kpi(esc(String((st.control?.halted ?? st.halted) ? "halted" : "round")), "state");
     const { j: ap } = await getJSON("/remote/approvals");
-    const hist = ap.history || [];
-    const pending = (hist || []).filter((x) => x && x.status === "pending");
-    const ul = $("#approvals");
-    if (!pending.length) { ul.innerHTML = '<li class="hint">no pending approvals</li>'; return; }
-    ul.innerHTML = pending.map((p) => `<li class="row">
+    /* Remote relay prompts only. The local "Waiting for you" list is fed from
+       /permissions/pending by refreshSafety - the two are different queues. */
+    const pending = ((ap && ap.status && ap.status.pending) || (ap && ap.pending) || []).filter((x) => x && (!x.status || x.status === "pending"));
+    const out = $("#remoteOut");
+    if (!out) return;
+    if (!pending.length) { out.innerHTML = '<div class="note">no remote approvals pending</div>'; return; }
+    out.innerHTML = pending.map((p) => `<div class="row">
       <span><code>${esc(p.prompt_id || p.id || "")}</code> · ${esc(p.summary || p.action || p.description || p.kind || "")}</span>
-      <span><button class="ghost" data-act="approve" data-id="` + esc(p.prompt_id || p.id || "") + `">approve</button>
-      <button class="ghost" data-act="reject" data-id="` + esc(p.prompt_id || p.id || "") + `">reject</button></span>
-    </li>`).join("");
-    ul.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => remoteAct(b.dataset.act, b.dataset.id)));
+      <span><button class="ghost" data-act="approve" data-id="${esc(p.prompt_id || p.id || "")}">approve</button>
+      <button class="ghost" data-act="reject" data-id="${esc(p.prompt_id || p.id || "")}">reject</button></span>
+    </div>`).join("");
+    out.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => remoteAct(b.dataset.act, b.dataset.id)));
   } catch(e){
     $("#remoteStatus").innerHTML = stateHtml({ error: e.envelope || { message: e.message } },
       { label: "remote", onRetryId: "remote" });
@@ -1071,14 +1081,16 @@ async function refreshSafety(){
   try {
     const { j: bundles } = await getJSON("/permissions/bundles");
     const rows = bundles.bundles || [];
+    pendingBundles = rows;
     const body = $("#approvalBundles tbody");
     body.innerHTML = rows.map((b) => `<tr>
       <td><code>${esc(b.id)}</code></td><td>${esc(b.mission_id || "")}</td><td>${esc((b.request_ids||[]).length)}</td><td>${esc(b.title || "")}</td>
-      <td><button class="ghost" data-bundle-act="approve" data-bundle-id="${esc(b.id)}">approve all</button>
-      <button class="ghost" data-bundle-act="deny" data-bundle-id="${esc(b.id)}">deny all</button></td>
+      <td><button class="ghost" data-bundle-act="approve" data-bundle-id="${esc(b.id)}">approve bundle</button>
+      <button class="ghost" data-bundle-act="deny" data-bundle-id="${esc(b.id)}">deny bundle</button></td>
     </tr>`).join("") || '<tr><td colspan="5" class="hint">no pending approval bundles</td></tr>';
     body.querySelectorAll("button[data-bundle-id]").forEach((b) => b.addEventListener("click", () => resolveBundle(b.dataset.bundleId, b.dataset.bundleAct)));
-  } catch(e){ $("#approvalBundles tbody").innerHTML = `<tr><td colspan="5" class="hint">approval bundles unavailable: ${esc(e.message)}</td></tr>`; }
+    wireBundleBulkButtons(rows);
+  } catch(e){ pendingBundles = []; wireBundleBulkButtons([]); $("#approvalBundles tbody").innerHTML = `<tr><td colspan="5" class="hint">approval bundles unavailable: ${esc(e.message)}</td></tr>`; }
   try {
     const { j: pending } = await getJSON("/permissions/pending");
     const rows = pending.pending || [];
@@ -1090,9 +1102,13 @@ async function refreshSafety(){
       <td>${esc((p.suggested_resources||[]).join(", "))}</td><td>${esc(p.suggested_purpose || "")}</td><td>${esc(p.created_at || "")}</td>
       <td><button class="ghost" data-pending-act="approve" data-pending-id="${esc(p.id)}">approve</button>
       <button class="ghost" data-pending-act="deny" data-pending-id="${esc(p.id)}">deny</button></td>
-    </tr>`).join("") || '<tr><td colspan="7" class="hint">no pending yellow actions</td></tr>';
+    </tr>`).join("") || '<tr><td colspan="7" class="hint">no pending approvals</td></tr>';
     body.querySelectorAll("button[data-pending-id]").forEach((b) => b.addEventListener("click", () => resolvePending(b.dataset.pendingId, b.dataset.pendingAct)));
-  } catch(e){ setPill("#pendingCount", "approvals: ?", "warn"); updateSafetyCore(); $("#pendingApprovals tbody").innerHTML = `<tr><td colspan="7" class="hint">pending prompts unavailable: ${esc(e.message)}</td></tr>`; }
+    const feed = $("#approvals");
+    if (feed) feed.innerHTML = rows.length
+      ? `<div class="note">${rows.length} pending approval${rows.length === 1 ? "" : "s"} waiting for your yes - approve or deny each one in the table above.</div>`
+      : '<div class="note">no pending approvals</div>';
+  } catch(e){ setPill("#pendingCount", "approvals: ?", "warn"); updateSafetyCore(); $("#pendingApprovals tbody").innerHTML = `<tr><td colspan="7" class="hint">pending prompts unavailable: ${esc(e.message)}</td></tr>`; const feed = $("#approvals"); if (feed) feed.innerHTML = '<div class="note">pending approvals unavailable: ' + esc(e.message) + '</div>'; }
   try {
     const { j: grants } = await getJSON("/permissions/approvals");
     const rows = grants.approvals || [];
@@ -1322,7 +1338,39 @@ function applySafetyExample(kind){
     proposePower();
   }
 }
+let pendingBundles = [];
+function wireBundleBulkButtons(rows){
+  const pair = [[$("#bundleApproveAll"), "approve"], [$("#bundleDenyAll"), "deny"]];
+  pair.forEach(([btn, decision]) => {
+    if (!btn) return;
+    const n = (rows || []).length;
+    btn.disabled = !n;
+    btn.title = n ? "Resolve all " + n + " pending bundle" + (n === 1 ? "" : "s") + " (" + decision + ")" : "No pending bundles";
+    btn.onclick = n ? () => resolveBundlesBulk(decision) : null;
+  });
+}
+async function resolveBundlesBulk(decision){
+  const out = $("#grantOut");
+  const ids = pendingBundles.map((b) => b && b.id).filter(Boolean);
+  if (!ids.length) return;
+  if (decision === "approve" && typeof window.confirm === "function"
+      && !window.confirm("Approve all " + ids.length + " pending bundle(s)? Each approved bundle gets a 30-minute grant with one use.")) return;
+  const buttons = [$("#bundleApproveAll"), $("#bundleDenyAll")];
+  buttons.forEach((b) => { if (b) b.disabled = true; });
+  let ok = 0; const failed = [];
+  for (const id of ids) {
+    try {
+      const r = await fetch("/permissions/bundles/resolve", { method:"POST", headers:{ "Content-Type":"application/json" },
+        body: JSON.stringify({ id, decision, ttl_minutes: decision === "approve" ? 30 : null, max_uses: decision === "approve" ? 1 : null, resume: decision === "approve", extra_steps: 8 }) });
+      const d = await r.json();
+      if (d && d.success === false) failed.push(id); else ok += 1;
+    } catch (e) { failed.push(id); }
+  }
+  if (out) out.innerHTML = '<div>' + esc(decision) + ' ' + ok + ' of ' + ids.length + ' bundle(s) <span class="e">' + (failed.length ? 'failed: ' + failed.length : 'done') + '</span></div>';
+  refreshSafety(); refreshMissions();
+}
 function resolveBundle(id, decision){
+  if (id && typeof id === "object") { decision = id.decision; id = id.id; if (!id) return resolveBundlesBulk(decision === "deny" ? "deny" : "approve"); }
   fetch("/permissions/bundles/resolve", { method:"POST", headers:{ "Content-Type":"application/json" },
     body: JSON.stringify({ id, decision, ttl_minutes: decision === "approve" ? 30 : null, max_uses: decision === "approve" ? 1 : null, resume: decision === "approve", extra_steps: 8 }) })
     .then((r)=>r.json()).then((d)=>{ $("#grantOut").innerHTML = '<div>' + esc(decision) + ' bundle <code>' + esc(id) + '</code> <span class="e">' + esc(d.success) + '</span>' + (d.resume ? ' resume <span class="e">' + esc(d.resume.state || d.resume.error) + '</span>' : '') + '</div>'; refreshSafety(); refreshMissions(); })
@@ -1343,7 +1391,7 @@ function resolvePending(id, decision){
 function refreshDoctor(){
   if (window.RoverConsole) { window.RoverConsole.refreshPanel("doctor"); return; }
   const host = $("#consolePanels");
-  if (host) host.innerHTML = '<div class="note">open the Systems tab to read the doctor panel.</div>';
+  if (host) host.innerHTML = '<div class="note">open Diagnostics to read the doctor panel.</div>';
 }
 RETRY_ACTIONS.doctor = refreshDoctor;
 

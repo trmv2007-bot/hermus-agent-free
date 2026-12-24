@@ -319,8 +319,8 @@
           <div class="card-head">
             <h2>Pending</h2>
             <div class="card-actions">
-              <button class="btn primary" type="button" onclick="resolveBundle({decision:'approve'})">approve all</button>
-              <button class="btn danger" type="button" onclick="resolveBundle({decision:'deny'})">deny all</button>
+              <button class="btn primary" id="bundleApproveAll" type="button" disabled title="No pending bundles">approve all bundles</button>
+              <button class="btn danger" id="bundleDenyAll" type="button" disabled title="No pending bundles">deny all bundles</button>
             </div>
           </div>
           <table id="approvalBundles">

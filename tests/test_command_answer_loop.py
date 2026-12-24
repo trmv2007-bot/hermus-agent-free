@@ -279,7 +279,7 @@ def test_run_finished_without_response_is_honest():
     const html = __els["#transcriptBody"].innerHTML;
     JSON.stringify({
       honest: html.includes("returned no response text"),
-      pointsToJobs: html.includes("Jobs tab"),
+      pointsToJobs: html.includes("Running now"),
       noFabricatedAnswer: !html.includes("ROVER answered"),
     });
     """,

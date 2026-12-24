@@ -87,9 +87,15 @@ async def speech_voices():
     voice_dir = speech_engine.voice_dir()
     installed = {p.stem for p in voice_dir.glob("*.onnx")}
     try:
-        from piper.download_voices import list_voices
+        import json
+        from urllib.request import urlopen
 
-        catalog = list_voices()
+        from piper.download_voices import VOICES_JSON
+
+        # piper's list_voices() only prints the catalog and returns None; read the
+        # same voices.json it fetches, with a timeout so the room never hangs.
+        with urlopen(VOICES_JSON, timeout=8) as response:  # noqa: S310 - fixed https catalog URL
+            catalog = json.load(response)
     except Exception as exc:  # noqa: BLE001
         return {"available": False, "reason": f"{type(exc).__name__}: {exc}", "voices": []}
     voices = []

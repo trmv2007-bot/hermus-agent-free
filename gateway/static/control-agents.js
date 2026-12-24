@@ -243,7 +243,7 @@ function updateAgentVisualization() {
 
   const agents = agentSystem.agents || [];
   if (!agents.length) {
-    container.innerHTML = '<div class="panel-state">No agents yet. Create one from the Agents tab.</div>';
+    container.innerHTML = '<div class="panel-state">No agents yet. Create one above with Create agent.</div>';
     return;
   }
 

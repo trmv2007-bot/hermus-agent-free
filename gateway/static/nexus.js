@@ -308,7 +308,7 @@
    * full report lives. Built from the live snapshot, so it never drifts. */
   function badgeTitle(healthy, health){
     const f=healthFacts(health);
-    if(!f.total) return 'No capability data reported yet — Systems tab → Run diagnostics gives the full picture.';
+    if(!f.total) return 'No capability data reported yet — Diagnostics → Run diagnostics gives the full picture.';
     const score=' capabilities ready ('+f.ready+' of '+f.total+')';
     if(healthy){
       const extras=f.missing.length
@@ -319,7 +319,7 @@
     const gaps=[];
     if(f.requiredMissing.length) gaps.push(f.requiredMissing.length+(f.requiredMissing.length===1 ? ' distribution module missing: ' : ' distribution modules missing: ')+f.requiredMissing.map(m=>m.name).join(', '));
     if(!f.venvOk) gaps.push('no usable project venv (running on '+ (f.python||'the system interpreter') +')');
-    return 'DEGRADED —'+score+(gaps.length ? ' · '+gaps.join(' · ') : '')+'. Systems tab → Run diagnostics lists each fix.';
+    return 'DEGRADED —'+score+(gaps.length ? ' · '+gaps.join(' · ') : '')+'. Diagnostics → Run diagnostics lists each fix.';
   }
   function syncJarvisStatus(online, healthy, health) {
     const label=$('#jarvisStatusLabel');
@@ -329,9 +329,10 @@
     if(online){
       if(topLabel) topLabel.textContent='Online';
       if(dot) dot.className='state-dot';
-      if(label) label.textContent='Online';
+      if(label) label.textContent=healthy ? 'Healthy' : 'Degraded';
       if(badge){
-        badge.textContent=healthy ? 'Healthy' : 'Degraded';
+        /* the badge is the pill around #jarvisStatusLabel: write the label, never
+           the badge's textContent, or the span itself is destroyed. */
         badge.classList.toggle('warn', !healthy);
         badge.title=badgeTitle(healthy, health);
       }
@@ -340,7 +341,6 @@
       if(dot) dot.className='state-dot bad';
       if(label) label.textContent='Offline';
       if(badge){
-        badge.textContent='Offline';
         badge.classList.remove('warn');
         badge.title='Gateway unreachable — the page keeps its last snapshot and keeps retrying. Check the gateway process or network.';
       }
@@ -358,12 +358,19 @@
       state.lastHealthHealthy = healthy;
       state.lastHealth = healthEntries;
       syncJarvisStatus(true, healthy, healthEntries);
-      if(!state.missionLive) { const mission=$('#missionStatus'); if(mission) mission.textContent = f.total ? `${f.ready} of ${f.total} capabilities ready` : 'checking capabilities'; }
+      /* The Goal card belongs to the mission stream: capability counts live in
+         "What it can do", not under the Goal heading. Only undo the offline
+         note this function itself wrote. */
+      if(!state.missionLive && !state.missionData) {
+        const detail=$('#missionDetail');
+        if(detail && detail.dataset.offline){ detail.textContent='no active mission'; delete detail.dataset.offline; }
+      }
       renderCapabilities(caps.capabilities || caps);
       if (!state.busy) setState('READY','awaiting your command');
       document.body.style.setProperty('--rtt', `${Math.round(performance.now()-started)}ms`);
     } catch (e) {
-      state.online=false; syncJarvisStatus(false, false); const mission=$('#missionStatus'); if(mission&&!state.missionLive) mission.textContent='OFFLINE';
+      state.online=false; syncJarvisStatus(false, false);
+      if(!state.missionLive && !state.missionData) { const detail=$('#missionDetail'); if(detail){ detail.textContent='gateway unreachable - goal state unknown'; detail.dataset.offline='1'; } }
       setState('DISCONNECTED','gateway unavailable'); addEvent(e.message,'error');
     }
   }
@@ -451,7 +458,7 @@
       markApprovalsOrphaned();
       if(!state.lastResponse && (type==='run_finished'||type==='mission_finished')){
         addMessage('rover',
-          'The run finished'+(data.duration_ms?` in ${data.duration_ms}ms`:'')+' but returned no response text. Open the Jobs tab and click the job row for its event log.',
+          'The run finished'+(data.duration_ms?` in ${data.duration_ms}ms`:'')+' but returned no response text. Open Running now and click the job row for its event log.',
           {error:false});
       }
     } else if(type==='approval_required'){
@@ -572,7 +579,7 @@
       addEvent(`Request accepted${id ? ` · ${id}` : ''}`); setState('WORKING',id ? `run ${id}` : 'request accepted');
       if(result.run_id) connectRun(result.run_id);
       else if(id) addEvent(`Queued as ${id} — no live stream for this kind`);
-      else { state.busy=false; state.missionLive=false; addMessage('rover','The request was queued but returned no run id. Open the Jobs tab to follow it.',{error:true}); }
+      else { state.busy=false; state.missionLive=false; addMessage('rover','The request was queued but returned no run id. Open Running now to follow it.',{error:true}); }
     } catch (e) {
       state.busy=false; state.missionLive=false; state.commandInFlight='';
       addEvent(e.message,'error'); setState('ATTENTION',e.message);
@@ -639,7 +646,7 @@
       if(path.endsWith('/')) { $('#modalLog').textContent='Replay surface — source: '+path+' · mode: replay. Live mission state streams on the Overview board.'; return; }
       const value=await api(path);
       if(typeof value==='string'){ $('#modalLog').textContent=value; }
-      else { $('#modalLog').innerHTML=window.humanSummary ? window.humanSummary(value) : '<div class="note">done — open the Systems tab for the full probe results.</div>'; }
+      else { $('#modalLog').innerHTML=window.humanSummary ? window.humanSummary(value) : '<div class="note">done — open Diagnostics for the full probe results.</div>'; }
     } catch(e) { $('#modalLog').textContent=e.message; }
   }
 
@@ -751,7 +758,7 @@
       }).join('');
     } else {
       meta.textContent='No compatible deployments for this role yet.';
-      fleet.innerHTML='<div class="empty-event">No model is reachable right now. Add an API key (Agents tab → API keys) or start a local runtime, then refresh.<br>'
+      fleet.innerHTML='<div class="empty-event">No model is reachable right now. Add an API key (Helpers → API keys) or start a local runtime, then refresh.<br>'
         +'<button type="button" class="btn ghost" data-goto="systems">Show me how →</button></div>';
     }
 
@@ -1045,7 +1052,7 @@
       rows.push('<div class="kv"><span class="k">discovered models</span><span class="v">'+esc(String(cat.count||models.length))+'</span></div>');
       rows.push('<div class="kv"><span class="k">selected</span><span class="v">'+esc(selKeys.length?selKeys.map(k=>k+': '+sel[k]).join(' · '):'auto — best available')+'</span></div>');
       if(!models.length){
-        rows.push('<div class="note">No deployments discovered. Add an API key (Agents tab → API keys) or start a local runtime, then refresh the Model fleet panel.</div>');
+        rows.push('<div class="note">No deployments discovered. Add an API key (Helpers → API keys) or start a local runtime, then refresh the Model fleet panel.</div>');
       } else {
         models.slice(0,8).forEach(m=>rows.push('<div class="kv"><span class="k">'+esc(String(m.provider||'?')+'/'+String(m.id||m.ref||'?'))+'</span><span class="v">'+esc(String(m.source||'runtime'))+'</span></div>'));
         if(models.length>8){ rows.push('<div class="note">+'+(models.length-8)+' more in the catalog.</div>'); }
@@ -1313,7 +1320,7 @@
     if(state.mission) {
       const mission=state.missionData||{};
       $('#modalTitle').textContent='Mission '+state.mission;
-      $('#modalLog').innerHTML=window.humanSummary ? window.humanSummary(mission) : '<div class="note">mission '+esc(state.mission)+' — live state is on the Missions tab.</div>';
+      $('#modalLog').innerHTML=window.humanSummary ? window.humanSummary(mission) : '<div class="note">mission '+esc(state.mission)+' — live state is on the Goals tab.</div>';
       $('#overlay').classList.add('open'); $('#overlay').setAttribute('aria-hidden','false');
     }
   });
