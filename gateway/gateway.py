@@ -754,6 +754,7 @@ from gateway.routes_brief import router as _brief_router  # noqa: E402
 from gateway.routes_capture import router as _capture_router  # noqa: E402
 from gateway.routes_feedback import router as _feedback_router  # noqa: E402
 from gateway.routes_learned import router as _learned_router  # noqa: E402
+from gateway.routes_obsidian import router as _obsidian_router  # noqa: E402
 from gateway.routes_registry import router as _registry_router  # noqa: E402
 from gateway.routes_routines import router as _routines_router  # noqa: E402
 from gateway.routes_self import router as _self_router  # noqa: E402
@@ -792,6 +793,7 @@ app.include_router(_backup_router, dependencies=_gate_control)
 app.include_router(_feedback_router, dependencies=_gate_control)
 app.include_router(_capture_router, dependencies=_gate_control)
 app.include_router(_learned_router, dependencies=_gate_control)
+app.include_router(_obsidian_router, dependencies=_gate_control)
 app.include_router(_brief_router, dependencies=_gate_control)
 app.include_router(_speech_router, dependencies=_gate_control)
 app.include_router(_speech_ws_router)
