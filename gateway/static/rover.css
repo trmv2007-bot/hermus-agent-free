@@ -613,3 +613,30 @@ button:not(.btn):not([role="tab"]):focus-visible { outline: 2px solid #ececee; o
   .tab.on { animation: none; }
   .card, .btn { transition: none; }
 }
+
+/* ============ memory: what Rover remembers about you ============ */
+.memory-about-input {
+  display: block;
+  width: 100%;
+  min-height: 96px;
+  padding: 8px 10px;
+  resize: vertical;
+  line-height: 1.5;
+}
+.memory-subhead {
+  margin: 14px 0 6px;
+  font-family: var(--font);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-2);
+}
+.memory-item {
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.memory-item:first-child { border-top: 0; padding-top: 0; }
+.memory-item .memory-text { color: var(--ink); overflow-wrap: anywhere; }
+.memory-item .memory-meta { color: var(--muted); font-size: 11.5px; }
+.memory-item .card-actions { margin-top: 4px; }

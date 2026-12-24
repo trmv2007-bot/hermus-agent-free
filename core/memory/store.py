@@ -168,6 +168,37 @@ class MemoryFacade:
             except Exception as exc:
                 return {"success": False, "error": str(exc)}
 
+    def pin(self, memory_id: int, pinned: bool = True) -> dict[str, Any]:
+        """Pin or unpin one typed memory (pinned rows are exempt from decay/sweep)."""
+        try:
+            if hasattr(self._store, "pin"):
+                return self._store.pin(int(memory_id), bool(pinned))
+            ok = bool(self._store.store.pin(int(memory_id), bool(pinned)))
+            return {"success": ok, "id": int(memory_id), "pinned": bool(pinned)}
+        except Exception as exc:
+            return {"success": False, "id": int(memory_id), "pinned": bool(pinned), "error": str(exc)}
+
+    def overview(self, *, recent_limit: int = 10, pinned_limit: int = 50, top_limit: int = 5) -> dict[str, Any]:
+        """Read-only snapshot of typed memory for the "What Rover remembers" card."""
+        st = getattr(self._store, "store", None)
+        if st is not None and hasattr(st, "overview"):
+            return st.overview(recent_limit=recent_limit, pinned_limit=pinned_limit, top_limit=top_limit)
+        return {
+            "total": 0,
+            "archived": 0,
+            "pinned": 0,
+            "by_kind": {},
+            "pinned_items": [],
+            "recent": [],
+            "important": [],
+            "frequent": [],
+        }
+
+    def save_user_model(self, model: dict) -> None:
+        """Persist the user model (profile) through the private v1 backend."""
+        if self._v1 is not None:
+            self._v1.save_user_model(model)
+
     def stats(self) -> dict[str, Any]:
         try:
             return self._store.stats()

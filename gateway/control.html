@@ -505,6 +505,30 @@
           <h2>Memory</h2>
           <p class="meta">What Rover remembers about you, and what it has learned from work it finished.</p>
         </div>
+        <div class="card" id="memoryAboutCard">
+          <div class="card-head">
+            <h2>What Rover remembers about you</h2>
+            <div class="card-actions">
+              <button id="memoryAboutSave" class="btn ghost" type="button">Save</button>
+              <button id="memoryAboutCancel" class="btn ghost" type="button">Cancel</button>
+            </div>
+          </div>
+          <p class="meta">A short note you control. Rover keeps it in your profile on this PC and reads it when it answers. Up to 2000 characters.</p>
+          <textarea id="memoryAboutInput" class="input memory-about-input" rows="4" maxlength="2000" placeholder="Your name, what you are working on, how you like answers." aria-label="What Rover remembers about you"></textarea>
+          <p class="meta" id="memoryAboutNote">loading what Rover remembers.</p>
+        </div>
+        <div class="card" id="memorySummaryCard">
+          <div class="card-head">
+            <h2>Pinned and recent</h2>
+            <div class="card-actions"><button id="memorySummaryRefresh" class="btn ghost" type="button">Refresh</button></div>
+          </div>
+          <p class="meta" id="memorySummaryCounts">memory counts appear here</p>
+          <h3 class="memory-subhead">Pinned</h3>
+          <div class="feed" id="memoryPinnedList"><div class="note">loading pinned memories.</div></div>
+          <h3 class="memory-subhead">Recent</h3>
+          <div class="feed" id="memoryRecentList"><div class="note">loading recent memories.</div></div>
+          <p class="meta" id="memorySummaryNote"></p>
+        </div>
         <div class="card">
           <div class="card-head">
             <h2>Memory now</h2>

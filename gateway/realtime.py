@@ -31,6 +31,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field
 
 from core.config import config
 from core.log import get_logger
@@ -721,6 +722,66 @@ async def memory_access_log(memory_id: int, limit: int = 20):
     from core.memory import memory
 
     return {"memory_id": memory_id, "access": memory.access_log(memory_id, limit=limit)}
+
+
+# ---- What Rover remembers about you (read + edit over the existing store) ----
+
+
+class AboutYouIn(BaseModel):
+    """The editable "About you" note. Unknown keys are refused, not silently kept."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    about_you: str = Field(max_length=2000)
+
+
+class MemoryPinIn(BaseModel):
+    """Pin / unpin one memory by id."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pinned: bool = True
+
+
+@router.get("/memory/summary")
+async def memory_summary_route(recent: int = 10, pinned: int = 50):
+    """Grouped "What Rover remembers about you": counts, pinned, recent, About you.
+
+    Read-only and best-effort: a missing or unreadable memory store comes back
+    as an honest note with empty lists, never a 500.
+    """
+    from core import memory_summary as summary_store
+
+    recent_n = max(1, min(int(recent), 50))
+    pinned_n = max(1, min(int(pinned), 200))
+    return await asyncio.to_thread(summary_store.get_summary, recent_limit=recent_n, pinned_limit=pinned_n)
+
+
+@router.post("/memory/profile")
+async def memory_profile_route(payload: AboutYouIn):
+    """Save the "About you" block (plain text, at most 2000 characters)."""
+    from core import memory_summary as summary_store
+
+    try:
+        res = await asyncio.to_thread(summary_store.save_about, payload.about_you)
+    except ValueError as exc:
+        return JSONResponse({"success": False, "error": str(exc)}, status_code=422)
+    if not res.get("success"):
+        return JSONResponse(res, status_code=500)
+    return res
+
+
+@router.post("/memory/{memory_id}/pin")
+async def memory_pin_route(memory_id: int, payload: MemoryPinIn):
+    """Pin or unpin one memory; pinned rows are exempt from decay and sweep."""
+    from core import memory_summary as summary_store
+
+    res = await asyncio.to_thread(summary_store.set_pinned, memory_id, payload.pinned)
+    if res.get("not_found"):
+        return JSONResponse(res, status_code=404)
+    if not res.get("success"):
+        return JSONResponse(res, status_code=500)
+    return res
 
 
 # ---- skill forge ---------------------------------------------------------------

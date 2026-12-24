@@ -535,10 +535,18 @@ class RoverAgent:
             except Exception:  # noqa: BLE001 - a turn without the pointer is better than no turn
                 state_hint = ""
         today = datetime.now().strftime("%Y-%m-%d")
+        about_hint = ""
+        try:
+            model_now = memory.load_user_model() or {}
+            about_now = str(model_now.get("about_you") or "").strip()[:400] if isinstance(model_now, dict) else ""
+            if about_now:
+                about_hint = "About the person (written by them): " + about_now + "\n"
+        except Exception:  # noqa: BLE001 - a turn without the note is better than no turn
+            about_hint = ""
         return f"""{self_model}
 
 You work by calling tools, one call at a time, then you see the result and continue. Today is {today}.
-
+{about_hint}
 {protocol or "The tools offered with this request are the ones you can call. If one is missing, call `expand_tools`."}
 {state_hint}
 
@@ -561,7 +569,21 @@ Project: {self.project}
         curated_text = "\n".join([f"- {m['key']}: {m['value'][:200]}" for m in curated]) if curated else "No curated memory yet."
 
         user_model = memory.load_user_model()
-        user_model_text = json.dumps(user_model, indent=2)[:1000] if user_model else "No user model yet."
+        # The editable "About you" note comes first so the slice below always
+        # carries it, whatever else the user model has accumulated.
+        about_you = ""
+        if isinstance(user_model, dict):
+            about_you = str(user_model.get("about_you") or "").strip()[:2000]
+        if about_you:
+            rest_model = {k: v for k, v in user_model.items() if k not in ("about_you", "last_updated")}
+            user_model_text = (
+                "About the person (written by them):\n"
+                + about_you
+                + "\n\nUser model:\n"
+                + json.dumps(rest_model, indent=2)[:800]
+            )
+        else:
+            user_model_text = json.dumps(user_model, indent=2)[:1000] if user_model else "No user model yet."
 
         personal_context_block = ""
         try:

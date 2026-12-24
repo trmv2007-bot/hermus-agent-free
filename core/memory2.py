@@ -621,6 +621,72 @@ class MemoryStore:
         with self._lock:
             return int(self.conn().execute(sql).fetchone()[0])
 
+    def overview(
+        self, *, recent_limit: int = 10, pinned_limit: int = 50, top_limit: int = 5
+    ) -> dict[str, Any]:
+        """Read-only snapshot for the "What Rover remembers about you" card.
+
+        Counts by kind, pinned rows, the newest rows and the most important /
+        most used rows. Never writes, never touches any table other than
+        ``memories``, and returns copies (not live cursor rows).
+        """
+        recent_limit = max(1, min(int(recent_limit), 100))
+        pinned_limit = max(1, min(int(pinned_limit), 200))
+        top_limit = max(1, min(int(top_limit), 20))
+        with self._lock:
+            conn = self.conn()
+            by_kind = {
+                str(r["kind"]): int(r["c"])
+                for r in conn.execute(
+                    "SELECT kind, COUNT(*) c FROM memories WHERE archived = 0 GROUP BY kind ORDER BY c DESC, kind ASC"
+                )
+            }
+            total = int(conn.execute("SELECT COUNT(*) FROM memories WHERE archived = 0").fetchone()[0])
+            archived = int(conn.execute("SELECT COUNT(*) FROM memories WHERE archived = 1").fetchone()[0])
+            pinned_total = int(
+                conn.execute("SELECT COUNT(*) FROM memories WHERE archived = 0 AND pinned = 1").fetchone()[0]
+            )
+            pinned = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM memories WHERE archived = 0 AND pinned = 1 ORDER BY ts DESC, id DESC LIMIT ?",
+                    (pinned_limit,),
+                )
+            ]
+            recent = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM memories WHERE archived = 0 ORDER BY ts DESC, id DESC LIMIT ?",
+                    (recent_limit,),
+                )
+            ]
+            important = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM memories WHERE archived = 0 "
+                    "ORDER BY importance DESC, COALESCE(access_count, 0) DESC, ts DESC, id DESC LIMIT ?",
+                    (top_limit,),
+                )
+            ]
+            frequent = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM memories WHERE archived = 0 AND COALESCE(access_count, 0) > 0 "
+                    "ORDER BY access_count DESC, ts DESC, id DESC LIMIT ?",
+                    (top_limit,),
+                )
+            ]
+        return {
+            "total": total,
+            "archived": archived,
+            "pinned": pinned_total,
+            "by_kind": by_kind,
+            "pinned_items": pinned,
+            "recent": recent,
+            "important": important,
+            "frequent": frequent,
+        }
+
     def index_stats(self) -> dict[str, Any]:
         r = self.retriever()
         return r.stats() if r is not None else {"available": False}

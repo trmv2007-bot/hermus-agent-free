@@ -562,11 +562,130 @@ function renderMemoryStats(data){
         + '</div></li>').join("")
     : '<li class="note">No skills distilled yet — after a run proves itself repeatable, its skill appears here.</li>';
 }
+// "What Rover remembers about you": the editable About-you note (kept in the
+// user model on this PC) plus pinned / recent typed memories. The server's
+// /memory/summary is read-only; saving posts /memory/profile and pinning posts
+// /memory/{id}/pin. No timer here - the tab refresh and the buttons drive it.
+let MEMORY_ABOUT_SAVED = "";
+function memoryItemHtml(m){
+  const id = Number(m && m.id) || 0;
+  const kind = esc(String((m && m.kind) || "memory"));
+  const when = m && m.ts ? esc(presenceTime(m.ts)) : "";
+  const used = m && Number(m.access_count) > 0 ? " - used " + esc(String(m.access_count)) + "x" : "";
+  const text = esc(String((m && m.content) || ""));
+  const pinned = !!(m && m.pinned);
+  const label = pinned ? "Unpin" : "Pin";
+  return '<div class="memory-item">'
+    + '<div class="memory-meta">' + kind + (when ? " - " + when : "") + used + '</div>'
+    + '<div class="memory-text">' + text + '</div>'
+    + '<div class="card-actions"><button class="btn ghost" type="button" data-memory-pin="' + id + '" data-pinned="' + (pinned ? "1" : "0") + '">' + label + '</button></div>'
+    + '</div>';
+}
+function renderMemorySummary(data){
+  const note = $("#memoryAboutNote");
+  const countsEl = $("#memorySummaryCounts");
+  const summaryNote = $("#memorySummaryNote");
+  const input = $("#memoryAboutInput");
+  const d = (data && typeof data === "object") ? data : {};
+  const notes = Array.isArray(d.notes) ? d.notes : [];
+  if (!d.counts && !d.profile) {
+    const why = d.error || notes[0] || "no answer";
+    if (note) note.textContent = "What Rover remembers is unavailable right now: " + why;
+    if (countsEl) countsEl.textContent = "memory counts unavailable right now.";
+    if ($("#memoryPinnedList")) $("#memoryPinnedList").innerHTML = '<div class="note">Pinned memories could not be loaded.</div>';
+    if ($("#memoryRecentList")) $("#memoryRecentList").innerHTML = '<div class="note">Recent memories could not be loaded.</div>';
+    if (summaryNote) summaryNote.textContent = "";
+    return;
+  }
+  const c = d.counts || {};
+  const kinds = c.by_kind || {};
+  const parts = ["Total " + Number(c.total || 0), "pinned " + Number(c.pinned || 0), "archived " + Number(c.archived || 0)];
+  Object.keys(kinds).forEach((k) => parts.push(String(k) + " " + Number(kinds[k] || 0)));
+  if (countsEl) countsEl.textContent = parts.join(" - ");
+  const profile = d.profile || {};
+  const saved = String(profile.about_you || "");
+  MEMORY_ABOUT_SAVED = saved;
+  if (input && document.activeElement !== input) input.value = saved;
+  if (note) {
+    if (saved) note.textContent = profile.updated ? "Saved on this PC - last changed " + presenceTime(profile.updated) + "." : "Saved on this PC.";
+    else note.textContent = "Nothing saved yet. Write a line about yourself and press Save.";
+  }
+  const pinned = Array.isArray(d.pinned) ? d.pinned : [];
+  const recent = Array.isArray(d.recent) ? d.recent : [];
+  const pHost = $("#memoryPinnedList");
+  if (pHost) pHost.innerHTML = pinned.length
+    ? pinned.map(memoryItemHtml).join("")
+    : '<div class="note">No pinned memories yet. Pin a memory to keep it - Rover leaves pinned memories out of cleanup.</div>';
+  const rHost = $("#memoryRecentList");
+  if (rHost) rHost.innerHTML = recent.length
+    ? recent.map(memoryItemHtml).join("")
+    : '<div class="note">No memories yet. They appear here as turns run.</div>';
+  if (summaryNote) summaryNote.textContent = notes.join(" ");
+}
 async function refreshMemory(){
-  try { const { j } = await getJSON("/memory2/stats"); renderMemoryStats(j); }
-  catch(e){
+  const results = await Promise.allSettled([getJSON("/memory2/stats"), getJSON("/memory/summary")]);
+  const stats = results[0];
+  if (stats.status === "fulfilled") {
+    try { renderMemoryStats(stats.value.j); }
+    catch(e){ $("#memoryKpis").innerHTML = stateHtml({ error: e.envelope || { message: e.message } }, { label: "memory stats", onRetryId: "memory" }); }
+  } else {
+    const e = stats.reason || {};
     $("#memoryKpis").innerHTML = stateHtml({ error: e.envelope || { message: e.message } }, { label: "memory stats", onRetryId: "memory" });
   }
+  const summary = results[1];
+  if (summary.status === "fulfilled") {
+    try { renderMemorySummary(summary.value.j); }
+    catch(e){ renderMemorySummary({ success: false, error: e.message || "summary could not be read" }); }
+  } else {
+    const e = summary.reason || {};
+    renderMemorySummary({ success: false, error: (e.envelope && e.envelope.message) || e.message || "summary could not be read" });
+  }
+}
+function memoryJsonHeaders(){
+  return Object.assign({ "Content-Type": "application/json", "Accept": "application/json" },
+    GW_TOKEN ? { "X-Rover-Token": GW_TOKEN } : {});
+}
+async function saveMemoryAbout(){
+  const input = $("#memoryAboutInput");
+  const note = $("#memoryAboutNote");
+  const text = (input && input.value || "").trim();
+  if (text.length > 2000) { note.textContent = "Keep it under 2000 characters."; return; }
+  note.textContent = "saving.";
+  const res = await requestJSON("/memory/profile", {
+    method: "POST",
+    headers: memoryJsonHeaders(),
+    body: JSON.stringify({ about_you: text }),
+  });
+  if (!res.ok) { note.textContent = "Could not save: " + (res.message || ("HTTP " + res.status)); return; }
+  const saved = String(((res.data || {}).profile || {}).about_you || "");
+  MEMORY_ABOUT_SAVED = saved;
+  if (input) input.value = saved;
+  note.textContent = "Saved on this PC.";
+  refreshMemory();
+}
+function cancelMemoryAbout(){
+  const input = $("#memoryAboutInput");
+  if (input) input.value = MEMORY_ABOUT_SAVED;
+  const note = $("#memoryAboutNote");
+  if (note) note.textContent = "Changes discarded.";
+}
+async function toggleMemoryPin(btn){
+  const id = Number(btn && btn.dataset ? btn.dataset.memoryPin : 0);
+  if (!id) return;
+  const next = !(btn.dataset.pinned === "1");
+  btn.disabled = true;
+  const res = await requestJSON("/memory/" + encodeURIComponent(String(id)) + "/pin", {
+    method: "POST",
+    headers: memoryJsonHeaders(),
+    body: JSON.stringify({ pinned: next }),
+  });
+  btn.disabled = false;
+  if (!res.ok) {
+    const note = $("#memorySummaryNote");
+    if (note) note.textContent = "Could not update that memory: " + (res.message || ("HTTP " + res.status));
+    return;
+  }
+  refreshMemory();
 }
 async function recallMemory(){
   const input = $("#memoryRecallQuery");
@@ -1621,6 +1740,17 @@ $("#capSetup").addEventListener("click", setupCapability);
 $("#capActivationRequest").addEventListener("click", requestCapabilityActivation);
 $("#capsRefresh").addEventListener("click", refreshCaps);
 $("#memoryStatsRefresh").addEventListener("click", refreshMemory);
+$("#memorySummaryRefresh")?.addEventListener("click", refreshMemory);
+$("#memoryAboutSave")?.addEventListener("click", saveMemoryAbout);
+$("#memoryAboutCancel")?.addEventListener("click", cancelMemoryAbout);
+["#memoryPinnedList", "#memoryRecentList"].forEach((sel) => {
+  const host = $(sel);
+  if (!host) return;
+  host.addEventListener("click", (ev) => {
+    const btn = ev.target && ev.target.closest ? ev.target.closest("[data-memory-pin]") : null;
+    if (btn) toggleMemoryPin(btn);
+  });
+});
 $("#memoryRecallBtn").addEventListener("click", recallMemory);
 $("#memoryRecallQuery").addEventListener("keydown", (e) => { if (e.key === "Enter") recallMemory(); });
 $("#safetyEventsRefresh").addEventListener("click", refreshSafetyEvents);
