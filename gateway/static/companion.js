@@ -13,9 +13,11 @@
 
   /* Every destination the product had before the room existed. The palette is
      built from this list, so a deep surface can never become unreachable. The
-     Systems sheet deliberately does not list them: it answers what the room can
-     do here, and hands developer telemetry to one disclosure. */
+     first row is the control room itself - one pick, no tab detour. The
+     Diagnostics panel deliberately does not list them: it answers what the
+     room can do here, and hands developer telemetry to one disclosure. */
   var SECTIONS = [
+    { href: "/control", name: "Control room", note: "every screen in one place" },
     { tab: "overview", name: "Home", note: "what it is doing right now" },
     { tab: "jobs", name: "Running now", note: "every run and its result" },
     { tab: "missions", name: "Goals", note: "goals it works through in steps" },
@@ -1926,7 +1928,7 @@
       return {
         name: s.name,
         note: s.note,
-        href: "/control?tab=" + encodeURIComponent(s.tab) + (s.anchor ? "#" + s.anchor : "")
+        href: s.href || ("/control?tab=" + encodeURIComponent(s.tab) + (s.anchor ? "#" + s.anchor : ""))
       };
     });
   }
@@ -2531,6 +2533,12 @@
     $("#systems").addEventListener("close", function () {
       $("#systemsBtn").setAttribute("aria-expanded", "false");
       $("#systemsBtn").focus();
+    });
+    /* A click on the dimmed room (the backdrop) is a click outside the panel:
+       it closes the panel just like Close or Esc, and never eats a click that
+       landed on the panel itself. */
+    $("#systems").addEventListener("click", function (e) {
+      if (e.target === $("#systems")) closeSystems();
     });
     $("#paletteClose").addEventListener("click", function () { showPalette(false); });
     $("#palette").addEventListener("click", function (e) {

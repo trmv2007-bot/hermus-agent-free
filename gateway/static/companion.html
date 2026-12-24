@@ -22,10 +22,15 @@
     <span class="model-badge-kind" id="modelBadgeKind"></span>
   </span>
   <span class="topbar-spacer"></span>
-  <button class="systems" id="systemsBtn" type="button"
-          aria-haspopup="dialog" aria-expanded="false" aria-controls="systems">
-    Diagnostics
-  </button>
+  <!-- Two quiet doors: the control room itself (one click, no detour) and
+       the Diagnostics panel, which slides in from the right and closes. -->
+  <nav class="room-doors" aria-label="More screens">
+    <a class="systems" id="controlRoomLink" href="/control">Control room</a>
+    <button class="systems" id="systemsBtn" type="button"
+            aria-haspopup="dialog" aria-expanded="false" aria-controls="systems">
+      Diagnostics
+    </button>
+  </nav>
 </header>
 
 <div class="offline-banner" id="offlineBanner" role="status" hidden>
@@ -128,13 +133,19 @@
   <p class="under" id="under" role="status"></p>
 </footer>
 
-<!-- ================= systems: the one quiet control ================= -->
+<!-- ================= Diagnostics: a right-side panel that slides in =================
+     The header (title + Close) and footer stay put; only .sheet-body scrolls,
+     so Close never scrolls out of reach. Close, Esc or a click on the dimmed
+     room closes it and leaves the room as it was. -->
 <dialog class="sheet" id="systems" aria-labelledby="systemsTitle">
   <div class="sheet-head">
-    <h2 id="systemsTitle">Diagnostics</h2>
+    <div class="sheet-head-text">
+      <h2 id="systemsTitle">Diagnostics</h2>
+      <p class="sheet-sub">What it can do here.</p>
+    </div>
     <button class="sheet-close" id="systemsClose" type="button" aria-label="Close Diagnostics">Close</button>
   </div>
-  <p class="sheet-sub">What it can do here.</p>
+  <div class="sheet-body" id="systemsBody">
   <p class="sheet-wait" id="systemsWait">Checking what is available on this machine…</p>
   <ul class="sheet-rows" id="systemsRows" aria-label="What Rover can do here" hidden>
     <li class="sheet-row" data-row="model"><span class="sheet-label">Model</span><div class="sheet-value"></div></li>
@@ -166,8 +177,10 @@
       <a class="sheet-diagnostics-link" href="/control?tab=systems">Open the full diagnostics</a>
     </div>
   </details>
+  </div>
   <div class="sheet-foot">
     <span class="sheet-hint"><kbd>Esc</kbd> closes</span>
+    <a class="sheet-control-link" id="sheetControlLink" href="/control">Open control room</a>
   </div>
 </dialog>
 

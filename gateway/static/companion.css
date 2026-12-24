@@ -63,11 +63,14 @@ body.room {
   padding: 5px 1px;
   transition: color 200ms var(--ease), border-color 200ms var(--ease), transform 120ms var(--ease);
 }
+.systems { text-decoration: none; cursor: pointer; }
 .systems:active { transform: scale(0.97); }
 @media (hover: hover) and (pointer: fine) {
   .systems:hover { color: var(--accent-ink); border-color: var(--accent-line); }
 }
 .systems[aria-expanded="true"] { color: var(--accent-ink); border-color: var(--accent-line); }
+/* the two quiet doors sit together at the right of the top bar */
+.room-doors { display: flex; align-items: center; gap: 18px; }
 
 .topbar-spacer { flex: 1; }
 
@@ -818,23 +821,47 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
 }
 .capture-hint[data-tone="bad"] { color: var(--bad); }
 
-/* ================= systems sheet ================= */
+/* ================= systems panel: right-side sheet =================
+   Diagnostics slides in from the right edge at full height. The header
+   (title + Close) and the footer (Esc hint + control room link) never
+   scroll: only .sheet-body does, so Close is always in reach. Close, Esc
+   or a click on the dimmed room puts the room back as it was. */
 .sheet {
-  width: min(520px, calc(100vw - 28px));
-  max-height: min(84vh, 720px);
-  margin: auto;
-  padding: 22px 22px 18px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(400px, 100vw);
+  max-width: none;
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--line-strong);
+  border-radius: 0;
   background: var(--surface);
   color: var(--ink);
-  box-shadow: var(--shadow-lg);
-  overflow: auto;
+  box-shadow: -24px 0 60px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
 }
-.sheet::backdrop { background: rgba(2, 5, 11, 0.68); backdrop-filter: blur(3px); }
-.sheet[open] { animation: appear 220ms var(--ease) both; }
+.sheet::backdrop { background: rgba(2, 5, 11, 0.55); backdrop-filter: blur(2px); }
+.sheet[open] { display: flex; flex-direction: column; animation: sheet-in 260ms var(--ease) both; }
+@keyframes sheet-in {
+  from { opacity: 0; transform: translateX(28px); }
+  to { opacity: 1; transform: none; }
+}
 
-.sheet-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.sheet-head {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.sheet-head-text { min-width: 0; }
 .sheet-head h2 {
   margin: 0;
   font-family: var(--font);
@@ -844,6 +871,7 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
   font-weight: 600;
 }
 .sheet-close {
+  flex: none;
   background: none;
   border: 0;
   padding: 4px 0;
@@ -851,9 +879,17 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
   font-size: 12px;
   letter-spacing: 0;
   color: var(--dim);
+  cursor: pointer;
 }
 .sheet-close:hover { color: var(--accent-ink); }
-.sheet-sub { margin: 8px 0 16px; font-size: 12.5px; line-height: 1.6; color: var(--dim); }
+.sheet-sub { margin: 5px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--dim); }
+.sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px 20px 18px;
+}
 .sheet-wait { margin: 2px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--dim); }
 
 /* The four rows are the whole answer: label in a fixed gutter, one sentence of
@@ -956,13 +992,19 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
 }
 
 .sheet-foot {
+  flex: none;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 12px;
-  margin-top: 14px;
+  margin-top: 0;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
 }
 .sheet-hint { font-family: var(--mono); font-size: 10px; letter-spacing: 0.1em; color: var(--dim); }
+.sheet-control-link { font-size: 12.5px; color: var(--accent); text-decoration: none; padding: 4px 0; }
+.sheet-control-link:hover { color: var(--accent-ink); text-decoration: underline; }
 
 /* ================= narrower: the plan moves above the words ================= */
 @media (max-width: 1120px) {
@@ -992,7 +1034,10 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
   .first-look-row { grid-template-columns: 1fr; gap: 3px; }
   .first-look-cap { grid-template-columns: 1fr; gap: 2px; }
   .first-look-cap-fix { grid-column: 1; }
-  .sheet { padding: 18px 16px 14px; }
+  .sheet { padding: 0; }
+  .sheet-head { padding: 16px 16px 12px; }
+  .sheet-body { padding: 12px 16px 16px; }
+  .sheet-foot { padding: 10px 16px; }
   .sheet-row { grid-template-columns: 1fr; gap: 2px; padding: 12px 0; }
   .sheet-label { font-size: 11.5px; color: var(--dim); }
 }

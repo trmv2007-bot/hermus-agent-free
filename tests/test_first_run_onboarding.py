@@ -285,6 +285,55 @@ def test_companion_screen_keeps_the_panels_behind_one_control():
     assert "fairy" in html  # the same character the HUD draws
 
 
+def test_diagnostics_is_a_right_side_panel_and_the_control_room_has_a_door():
+    """Diagnostics slides in from the right, and Close stays put while it scrolls.
+
+    The header (title + Close) and the footer (Esc + control room link) live
+    outside the scrolling body, so a long panel can never push Close off the
+    screen the way the old centred dialog did. The room header also carries a
+    plain link to the control room, one click, no detour through Diagnostics.
+    """
+    root = ROOT / "gateway/static"
+    html = (root / "companion.html").read_text(encoding="utf-8")
+    css = (root / "companion.css").read_text(encoding="utf-8")
+    js = (root / "companion.js").read_text(encoding="utf-8")
+
+    # Header door: the control room link sits before the Diagnostics button in
+    # the same nav, and points straight at /control.
+    assert 'id="controlRoomLink" href="/control"' in html
+    assert html.index('id="controlRoomLink"') < html.index('id="systemsBtn"')
+
+    # Panel shape: close button in the header, body in the middle, footer after.
+    assert html.index('id="systemsClose"') < html.index('id="systemsBody"')
+    assert html.index('id="systemsBody"') < html.index('class="sheet-foot"')
+    assert 'id="sheetControlLink" href="/control"' in html
+    # Every other sheet child (rows, wait, picker, backup, disclosure) is in
+    # the scrolling body, so nothing can push the header out of view.
+    body = html[html.index('id="systemsBody"') : html.index('class="sheet-foot"')]
+    for piece in ('id="systemsWait"', 'id="systemsRows"', 'id="voicePicker"', 'id="backupSection"', 'id="systemsDiagnostics"'):
+        assert piece in body, f"{piece} escaped the scrolling body"
+
+    # CSS: fixed to the right edge at full height; only the body scrolls; the
+    # header/footer are flex:none so they never shrink away.
+    sheet = css[css.index(".sheet {") : css.index(".sheet-close")]
+    assert "position: fixed" in sheet and "inset: 0 0 0 auto" in sheet
+    assert "height: 100dvh" in sheet and "flex-direction: column" in sheet
+    assert ".sheet-head {" in css and ".sheet-body {" in css and ".sheet-foot {" in css
+    body_css = css[css.index(".sheet-body {") :]
+    assert "overflow-y: auto" in body_css[: body_css.index("}")]
+    head_css = css[css.index(".sheet-head {"):]
+    assert "flex: none" in head_css[: head_css.index("}")]
+    foot_css = css[css.index(".sheet-foot {"):]
+    assert "flex: none" in foot_css[: foot_css.index("}")]
+
+    # JS: a click on the dimmed backdrop closes the panel, and the palette
+    # lists the control room itself as its first entry.
+    assert 'if (e.target === $("#systems")) closeSystems();' in js
+    assert '{ href: "/control", name: "Control room"' in js
+    first = js[js.index("var SECTIONS = [") :]
+    assert first.index('name: "Control room"') < first.index('name: "Home"')
+
+
 # ------------------------------------------------------------- state endpoints
 
 

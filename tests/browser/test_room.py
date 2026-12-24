@@ -59,9 +59,14 @@ SURFACES = [
     ("systems", "Diagnostics"),
 ]
 
-#: The Systems sheet holds one extra destination with no tab of its own: the
-#: undo journal, which lives inside Safety and answers on ``/api/v1/undo``.
-EXTRA = [("safety", "Undo history", "/control?tab=safety#undoJournal")]
+#: The Systems sheet holds two extra destinations with no tab of their own: the
+#: undo journal, which lives inside Safety and answers on ``/api/v1/undo``, and
+#: the control room's front door (``/control`` with no tab), so one pick from
+#: the palette lands on the room instead of a tab.
+EXTRA = [
+    ("safety", "Undo history", "/control?tab=safety#undoJournal"),
+    ("overview", "Control room", "/control"),
+]
 
 TELEMETRY_SELECTORS = [
     "#transcriptBody",
@@ -599,6 +604,56 @@ class TestSystemsStillReachesEverything:
         finally:
             room.close()
 
+    @pytest.mark.parametrize("width", [1440, 420])
+    def test_diagnostics_is_a_right_side_panel_that_keeps_close_in_reach(self, browser, gateway, width):
+        """The Diagnostics panel slides in from the right edge at full height.
+
+        Close lives in the pinned header and the control-room link in the pinned
+        footer, so scrolling the body to the end - the case where the old centred
+        dialog pushed Close off the screen - never hides either. Esc and a click
+        on the dimmed room both put the room back as it was.
+        """
+        room = room_at(browser, gateway, width)
+        try:
+            page = room.page
+            assert page.get_attribute("#controlRoomLink", "href") == "/control"
+            page.click("#systemsBtn")
+            page.wait_for_selector("#systemsRows:not([hidden])", timeout=30000)
+            page.wait_for_timeout(300)
+            box = page.evaluate(
+                """() => { const s = document.querySelector('#systems').getBoundingClientRect();
+                    return { left: s.left, right: s.right, top: s.top, bottom: s.bottom,
+                             vw: window.innerWidth, vh: window.innerHeight }; }"""
+            )
+            assert abs(box["right"] - box["vw"]) <= 1, f"the panel is not docked to the right edge: {box}"
+            assert box["left"] > 0 or width <= 420, f"the panel covers the whole screen at {width}px: {box}"
+            assert box["top"] <= 1 and box["bottom"] >= box["vh"] - 1, f"the panel is not full height: {box}"
+
+            page.evaluate("() => { const b = document.querySelector('#systemsBody'); b.scrollTop = b.scrollHeight; }")
+            page.wait_for_timeout(150)
+            close = page.evaluate(
+                """() => { const r = document.querySelector('#systemsClose').getBoundingClientRect();
+                    return { top: r.top, bottom: r.bottom, vh: window.innerHeight }; }"""
+            )
+            assert close["top"] >= 0 and close["bottom"] <= close["vh"] + 1, f"Close scrolled out of reach: {close}"
+            link = page.evaluate(
+                """() => { const a = document.querySelector('#sheetControlLink');
+                    const r = a.getBoundingClientRect();
+                    return { href: a.getAttribute('href'), top: r.top, bottom: r.bottom, vh: window.innerHeight }; }"""
+            )
+            assert link["href"] == "/control"
+            assert link["top"] >= 0 and link["bottom"] <= link["vh"] + 1, f"the footer link scrolled away: {link}"
+
+            # A click on the dimmed room (well left of the panel) closes it.
+            page.mouse.click(12, 200)
+            page.wait_for_timeout(250)
+            assert page.evaluate("() => document.querySelector('#systems').open === false"), (
+                "a click on the backdrop did not close the panel"
+            )
+            assert page.evaluate("() => document.activeElement.id") == "systemsBtn"
+        finally:
+            room.close()
+
     def test_the_undo_journal_still_answers(self, gateway):
         import requests
 
@@ -671,10 +726,11 @@ class TestKeyboardFirst:
 
     #: The order a person meets the controls: top to bottom, then left to right
     #: along the dock. The skip link first (it jumps the chrome), then the
-    #: header's one control, then the microphone — which sits to the left of the
-    #: input line on screen, so it comes before it — then the input and Send.
-    #: Nothing in the room sets tabindex, so this is the DOM order exactly.
-    FOCUS_ORDER = ["skipToInput", "systemsBtn", "mic", "say", "go"]
+    #: header's two quiet doors - the control room link, then the Diagnostics
+    #: panel button - then the microphone (which sits to the left of the input
+    #: line on screen, so it comes before it), then the input and Send. Nothing
+    #: in the room sets tabindex, so this is the DOM order exactly.
+    FOCUS_ORDER = ["skipToInput", "controlRoomLink", "systemsBtn", "mic", "say", "go"]
 
     def test_tab_order_follows_the_screen(self, browser, gateway):
         """Tab from the top of the page; the walk is exactly ``FOCUS_ORDER``.
