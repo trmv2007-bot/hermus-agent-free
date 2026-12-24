@@ -186,3 +186,29 @@ test('Ctrl+K falls back to the Room when the Home ask box is gone; no timer adde
   assert.ok(NEXUS.includes("if(cmd)cmd.focus();else location.href='/companion';"), 'Ctrl+K lands in the Room without a #command box');
   assert.ok(!/setInterval\(/.test(NEXUS), 'no polling timer added to nexus.js');
 });
+
+test('reopening the palette starts from a clean query (no stale filter from last time)', () => {
+  const src = balancedSource('showPalette');
+  const host = {
+    classes: new Set(),
+    attrs: {},
+    classList: { toggle(c, on) { if (on) host.classes.add(c); else host.classes.delete(c); } },
+    setAttribute(k, v) { host.attrs[k] = v; },
+  };
+  const input = { value: 'diagnosticsgoals', focused: false, focus() { this.focused = true; } };
+  let rendered = 0;
+  const sandbox = {
+    paletteActive: 3,
+    $: (sel) => (sel === '#palette' ? host : sel === '#paletteInput' ? input : null),
+    renderPalette: () => { rendered += 1; sandbox.seenValue = input.value; },
+    setTimeout: () => {},
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(`${src}\nthis.showPalette = showPalette;`, sandbox);
+  sandbox.showPalette(true);
+  assert.equal(input.value, '', 'opening clears the previous query so typing starts fresh');
+  assert.equal(sandbox.seenValue, '', 'the list renders for the empty query');
+  assert.equal(sandbox.paletteActive, 0, 'the first row is active again');
+  assert.equal(rendered, 1);
+  assert.ok(host.classes.has('open') && host.attrs['aria-hidden'] === 'false');
+});

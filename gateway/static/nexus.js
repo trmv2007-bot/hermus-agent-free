@@ -962,7 +962,7 @@
     const host=$('#palette'); if(!host)return;
     host.classList.toggle('open',open);
     host.setAttribute('aria-hidden',open?'false':'true');
-    if(open){ paletteActive=0; renderPalette(); setTimeout(()=>$('#paletteInput')?.focus(),0); }
+    if(open){ paletteActive=0; const q=$('#paletteInput'); if(q)q.value=''; renderPalette(); setTimeout(()=>$('#paletteInput')?.focus(),0); }
   }
 
   const PALETTE_ITEMS=[
