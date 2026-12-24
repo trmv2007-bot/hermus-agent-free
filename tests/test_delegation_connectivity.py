@@ -27,15 +27,21 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def _offline(tmp_path):
-    os.environ["ROVER_HOME"] = str(tmp_path / "home")
-    os.environ["ROVER_MODEL"] = "mock/mock"
-    os.environ.setdefault("ROVER_EMBED_BACKEND", "hash")
-    os.environ["ROVER_AGENT_DEPTH"] = "0"
+def _offline(tmp_path, monkeypatch):
+    # Scope the offline model to this module's tests. Setting process env (and
+    # config.model) without teardown leaked ``ROVER_MODEL=mock/mock`` into every
+    # later module: in a full run the doctor's real-answer subprocess inherited
+    # it and failed with "no model answered: nothing is reachable", and the
+    # onboarding upgrade comparison resolved the mock pin instead of the ladder.
+    monkeypatch.setenv("ROVER_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("ROVER_MODEL", "mock/mock")
+    if not os.environ.get("ROVER_EMBED_BACKEND"):
+        monkeypatch.setenv("ROVER_EMBED_BACKEND", "hash")
+    monkeypatch.setenv("ROVER_AGENT_DEPTH", "0")
     from core.config import config
 
-    config.model = "mock/mock"
-    config.max_tool_steps = 2
+    monkeypatch.setattr(config, "model", "mock/mock")
+    monkeypatch.setattr(config, "max_tool_steps", 2)
     yield
 
 

@@ -17,7 +17,12 @@ def test_single_control_room_replaces_the_jarvis_page():
     # The visible product language is Rover: no legacy console branding.
     # The interaction layer survives as the asset contract below.
     assert "holo core" not in text.lower()
-    assert "Tell ROVER what you need" in text
+    # The Room is the one ask box (item 10); /control keeps the Rover identity
+    # and speaks Rover in its own Goal input.
+    assert "<title>Rover</title>" in text
+    assert 'id="coreName">Rover</h1>' in text
+    assert 'placeholder="What should Rover get done?"' in text
+    assert 'href="/companion"' in text
     assert "/static/nexus.js" in text
     assert TestClient(app).get("/jarvis").status_code == 404
 

@@ -17,14 +17,31 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
+
 sys.path.append(str(Path(__file__).parent.parent))
 
 _TMP = tempfile.mkdtemp(prefix="rover_rt_")
-os.environ["ROVER_HOME"] = _TMP
-os.environ["ROVER_MODEL"] = "mock/mock"
-os.environ.setdefault("ROVER_EMBED_BACKEND", "hash")
+# Script mode runs the test functions directly, with no fixtures, so the offline
+# model and sandbox have to come from the environment. Under pytest the same
+# values are applied per test by ``_offline_env``: mutating process env at import
+# leaked ``ROVER_MODEL=mock/mock`` into every later module and broke the doctor's
+# real-answer check (and the onboarding upgrade comparison) in a full run.
+if __name__ == "__main__":
+    os.environ["ROVER_HOME"] = _TMP
+    os.environ["ROVER_MODEL"] = "mock/mock"
+    os.environ.setdefault("ROVER_EMBED_BACKEND", "hash")
 # NOTE: the gateway token is configured *inside* the auth test only. config/environ
 # are process-wide in pytest, so leaking a token here would break other test modules.
+
+
+@pytest.fixture(autouse=True)
+def _offline_env(monkeypatch):
+    monkeypatch.setenv("ROVER_HOME", _TMP)
+    monkeypatch.setenv("ROVER_MODEL", "mock/mock")
+    if not os.environ.get("ROVER_EMBED_BACKEND"):
+        monkeypatch.setenv("ROVER_EMBED_BACKEND", "hash")
+
 
 from core.config import config  # noqa: E402
 
