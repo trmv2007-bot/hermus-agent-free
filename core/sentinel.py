@@ -96,6 +96,11 @@ DECISION_EVENT_TYPE = "sentinel.decision"
 DECISIONS_MAX_BYTES = 8 * 1024 * 1024
 DECISIONS_KEEP = 8
 
+#: Episodic memory rows written by :meth:`Sentinel.consolidate` all start with
+#: this prefix; retention keeps only the newest ``digest_keep`` of them.
+DIGEST_PREFIX = "[sentinel] digest "
+DIGEST_KEEP_DEFAULT = 25
+
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
@@ -406,6 +411,7 @@ class Sentinel:
         triage_threshold: float | None = None,
         proposals: str | Path | None = None,
         rule_propose_after: int | None = None,
+        digest_keep: int | None = None,
     ) -> None:
         self.bus = bus
         self._enqueue = enqueue
@@ -423,6 +429,12 @@ class Sentinel:
         self.triage_threshold = triage_threshold if triage_threshold is not None else th["triage"]
         self._proposals_path = Path(proposals) if proposals else proposals_path()
         self.rule_propose_after = int(rule_propose_after if rule_propose_after is not None else _cfg("rule_propose_after", 3))
+        self.digest_keep = max(
+            1,
+            int(digest_keep if digest_keep is not None else _cfg("digest_keep", DIGEST_KEEP_DEFAULT)),
+        )
+        #: signature of the last digest memory this instance saved (dedupe)
+        self._last_digest_sig: tuple[Any, ...] | None = None
         self._pattern_counts: dict[str, int] = {}
         self._lock = threading.RLock()
         self._seen: set[str] = set()
@@ -784,19 +796,43 @@ class Sentinel:
             "failures": len(failures),
             "sentinel_decisions": sum(1 for d in self.decisions if d["action"] in ("alert", "enqueue")),
         }
-        try:
-            from .memory import get_memory
+        # A digest memory is only worth writing when something changed: an empty
+        # bus and a repeat of the last saved digest would just pile up noise
+        # rows. Real trouble (failures / sentinel actions) is always recorded.
+        sig = (
+            digest["events"],
+            digest["failures"],
+            digest["sentinel_decisions"],
+            tuple(sorted(digest["by_type"].items())),
+        )
+        has_trouble = digest["failures"] > 0 or digest["sentinel_decisions"] > 0
+        if digest["events"] == 0:
+            digest["memory_skipped"] = "empty"
+        elif sig == self._last_digest_sig and not has_trouble:
+            digest["memory_skipped"] = "unchanged"
+        else:
+            try:
+                from .memory import get_memory
 
-            mem = get_memory()
-            res = mem.remember(
-                "episodic",
-                f"[sentinel] digest {digest['ts']}: {digest['events']} events; "
-                f"top types {digest['by_type']}; {digest['failures']} failure(s); "
-                f"sentinel acted {digest['sentinel_decisions']} time(s).",
-            )
-            digest["memory"] = res
-        except Exception as e:
-            digest["memory"] = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+                mem = get_memory()
+                res = mem.remember(
+                    "episodic",
+                    f"{DIGEST_PREFIX}{digest['ts']}: {digest['events']} events; "
+                    f"top types {digest['by_type']}; {digest['failures']} failure(s); "
+                    f"sentinel acted {digest['sentinel_decisions']} time(s).",
+                )
+                digest["memory"] = res
+                failed = isinstance(res, dict) and (res.get("ok") is False or res.get("success") is False)
+                if not failed:
+                    self._last_digest_sig = sig
+                    try:
+                        removed = self._prune_digest_memories(mem)
+                        if removed:
+                            digest["digests_pruned"] = len(removed)
+                    except Exception:
+                        pass
+            except Exception as e:
+                digest["memory"] = {"ok": False, "error": f"{type(e).__name__}: {e}"}
         if deep:
             # night shift also sweeps memory: stale context stops polluting prompts
             try:
@@ -830,6 +866,49 @@ class Sentinel:
             except Exception as e:
                 digest["lessons_error"] = f"{type(e).__name__}: {e}"
         return digest
+
+    def _prune_digest_memories(self, mem: Any) -> list[Any]:
+        """Forget all but the newest ``self.digest_keep`` sentinel digest rows.
+
+        Never raises: the memory object may be a minimal fake (no ``all`` /
+        ``forget``) and retention is housekeeping, not part of the digest.
+        Returns the ids that were forgotten.
+        """
+        forget = getattr(mem, "forget", None)
+        lister = getattr(mem, "all", None)
+        if not callable(forget) or not callable(lister):
+            return []
+        keep = self.digest_keep
+        limit = max(200, keep * 4)
+        try:
+            rows = lister(kind="episodic", limit=limit)
+        except TypeError:
+            rows = lister(limit=limit)
+        digests = []
+        for r in rows or []:
+            if not isinstance(r, dict) or r.get("id") is None:
+                continue
+            if str(r.get("content") or "").startswith(DIGEST_PREFIX):
+                digests.append(r)
+        # The store returns rows newest-first (ts DESC); sort anyway so the
+        # newest `keep` rows are kept regardless of the backend's ordering.
+
+        def _k(r: dict[str, Any]) -> tuple[str, int]:
+            try:
+                rid = int(r.get("id"))
+            except Exception:
+                rid = 0
+            return (str(r.get("ts") or ""), rid)
+
+        digests.sort(key=_k, reverse=True)
+        removed: list[Any] = []
+        for r in digests[keep:]:
+            try:
+                forget(r["id"], reason="sentinel-digest-retention")
+                removed.append(r["id"])
+            except Exception:
+                continue
+        return removed
 
     def serve(self, *, consolidate_every_s: float | None = None, stop: Callable[[], bool] | None = None) -> None:
         """Subscribe and idle; periodically consolidate. Runs until stop() is true."""

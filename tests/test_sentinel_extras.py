@@ -98,6 +98,141 @@ def test_consolidate_deep_writes_lessons(tmp_path, monkeypatch):
     assert "lessons_added" not in d2
 
 
+def test_consolidate_skips_empty_and_repeated_digests(tmp_path, monkeypatch):
+    import core.memory as memory_mod
+
+    class _RecMem:
+        def __init__(self):
+            self.rows: list[dict] = []
+            self.writes: list[tuple[str, str]] = []
+            self.forgotten: list[tuple] = []
+
+        def remember(self, kind, content, **kw):
+            self.writes.append((kind, content))
+            mid = (max((r["id"] for r in self.rows), default=0)) + 1
+            self.rows.append({"id": mid, "kind": kind, "content": content, "ts": f"2026-01-01T00:00:{mid:02d}"})
+            return {"success": True, "id": mid}
+
+        def all(self, *, kind=None, project=None, limit=100):
+            rows = [r for r in self.rows if kind is None or r["kind"] == kind]
+            rows.sort(key=lambda r: (r["ts"], r["id"]), reverse=True)
+            return rows[:limit]
+
+        def forget(self, memory_id, *, reason="manual"):
+            self.forgotten.append((memory_id, reason))
+            self.rows = [r for r in self.rows if r["id"] != memory_id]
+            return {"success": True}
+
+    mem = _RecMem()
+    monkeypatch.setattr(memory_mod, "get_memory", lambda: mem)
+    bus = EventBus(log_path=tmp_path / "events.jsonl")
+    s = Sentinel(bus=bus, enqueue=lambda k, p: {"ok": True}, notify=lambda t, sev: {"ok": True})
+
+    # empty bus -> nothing to remember
+    d0 = s.consolidate()
+    assert d0["events"] == 0 and d0["memory_skipped"] == "empty"
+    assert "memory" not in d0 and mem.writes == []
+
+    for _ in range(3):
+        bus.publish(envelope_from_dict({"type": "heartbeat", "command": "ping", "status": "ok"}))
+    d1 = s.consolidate()
+    assert d1["events"] == 3 and d1["failures"] == 0
+    assert "memory_skipped" not in d1 and d1["memory"]["success"] is True
+    assert len(mem.writes) == 1 and mem.writes[0][0] == "episodic"
+    assert mem.writes[0][1].startswith("[sentinel] digest ")
+    assert mem.forgotten == []
+
+    # same bus contents again -> identical signature -> no second memory
+    d2 = s.consolidate()
+    assert d2["memory_skipped"] == "unchanged" and len(mem.writes) == 1
+    # digest fields are still produced for callers
+    assert d2["events"] == 3 and d2["failures"] == 0 and "by_type" in d2 and "sentinel_decisions" in d2
+
+    # a failure is real trouble: written, and re-written while it persists
+    bus.publish(envelope_from_dict({"type": "job.failed", "command": "build", "status": "failed"}))
+    d3 = s.consolidate()
+    assert d3["failures"] == 1 and "memory_skipped" not in d3 and len(mem.writes) == 2
+    d4 = s.consolidate()
+    assert d4["failures"] == 1 and "memory_skipped" not in d4 and len(mem.writes) == 3
+
+    # sentinel acting is real trouble too, even with an unchanged signature
+    s.decisions.append({"action": "alert"})
+    d5 = s.consolidate()
+    assert d5["sentinel_decisions"] == 1 and "memory_skipped" not in d5 and len(mem.writes) == 4
+
+
+def test_consolidate_keeps_only_newest_digest_memories(tmp_path, monkeypatch):
+    import core.memory as memory_mod
+
+    class _RetentionMem:
+        def __init__(self, rows):
+            self.rows = [dict(r) for r in rows]
+            self.writes: list[dict] = []
+            self.forgotten: list[tuple] = []
+            self.new_ts = "2026-02-01T00:00:00"
+
+        def remember(self, kind, content, **kw):
+            self.writes.append({"kind": kind, "content": content})
+            nid = max(r["id"] for r in self.rows) + 1
+            self.rows.append({"id": nid, "kind": kind, "content": content, "ts": self.new_ts})
+            return {"success": True, "id": nid}
+
+        def all(self, *, kind=None, project=None, limit=100):
+            rows = [r for r in self.rows if kind is None or r["kind"] == kind]
+            rows.sort(key=lambda r: r["ts"], reverse=True)
+            return rows[:limit]
+
+        def forget(self, memory_id, *, reason="manual"):
+            self.forgotten.append((memory_id, reason))
+            before = len(self.rows)
+            self.rows = [r for r in self.rows if r["id"] != memory_id]
+            return {"success": len(self.rows) < before}
+
+    rows: list[dict] = []
+    for i in range(1, 31):
+        rows.append(
+            {
+                "id": i,
+                "kind": "episodic",
+                "content": f"[sentinel] digest 2026-01-01T{i // 60:02d}:{i % 60:02d}:00+00:00: {i} events; "
+                f"top types {{}}; 0 failure(s); sentinel acted 0 time(s).",
+                "ts": f"2026-01-01T{i // 60:02d}:{i % 60:02d}:00",
+            }
+        )
+    for j, kind in enumerate(("episodic", "semantic", "procedural"), start=100):
+        rows.append({"id": j, "kind": kind, "content": f"User asked about deploy {j}", "ts": f"2026-01-02T00:00:{j - 99:02d}"})
+
+    mem = _RetentionMem(rows)
+    monkeypatch.setattr(memory_mod, "get_memory", lambda: mem)
+    bus = EventBus(log_path=tmp_path / "events.jsonl")
+    bus.publish(envelope_from_dict({"type": "heartbeat", "command": "ping", "status": "ok"}))
+    s = Sentinel(bus=bus, enqueue=lambda k, p: {"ok": True}, notify=lambda t, sev: {"ok": True}, digest_keep=5)
+
+    d = s.consolidate()
+    assert "memory_skipped" not in d and len(mem.writes) == 1
+    new_id = max(r["id"] for r in mem.rows if str(r["content"]).startswith("[sentinel] digest "))
+    assert new_id == 103
+    # 26 oldest digests (ids 1..26) forgotten; newest 5 kept: 27..30 + the new row
+    assert sorted(fid for fid, _ in mem.forgotten) == list(range(1, 27))
+    assert all(reason == "sentinel-digest-retention" for _, reason in mem.forgotten)
+    assert d.get("digests_pruned") == 26
+    left_digests = {r["id"] for r in mem.rows if str(r["content"]).startswith("[sentinel] digest ")}
+    assert left_digests == {27, 28, 29, 30, 103}
+    # non-sentinel rows are never forgotten
+    assert {100, 101, 102} <= {r["id"] for r in mem.rows}
+    assert not ({100, 101, 102} & {fid for fid, _ in mem.forgotten})
+
+    # skipped cycle does not prune again
+    d2 = s.consolidate()
+    assert d2["memory_skipped"] == "unchanged" and len(mem.forgotten) == 26
+
+    # default / env override without a config field
+    monkeypatch.delenv("ROVER_SENTINEL_DIGEST_KEEP", raising=False)
+    assert Sentinel(bus=None, digest_keep=None).digest_keep == 25
+    monkeypatch.setenv("ROVER_SENTINEL_DIGEST_KEEP", "7")
+    assert Sentinel(bus=None).digest_keep == 7
+
+
 # ------------------------------------------------------------- #7 local alerts
 
 
