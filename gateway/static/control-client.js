@@ -295,7 +295,7 @@ async function sendCommand(opts) {
   if (runKind === 'mission_failed' || data.mission_error) {
     return {
       ok: false, transport: 'inline', run_kind: runKind, response,
-      error: String(data.mission_error || 'mission failed'),
+      error: String(data.mission_error || 'the goal did not finish'),
       mission_error: String(data.mission_error || ''),
     };
   }

@@ -40,26 +40,26 @@
     if(status) status.textContent=String(data.status||'quiet').replace(/_/g,' ').replace(/^./, function(c){ return c.toUpperCase(); });
     if(headline){
       headline.textContent=data.status==='proposal_ready'
-        ? 'ROVER found something worth showing you.'
+        ? 'Rover found something worth showing you.'
         : data.status==='curious'
-          ? 'ROVER is exploring a thought.'
+          ? 'Rover is exploring a thought.'
           : data.status==='waiting'
-            ? 'ROVER is giving you space.'
+            ? 'Rover is giving you space.'
             : data.status==='daily_cap'
-              ? 'ROVER has finished today’s curiosity budget.'
+              ? 'Rover has finished its background time for today.'
               : data.status==='resting'
-                ? 'ROVER is keeping quiet.'
-                : 'ROVER has its own time.';
+                ? 'Rover is keeping quiet.'
+                : 'Rover has its own time.';
     }
     if(detail){
       const idle=Math.floor(Number(data.idle_for_seconds||0)/60);
       detail.textContent=data.status==='proposal_ready'
-        ? String(data.pending_proposals||1)+' proposal pending review'
+        ? String(data.pending_proposals||1)+' suggestion waiting for you'
         : data.status==='curious'
           ? 'Thinking privately; no action is being taken.'
           : data.status==='daily_cap'
-            ? 'No more background curiosity cycles today.'
-            : idle+' min since the last user activity';
+            ? 'No more background time today.'
+            : idle+' min since you were last active';
     }
     if(proposal){
       const p=(data.proposals||[]).find(x=>x.status==='pending');
@@ -76,9 +76,9 @@
       const headline=$('#personalSpaceHeadline');
       const detail=$('#personalSpaceDetail');
       const proposal=$('#personalSpaceProposal');
-      if(status) status.textContent='UNAVAILABLE';
-      if(headline) headline.textContent='Personal Space is taking a pause.';
-      if(detail) detail.textContent='Reconnect to inspect its latest curiosity state. Your main workspace is unaffected.';
+      if(status) status.textContent='Unavailable';
+      if(headline) headline.textContent='Personal Space is paused.';
+      if(detail) detail.textContent='Reconnect to see its latest state. Your main workspace is unaffected.';
       if(proposal) proposal.innerHTML='<span>No proposal can be shown right now.</span>';
     }
   }
@@ -88,11 +88,11 @@
     $('#modalTitle').textContent='Personal Space';
     const p=(snapshot.proposals||[]).find(x=>x.status==='pending');
     const lines=[
-      'STATUS: '+String(snapshot.status||'').toUpperCase(),
-      'IDLE: '+Math.floor(Number(snapshot.idle_for_seconds||0)/60)+' min',
-      'TODAY: '+String(snapshot.daily_cycles||0)+' / '+String(snapshot.daily_cap||0)+' cycles',
+      'Status: '+String(snapshot.status||'').toUpperCase(),
+      'Idle: '+Math.floor(Number(snapshot.idle_for_seconds||0)/60)+' min',
+      'Today: '+String(snapshot.daily_cycles||0)+' / '+String(snapshot.daily_cap||0)+' cycles',
       '',
-      p ? 'PROPOSAL' : 'NO PENDING PROPOSAL',
+      p ? 'Suggestion' : 'No suggestion waiting',
       p ? [
         'Title: '+p.title,
         'Category: '+p.category,
@@ -103,7 +103,7 @@
         'Why: '+(p.why||''),
         '',
         'Next: '+(p.next_action||'')
-      ].join('\n') : 'ROVER is quietly waiting or exploring.'
+      ].join('\n') : 'Rover is quietly waiting or exploring.'
     ];
     $('#modalLog').textContent=lines.join('\n');
     const modal=$('.modal');
@@ -113,13 +113,13 @@
       $('#modalLog').after(actions);
     }
     actions.innerHTML='';
-    const think=document.createElement('button'); think.textContent='THINK NOW'; think.type='button'; think.className='personal-space-action';
+    const think=document.createElement('button'); think.textContent='Think now'; think.type='button'; think.className='personal-space-action';
     think.onclick=async()=>{ think.disabled=true; try{ await api('/personal-space/run',{method:'POST'}); await refresh(); openSpace(); }catch(e){ $('#modalLog').textContent='Personal Space error: '+e.message; } finally{ think.disabled=false; } };
     actions.appendChild(think);
     if(p){
-      const approve=document.createElement('button'); approve.textContent='APPROVE'; approve.type='button'; approve.className='personal-space-action primary';
+      const approve=document.createElement('button'); approve.textContent='Approve'; approve.type='button'; approve.className='personal-space-action primary';
       approve.onclick=async()=>{ approve.disabled=true; try{ await api('/personal-space/proposals/'+encodeURIComponent(p.id)+'/approve',{method:'POST'}); await refresh(); openSpace(); }catch(e){ $('#modalLog').textContent='Approval failed: '+e.message; } finally{ approve.disabled=false; } };
-      const dismiss=document.createElement('button'); dismiss.textContent='DISMISS'; dismiss.type='button'; dismiss.className='personal-space-action';
+      const dismiss=document.createElement('button'); dismiss.textContent='Dismiss'; dismiss.type='button'; dismiss.className='personal-space-action';
       dismiss.onclick=async()=>{ dismiss.disabled=true; try{ await api('/personal-space/proposals/'+encodeURIComponent(p.id)+'/dismiss',{method:'POST'}); await refresh(); openSpace(); }catch(e){ $('#modalLog').textContent='Dismiss failed: '+e.message; } finally{ dismiss.disabled=false; } };
       actions.appendChild(approve); actions.appendChild(dismiss);
     }

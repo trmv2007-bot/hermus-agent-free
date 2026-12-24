@@ -23,11 +23,11 @@ async function refreshReadiness(){
   const res = await requestJSON("/readyz");
   if (res.ok) {
     conn.textContent = "live"; conn.className = "pill ok";
-    conn.title = "gateway ready — accepting traffic";
+    conn.title = "Rover is ready — accepting work";
     // The header readout is a round trip to a cheap endpoint. It used to print
     // the duration of the full /api/v1/system/health probe, which reads like a
     // 27-second network and made a healthy gateway look broken.
-    if (rtt) { rtt.textContent = res.ms + " ms"; rtt.title = "gateway round trip (/readyz)"; }
+    if (rtt) { rtt.textContent = res.ms + " ms"; rtt.title = "local service round trip (/readyz)"; }
     return;
   }
   if (res.status === 503) {
@@ -39,12 +39,12 @@ async function refreshReadiness(){
     const reasons = (d.reasons && d.reasons.length) ? d.reasons.join("; ")
       : ((raw.reasons && raw.reasons.length) ? raw.reasons.join("; ") : res.message);
     conn.textContent = "not ready"; conn.className = "pill warn";
-    conn.title = "gateway is up but not accepting traffic: " + reasons;
+    conn.title = "Rover is up but not accepting work yet: " + reasons;
     return;
   }
-  conn.textContent = res.status ? ("gateway " + res.status) : "offline";
+  conn.textContent = res.status ? ("Rover " + res.status) : "offline";
   conn.className = "pill err";
-  conn.title = res.message || "gateway unreachable";
+  conn.title = res.message || "Rover is not answering";
 }
 function setPill(id, text, cls){ const el = $(id); if (el) { el.textContent = text; el.className = "pill " + (cls || ""); } }
 
@@ -82,7 +82,7 @@ function requestJSON(url, opts) {
     const timer = setTimeout(() => resolve({
       ok: false, data: null, ms: Date.now() - t0, status: 0, requestId: null,
       code: "client_timeout",
-      message: "no answer within " + (REQUEST_TIMEOUT_MS / 1000) + "s — the gateway may be busy",
+      message: "no answer within " + (REQUEST_TIMEOUT_MS / 1000) + "s — Rover may be busy",
       retryable: true, details: {},
     }), REQUEST_TIMEOUT_MS);
     const settle = (value) => { clearTimeout(timer); resolve(value); };
@@ -228,14 +228,14 @@ document.addEventListener("click", (ev) => {
 function updateSafetyCore(){
   const brake = $("#emergencyState")?.textContent || "brake: —";
   const pending = $("#pendingCount")?.textContent || "approvals: —";
-  const blocked = $("#blockedMissionCount")?.textContent || "blocked missions: —";
+  const blocked = $("#blockedMissionCount")?.textContent || "blocked goals: —";
   const activeBrake = brake.includes("ACTIVE");
   const pendingN = parseInt((pending.match(/\d+/)||["0"])[0],10) || 0;
   const blockedN = parseInt((blocked.match(/\d+/)||["0"])[0],10) || 0;
   const label = activeBrake ? "safety core: BRAKE" : (pendingN || blockedN ? "safety core: needs review" : "safety core: clear");
   setPill("#safetyCore", label, activeBrake ? "err" : (pendingN || blockedN ? "warn" : "ok"));
   const core = $("#jarvisSafetyCore");
-  if (core) core.innerHTML = kpi(activeBrake ? "ACTIVE" : "clear", "emergency brake") + kpi(String(pendingN), "pending approvals") + kpi(String(blockedN), "blocked missions") + kpi("visible", "capability ledger");
+  if (core) core.innerHTML = kpi(activeBrake ? "ACTIVE" : "clear", "emergency brake") + kpi(String(pendingN), "pending approvals") + kpi(String(blockedN), "blocked goals") + kpi("visible", "capabilities");
 }
 
 /* kpi(v,l) — one stat chip */
@@ -420,14 +420,14 @@ function renderPresence(data){
   const stateEl = $("#presenceState");
   if (stateEl) { stateEl.textContent = state.replace("_", " "); stateEl.className = "presence-state"; }
   const pill = $("#presencePill");
-  if (pill) { pill.textContent = "presence: " + state.replace("_", " "); pill.className = "pill " + (state === "error" ? "err" : (state === "idle" ? "ok" : "warn")); }
+  if (pill) { pill.textContent = "check-ins: " + state.replace("_", " "); pill.className = "pill " + (state === "error" ? "err" : (state === "idle" ? "ok" : "warn")); }
   const orb = $("#presenceOrb");
   if (orb) orb.className = "presence-orb " + state;
   if ($("#presenceName")) $("#presenceName").textContent = identity.name || "Rover";
-  if ($("#presenceRole")) $("#presenceRole").textContent = identity.role || "AI partner";
+  if ($("#presenceRole")) $("#presenceRole").textContent = identity.role || "helper";
   if ($("#presenceDetail")) $("#presenceDetail").textContent = (p.detail || "ready") + (p.last_error ? " · " + p.last_error : "");
   if ($("#presenceMeta")) $("#presenceMeta").textContent =
-    "heartbeat " + String(data.heartbeat?.count ?? p.heartbeat_count ?? 0) +
+    "check-ins " + String(data.heartbeat?.count ?? p.heartbeat_count ?? 0) +
     " · active goals " + String(data.active_goal_count ?? goals.filter((g)=>g.status === "active").length) +
     " · last seen " + presenceTime(p.last_seen);
   if ($("#identityName")) $("#identityName").value = identity.name || "";
@@ -447,14 +447,14 @@ function renderPresence(data){
   }
   const momentsEl = $("#presenceMoments");
   if (momentsEl) {
-    momentsEl.innerHTML = moments.slice().reverse().map((m)=>`<div><span class="t">${esc(presenceTime(m.at))}</span> <span class="e">${esc(m.kind)}</span> ${esc(m.summary)}</div>`).join("") || '<div class="note">No moments yet.</div>';
+    momentsEl.innerHTML = moments.slice().reverse().map((m)=>`<div><span class="t">${esc(presenceTime(m.at))}</span> <span class="e">${esc(m.kind)}</span> ${esc(m.summary)}</div>`).join("") || '<div class="note">No recent moments yet.</div>';
   }
 
   const out = $("#presenceOut");
   if (out) {
     if (due.length) out.innerHTML = '<div class="note">' + due.length + ' check-in(s) due: ' + due.map((g)=>esc(g.title)).join(" · ") + '</div>';
-    else if (state === "error") out.innerHTML = '<div class="note">No check-ins due. Presence reported an error - the heartbeat is not confirmed.</div>';
-    else if (!out.dataset.message) out.innerHTML = '<div class="note">No check-ins due. Heartbeat is healthy.</div>';
+    else if (state === "error") out.innerHTML = '<div class="note">No check-ins due. The last check-in failed.</div>';
+    else if (!out.dataset.message) out.innerHTML = '<div class="note">No check-ins due. Check-ins are working.</div>';
   }
 }
 async function refreshPresence(){
@@ -462,7 +462,7 @@ async function refreshPresence(){
     const { j } = await getJSON("/presence");
     renderPresence(j);
   } catch(e){
-    const out = $("#presenceOut"); if (out) out.innerHTML = '<div class="note">presence unavailable: ' + esc(e.message) + '</div>';
+    const out = $("#presenceOut"); if (out) out.innerHTML = '<div class="note">check-ins unavailable: ' + esc(e.message) + '</div>';
   }
 }
 function savePresenceIdentity(){
@@ -488,10 +488,10 @@ function completePresenceGoal(id){
     .then((r)=>r.json()).then(()=>refreshPresence()).catch((e)=>{ $("#presenceOut").innerHTML = '<div class="note">complete failed: ' + esc(e.message) + '</div>'; });
 }
 function sendPresenceHeartbeat(){
-  fetch("/presence/heartbeat", { method:"POST" }).then((r)=>r.json()).then((d)=>{ renderPresence(d); $("#presenceOut").dataset.message = "1"; $("#presenceOut").innerHTML = '<div>heartbeat recorded at <span class="e">' + esc(presenceTime(d.presence?.last_heartbeat)) + '</span></div>'; }).catch((e)=>{ $("#presenceOut").innerHTML = '<div class="note">heartbeat failed: ' + esc(e.message) + '</div>'; });
+  fetch("/presence/heartbeat", { method:"POST" }).then((r)=>r.json()).then((d)=>{ renderPresence(d); $("#presenceOut").dataset.message = "1"; $("#presenceOut").innerHTML = '<div>checked in at <span class="e">' + esc(presenceTime(d.presence?.last_heartbeat)) + '</span></div>'; }).catch((e)=>{ $("#presenceOut").innerHTML = '<div class="note">check-in failed: ' + esc(e.message) + '</div>'; });
 }
 function requestPresenceCheckIn(){
-  const out = $("#presenceOut"); out.innerHTML = '<div class="note">queueing a read-only continuity check-in…</div>';
+  const out = $("#presenceOut"); out.innerHTML = '<div class="note">queueing a read-only check-in…</div>';
   fetch("/presence/check-in", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ platform:"dashboard", user_id:"default" }) })
     .then((r)=>r.json()).then((d)=>{ out.innerHTML = d.queued
       ? '<div>check-in queued: <code>' + esc(d.job_id) + '</code> · follow the live job stream</div>'
@@ -742,7 +742,7 @@ function toggleEmergency(){
 
 function replayTimeline(runId){
   const log = $("#log");
-  if (!runId) { log.innerHTML = '<div class="note">enter a run/mission id</div>'; return; }
+  if (!runId) { log.innerHTML = '<div class="note">enter a goal id</div>'; return; }
   log.innerHTML = '<div class="note">replaying ' + esc(runId) + '…</div>';
   getJSON("/api/v1/runs/" + encodeURIComponent(runId) + "/timeline")
     .then(({ j }) => {
@@ -960,7 +960,7 @@ async function refreshMissions(){
     const rows = j.missions || [];
     const filter = $("#missionStateFilter")?.value || "all";
     const blockedN = rows.filter((m) => String(m.state).toLowerCase() === "blocked" || m.approval_request).length;
-    setPill("#blockedMissionCount", "blocked missions: " + blockedN, blockedN ? "warn" : "ok");
+    setPill("#blockedMissionCount", "blocked goals: " + blockedN, blockedN ? "warn" : "ok");
     updateSafetyCore();
     // "all" is the default view: active rows plus anything touched in the last
     // RECENT_DAYS days. Picking a named state is an explicit request for that
@@ -988,12 +988,12 @@ async function refreshMissions(){
     }
     const bulk = $("#missionBulkResume");
     if (bulk) bulk.disabled = !rows.some((m) => MISSION_RESUMABLE_STATES.has(String(m.state).toLowerCase()));
-    if (!rows.length) { body.innerHTML = stateRowHtml({ empty: "no missions yet" }, 5); return; }
+    if (!rows.length) { body.innerHTML = stateRowHtml({ empty: "no goals yet" }, 5); return; }
     if (!shown.length) {
       const empty = filter === "all" && view.old.length
-        ? "no active or recent missions in the last " + RECENT_DAYS + " days — " + view.old.length
+        ? "no active or recent goals in the last " + RECENT_DAYS + " days — " + view.old.length
           + " old/blocked hidden; the Show " + view.old.length + " old/blocked button lists them"
-        : "no missions in this state — switch the filter to see the other " + rows.length;
+        : "no goals in this state — switch the filter to see the other " + rows.length;
       body.innerHTML = stateRowHtml({ empty }, 5); return;
     }
     body.innerHTML = shown.slice(0, 80).map((m) => {
@@ -1007,7 +1007,7 @@ async function refreshMissions(){
       const modelBtn = /configure a model|no model backend|ollama|api key/i.test(blockerRaw)
         ? ' <button class="ghost" data-goto-tab="systems">connect a model →</button>' : '';
       const approveBtn = ap.id ? `<button class="ghost" data-mission-approve="${esc(m.mission_id)}" data-approval-id="${esc(ap.id)}">approve+retry</button>` : '';
-      const promptsBtn = createPrompts.endpoint ? `<button class="ghost" data-mission-prompts="${esc(m.mission_id)}">create prompts</button>` : '';
+      const promptsBtn = createPrompts.endpoint ? `<button class="ghost" data-mission-prompts="${esc(m.mission_id)}">create approval requests</button>` : '';
       const resumeBtn = MISSION_RESUMABLE_STATES.has(String(m.state).toLowerCase()) || ["executing","pending","continuing"].includes(String(m.state)) ? `<button class="ghost" data-mission-resume="${esc(m.mission_id)}">resume</button>` : '';
       return `<tr><td><code>${esc(m.mission_id)}</code></td><td><span class="status s-${esc(m.state)}">${esc(m.state)}</span></td><td>${esc(m.progress_pct ?? 0)}%</td><td>${blocker}${modelBtn}</td><td>${approveBtn} ${promptsBtn} ${resumeBtn}</td></tr>`;
     }).join("");
@@ -1015,36 +1015,36 @@ async function refreshMissions(){
     body.querySelectorAll("button[data-mission-prompts]").forEach((b) => b.addEventListener("click", () => createMissionPrompts(b.dataset.missionPrompts)));
     body.querySelectorAll("button[data-mission-resume]").forEach((b) => b.addEventListener("click", () => resumeMission(b.dataset.missionResume)));
     body.querySelectorAll("button[data-goto-tab]").forEach((b) => b.addEventListener("click", () => { if (window.selectTab) selectTab(b.dataset.gotoTab); }));
-  } catch(e){ setPill("#blockedMissionCount", "blocked missions: ?", "warn"); updateSafetyCore();
+  } catch(e){ setPill("#blockedMissionCount", "blocked goals: ?", "warn"); updateSafetyCore();
     body.innerHTML = stateRowHtml({ error: e.envelope || { message: e.message } }, 5,
-      { label: "missions", onRetryId: "missions" });
+      { label: "goals", onRetryId: "missions" });
   }
 }
 RETRY_ACTIONS.missions = refreshMissions;
 function missionPreflight(){
   const goal = $("#missionGoal").value.trim();
   const out = $("#missionPreflightOut");
-  if (!goal) { out.innerHTML = '<div class="note">mission goal required</div>'; return; }
-  out.innerHTML = '<div class="note">running mission pre-flight…</div>';
+  if (!goal) { out.innerHTML = '<div class="note">a goal is required</div>'; return; }
+  out.innerHTML = '<div class="note">running the check…</div>';
   fetch("/safety/preflight", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ goal, format:"markdown" }) })
     .then((r)=>r.json()).then((d)=>{ out.innerHTML = mdLite(d.markdown) || humanSummary(d); refreshSafetyEvents(); })
-    .catch((e)=>{ out.innerHTML = '<div class="note">mission pre-flight failed: ' + esc(e.message) + '</div>'; });
+    .catch((e)=>{ out.innerHTML = '<div class="note">check failed: ' + esc(e.message) + '</div>'; });
 }
 function startMission(allowPlanningBlocked){
   const goal = $("#missionGoal").value.trim();
   const out = $("#missionPreflightOut");
-  if (!goal) { out.innerHTML = '<div class="note">mission goal required</div>'; return; }
-  out.innerHTML = '<div class="note">starting mission with pre-flight…</div>';
+  if (!goal) { out.innerHTML = '<div class="note">a goal is required</div>'; return; }
+  out.innerHTML = '<div class="note">starting the goal with a check…</div>';
   fetch("/missions", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ goal, preflight:true, allow_preflight_planning: !!allowPlanningBlocked }) })
-    .then((r)=>r.json()).then((d)=>{ out.innerHTML = '<div>mission <code>' + esc(d.mission_id || '') + '</code>: <span class="e">' + esc(d.state || d.status || d.error) + '</span></div>' + (d.preflight ? '<div>pre-flight: <span class="e">' + esc(d.preflight.status) + '</span></div>' : ''); refreshMissions(); refreshSafetyEvents(); })
-    .catch((e)=>{ out.innerHTML = '<div class="note">mission start failed: ' + esc(e.message) + '</div>'; });
+    .then((r)=>r.json()).then((d)=>{ out.innerHTML = '<div>goal <code>' + esc(d.mission_id || '') + '</code>: <span class="e">' + esc(d.state || d.status || d.error) + '</span></div>' + (d.preflight ? '<div>check: <span class="e">' + esc(d.preflight.status) + '</span></div>' : ''); refreshMissions(); refreshSafetyEvents(); })
+    .catch((e)=>{ out.innerHTML = '<div class="note">goal start failed: ' + esc(e.message) + '</div>'; });
 }
 function createMissionPrompts(missionId){
   const out = $("#missionOut");
-  out.innerHTML = '<div class="note">creating draft approval prompts for <code>' + esc(missionId) + '</code>…</div>';
+  out.innerHTML = '<div class="note">creating draft approval requests for <code>' + esc(missionId) + '</code>…</div>';
   fetch("/missions/" + encodeURIComponent(missionId) + "/preflight/approvals", { method:"POST", headers:{ "Content-Type":"application/json" }, body:"{}" })
-    .then((r)=>r.json()).then((d)=>{ out.innerHTML = '<div>created prompts for <code>' + esc(missionId) + '</code>: <span class="e">' + esc((d.created||[]).length) + '</span></div>'; refreshSafety(); refreshMissions(); })
-    .catch((e)=>{ out.innerHTML = '<div class="note">create prompts failed: ' + esc(e.message) + '</div>'; });
+    .then((r)=>r.json()).then((d)=>{ out.innerHTML = '<div>created requests for <code>' + esc(missionId) + '</code>: <span class="e">' + esc((d.created||[]).length) + '</span></div>'; refreshSafety(); refreshMissions(); })
+    .catch((e)=>{ out.innerHTML = '<div class="note">create requests failed: ' + esc(e.message) + '</div>'; });
 }
 function approveMission(missionId, approvalId){
   const out = $("#missionOut");
@@ -1052,7 +1052,7 @@ function approveMission(missionId, approvalId){
   fetch("/permissions/pending/resolve", { method:"POST", headers:{ "Content-Type":"application/json" },
     body: JSON.stringify({ id: approvalId, decision:"approve", ttl_minutes:30, max_uses:1, retry:true }) })
     .then((r)=>r.json()).then((d)=>{
-      out.innerHTML = '<div>approval <code>' + esc(approvalId) + '</code>: <span class="e">' + esc(d.success) + '</span>; resuming mission…</div>';
+      out.innerHTML = '<div>approval <code>' + esc(approvalId) + '</code>: <span class="e">' + esc(d.success) + '</span>; resuming goal…</div>';
       return fetch("/missions/" + encodeURIComponent(missionId) + "/resume", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ extra_steps: 8 }) });
     })
     .then((r)=>r.json()).then((d)=>{ out.innerHTML += '<div>resume <code>' + esc(missionId) + '</code>: <span class="e">' + esc(d.state || d.status || d.success || d.error) + '</span></div>'; refreshMissions(); })
@@ -1073,9 +1073,9 @@ async function bulkResumeMissions(){
   try {
     const { j } = await getJSON("/missions");
     const targets = (j.missions || []).filter((m) => MISSION_RESUMABLE_STATES.has(String(m.state).toLowerCase()));
-    if (!targets.length) { out.innerHTML = '<div class="note">no blocked or failed missions to resume</div>'; refreshMissions(); return; }
+    if (!targets.length) { out.innerHTML = '<div class="note">no blocked or failed goals to resume</div>'; refreshMissions(); return; }
     if (btn) { btn.disabled = true; btn.textContent = "resuming…"; }
-    out.innerHTML = '<div class="note">resuming ' + targets.length + ' mission' + (targets.length > 1 ? 's' : '') + '…</div>';
+    out.innerHTML = '<div class="note">resuming ' + targets.length + ' goal' + (targets.length > 1 ? 's' : '') + '…</div>';
     const results = [];
     for (const m of targets) {
       let ok = false, state = "?";
@@ -1097,7 +1097,7 @@ async function bulkResumeMissions(){
   } catch(e){
     out.innerHTML = '<div class="note">bulk resume failed: ' + esc(e.message) + '</div>';
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "resume blocked"; }
+    if (btn) { btn.disabled = false; btn.textContent = "Resume blocked"; }
   }
 }
 
@@ -1204,7 +1204,7 @@ function compRun(){
     body: JSON.stringify({ task: task, dry_run: !live }) })
     .then((r)=>r.json()).then((d)=>{
       if (d && d.success === false) {
-        out.innerHTML = '<div><span class="e">not started</span> ' + esc(d.error || d.message || "the gateway refused the task") + '</div>';
+        out.innerHTML = '<div><span class="e">not started</span> ' + esc(d.error || d.message || "Rover refused the task") + '</div>';
         return;
       }
       out.innerHTML = '<div>ok: <span class="e">' + esc(d.ok ?? d.success) + '</span> task <code>' + esc(d.task_id || d.run_id || "") + '</code> '
@@ -1272,7 +1272,7 @@ function safetyEventLabel(e){
   if (args.tool) parts.push(args.tool);
   if (args.power) parts.push(args.power);
   if (args.state) parts.push(args.state);
-  if (e.mission_id) parts.push("mission " + e.mission_id);
+  if (e.mission_id) parts.push("goal " + e.mission_id);
   if (e.error_code) parts.push(e.error_code);
   return parts.length ? cmd + " · " + parts.join(" · ") : cmd;
 }
@@ -1341,13 +1341,13 @@ async function refreshSafety(){
         + (b.expired ? " — expired" : (stale ? " — nothing left waiting" : ""));
       return `<tr>
       <td><code>${esc(b.id)}</code></td><td>${esc(b.mission_id || "")}</td><td>${esc(label)}</td><td>${esc(b.title || "")}</td>
-      <td><button class="ghost" data-bundle-act="approve" data-bundle-id="${esc(b.id)}"${stale ? " disabled" : ""}>approve bundle</button>
-      <button class="ghost" data-bundle-act="deny" data-bundle-id="${esc(b.id)}">deny bundle</button></td>
+      <td><button class="ghost" data-bundle-act="approve" data-bundle-id="${esc(b.id)}"${stale ? " disabled" : ""}>approve request</button>
+      <button class="ghost" data-bundle-act="deny" data-bundle-id="${esc(b.id)}">deny request</button></td>
     </tr>`;
-    }).join("") || '<tr><td colspan="5" class="hint">no pending approval bundles</td></tr>';
+    }).join("") || '<tr><td colspan="5" class="hint">no requests waiting</td></tr>';
     body.querySelectorAll("button[data-bundle-id]").forEach((b) => b.addEventListener("click", () => resolveBundle(b.dataset.bundleId, b.dataset.bundleAct)));
     wireBundleBulkButtons(rows);
-  } catch(e){ pendingBundles = []; wireBundleBulkButtons([]); $("#approvalBundles tbody").innerHTML = `<tr><td colspan="5" class="hint">approval bundles unavailable: ${esc(e.message)}</td></tr>`; }
+  } catch(e){ pendingBundles = []; wireBundleBulkButtons([]); $("#approvalBundles tbody").innerHTML = `<tr><td colspan="5" class="hint">requests unavailable: ${esc(e.message)}</td></tr>`; }
   try {
     const { j: pending } = await getJSON("/permissions/pending");
     const rows = pending.pending || [];
@@ -1393,7 +1393,7 @@ async function refreshSafety(){
   try {
     const { j: ledger } = await getJSON("/capabilities/ledger");
     $("#capLedger").innerHTML = mdLite(ledger.markdown || "");
-  } catch(e){ $("#capLedger").innerHTML = '<div class="note">ledger unavailable: ' + esc(e.message) + '</div>'; }
+  } catch(e){ $("#capLedger").innerHTML = '<div class="note">capabilities unavailable: ' + esc(e.message) + '</div>'; }
   try { await refreshCapabilityRegistry(); } catch(e){}
   try { await refreshSafetyEvents(); } catch(e){}
   try { await refreshUndo(); } catch(e){}
@@ -1429,12 +1429,12 @@ async function refreshUndo(){
         <td><span class="tag">${esc(e.state || "")}</span></td>
         <td>${act}</td>
       </tr>`;
-    }).join("") || '<tr><td colspan="5" class="hint">nothing has been changed yet — the journal is empty</td></tr>';
+    }).join("") || '<tr><td colspan="5" class="hint">nothing has been changed yet — undo history is empty</td></tr>';
     body.querySelectorAll("button[data-undo-id]").forEach((b) => {
       b.addEventListener("click", () => undoEntry(b.dataset.undoId));
     });
   } catch(e){
-    body.innerHTML = `<tr><td colspan="5" class="hint">journal unavailable: ${esc(e.message)}</td></tr>`;
+    body.innerHTML = `<tr><td colspan="5" class="hint">undo history unavailable: ${esc(e.message)}</td></tr>`;
   }
 }
 
@@ -1477,15 +1477,15 @@ async function refreshCapabilityRegistry(){
 function setupCapability(){
   const power = $("#powerName").value.trim();
   const out = $("#capRegistry");
-  if (!power) { out.innerHTML = '<div class="note">power name required</div>'; return; }
+  if (!power) { out.innerHTML = '<div class="note">capability name required</div>'; return; }
   fetch("/capabilities/registry/setup", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ name: power, write_proposal: true }) })
-    .then((r)=>r.json()).then((d)=>{ out.innerHTML = '<div>setup proposal: <span class="e">' + esc(d.success) + '</span> status=' + esc(d.record?.status || '') + '</div><div><code>' + esc(d.record?.planning_command || '') + '</code></div>'; refreshCapabilityRegistry(); refreshSafetyEvents(); })
+    .then((r)=>r.json()).then((d)=>{ out.innerHTML = '<div>setup suggested: <span class="e">' + esc(d.success) + '</span> status=' + esc(d.record?.status || '') + '</div><div><code>' + esc(d.record?.planning_command || '') + '</code></div>'; refreshCapabilityRegistry(); refreshSafetyEvents(); })
     .catch((e)=>{ out.innerHTML = '<div class="note">setup failed: ' + esc(e.message) + '</div>'; });
 }
 function requestCapabilityActivation(){
   const power = $("#powerName").value.trim();
   const out = $("#capRegistry");
-  if (!power) { out.innerHTML = '<div class="note">power name required</div>'; return; }
+  if (!power) { out.innerHTML = '<div class="note">capability name required</div>'; return; }
   fetch("/capabilities/registry/request-activation", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ name: power, reason: "dashboard activation request" }) })
     .then((r)=>r.json()).then((d)=>{ out.innerHTML = '<div>activation request: <code>' + esc(d.request?.id || '') + '</code> <span class="e">' + esc(d.success) + '</span></div>'; refreshSafety(); })
     .catch((e)=>{ out.innerHTML = '<div class="note">activation request failed: ' + esc(e.message) + '</div>'; });
@@ -1513,25 +1513,25 @@ function revokeGrant(id){
     .then((r)=>r.json()).then(()=>refreshSafety()).catch(()=>refreshSafety());
 }
 function addPower(){
-  const out = $("#grantOut");
+  const out = $("#capLedger");
   const power = $("#powerName").value.trim();
-  if (!power) { out.innerHTML = '<div class="note">power name required</div>'; return; }
+  if (!power) { out.innerHTML = '<div class="note">capability name required</div>'; return; }
   fetch("/capabilities/ledger/discover", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({
     power,
     use: $("#powerUse").value.trim(),
     risk: $("#powerRisk").value.trim(),
-    needed_approval_setup: $("#powerApproval").value.trim(),
+    needed_approval_setup: "",
     status: "not_granted",
     source: "control",
   }) })
-    .then((r)=>r.json()).then((d)=>{ out.innerHTML = '<div>recorded power <span class="e">' + esc(d.success) + '</span>' + (d.deduped ? ' already listed' : '') + '</div>'; refreshSafety(); })
-    .catch((e)=>{ out.innerHTML = '<div class="note">record power failed: ' + esc(e.message) + '</div>'; });
+    .then((r)=>r.json()).then((d)=>{ out.innerHTML = '<div>recorded capability <span class="e">' + esc(d.success) + '</span>' + (d.deduped ? ' already listed' : '') + '</div>'; refreshSafety(); })
+    .catch((e)=>{ out.innerHTML = '<div class="note">add capability failed: ' + esc(e.message) + '</div>'; });
 }
 function proposePower(){
   const power = $("#powerName").value.trim();
   const out = $("#capLedger");
-  if (!power) { out.innerHTML = '<div class="note">power name required</div>'; return; }
-  out.innerHTML = '<div class="note">generating setup proposal…</div>';
+  if (!power) { out.innerHTML = '<div class="note">capability name required</div>'; return; }
+  out.innerHTML = '<div class="note">writing the setup suggestion…</div>';
   fetch("/capabilities/ledger/propose", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ power }) })
     .then((r)=>r.json()).then((d)=>{ out.innerHTML = mdLite(d.markdown) || humanSummary(d); })
     .catch((e)=>{ out.innerHTML = '<div class="note">proposal failed: ' + esc(e.message) + '</div>'; });
@@ -1540,10 +1540,10 @@ function runPreflight(){
   const goal = $("#preflightGoal").value.trim();
   const out = $("#preflightOut");
   if (!goal) { out.innerHTML = '<div class="note">goal required</div>'; return; }
-  out.innerHTML = '<div class="note">running pre-flight…</div>';
+  out.innerHTML = '<div class="note">running the check…</div>';
   fetch("/safety/preflight", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ goal, format:"markdown" }) })
     .then((r)=>r.json()).then((d)=>{ out.innerHTML = mdLite(d.markdown) || humanSummary(d); refreshSafetyEvents(); })
-    .catch((e)=>{ out.innerHTML = '<div class="note">pre-flight failed: ' + esc(e.message) + '</div>'; });
+    .catch((e)=>{ out.innerHTML = '<div class="note">check failed: ' + esc(e.message) + '</div>'; });
 }
 function runDownloadsScan(){
   const out = $("#preflightOut");
@@ -1554,10 +1554,10 @@ function runDownloadsScan(){
 }
 function startDownloadsScanMission(){
   const out = $("#preflightOut");
-  out.innerHTML = '<div class="note">creating gated Downloads scan mission…</div>';
+  out.innerHTML = '<div class="note">creating a Downloads scan goal that needs your yes…</div>';
   fetch("/local-defense/missions", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ path:"~/Downloads", purpose:"malware", max_files:500 }) })
-    .then((r)=>r.json()).then((d)=>{ out.innerHTML = '<div>scan mission <code>' + esc(d.mission_id || '') + '</code>: <span class="e">' + esc(d.state || d.error) + '</span></div>'; refreshMissions(); refreshSafetyEvents(); })
-    .catch((e)=>{ out.innerHTML = '<div class="note">scan mission failed: ' + esc(e.message) + '</div>'; });
+    .then((r)=>r.json()).then((d)=>{ out.innerHTML = '<div>scan goal <code>' + esc(d.mission_id || '') + '</code>: <span class="e">' + esc(d.state || d.error) + '</span></div>'; refreshMissions(); refreshSafetyEvents(); })
+    .catch((e)=>{ out.innerHTML = '<div class="note">scan goal failed: ' + esc(e.message) + '</div>'; });
 }
 async function listScanReports(){
   const out = $("#preflightOut");
@@ -1565,17 +1565,17 @@ async function listScanReports(){
   try {
     const { j } = await getJSON("/local-defense/reports?limit=20");
     const rows = j.reports || [];
-    out.innerHTML = rows.map((r) => `<div><a href="${esc(r.url)}" target="_blank"><code>${esc(r.name)}</code></a> ${esc(r.updated_at || '')} ${esc(r.size_bytes || '')} bytes</div>`).join("") || '<div class="note">no local defense scan reports yet</div>';
+    out.innerHTML = rows.map((r) => `<div><a href="${esc(r.url)}" target="_blank"><code>${esc(r.name)}</code></a> ${esc(r.updated_at || '')} ${esc(r.size_bytes || '')} bytes</div>`).join("") || '<div class="note">no Downloads scan reports yet</div>';
   } catch(e){ out.innerHTML = '<div class="note">scan reports unavailable: ' + esc(e.message) + '</div>'; }
 }
 function createPreflightApprovals(){
   const goal = $("#preflightGoal").value.trim();
   const out = $("#preflightOut");
   if (!goal) { out.innerHTML = '<div class="note">goal required</div>'; return; }
-  out.innerHTML = '<div class="note">creating draft approval prompts…</div>';
+  out.innerHTML = '<div class="note">creating draft approval requests…</div>';
   fetch("/safety/preflight/approvals", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ goal }) })
-    .then((r)=>r.json()).then((d)=>{ out.innerHTML = '<div>draft prompts created: <span class="e">' + esc((d.created||[]).length) + '</span></div>' + (d.errors?.length ? '<div class="note">errors: ' + esc(d.errors.map((x) => x.message || x.error || String(x)).join("; ")) + '</div>' : ''); refreshSafety(); refreshSafetyEvents(); })
-    .catch((e)=>{ out.innerHTML = '<div class="note">approval prompt creation failed: ' + esc(e.message) + '</div>'; });
+    .then((r)=>r.json()).then((d)=>{ out.innerHTML = '<div>draft requests created: <span class="e">' + esc((d.created||[]).length) + '</span></div>' + (d.errors?.length ? '<div class="note">errors: ' + esc(d.errors.map((x) => x.message || x.error || String(x)).join("; ")) + '</div>' : ''); refreshSafety(); refreshSafetyEvents(); })
+    .catch((e)=>{ out.innerHTML = '<div class="note">approval request creation failed: ' + esc(e.message) + '</div>'; });
 }
 function applySafetyExample(kind){
   const out = $("#grantOut");
@@ -1623,8 +1623,8 @@ function wireBundleBulkButtons(rows){
     const n = ids.length;
     btn.disabled = !n;
     btn.title = n
-      ? "Resolve all " + n + " pending bundle" + (n === 1 ? "" : "s") + " with requests waiting (" + decision + ")"
-      : "No pending bundles with requests waiting";
+      ? (decision === "approve" ? "Approve all " : "Deny all ") + n + " request" + (n === 1 ? "" : "s") + " waiting"
+      : "Nothing is waiting for you";
     btn.onclick = n ? () => resolveBundlesBulk(decision, ids) : null;
   });
 }
@@ -1635,7 +1635,7 @@ async function resolveBundlesBulk(decision, idsArg){
     : pendingBundles.filter(bundleActionable).map((b) => b && b.id);
   if (!ids.length) return;
   if (decision === "approve" && typeof window.confirm === "function"
-      && !window.confirm("Approve all " + ids.length + " pending bundle(s)? Each approved bundle gets a 30-minute grant with one use.")) return;
+      && !window.confirm("Approve all " + ids.length + " waiting request(s)? Each one gets a 30-minute grant with one use.")) return;
   const buttons = [$("#bundleApproveAll"), $("#bundleDenyAll")];
   buttons.forEach((b) => { if (b) b.disabled = true; });
   let ok = 0; const failed = [];
@@ -1647,15 +1647,15 @@ async function resolveBundlesBulk(decision, idsArg){
       if (d && d.success === false) failed.push(id); else ok += 1;
     } catch (e) { failed.push(id); }
   }
-  if (out) out.innerHTML = '<div>' + esc(decision) + ' ' + ok + ' of ' + ids.length + ' bundle(s) <span class="e">' + (failed.length ? 'failed: ' + failed.length : 'done') + '</span></div>';
+  if (out) out.innerHTML = '<div>' + esc(decision) + ' ' + ok + ' of ' + ids.length + ' request(s) <span class="e">' + (failed.length ? 'failed: ' + failed.length : 'done') + '</span></div>';
   refreshSafety(); refreshMissions();
 }
 function resolveBundle(id, decision){
   if (id && typeof id === "object") { decision = id.decision; id = id.id; if (!id) return resolveBundlesBulk(decision === "deny" ? "deny" : "approve"); }
   fetch("/permissions/bundles/resolve", { method:"POST", headers:{ "Content-Type":"application/json" },
     body: JSON.stringify({ id, decision, ttl_minutes: decision === "approve" ? 30 : null, max_uses: decision === "approve" ? 1 : null, resume: decision === "approve", extra_steps: 8 }) })
-    .then((r)=>r.json()).then((d)=>{ $("#grantOut").innerHTML = '<div>' + esc(decision) + ' bundle <code>' + esc(id) + '</code> <span class="e">' + esc(d.success) + '</span>' + (d.resume ? ' resume <span class="e">' + esc(d.resume.state || d.resume.error) + '</span>' : '') + '</div>'; refreshSafety(); refreshMissions(); })
-    .catch((e)=>{ $("#grantOut").innerHTML = '<div class="note">resolve bundle failed: ' + esc(e.message) + '</div>'; });
+    .then((r)=>r.json()).then((d)=>{ $("#grantOut").innerHTML = '<div>' + esc(decision) + ' request <code>' + esc(id) + '</code> <span class="e">' + esc(d.success) + '</span>' + (d.resume ? ' resume <span class="e">' + esc(d.resume.state || d.resume.error) + '</span>' : '') + '</div>'; refreshSafety(); refreshMissions(); })
+    .catch((e)=>{ $("#grantOut").innerHTML = '<div class="note">resolve request failed: ' + esc(e.message) + '</div>'; });
 }
 function resolvePending(id, decision){
   fetch("/permissions/pending/resolve", { method:"POST", headers:{ "Content-Type":"application/json" },

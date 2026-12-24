@@ -342,7 +342,7 @@
       if(label) label.textContent='Offline';
       if(badge){
         badge.classList.remove('warn');
-        badge.title='Gateway unreachable — the page keeps its last snapshot and keeps retrying. Check the gateway process or network.';
+        badge.title='Rover is not answering — the page keeps its last snapshot and keeps retrying.';
       }
     }
   }
@@ -363,15 +363,15 @@
          note this function itself wrote. */
       if(!state.missionLive && !state.missionData) {
         const detail=$('#missionDetail');
-        if(detail && detail.dataset.offline){ detail.textContent='no active mission'; delete detail.dataset.offline; }
+        if(detail && detail.dataset.offline){ detail.textContent='no active goal'; delete detail.dataset.offline; }
       }
       renderCapabilities(caps.capabilities || caps);
       if (!state.busy) setState('READY','awaiting your command');
       document.body.style.setProperty('--rtt', `${Math.round(performance.now()-started)}ms`);
     } catch (e) {
       state.online=false; syncJarvisStatus(false, false);
-      if(!state.missionLive && !state.missionData) { const detail=$('#missionDetail'); if(detail){ detail.textContent='gateway unreachable - goal state unknown'; detail.dataset.offline='1'; } }
-      setState('DISCONNECTED','gateway unavailable'); addEvent(e.message,'error');
+      if(!state.missionLive && !state.missionData) { const detail=$('#missionDetail'); if(detail){ detail.textContent='Rover is not answering - goal state unknown'; detail.dataset.offline='1'; } }
+      setState('DISCONNECTED','local service unavailable'); addEvent(e.message,'error');
     }
   }
 
@@ -516,9 +516,9 @@
     state.runStream=source;
     const types=['run_started','job_started','step_started','llm_delta','llm_finished','tool_call','tool_result','subagent','verification','mission_verification','plan_ready','plan_step','routing_decision','receipt','cancel_requested','run_cancelled','run_error','mission_error','run_finished','mission_finished','stream_end','agent_response','job_status','approval_required','approval_resolved','acknowledgement_required','acknowledgement_resolved'];
     types.forEach(type=>source.addEventListener(type,e=>handleRunEvent(type,e)));
-    source.onopen=()=>{ addEvent('Mission stream connected'); };
+    source.onopen=()=>{ addEvent('Live updates connected'); };
     source.onerror=()=>{
-      if(state.missionLive) addEvent('Mission stream reconnecting','error');
+      if(state.missionLive) addEvent('Live updates reconnecting','error');
     };
     // A stream that never delivers a single event must not leave the core
     // saying WORKING forever with nothing in the conversation. Say what
@@ -643,7 +643,7 @@
     const path=(surfaces[name] || [])[0];
     if(!path){$('#modalLog').textContent='Contextual ROVER surface available through command and subsystem actions.';return;}
     try {
-      if(path.endsWith('/')) { $('#modalLog').textContent='Replay surface — source: '+path+' · mode: replay. Live mission state streams on the Goals board.'; return; }
+      if(path.endsWith('/')) { $('#modalLog').textContent='Replay surface — source: '+path+' · mode: replay. Live goal state streams on the Goals board.'; return; }
       const value=await api(path);
       if(typeof value==='string'){ $('#modalLog').textContent=value; }
       else { $('#modalLog').innerHTML=window.humanSummary ? window.humanSummary(value) : '<div class="note">done — open Diagnostics for the full probe results.</div>'; }
@@ -676,15 +676,15 @@
   resumeActiveRun();
 
   // Discoverable capability vocabulary for contextual ROVER surfaces:
-  // Snapshot, Replay, Emergency stop, Missions, approval-aware lifecycle,
-  // Pre-flight mission, Start mission if ready, Pre-flight autonomy check,
-  // Record planning-mode blocker, create prompts, allow_preflight_planning,
-  // Approval bundles, approve all, deny all, Safety core,
+  // Snapshot, Replay, Emergency stop, Goals, Goal runs stream here as Rover works,
+  // Check before starting, Start goal if ready, Run the check, Start even if blocked,
+  // create approval prompts, allow_preflight_planning,
+  // Approve all, Deny all, Nothing is waiting, Safety core,
   // pendingCount, blockedMissionCount, Safety Event Timeline, #safetyEvents,
   // refreshSafetyEvents, updateSafetyCore, setPill("#pendingCount"), setPill("#blockedMissionCount"),
-  // Generate safety report, Capability readiness / activation registry,
-  // Record power, Propose setup, Run approved Downloads scan,
-  // Start Downloads scan mission, List scan reports, Doctor/Computer controls,
+  // Generate safety report, Set up a capability, Request activation,
+  // Add a capability, Suggest a setup, Run approved Downloads scan,
+  // Start Downloads scan goal, List scan reports, Doctor/Computer controls,
   // /jobs, /queue/status, /events/recent, /dashboard/events, /remote/status,
   // /remote/approvals, /doctor/status, /doctor/run, /api/v1/runs/.
   // Command palette: PALETTE_ITEMS, Ctrl K focus, Ctrl P palette, e.key.toLowerCase()==='p'.
@@ -793,7 +793,7 @@
       const pill=$('#modelPill');
       if(pill) pill.textContent='Model · unavailable';
       const fleet=$('#modelFleet');
-      if(fleet) fleet.innerHTML='<div class="model-state unavailable"><span>RUNTIME UNAVAILABLE</span><small>The model hub could not be reached. It usually comes back on its own; if not, check the gateway process or open Diagnostics → Local engine.</small><button type="button" class="btn ghost" data-goto="systems">Open Diagnostics →</button></div>';
+      if(fleet) fleet.innerHTML='<div class="model-state unavailable"><span>Model hub unavailable</span><small>The model hub could not be reached. It usually comes back on its own; if not, open Diagnostics → Local engine.</small><button type="button" class="btn ghost" data-goto="systems">Open Diagnostics →</button></div>';
     }finally{
       modelState.inFlight=false;
       if(autoProbe){
@@ -1198,7 +1198,7 @@
     const host=$('#workshopMission');
     if(!host) return;
     if(!state.missionData && !state.mission) {
-      host.innerHTML='<div class="empty-event">No active mission</div>';
+      host.innerHTML='<div class="empty-event">No active goal</div>';
       return;
     }
     const m=state.missionData||{};
@@ -1319,8 +1319,8 @@
   $('#workshopMissionOpen')?.addEventListener('click',()=>{
     if(state.mission) {
       const mission=state.missionData||{};
-      $('#modalTitle').textContent='Mission '+state.mission;
-      $('#modalLog').innerHTML=window.humanSummary ? window.humanSummary(mission) : '<div class="note">mission '+esc(state.mission)+' — live state is on the Goals tab.</div>';
+      $('#modalTitle').textContent='Goal '+state.mission;
+      $('#modalLog').innerHTML=window.humanSummary ? window.humanSummary(mission) : '<div class="note">goal '+esc(state.mission)+' — live state is on the Goals tab.</div>';
       $('#overlay').classList.add('open'); $('#overlay').setAttribute('aria-hidden','false');
     }
   });

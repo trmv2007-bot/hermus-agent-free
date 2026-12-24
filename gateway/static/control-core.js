@@ -333,7 +333,7 @@
     getJSON("/readyz")
       .then(function (r) {
         if (r.ok && state === "offline") {
-          setState("idle", { now: "Reading gateway state…", progress: 0.1 });
+          setState("idle", { now: "Reading Rover state…", progress: 0.1 });
         }
       });
     return Promise.all([
@@ -418,8 +418,8 @@
       var nexusAnswered = !!(nx && nx.answeredAt && (now - nx.answeredAt) < 12000);
       if (!ready || !ready.ok) {
         setState("offline", {
-          now: "Gateway unreachable. Nothing is running.",
-          detail: "Live from the gateway's readiness check. When the gateway is down, this page says so instead of pretending.",
+          now: "Rover is not answering. Nothing is running.",
+          detail: "Live from Rover's health check. When Rover is down, this page says so instead of pretending.",
           progress: 0
         });
         return;
@@ -440,7 +440,7 @@
       } else if (active > 0) {
         setState("thinking", { now: active + " active job(s) on the queue.", progress: 0.25 });
       } else {
-        setState("idle", { now: "Idle. The queue is clear.", detail: "Everything here comes straight from the gateway.", progress: 0 });
+        setState("idle", { now: "Idle. The queue is clear.", detail: "Everything here comes straight from Rover.", progress: 0 });
       }
     }).then(function (value) {
       coreBusy = false;
@@ -448,8 +448,8 @@
     }, function () {
       coreBusy = false;
       setState("offline", {
-        now: "Gateway unreachable. Nothing is running.",
-        detail: "Live from the gateway's readiness check. When the gateway is down, this page says so instead of pretending.",
+        now: "Rover is not answering. Nothing is running.",
+        detail: "Live from Rover's health check. When Rover is down, this page says so instead of pretending.",
         progress: 0
       });
     });

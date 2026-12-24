@@ -784,7 +784,7 @@ tr.job-row td:first-child .cell-sub {
 }
 tr.job-detail td { background: var(--surface-2); }
 tr.job-detail .kv { display: flex; gap: 10px; padding: 2px 0; }
-tr.job-detail .kv .k { flex: none; width: 90px; color: var(--dim); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.06em; }
+tr.job-detail .kv .k { flex: none; width: 90px; color: var(--dim); font-size: 11.5px; }
 tr.job-detail .kv .v { color: var(--ink-2); font-size: 12.5px; overflow-wrap: anywhere; }
 tr.job-detail .detail-block { margin-top: 6px; }
 
@@ -1280,11 +1280,10 @@ meter#hfLevel::-moz-meter-bar { background: linear-gradient(90deg, #ececee, #b9b
 .console-card .cells .kpi .v { font-size: 13px; text-shadow: none; }
 .console-card .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .chip-label {
-  font-family: var(--mono);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
   color: var(--muted);
   margin-right: 2px;
 }
@@ -1485,11 +1484,10 @@ meter#hfLevel::-moz-meter-bar { background: linear-gradient(90deg, #ececee, #b9b
   justify-content: space-between;
   padding: 10px 14px;
   border-bottom: 1px solid var(--line);
-  font-family: var(--mono);
-  font-size: 11.5px;
-  font-weight: 650;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
   color: var(--accent);
 }
 #paletteInput {

@@ -25,16 +25,16 @@ def test_single_control_room_is_served_projection():
     page_text = control_room_source()
     assert "ROVER" in page_text and "Snapshot" in page_text and "Replay" in page_text
     assert "Emergency stop" in page_text
-    assert "Missions" in page_text and "approval-aware lifecycle" in page_text
-    assert "Pre-flight mission" in page_text and "Record planning-mode blocker" in page_text and "create prompts" in page_text
+    assert "Goals" in page_text and "Goal runs stream here" in page_text
+    assert "Check before starting" in page_text and "Start even if blocked" in page_text and "create approval prompts" in page_text
     assert "Safety" in page_text and "Create scoped approval grant" in page_text
     assert "Things Rover will not do until you say yes" in page_text
     assert "Create draft approval prompts" in page_text
-    assert "Approval bundles" in page_text and "approve all" in page_text and "deny all" in page_text
+    assert "Approve all" in page_text and "Deny all" in page_text and "Nothing is waiting" in page_text
     assert "Jarvis Safety Core" not in page_text and "Safety core" in page_text and "pendingCount" in page_text and "blockedMissionCount" in page_text
     assert (
         "Allow Downloads malware scan" in page_text
-        and "Start Downloads scan mission" in page_text
+        and "Start Downloads scan goal" in page_text
         and "Run approved Downloads scan" in page_text
         and "List scan reports" in page_text
         and "Propose Gmail delegated send" in page_text
@@ -42,12 +42,12 @@ def test_single_control_room_is_served_projection():
     assert "Safety Event Timeline" in page_text and "/safety/events" in page_text
     assert "Generate safety report" in page_text and "/safety/report" in page_text
     assert (
-        "Pre-flight autonomy check" in page_text
+        "Run the check" in page_text
         and "/safety/preflight" in page_text
         and "Create draft approval prompts" in page_text
     )
-    assert "Capability ledger" in page_text and "Record power" in page_text and "Propose setup" in page_text
-    assert "Capability readiness / activation registry" in page_text and "Request activation" in page_text
+    assert "Capabilities" in page_text and "Add a capability" in page_text and "Suggest a setup" in page_text
+    assert "Set up a capability" in page_text and "Request activation" in page_text
     # No legacy dashboard/static surface remains reachable.
     assert client.get("/dashboard").status_code == 404
     assert client.get("/dashboard/legacy").status_code == 404

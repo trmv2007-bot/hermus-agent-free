@@ -41,7 +41,7 @@ def test_capability_ledger_deduplicates_by_power_name(tmp_path):
 def test_control_room_can_record_discovered_power():
     src = control_room_source()
     assert "/capabilities/ledger/discover" in src
-    assert "Record power" in src
+    assert "Add a capability" in src
     assert "function addPower" in src
 
 
@@ -129,7 +129,7 @@ def test_capability_ledger_can_write_setup_proposal(tmp_path):
 def test_control_room_can_generate_setup_proposal():
     src = control_room_source()
     assert "/capabilities/ledger/propose" in src
-    assert "Propose setup" in src
+    assert "Suggest a setup" in src
     assert "function proposePower" in src
 
 

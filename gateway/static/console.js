@@ -39,7 +39,7 @@
     const res = await requestJSON('/api/v1/console/manifest');
     if (!res.ok) {
       const host = HOST();
-      if (host) host.innerHTML = stateHtml({ error: res }, { label: 'console manifest', onRetryId: 'console' });
+      if (host) host.innerHTML = stateHtml({ error: res }, { label: 'console list', onRetryId: 'console' });
       return false;
     }
     state.manifest = res.data;
@@ -52,7 +52,7 @@
     const res = await requestJSON('/api/v1/console/panels' + query);
     if (!res.ok) {
       const host = HOST();
-      if (host) host.innerHTML = stateHtml({ error: res }, { label: 'panels', onRetryId: 'console' });
+      if (host) host.innerHTML = stateHtml({ error: res }, { label: 'checks', onRetryId: 'console' });
       return res;
     }
     (res.data.panels || []).forEach((p) => { state.views[p.id] = p; });
@@ -63,7 +63,7 @@
   async function refreshPanel(id) {
     const res = await requestJSON('/api/v1/console/projection/' + encodeURIComponent(id));
     if (res.ok) { state.views[id] = res.data; render(); }
-    else toast('panel ' + id + ': ' + res.message, 'error', { requestId: res.requestId, retry: res.retryable, onRetry: () => refreshPanel(id) });
+    else toast('check ' + id + ': ' + res.message, 'error', { requestId: res.requestId, retry: res.retryable, onRetry: () => refreshPanel(id) });
     return res;
   }
 
@@ -85,9 +85,9 @@
     const m = state.manifest || {};
     const views = Object.values(state.views);
     const total = (m.panels || []).length;
-    if (!views.length) return 'Reading the panels…';
+    if (!views.length) return 'Reading the checks…';
     const down = views.filter((v) => v.status !== 'ready').length;
-    return down ? down + ' of ' + total + ' probes did not answer.' : 'All ' + total + ' probes answered.';
+    return down ? down + ' of ' + total + ' checks did not answer.' : 'All ' + total + ' checks answered.';
   }
 
   function chipsHtml(lists) {
@@ -137,8 +137,8 @@
       return '<div class="kpi" title="' + esc(label.title) + '"><div class="v">' + esc(valueLabel(k.value)) + '</div><div class="l">' + esc(label.text) + '</div></div>';
     }).join('');
     const raw = state.open[panel.id]
-      ? '<details class="raw" open><summary>raw owner return</summary><pre>' + esc(JSON.stringify(view.raw, null, 2)) + '</pre></details>'
-      : '<details class="raw"><summary>raw owner return</summary><pre>' + esc(JSON.stringify(view.raw, null, 2)) + '</pre></details>';
+      ? '<details class="raw" open><summary>raw output</summary><pre>' + esc(JSON.stringify(view.raw, null, 2)) + '</pre></details>'
+      : '<details class="raw"><summary>raw output</summary><pre>' + esc(JSON.stringify(view.raw, null, 2)) + '</pre></details>';
     return '<div class="cells">' + kpis + '</div>' + chipsHtml(view.lists) + tableHtml(view)
       + '<div class="owner">read from <code>' + esc(panel.owner || panel.source) + '</code> in ' + esc(String(view.ms)) + 'ms</div>' + raw;
   }
@@ -149,7 +149,7 @@
     return '<div class="chip-row"><span class="chip-label">endpoints</span>' + status.map((e) => {
       const ok = e.verified;
       const cls = ok ? 'tag ep' : 'tag ep dead';
-      const title = ok ? 'verified in the gateway route table — click to GET' : 'not in the live route table (renamed or removed)';
+      const title = ok ? 'available — click to run' : 'not available right now';
       const clickable = ok && e.method === 'GET';
       return '<span class="' + cls + '" title="' + esc(title) + '"'
         + (clickable ? ' data-ep-get="' + esc(e.path) + '" data-ep-panel="' + esc(panel.id) + '"' : '')
@@ -179,7 +179,7 @@
         + (state.results[panel.id].doctor
           ? state.results[panel.id].doctor
           : '<pre>' + esc(state.results[panel.id].text || state.results[panel.id]) + '</pre>')
-        + (state.results[panel.id].raw ? '<details class="raw"><summary>raw owner return</summary><pre>' + esc(state.results[panel.id].raw) + '</pre></details>' : '')
+        + (state.results[panel.id].raw ? '<details class="raw"><summary>raw output</summary><pre>' + esc(state.results[panel.id].raw) + '</pre></details>' : '')
         + '</div>' : '')
       + '</section>';
   }
@@ -200,15 +200,15 @@
     const panels = (m.panels || []).filter(visible);
     if (!panels.length) {
       if (summary) summary.textContent = '';
-      host.innerHTML = '<div class="note">No panel matches this filter.</div>';
+      host.innerHTML = '<div class="note">No check matches this filter.</div>';
       return;
     }
     /* Nothing is listed before it has been read: a card is a result, never a
      * placeholder. Until the probes answer, the surface says it is reading. */
     const probed = panels.filter((p) => state.views[p.id]);
     if (!probed.length) {
-      if (summary) summary.textContent = 'Reading the panels…';
-      host.innerHTML = '<div class="note">Reading the panels…</div>';
+      if (summary) summary.textContent = 'Reading the checks…';
+      host.innerHTML = '<div class="note">Reading the checks…</div>';
       return;
     }
     if (summary) summary.textContent = summaryHtml();
@@ -219,7 +219,7 @@
     host.innerHTML = ready.map((p) => cardHtml(p, state.views[p.id])).join('')
       + (quiet.length
         ? '<details class="console-quiet"><summary>' + quiet.length + ' not answering right now</summary>'
-          + '<p class="note">Most of these are optional parts of the gateway that are not installed on this machine. '
+          + '<p class="note">Most of these are optional parts of Rover that are not installed on this machine. '
           + 'They stay listed so a real failure is never lost here.</p>'
           + quiet.map((p) => cardHtml(p, state.views[p.id])).join('')
           + '</details>'

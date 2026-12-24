@@ -61,7 +61,7 @@ SURFACES = [
 
 #: The Systems sheet holds one extra destination with no tab of its own: the
 #: undo journal, which lives inside Safety and answers on ``/api/v1/undo``.
-EXTRA = [("safety", "Undo journal", "/control?tab=safety#undoJournal")]
+EXTRA = [("safety", "Undo history", "/control?tab=safety#undoJournal")]
 
 TELEMETRY_SELECTORS = [
     "#transcriptBody",
@@ -296,7 +296,7 @@ class TestOneScreen:
             assert layout["inputs"][0]["id"] == "say"
             assert layout["telemetry"] == [], f"telemetry on the first screen: {layout['telemetry']}"
             assert layout["character"], "the character is not on the first screen"
-            assert layout["systems"] and layout["systems"]["text"].lower() == "systems"
+            assert layout["systems"] and layout["systems"]["text"].lower() == "diagnostics"
             room.page.screenshot(path=str(shots / f"room-empty-{width}.png"))
         finally:
             room.close()

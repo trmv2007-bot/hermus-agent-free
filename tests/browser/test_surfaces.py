@@ -389,6 +389,6 @@ class TestDiagnosticsIsDeliberate:
             for word in ("pending", "not probed"):
                 assert word not in later["summary"], f"the console summary says {word!r}"
                 assert word not in later["tags"], f"a card state chip says {word!r}"
-            assert later["summary"].startswith(("all ", "")) or "probes did not answer" in later["summary"]
+            assert later["summary"].startswith(("all ", "")) or "checks did not answer" in later["summary"]
         finally:
             context.close()

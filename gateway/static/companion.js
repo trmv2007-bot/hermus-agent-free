@@ -21,13 +21,13 @@
     { tab: "missions", name: "Goals", note: "goals it works through in steps" },
     { tab: "approvals", name: "Waiting for you", note: "requests waiting for your yes" },
     { tab: "safety", name: "Safety", note: "the stop, and what it will never do" },
-    { tab: "safety", name: "Undo journal", note: "put the last change back", anchor: "undoJournal" },
+    { tab: "safety", name: "Undo history", note: "put the last change back", anchor: "undoJournal" },
     { tab: "capabilities", name: "What it can do", note: "what it can and cannot do" },
     { tab: "memory", name: "Memory", note: "what it remembers" },
     { tab: "presence", name: "Who Rover is", note: "the companion on your desktop" },
     { tab: "computer", name: "Your computer", note: "what it can see and click" },
     { tab: "agents", name: "Helpers", note: "helpers working in parallel" },
-    { tab: "systems", name: "Diagnostics", note: "the developer console" }
+    { tab: "systems", name: "Diagnostics", note: "the full checkup screen" }
   ];
 
   var name = "Rover";
@@ -237,7 +237,7 @@
         return resp.json().catch(function () { return null; }).then(function (body) {
           if (!resp.ok || !body || body.saved !== true) {
             var why = body && (body.detail || body.message);
-            throw new Error(typeof why === "string" && why ? why : "the gateway did not save it (" + resp.status + ")");
+            throw new Error(typeof why === "string" && why ? why : "Rover did not save it (" + resp.status + ")");
           }
           return body;
         });
@@ -253,7 +253,7 @@
         var stale = box.querySelector(".verdict-note");
         if (stale) stale.remove();
         box.dataset.settled = "true";
-        box.appendChild(note("Not saved: " + String((err && err.message) || "could not reach the gateway"), true));
+        box.appendChild(note("Not saved: " + String((err && err.message) || "could not reach Rover"), true));
       });
     }
 
@@ -360,7 +360,7 @@
       return resp.json().catch(function () { return null; }).then(function (body) {
         if (!resp.ok || !body || body.ok !== true) {
           var why = body && (typeof body.detail === "string" ? body.detail : body.message);
-          throw new Error(typeof why === "string" && why ? why : "the gateway did not save it (HTTP " + resp.status + ")");
+          throw new Error(typeof why === "string" && why ? why : "Rover did not save it (HTTP " + resp.status + ")");
         }
         return body;
       });
@@ -690,8 +690,8 @@
       }),
       signal: controller.signal
     }).then(function (resp) {
-      if (resp.status === 401) throw new Error("this gateway needs its access token — add ?token=… to the address once");
-      if (resp.status === 400) throw new Error("the gateway rejected the message");
+      if (resp.status === 401) throw new Error("this service needs its access token — add ?token=… to the address once");
+      if (resp.status === 400) throw new Error("Rover rejected the message");
       jobId = resp.headers.get("X-Rover-Job") || "";
       if (validRunId(jobId)) {
         made.row.dataset.runId = jobId;
@@ -814,7 +814,7 @@
       if (controller.signal.aborted || sawApproval) return;
       if (!seen && (reply.dataset.ack === "true" || !reply.textContent)) {
         return fetchStoredAnswer(jobId, reply, {
-          whenMissed: failed ? "That did not finish — " + failed : "Nothing came back. The gateway did not finish this turn.",
+          whenMissed: failed ? "That did not finish — " + failed : "Nothing came back. Rover did not finish this turn.",
           tone: "quiet"
         });
       }
@@ -1312,7 +1312,7 @@
       })
       .catch(function () {
         var mic = $("#mic");
-        if (mic) { mic.setAttribute("aria-disabled", "true"); mic.title = "Voice is off: the gateway did not answer"; }
+        if (mic) { mic.setAttribute("aria-disabled", "true"); mic.title = "Voice is off: Rover did not answer"; }
         return null;
       });
   }
@@ -1495,14 +1495,14 @@
       if (rows) rows.hidden = true;
       if (wait) {
         wait.hidden = false;
-        wait.textContent = "The gateway is not answering, so there is nothing to report yet.";
+        wait.textContent = "Rover is not answering, so there is nothing to report yet.";
       }
       return;
     }
 
     var resolved = (onboarding && onboarding.resolved) || {};
     if (!onboarding) {
-      fillRow("model", "unknown", "The gateway did not answer this one.");
+      fillRow("model", "unknown", "Rover did not answer this one.");
     } else if (resolved.kind === "stub") {
       fillRow("model", "off", "No model yet, so answers come from an offline placeholder.", onboarding.fix);
     } else if (resolved.reachable === false) {
@@ -1513,7 +1513,7 @@
         : resolved.kind === "keyless"
           ? " from the " + resolved.provider + " free tier, with no key. Your words leave this machine for that endpoint."
           : resolved.kind === "pooled"
-            ? " through your pooled gateway at " + (resolved.base_url || "this machine") + ". Your words leave this machine: it forwards to a hosted model."
+            ? " through your pooled service at " + (resolved.base_url || "this machine") + ". Your words leave this machine: it forwards to a hosted model."
             : resolved.kind === "local" ? " on this machine." : ".";
       /* The one line that says how to make this faster, beside the fact of what
          is answering: a local model is the answer to both speed and privacy. */
@@ -1525,7 +1525,7 @@
     }
 
     if (!voice) {
-      fillRow("voice", "unknown", "The gateway did not answer this one.");
+      fillRow("voice", "unknown", "Rover did not answer this one.");
     } else {
       var stt = voice.stt || {};
       var tts = voice.tts || {};
@@ -1542,7 +1542,7 @@
     }
 
     if (!computer) {
-      fillRow("computer", "unknown", "The gateway did not answer this one.");
+      fillRow("computer", "unknown", "Rover did not answer this one.");
     } else if (computer.halted) {
       fillRow("computer", "off", "Paused by the emergency stop, so it cannot touch the screen.", "rover emergency resume");
     } else {
@@ -1552,7 +1552,7 @@
     var total = memory && typeof memory.total === "number" ? memory.total : null;
     var indexed = !!(memory && memory.index && memory.index.available);
     if (!memory) {
-      fillRow("memory", "unknown", "The gateway did not answer this one.");
+      fillRow("memory", "unknown", "Rover did not answer this one.");
     } else if (!total) {
       fillRow("memory", "on", "Nothing remembered yet.");
     } else if (!indexed) {
@@ -1833,7 +1833,7 @@
     if (paletteActive >= items.length) paletteActive = Math.max(0, items.length - 1);
     var host = $("#paletteList");
     if (!items.length) {
-      host.innerHTML = '<div class="empty-event">No ROVER surface matches that.</div>';
+      host.innerHTML = '<div class="empty-event">Nothing here matches that.</div>';
       return;
     }
     host.innerHTML = items.map(function (it, i) {
@@ -1991,7 +1991,7 @@
         host.dataset.loaded = "true";
       })
       .catch(function () {
-        host.textContent = "The gateway did not answer, so this list would be a guess. Systems shows what is available on this machine.";
+        host.textContent = "Rover did not answer, so this list would be a guess. Diagnostics shows what is available on this machine.";
       })
       .then(function () { delete host.dataset.loading; });
   }
@@ -2053,8 +2053,8 @@
         if (data.privacy) $("#under").title = data.privacy;
       })
       .catch(function () {
-        privacy.textContent = "The gateway did not answer, so this list would be a guess. Systems shows what is available on this machine.";
-        under("the gateway did not answer", "bad");
+        privacy.textContent = "Rover did not answer, so this list would be a guess. Diagnostics shows what is available on this machine.";
+        under("Rover did not answer", "bad");
       })
       .then(function () {
         setBusy(false);
@@ -2100,7 +2100,7 @@
            a person deserves to know before they type. */
         if (modelInfo.kind === "stub") {
           mood("error");
-          under("no model yet — Systems explains what to install", "bad");
+          under("no model yet — Diagnostics explains what to install", "bad");
         }
         /* A copied home, a refused one, or a home that could not be published:
            the migration's own sentence is shown exactly once, on the first

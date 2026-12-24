@@ -428,8 +428,8 @@ def test_control_room_marks_expired_approvals_and_scopes_bundle_bulk_actions():
         pill,
         bundleWaitingLabel: bundlesBody.includes('1 still waiting'),
         bundleExpiredLabel: bundlesBody.includes('— expired'),
-        liveBundleEnabled: bundlesBody.includes('data-bundle-id="bundle_live">approve bundle'),
-        deadBundleDisabled: bundlesBody.includes('data-bundle-id="bundle_dead" disabled>approve bundle'),
+        liveBundleEnabled: bundlesBody.includes('data-bundle-id="bundle_live">approve request'),
+        deadBundleDisabled: bundlesBody.includes('data-bundle-id="bundle_dead" disabled>approve request'),
         bulkTitle, bulkDisabled, bulkWired, deadOnlyDisabled, postsAfterEmptyBulk,
         grantOutExpired, grantOutRetry,
       });
@@ -448,7 +448,7 @@ def test_control_room_marks_expired_approvals_and_scopes_bundle_bulk_actions():
     assert out["deadBundleDisabled"] is True
     assert out["bulkDisabled"] is False
     assert out["bulkWired"] == "function"
-    assert "1 pending bundle with requests waiting" in out["bulkTitle"]
+    assert "1 request waiting" in out["bulkTitle"] and "Approve all" in out["bulkTitle"]
     assert out["deadOnlyDisabled"] is True
     assert out["postsAfterEmptyBulk"] == 0
     assert "nothing was approved" in out["grantOutExpired"]

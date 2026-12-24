@@ -496,7 +496,7 @@ def test_the_first_paint_says_one_thing_and_names_no_model():
     assert 'p.textContent = name === "Rover" ? "Ask me anything."' in js
     load = js[js.index('window.addEventListener("DOMContentLoaded"') :]
     assert "under(modelLabel)" in load  # only the honest degraded notice on load
-    assert "no model yet — Systems explains what to install" in load
+    assert "no model yet — Diagnostics explains what to install" in load
     assert "What should answer you?" not in js
 
 

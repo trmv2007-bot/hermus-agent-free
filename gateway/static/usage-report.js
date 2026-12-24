@@ -300,7 +300,7 @@
     } catch (err) {
       if (mine !== sequence) return;
       parts.host.textContent = "";
-      parts.host.appendChild(el("p", "usage-quiet usage-error", "Could not load the report: " + String((err && err.message) || "gateway unreachable")));
+      parts.host.appendChild(el("p", "usage-quiet usage-error", "Could not load the report: " + String((err && err.message) || "Rover is not answering")));
     } finally {
       loading = false;
       if (parts.button) parts.button.disabled = false;

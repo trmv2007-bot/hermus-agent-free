@@ -34,6 +34,6 @@ def test_cli_exposes_local_defense_scan_mission_commands():
 
 def test_control_room_exposes_local_scan_mission_button():
     src = control_room_source()
-    assert "Start Downloads scan mission" in src
+    assert "Start Downloads scan goal" in src
     assert "/local-defense/missions" in src
     assert "function startDownloadsScanMission" in src

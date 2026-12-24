@@ -64,6 +64,6 @@ def test_cli_and_dashboard_expose_bundle_flow():
     dash = control_room_source()
     assert 'add_parser("bundles"' in cli
     assert 'add_parser("resolve-bundle"' in cli
-    assert "Approval bundles" in dash
+    assert "Approve all" in dash and "Deny all" in dash
     assert "/permissions/bundles/resolve" in dash
     assert "function resolveBundle" in dash

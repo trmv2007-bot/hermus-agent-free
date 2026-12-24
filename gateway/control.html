@@ -84,7 +84,7 @@
               <p class="today-sub" id="coreSub">Personal companion on this PC.</p>
             </div>
             <div class="today-status">
-              <span class="tag ok" id="coreState">IDLE</span>
+              <span class="tag ok" id="coreState">Waiting</span>
               <span id="coreNow">-</span>
               <span class="meta" id="coreDetail">waiting for a command</span>
             </div>
@@ -132,8 +132,8 @@
 
               <div class="card">
                 <div class="card-head"><h2>Goal</h2><span class="pulse" id="missionPulse" aria-hidden="true"></span></div>
-                <div class="mission-line"><strong id="missionStatus">IDLE</strong><span class="meta" id="missionDetail">no active mission</span></div>
-                <p class="meta" id="missionProgress">Mission runs stream here - approval-aware lifecycle.</p>
+                <div class="mission-line"><strong id="missionStatus">IDLE</strong><span class="meta" id="missionDetail">no active goal</span></div>
+                <p class="meta" id="missionProgress">Goal runs stream here as Rover works.</p>
               </div>
 
               <div class="card">
@@ -157,7 +157,7 @@
             <div class="today-col">
               <div class="card">
                 <div class="card-head"><h2>This PC</h2><button id="healthDiagnose" class="btn ghost" type="button" data-goto="systems" title="Open Diagnostics and run the check">Diagnose</button></div>
-                <div class="kpi-row"><div class="kpi"><div class="v" id="healthValue">.</div><div class="l">gateway</div></div></div>
+                <div class="kpi-row"><div class="kpi"><div class="v" id="healthValue">.</div><div class="l">local service</div></div></div>
                 <ul class="cap-list" id="capabilities"></ul>
               </div>
 
@@ -196,7 +196,7 @@
                   <h2 aria-label="PERSONAL SPACE">Personal Space</h2>
                   <span class="tag" id="personalSpaceStatus">quiet</span>
                 </div>
-                <p class="headline" id="personalSpaceHeadline">ROVER has its own time.</p>
+                <p class="headline" id="personalSpaceHeadline">Rover has its own time.</p>
                 <p class="meta" id="personalSpaceDetail">Personal Space is a private curiosity loop - nothing here acts without your approval.</p>
                 <div class="proposal" id="personalSpaceProposal"><span>No proposal waiting for you.</span></div>
                 <button id="personalSpaceOpen" class="btn ghost" type="button">Open Personal Space</button>
@@ -264,51 +264,51 @@
           <p class="meta">What you have asked Rover to do, and how each one is going. Nothing counts as done until it is checked.</p>
         </div>
         <div class="card">
-          <div class="card-head"><h2>New mission</h2></div>
+          <div class="card-head"><h2>New goal</h2></div>
           <div class="form-grid">
-            <label for="missionGoal">Objective</label>
-            <input id="missionGoal" class="input" placeholder="What should ROVER achieve?" aria-label="Mission objective">
+            <label for="missionGoal">Goal</label>
+            <input id="missionGoal" class="input" placeholder="What should Rover get done?" aria-label="Goal description">
           </div>
           <div class="btn-row">
-            <button id="missionPreflight" class="btn ghost" type="button">Pre-flight mission</button>
-            <button id="missionStart" class="btn primary" type="button">Start mission if ready</button>
-            <button id="missionPlanBlocked" class="btn ghost" type="button">Record planning-mode blocker</button>
+            <button id="missionPreflight" class="btn ghost" type="button">Check before starting</button>
+            <button id="missionStart" class="btn primary" type="button">Start goal if ready</button>
+            <button id="missionPlanBlocked" class="btn ghost" type="button">Start even if blocked</button>
           </div>
-          <p class="meta">Pre-flight can create prompts (allow_preflight_planning) so a blocked mission can approve+retry.</p>
-          <div class="feed" id="missionPreflightOut"><div class="note">mission pre-flight output appears here</div></div>
-          <div class="feed" id="missionOut"><div class="note">no mission output yet</div></div>
+          <p class="meta">The check can create approval prompts (allow_preflight_planning) so a blocked goal can ask for your yes and retry.</p>
+          <div class="feed" id="missionPreflightOut"><div class="note">check output appears here</div></div>
+          <div class="feed" id="missionOut"><div class="note">no goal output yet</div></div>
         </div>
         <div class="card">
-          <div class="card-head"><h2>Mission list</h2></div>
+          <div class="card-head"><h2>Goal list</h2></div>
           <div class="mission-tools">
             <label class="meta" for="missionStateFilter">show</label>
-            <select id="missionStateFilter" aria-label="Filter missions by state">
+            <select id="missionStateFilter" aria-label="Filter goals by state">
               <option value="all">active and recent</option>
               <option value="blocked">blocked</option>
               <option value="failed">failed</option>
-              <option value="active">active (planning / executing / verifying…)</option>
-              <option value="terminal">terminal (completed / cancelled)</option>
+              <option value="active">active (in progress…)</option>
+              <option value="terminal">finished (completed / cancelled)</option>
             </select>
             <span class="meta" id="missionCount" aria-live="polite">—</span>
             <button id="missionShowOld" class="btn ghost" type="button" aria-expanded="false" aria-controls="missions" hidden>Show old/blocked</button>
             <span class="topbar-spacer"></span>
-            <button id="missionBulkResume" class="btn ghost" type="button" title="Resume every blocked or failed mission (approve + retry, extra steps)" disabled>resume blocked</button>
+            <button id="missionBulkResume" class="btn ghost" type="button" title="Resume every blocked or failed goal (approve, then retry, extra steps)" disabled>Resume blocked</button>
           </div>
           <table id="missions">
-            <thead><tr><th>mission</th><th>state</th><th>progress</th><th>blocker</th><th>actions</th></tr></thead>
+            <thead><tr><th>goal</th><th>state</th><th>progress</th><th>blocker</th><th>actions</th></tr></thead>
             <tbody><tr><td colspan="5" class="note">loading…</td></tr></tbody>
           </table>
         </div>
         <div class="card">
-          <div class="card-head"><h2>Autonomy pre-flight</h2></div>
+          <div class="card-head"><h2>Check the goal</h2></div>
           <div class="form-grid">
             <label for="preflightGoal">Goal to check</label>
             <input id="preflightGoal" class="input" placeholder="Goal" aria-label="Preflight goal">
           </div>
           <div class="btn-row">
-            <button id="preflightRun" class="btn ghost" type="button">Pre-flight autonomy check</button>
+            <button id="preflightRun" class="btn ghost" type="button">Run the check</button>
           </div>
-          <div class="feed" id="preflightOut"><div class="note">run a pre-flight to see the verdict</div></div>
+          <div class="feed" id="preflightOut"><div class="note">run a check to see what it finds</div></div>
         </div>
       </section>
 
@@ -322,12 +322,12 @@
           <div class="card-head">
             <h2>Pending</h2>
             <div class="card-actions">
-              <button class="btn primary" id="bundleApproveAll" type="button" disabled title="No pending bundles">approve all bundles</button>
-              <button class="btn danger" id="bundleDenyAll" type="button" disabled title="No pending bundles">deny all bundles</button>
+              <button class="btn primary" id="bundleApproveAll" type="button" disabled title="Nothing is waiting">Approve all</button>
+              <button class="btn danger" id="bundleDenyAll" type="button" disabled title="Nothing is waiting">Deny all</button>
             </div>
           </div>
           <table id="approvalBundles">
-            <thead><tr><th>bundle</th><th>mission</th><th>requests</th><th>title</th><th>actions</th></tr></thead>
+            <thead><tr><th>request</th><th>goal</th><th>waiting</th><th>title</th><th>actions</th></tr></thead>
             <tbody><tr><td colspan="5" class="note">loading…</td></tr></tbody>
           </table>
           <table id="pendingApprovals">
@@ -348,7 +348,7 @@
             <label for="grantTool">Tool</label><input id="grantTool" class="input" placeholder="local_folder_defensive_scan">
             <label for="grantResources">Resources</label><input id="grantResources" class="input" placeholder="paths, scopes">
             <label for="grantUses">Uses</label><input id="grantUses" class="input" type="number" min="1" value="1">
-            <label for="grantTtl">TTL (s)</label><input id="grantTtl" class="input" type="number" min="60" value="3600">
+            <label for="grantTtl">Valid for (s)</label><input id="grantTtl" class="input" type="number" min="60" value="3600">
           </div>
           <div class="btn-row"><button id="grantCreate" class="btn primary" type="button">Create grant</button></div>
           <div class="feed" id="grantOut"><div class="note">grant result appears here</div></div>
@@ -367,7 +367,7 @@
           <div class="card-head"><h2>Safety core</h2><span class="pill" id="safetyCore">safety core: —</span></div>
           <div class="kpi-row">
             <div class="kpi"><div class="v" id="pendingCount">0</div><div class="l">pending</div></div>
-            <div class="kpi"><div class="v" id="blockedMissionCount">0</div><div class="l">blocked missions</div></div>
+            <div class="kpi"><div class="v" id="blockedMissionCount">0</div><div class="l">blocked goals</div></div>
           </div>
           <div class="btn-row">
             <button id="emergencyBtn" class="btn danger" type="button">Emergency stop</button>
@@ -390,15 +390,15 @@
 
         <div class="card" id="undoJournal">
           <div class="card-head">
-            <h2>Undo journal</h2>
+            <h2>Undo history</h2>
             <div class="card-actions">
               <button id="undoLast" class="btn ghost" type="button" title="Put the most recent change back">Undo last change</button>
             </div>
           </div>
-          <p class="meta">Every mutating action is recorded before it runs, and can be put back from here.</p>
+          <p class="meta">Every change is recorded before it runs, and can be put back from here.</p>
           <table id="undoEntries">
             <thead><tr><th>when</th><th>action</th><th>what it touched</th><th>state</th><th></th></tr></thead>
-            <tbody><tr><td colspan="5" class="note">loading the journal…</td></tr></tbody>
+            <tbody><tr><td colspan="5" class="note">loading undo history…</td></tr></tbody>
           </table>
           <p class="meta" id="undoStatus"></p>
         </div>
@@ -450,52 +450,52 @@
 
         <div class="card">
           <div class="card-head">
-            <h2>Live capability summary</h2>
+            <h2>At a glance</h2>
             <div class="card-actions"><button id="capsRefresh" class="btn ghost" type="button">Refresh</button></div>
           </div>
-          <div class="kpi-row" id="caps"><div class="kpi"><div class="v">…</div><div class="l">probing</div></div></div>
-          <p class="meta">Read from <code>/api/v1/system/capabilities</code> — providers, tools, circuits, speech, transcription and avatar as the backend reports them.</p>
+          <div class="kpi-row" id="caps"><div class="kpi"><div class="v">…</div><div class="l">checking</div></div></div>
+          <p class="meta">Live readings from Rover: providers, tools, speech, transcription and avatar.</p>
         </div>
 
         <div class="card">
-          <div class="card-head"><h2>Capability ledger</h2></div>
+          <div class="card-head"><h2>Capabilities</h2></div>
           <div class="form-grid">
-            <label for="powerName">Power</label><input id="powerName" class="input" placeholder="capability name">
-            <label for="powerUse">Use</label><input id="powerUse" class="input" placeholder="what it is used for">
+            <label for="powerName">Capability</label><input id="powerName" class="input" placeholder="e.g. Gmail send">
+            <label for="powerUse">What it is for</label><input id="powerUse" class="input" placeholder="what it is used for">
             <label for="powerRisk">Risk</label>
             <select id="powerRisk" class="input">
               <option value="low">low</option><option value="medium">medium</option><option value="high">high</option>
             </select>
           </div>
           <div class="btn-row">
-            <button id="powerAdd" class="btn primary" type="button">Record power</button>
-            <button id="powerPropose" class="btn ghost" type="button">Propose setup</button>
+            <button id="powerAdd" class="btn primary" type="button">Add a capability</button>
+            <button id="powerPropose" class="btn ghost" type="button">Suggest a setup</button>
           </div>
-          <div class="feed" id="capLedger"><div class="note">ledger loading…</div></div>
-          <p class="meta" id="powerApproval">activation requests appear here</p>
+          <div class="feed" id="capLedger"><div class="note">loading capabilities…</div></div>
+          <p class="meta" id="powerApproval">Turning a capability on needs your yes.</p>
         </div>
 
         <div class="card">
           <div class="card-head">
-            <h2>Registry</h2>
+            <h2>Set up a capability</h2>
             <div class="card-actions"><button id="capRegistryRefresh" class="btn ghost" type="button">Refresh</button></div>
           </div>
           <div class="btn-row">
-            <button id="capSetup" class="btn ghost" type="button">Set up capability</button>
+            <button id="capSetup" class="btn ghost" type="button">Set up</button>
             <button id="capActivationRequest" class="btn primary" type="button">Request activation</button>
           </div>
-          <p class="meta">Setup posts to <code>/capabilities/registry/setup</code>; activation requests go to <code>/capabilities/registry/request-activation</code> and wait for an approval grant.</p>
-          <div class="feed" id="capRegistry"><div class="note">registry loading…</div></div>
+          <p class="meta">Set it up, or ask for it to be turned on. Turning one on waits for your yes.</p>
+          <div class="feed" id="capRegistry"><div class="note">loading…</div></div>
         </div>
 
         <div class="card">
           <div class="card-head"><h2>Local defense</h2></div>
           <div class="btn-row">
             <button id="runDownloadsScan" class="btn ghost" type="button">Run approved Downloads scan</button>
-            <button id="startDownloadsScanMission" class="btn primary" type="button">Start Downloads scan mission</button>
+            <button id="startDownloadsScanMission" class="btn primary" type="button">Start Downloads scan goal</button>
             <button id="refreshScanReports" class="btn ghost" type="button">List scan reports</button>
           </div>
-          <p class="meta">Runs the <code>local_folder_defensive_scan</code> tool with <code>save_report:true</code>; CLI equivalents: <code>--save-report</code>, <code>--mission-id</code>. Permissions proposed here include: Allow Downloads malware scan · Propose Gmail delegated send.</p>
+          <p class="meta">Scans the Downloads folder for malware and saves a report. It asks for your yes first: Allow Downloads malware scan · Propose Gmail delegated send.</p>
         </div>
       </section>
 
@@ -540,19 +540,19 @@
         <div class="card">
           <div class="card-head"><h2>Recall</h2></div>
           <div class="replay-row">
-            <input id="memoryRecallQuery" class="input" placeholder="Search what ROVER remembers — e.g. “downloads scan result”" aria-label="Memory recall query">
+            <input id="memoryRecallQuery" class="input" placeholder="Search what Rover remembers — e.g. “downloads scan result”" aria-label="Memory recall query">
             <button id="memoryRecallBtn" class="btn primary" type="button">Recall</button>
           </div>
           <div class="feed" id="memoryRecallOut"><div class="note">Type a query and press Recall — the matching memories appear here.</div></div>
         </div>
         <div class="card">
           <div class="card-head"><h2>Skill memory</h2></div>
-          <p class="meta">Skills distilled from real runs. The skill forge only records provenance-verified trajectories; nothing is invented.</p>
+          <p class="meta">Skills learned from real runs. A skill is only recorded when a real run proved it works; nothing is invented.</p>
           <ul class="cap-list" id="skillList"><li class="note">loading skills…</li></ul>
         </div>
         <div class="card">
-          <div class="card-head"><h2>Learning fabric</h2></div>
-          <p class="meta">Observed successes, failures and verifications feed the learning loop — a skill must prove itself before it is installed.</p>
+          <div class="card-head"><h2>How Rover learns</h2></div>
+          <p class="meta">Rover learns from what worked, what failed and what was checked. A skill must prove itself before it is kept.</p>
         </div>
       </section>
 
@@ -565,24 +565,24 @@
         <div class="presence-grid">
           <div class="card presence-card">
             <div class="presence-orb" id="presenceOrb" aria-hidden="true"></div>
-            <div class="card-head"><h2>Presence</h2><span class="tag" id="presencePill">—</span></div>
-            <p class="meta"><span id="presenceState">—</span> · <span id="presenceMeta">heartbeat —</span></p>
+            <div class="card-head"><h2>Check-ins</h2><span class="tag" id="presencePill">—</span></div>
+            <p class="meta"><span id="presenceState">—</span> · <span id="presenceMeta">check-ins —</span></p>
             <div class="kpi-row">
               <div class="kpi"><div class="v" id="presenceName">—</div><div class="l">name</div></div>
               <div class="kpi"><div class="v" id="presenceRole">—</div><div class="l">role</div></div>
             </div>
             <div class="btn-row">
-              <button id="presenceHeartbeat" class="btn ghost" type="button">Send heartbeat</button>
+              <button id="presenceHeartbeat" class="btn ghost" type="button">Record check-in</button>
               <button id="presenceCheckIn" class="btn primary" type="button">Check in</button>
             </div>
-            <p class="meta" id="presenceDetail">presence detail appears here</p>
-            <div class="feed" id="presenceOut"><div class="note">presence output appears here</div></div>
+            <p class="meta" id="presenceDetail">check-in detail appears here</p>
+            <div class="feed" id="presenceOut"><div class="note">check-in output appears here</div></div>
           </div>
           <div class="card">
             <div class="card-head"><h2>Identity</h2></div>
             <div class="form-grid">
               <label for="identityName">Name</label><input id="identityName" class="input" placeholder="Rover">
-              <label for="identityRole">Role</label><input id="identityRole" class="input" placeholder="personal agent">
+              <label for="identityRole">Role</label><input id="identityRole" class="input" placeholder="helper on this PC">
               <label for="identityTone">Tone</label><input id="identityTone" class="input" placeholder="warm, precise">
               <label for="identityValues">Values</label><input id="identityValues" class="input" placeholder="honesty, calm, curiosity">
               <label for="identityGreeting">Greeting</label><input id="identityGreeting" class="input" placeholder="Welcome back.">
@@ -593,11 +593,11 @@
           <div class="card">
             <div class="card-head"><h2>Goals</h2></div>
             <div class="replay-row">
-              <input id="presenceGoal" class="input" placeholder="A standing goal for ROVER" aria-label="New presence goal">
+              <input id="presenceGoal" class="input" placeholder="A standing goal for Rover" aria-label="New goal for Rover">
               <button id="presenceGoalAdd" class="btn primary" type="button">Add goal</button>
             </div>
             <ul class="goal-list" id="presenceGoals"></ul>
-            <div class="feed" id="presenceMoments"><div class="note">moments appear here</div></div>
+            <div class="feed" id="presenceMoments"><div class="note">recent moments appear here</div></div>
           </div>
         </div>
       </section>
@@ -606,7 +606,7 @@
       <section id="tab-computer" class="tab" role="tabpanel" aria-labelledby="tabbtn-computer" hidden>
         <div class="page-head">
           <h2>Your computer</h2>
-          <p class="meta">Desktop control through the typed Command contract — what Rover can see and do here, and what needs your permission first.</p>
+          <p class="meta">What Rover can see and do on this PC, and what needs your permission first.</p>
         </div>
         <div class="card">
           <div class="card-head"><h2>Status</h2></div>
@@ -639,11 +639,11 @@
         </div>
         <div class="card">
           <div class="card-head"><h2>System health</h2></div>
-          <div class="kpi-row" id="health"><div class="kpi"><div class="v">…</div><div class="l">probing</div></div></div>
+          <div class="kpi-row" id="health"><div class="kpi"><div class="v">…</div><div class="l">checking</div></div></div>
         </div>
         <div class="card">
           <div class="card-head"><h2>Doctor</h2><div class="card-actions"><button class="btn small" id="doctorFixBtn" type="button">Apply safe fixes</button></div></div>
-          <p class="meta" id="doctorFixStatus">Checks Rover and fixes the small safe things: stale names, stuck work, a dead engine. Nothing is changed without being listed here.</p>
+          <p class="meta" id="doctorFixStatus">Checks Rover and fixes small safe things: stale names, stuck work, a dead engine. Nothing changes unless it is listed here.</p>
         </div>
       </section>
 
@@ -656,14 +656,14 @@
         <div class="agents-grid">
           <div class="card">
             <div class="card-head">
-              <h2>Fleet</h2>
-              <div class="card-actions"><span class="tag" id="agentCount">0 agents</span></div>
+              <h2>Helper team</h2>
+              <div class="card-actions"><span class="tag" id="agentCount">0 helpers</span></div>
             </div>
-            <div id="agentsVisualization" class="agents-visualization" aria-label="Agent fleet map"></div>
-            <div class="feed" id="activeAgents"><div class="note">fleet loading…</div></div>
+            <div id="agentsVisualization" class="agents-visualization" aria-label="Helper team map"></div>
+            <div class="feed" id="activeAgents"><div class="note">helpers loading…</div></div>
           </div>
           <div class="card">
-            <div class="card-head"><h2>Create an agent</h2></div>
+            <div class="card-head"><h2>Add a helper</h2></div>
             <div class="form-grid">
               <label for="agentNameInput">Name</label><input id="agentNameInput" class="input" placeholder="Researcher-1">
               <label for="agentProviderSelect">Provider</label>
@@ -673,17 +673,17 @@
               <select id="agentRoleSelect" class="input"><option value="general">general</option><option value="researcher">researcher</option><option value="coder">coder</option><option value="verifier">verifier</option><option value="chair">chair</option><option value="critic">critic</option><option value="synthesizer">synthesizer</option><option value="tool_runner">tool_runner</option></select>
             </div>
             <div class="btn-row">
-              <button class="btn primary" type="button" onclick="createAgent()">Create agent</button>
-              <button class="btn ghost" type="button" onclick="pingAllAgents()">Ping all</button>
+              <button class="btn primary" type="button" onclick="createAgent()">Add helper</button>
+              <button class="btn ghost" type="button" onclick="pingAllAgents()">Check all</button>
             </div>
             <div class="kpi-row">
               <div class="kpi"><div class="v" id="vramPercent">—</div><div class="l">GPU</div></div>
               <div class="kpi"><div class="v" id="vramUsed">—</div><div class="l">used</div></div>
             </div>
-            <div class="vram-monitor"><span class="tag" id="vramUsage">GPU —</span><div class="vram-bar"><div class="vram-fill" id="vramFill" style="width:0%"></div></div><p class="meta" id="gpuNote">GPU telemetry loading…</p></div>
+            <div class="vram-monitor"><span class="tag" id="vramUsage">GPU —</span><div class="vram-bar"><div class="vram-fill" id="vramFill" style="width:0%"></div></div><p class="meta" id="gpuNote">GPU reading loading…</p></div>
           </div>
           <div class="card">
-            <div class="card-head"><h2>Crew mail</h2></div>
+            <div class="card-head"><h2>Messages</h2></div>
             <div class="form-grid">
               <label for="messageSender">From</label><select id="messageSender" class="input"></select>
               <label for="messageTarget">To</label><select id="messageTarget" class="input"></select>
@@ -691,9 +691,9 @@
             </div>
             <div class="btn-row">
               <button class="btn primary" type="button" onclick="sendAgentMessage()">Send</button>
-              <button class="btn ghost" type="button" onclick="broadcastToAll()">Broadcast</button>
+              <button class="btn ghost" type="button" onclick="broadcastToAll()">Send to all</button>
             </div>
-            <div class="feed" id="agentMessages"><div class="note">agent mail loading…</div></div>
+            <div class="feed" id="agentMessages"><div class="note">messages loading…</div></div>
           </div>
           <div class="card">
             <div class="card-head"><h2>API keys</h2></div>
@@ -712,7 +712,7 @@
       <section id="tab-systems" class="tab" role="tabpanel" aria-labelledby="tabbtn-systems" hidden>
         <div class="page-head">
           <h2>Diagnostics</h2>
-          <p class="meta">Under the hood: live readings from the gateway. For when something looks wrong.</p>
+          <p class="meta">Live readings from Rover. For when something looks wrong.</p>
         </div>
 
         <!-- "How you use Rover this week": read-only report over local data (usage-report.js). -->
@@ -726,12 +726,12 @@
 
         <div class="card console-toolbar">
           <div class="card-head">
-            <h2>Probes</h2>
+            <h2>Checks</h2>
             <div class="card-actions">
-              <input id="consoleFilter" class="input" placeholder="filter panels" aria-label="Filter console panels">
-              <select id="consoleGroup" class="input" aria-label="Panel group"></select>
+              <input id="consoleFilter" class="input" placeholder="filter checks" aria-label="Filter checks">
+              <select id="consoleGroup" class="input" aria-label="Check group"></select>
               <button id="consoleRefresh" class="btn ghost" type="button">Refresh</button>
-              <button id="consoleProbeAll" class="btn primary" type="button">Probe all</button>
+              <button id="consoleProbeAll" class="btn primary" type="button">Check all</button>
             </div>
           </div>
           <p class="meta" id="consoleSummary"></p>
@@ -741,7 +741,7 @@
         <section id="consolePanels" data-tab="systems" class="console-panels" aria-label="ROVER systems console"></section>
 
         <div class="card">
-          <div class="card-head"><h2>Typed command</h2></div>
+          <div class="card-head"><h2>Raw command</h2></div>
           <div class="form-grid">
             <label for="cmdName">Command</label><input id="cmdName" class="input" placeholder="command name">
             <label for="cmdArgs">Args (JSON)</label><input id="cmdArgs" class="input" placeholder='{"example": true}'>
@@ -786,8 +786,8 @@
       <aside class="workbench-pane context-pane">
         <div class="pane-head"><span>ROVER context</span><span class="tag ok">live</span></div>
         <div id="workshopContext" class="workshop-context"><div class="empty-event">Loading context…</div></div>
-        <div class="pane-head"><span>Mission</span><button id="workshopMissionOpen" class="btn ghost" type="button">Open</button></div>
-        <div id="workshopMission" class="workshop-mission"><div class="empty-event">No active mission</div></div>
+        <div class="pane-head"><span>Goal</span><button id="workshopMissionOpen" class="btn ghost" type="button">Open</button></div>
+        <div id="workshopMission" class="workshop-mission"><div class="empty-event">No active goal</div></div>
       </aside>
     </div>
     <footer class="workshop-command">

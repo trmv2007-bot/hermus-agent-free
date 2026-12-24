@@ -92,7 +92,7 @@ def test_preflight_still_requires_approval_for_yellow_actions():
 
 def test_control_room_exposes_preflight_panel():
     src = control_room_source()
-    assert "Pre-flight autonomy check" in src
+    assert "Run the check" in src
     assert "/safety/preflight" in src
     assert "/safety/preflight/approvals" in src
     assert "function runPreflight" in src

@@ -49,10 +49,10 @@ def test_cli_mission_start_exposes_preflight_controls():
 
 def test_control_room_mission_launcher_uses_preflight():
     src = control_room_source()
-    assert "Pre-flight mission" in src
-    assert "Start mission if ready" in src
-    assert "Record planning-mode blocker" in src
-    assert "create prompts" in src
+    assert "Check before starting" in src
+    assert "Start goal if ready" in src
+    assert "Start even if blocked" in src
+    assert "create approval prompts" in src
     assert "function missionPreflight" in src
     assert "function startMission" in src
     assert "function createMissionPrompts" in src

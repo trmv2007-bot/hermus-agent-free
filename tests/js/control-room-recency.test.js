@@ -188,7 +188,7 @@ test('Goals default: active and recent rows shown, old/blocked counted behind a 
   assert.ok(body.includes('msn_recent'));
   assert.ok(!body.includes('msn_blocked_1'), 'old blocked rows must be collapsed by default');
   assert.ok(!body.includes('msn_failed_1'));
-  assert.equal(el('#blockedMissionCount').textContent, 'blocked missions: 3', 'blocked total stays visible');
+  assert.equal(el('#blockedMissionCount').textContent, 'blocked goals: 3', 'blocked total stays visible');
 
   // Click the toggle: old rows appear and the summary says so.
   toggle.click();
@@ -224,9 +224,9 @@ test('Goals with only old rows: empty state names the hidden count instead of cl
   const body = el('#missions tbody').innerHTML;
   assert.equal(el('#missionCount').textContent, '0 active or recent · 2 old/blocked hidden');
   assert.equal(el('#missionShowOld').textContent, 'Show 2 old/blocked');
-  assert.ok(body.includes('no active or recent missions in the last 7 days'));
+  assert.ok(body.includes('no active or recent goals in the last 7 days'));
   assert.ok(body.includes('2 old/blocked hidden'));
-  assert.ok(!body.includes('no missions yet'));
+  assert.ok(!body.includes('no goals yet'));
 });
 
 test('Goals: choosing a named state is explicit and bypasses the recency gate', async () => {

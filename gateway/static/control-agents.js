@@ -28,10 +28,10 @@ function createAgent() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ provider, model, name, role })
   }).then(r => r.json()).then(data => {
-    showToast(`Agent ${name} created!`, 'ok');
+    showToast(`Added ${name}.`, 'ok');
     refreshAgents();
   }).catch(e => {
-    showToast(`Failed to create agent: ${e}`, 'error');
+    showToast(`Failed to add helper: ${e}`, 'error');
   });
 }
 
@@ -47,10 +47,10 @@ function createSpecializedAgent(role) {
       model: 'mistral:7b'
     })
   }).then(r => r.json()).then(data => {
-    showToast(`Specialized ${role} agent created!`, 'ok');
+    showToast(`Added ${role} helper.`, 'ok');
     refreshAgents();
   }).catch(e => {
-    showToast(`Failed to create agent: ${e}`, 'error');
+    showToast(`Failed to add helper: ${e}`, 'error');
   });
 }
 
@@ -65,7 +65,7 @@ function addApiKey() {
   const key = document.getElementById('apiKeyInput').value;
 
   if (!key) {
-    showToast('Please enter an API key', 'error');
+    showToast('Enter an API key', 'error');
     return;
   }
 
@@ -74,7 +74,7 @@ function addApiKey() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ provider, key })
   }).then(r => r.json()).then(data => {
-    showToast(`API key for ${provider} added!`, 'ok');
+    showToast(`Added key for ${provider}.`, 'ok');
     document.getElementById('apiKeyInput').value = '';
     refreshApiKeys();
   }).catch(e => {
@@ -108,7 +108,7 @@ function sendAgentMessage() {
 
 // Broadcast to All Agents
 function broadcastToAll() {
-  const content = prompt('Enter message to broadcast:');
+  const content = prompt('Message for every helper:');
   if (!content) return;
 
   fetch('/api/v1/agents/broadcast', {
@@ -116,7 +116,7 @@ function broadcastToAll() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ content })
   }).then(r => r.json()).then(data => {
-    showToast(`Broadcast sent to ${data.count || 0} agents`, 'ok');
+    showToast(`Sent to ${data.count || 0} helpers`, 'ok');
     refreshAgentMessages();
   }).catch(e => {
     showToast(`Failed to broadcast: ${e}`, 'error');
@@ -128,7 +128,7 @@ function pingAllAgents() {
   fetch('/api/v1/agents/ping', {
     method: 'POST'
   }).then(r => r.json()).then(data => {
-    showToast(`Pinged ${data.count || 0} agents`, 'ok');
+    showToast(`${data.count || 0} helpers answered`, 'ok');
   }).catch(e => {
     showToast(`Failed to ping: ${e}`, 'error');
   });
@@ -139,7 +139,7 @@ function startAllAgents() {
   fetch('/api/v1/agents/start-all', {
     method: 'POST'
   }).then(r => r.json()).then(data => {
-    showToast(`Started ${data.count || 0} agents`, 'ok');
+    showToast(`Started ${data.count || 0} helpers`, 'ok');
     refreshAgents();
   }).catch(e => {
     showToast(`Failed to start agents: ${e}`, 'error');
@@ -148,12 +148,12 @@ function startAllAgents() {
 
 // Stop All Agents
 function stopAllAgents() {
-  if (!confirm('Stop all agents?')) return;
+  if (!confirm('Stop all helpers?')) return;
 
   fetch('/api/v1/agents/stop-all', {
     method: 'POST'
   }).then(r => r.json()).then(data => {
-    showToast(`Stopped ${data.count || 0} agents`, 'ok');
+    showToast(`Stopped ${data.count || 0} helpers`, 'ok');
     refreshAgents();
   }).catch(e => {
     showToast(`Failed to stop agents: ${e}`, 'error');
@@ -186,7 +186,7 @@ function refreshAgents() {
     })
     .catch(() => {
       const note = document.getElementById('agentCount');
-      if (note) note.textContent = 'fleet unavailable, retries automatically';
+      if (note) note.textContent = 'helpers unavailable, retrying';
     });
 }
 
@@ -232,7 +232,7 @@ function updateAgentUI() {
   // Update agent count
   const countEl = document.getElementById('agentCount');
   if (countEl) {
-    countEl.textContent = `agents: ${agentSystem.agents.length}`;
+    countEl.textContent = `helpers: ${agentSystem.agents.length}`;
   }
 }
 
@@ -243,7 +243,7 @@ function updateAgentVisualization() {
 
   const agents = agentSystem.agents || [];
   if (!agents.length) {
-    container.innerHTML = '<div class="panel-state">No agents yet. Create one above with Create agent.</div>';
+    container.innerHTML = '<div class="panel-state">No helpers yet. Add one above.</div>';
     return;
   }
 
@@ -267,7 +267,7 @@ function updateAgentDropdowns() {
 
   if (!senderSelect || !targetSelect) return;
 
-  senderSelect.innerHTML = '<option value="">Select Agent</option>';
+  senderSelect.innerHTML = '<option value="">Select helper</option>';
   targetSelect.innerHTML = '<option value="">Select Target</option>';
 
   agentSystem.agents.forEach(agent => {
@@ -341,9 +341,9 @@ function updateVRAMMonitor() {
         // keep off the first screen.
         fill.style.width = '0%';
         percent.textContent = 'warming';
-        used.textContent = 'probing the GPU';
+        used.textContent = 'reading the GPU';
         if (pill) { pill.textContent = 'GPU: …'; pill.className = 'pill unavailable'; }
-        if (note) note.textContent = 'The gateway is still measuring this machine. This panel fills in within a minute.';
+        if (note) note.textContent = 'Rover is still measuring this machine. This panel fills in within a minute.';
         return;
       }
       const vram = data.vram || {};
@@ -354,7 +354,7 @@ function updateVRAMMonitor() {
 
       fill.style.width = (known ? Math.max(0, Math.min(100, pct)) : 0) + '%';
       percent.textContent = known ? Math.round(pct) + '%' : 'unavailable';
-      used.textContent = known ? value.toFixed(1) + ' / ' + total.toFixed(0) + ' GB' : 'no GPU telemetry';
+      used.textContent = known ? value.toFixed(1) + ' / ' + total.toFixed(0) + ' GB' : 'no GPU reading';
 
       if (pill) {
         pill.textContent = known ? ('GPU: ' + Math.round(pct) + '%') : 'GPU: --';
@@ -362,16 +362,16 @@ function updateVRAMMonitor() {
       }
       if (note) {
         note.textContent = known
-          ? 'Live VRAM from /api/v1/agents/vram/status.'
-          : 'The gateway reports no local GPU telemetry; the meter stays at zero rather than inventing a number.';
+          ? 'Live GPU memory reading.'
+          : 'Rover reports no local GPU reading; the meter stays at zero rather than inventing a number.';
       }
     })
     .catch(() => {
       fill.style.width = '0%';
       percent.textContent = 'unavailable';
-      used.textContent = 'endpoint unreachable';
+      used.textContent = 'not answering';
       if (pill) { pill.textContent = 'GPU: --'; pill.className = 'pill unavailable'; }
-      if (note) note.textContent = 'Reads /api/v1/agents/vram/status. Unreachable is shown as unreachable.';
+      if (note) note.textContent = 'No reading could be taken from this PC.';
     });
 }
 

@@ -690,7 +690,7 @@ def test_single_control_room_is_queue_first_and_failure_aware():
     html = control_room_source()
     # queue-first / command submission
     assert "/api/v1/commands" in html
-    assert "typed Command" in html
+    assert "What Rover can see and do on this PC" in html
     # failure awareness is surfaced in the UI (not fake success)
     assert "error" in html.lower() or "failed" in html.lower()
     # snapshot + replay projection, no UI-owned truth

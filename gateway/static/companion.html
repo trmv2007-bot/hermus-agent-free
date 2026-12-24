@@ -24,7 +24,7 @@
   <span class="topbar-spacer"></span>
   <button class="systems" id="systemsBtn" type="button"
           aria-haspopup="dialog" aria-expanded="false" aria-controls="systems">
-    Systems
+    Diagnostics
   </button>
 </header>
 
@@ -119,8 +119,8 @@
 <!-- ================= systems: the one quiet control ================= -->
 <dialog class="sheet" id="systems" aria-labelledby="systemsTitle">
   <div class="sheet-head">
-    <h2 id="systemsTitle">Systems</h2>
-    <button class="sheet-close" id="systemsClose" type="button" aria-label="Close Systems">Close</button>
+    <h2 id="systemsTitle">Diagnostics</h2>
+    <button class="sheet-close" id="systemsClose" type="button" aria-label="Close Diagnostics">Close</button>
   </div>
   <p class="sheet-sub">What it can do here.</p>
   <p class="sheet-wait" id="systemsWait">Checking what is available on this machine…</p>
@@ -146,12 +146,12 @@
   </div>
   <details class="sheet-diagnostics" id="systemsDiagnostics">
     <summary>
-      <span class="sheet-diagnostics-label">Diagnostics</span>
+      <span class="sheet-diagnostics-label">For developers</span>
       <svg class="sheet-diagnostics-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.2 2.6 8.2 6.4 4.2 10.2"/></svg>
     </summary>
     <div class="sheet-diagnostics-body">
       <p>For developers and bug reports: engine detail, the doctor, and the raw output behind these four rows. It runs only when you open it, and nothing here is needed to use the room.</p>
-      <a class="sheet-diagnostics-link" href="/control?tab=systems">Open the system console</a>
+      <a class="sheet-diagnostics-link" href="/control?tab=systems">Open the full diagnostics</a>
     </div>
   </details>
   <div class="sheet-foot">
