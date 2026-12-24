@@ -1742,101 +1742,169 @@
   }
 
   /* Voice picker + backup: fetched when the sheet opens (one minute cache,
-     like the rows above). Downloading is a button — the click is the ask. */
+     like the rows above). Downloading is a button — the click is the ask.
+     At rest the section shows a few rows (installed voices first); the rest
+     wait behind a disclosure instead of a wall of download buttons. */
   var picker = { at: 0, busy: false, voices: null, backups: null };
+  var VOICE_AT_REST = 3;
+  var BACKUP_AT_REST = 3;
+
+  /* "en_GB-alan-low" reads as "British English · quick": the two things that
+     differ between voices, in plain words. Unknown name shapes get none. */
+  function voiceDescriptor(name) {
+    var m = /^([a-z]{2})_([A-Z]{2})-[^-]+-([a-z]+)$/.exec(name || "");
+    if (!m) return "";
+    var place = m[1] === "en"
+      ? ({ GB: "British English", US: "American English" }[m[2]] || m[2])
+      : (m[1] + "-" + m[2]);
+    var pace = { low: "quick", medium: "balanced", high: "best quality" }[m[3]] || m[3];
+    return place + " · " + pace;
+  }
+
+  function voiceRow(voice) {
+    var li = document.createElement("li");
+    li.className = "voice-row";
+    var text = document.createElement("span");
+    text.className = "voice-text";
+    var name = document.createElement("span");
+    name.className = "voice-name";
+    name.textContent = voice.name;
+    text.appendChild(name);
+    var desc = voiceDescriptor(voice.name);
+    if (desc) {
+      var note = document.createElement("span");
+      note.className = "voice-desc";
+      note.textContent = desc;
+      text.appendChild(note);
+    }
+    var state = document.createElement("span");
+    state.className = "voice-state";
+    state.setAttribute("data-installed", voice.installed ? "true" : "false");
+    state.textContent = voice.installed ? "installed" : "~60 MB";
+    li.appendChild(text);
+    li.appendChild(state);
+    if (!voice.installed) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "voice-get";
+      btn.textContent = "Get";
+      btn.addEventListener("click", function () {
+        btn.disabled = true;
+        btn.textContent = "…";
+        fetch("/speech/voices/download", {
+          method: "POST",
+          headers: headers({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ name: voice.name })
+        }).then(function (r) { return r.json(); }).then(function (body) {
+          if (body && body.success) {
+            /* A downloaded voice moves to the top of the picker on redraw. */
+            voice.installed = true;
+            renderVoices();
+          } else {
+            btn.disabled = false;
+            btn.textContent = "Retry";
+            state.textContent = (body && body.error) || "failed";
+          }
+        }).catch(function () {
+          btn.disabled = false;
+          btn.textContent = "Retry";
+          state.textContent = "failed";
+        });
+      });
+      li.appendChild(btn);
+    }
+    return li;
+  }
 
   function renderVoices() {
     var section = $("#voicePicker");
     var list = $("#voiceList");
-    if (!section || !list || !picker.voices) return;
+    var more = $("#voiceMore");
+    var moreList = $("#voiceMoreList");
+    var label = $("#voiceMoreLabel");
+    if (!section || !list || !more || !moreList || !picker.voices) return;
     while (list.firstChild) list.removeChild(list.firstChild);
-    var shown = 0;
+    while (moreList.firstChild) moreList.removeChild(moreList.firstChild);
+    var installed = [];
+    var available = [];
     picker.voices.forEach(function (voice) {
-      if (shown >= 12) return;
-      shown += 1;
-      var li = document.createElement("li");
-      li.className = "voice-row";
-      var name = document.createElement("span");
-      name.className = "voice-name";
-      name.textContent = voice.name;
-      var state = document.createElement("span");
-      state.className = "voice-state";
-      state.setAttribute("data-installed", voice.installed ? "true" : "false");
-      state.textContent = voice.installed ? "installed" : ("~60 MB");
-      li.appendChild(name);
-      li.appendChild(state);
-      if (!voice.installed) {
-        var btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "voice-get";
-        btn.textContent = "Get";
-        btn.addEventListener("click", function () {
-          btn.disabled = true;
-          btn.textContent = "…";
-          fetch("/speech/voices/download", {
-            method: "POST",
-            headers: headers({ "Content-Type": "application/json" }),
-            body: JSON.stringify({ name: voice.name })
-          }).then(function (r) { return r.json(); }).then(function (body) {
-            if (body && body.success) {
-              voice.installed = true;
-              state.setAttribute("data-installed", "true");
-              state.textContent = "installed";
-              btn.textContent = "Got it";
-            } else {
-              btn.disabled = false;
-              btn.textContent = "Retry";
-              state.textContent = (body && body.error) || "failed";
-            }
-          }).catch(function () {
-            btn.disabled = false;
-            btn.textContent = "Retry";
-            state.textContent = "failed";
-          });
-        });
-        li.appendChild(btn);
-      }
-      list.appendChild(li);
+      (voice.installed ? installed : available).push(voice);
     });
-    section.hidden = false;
+    var shown = available.slice(0, Math.max(0, VOICE_AT_REST - installed.length));
+    var rest = available.slice(shown.length);
+    installed.forEach(function (voice) { list.appendChild(voiceRow(voice)); });
+    shown.forEach(function (voice) { list.appendChild(voiceRow(voice)); });
+    rest.forEach(function (voice) { moreList.appendChild(voiceRow(voice)); });
+    if (rest.length) {
+      if (label) label.textContent = "More voices (" + rest.length + ")";
+      more.hidden = false;
+    } else {
+      more.open = false;
+      more.hidden = true;
+    }
+    section.hidden = !(installed.length || available.length);
+  }
+
+  function backupItem(row) {
+    var li = document.createElement("li");
+    li.className = "backup-row-item";
+    var text = document.createElement("span");
+    text.className = "backup-text";
+    var name = document.createElement("span");
+    name.className = "backup-name";
+    name.textContent = row.name;
+    var meta = document.createElement("span");
+    meta.className = "backup-meta";
+    meta.textContent = row.modified + " · " + Math.round((row.size || 0) / 1024) + " KB";
+    text.appendChild(name);
+    text.appendChild(meta);
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "backup-restore";
+    btn.textContent = "Restore";
+    btn.addEventListener("click", function () {
+      if (!window.confirm("Restore " + row.name + "? Data files are replaced; keys are untouched.")) return;
+      btn.disabled = true;
+      fetch("/api/v1/backup/" + encodeURIComponent(row.name) + "/restore", {
+        method: "POST", headers: headers()
+      }).then(function (r) { return r.json(); }).then(function (body) {
+        var status = $("#backupStatus");
+        if (status) status.textContent = body && body.success
+          ? "restored " + body.restored + " files"
+          : "restore failed";
+        btn.disabled = false;
+      }).catch(function () { btn.disabled = false; });
+    });
+    li.appendChild(text);
+    li.appendChild(btn);
+    return li;
   }
 
   function renderBackups() {
     var section = $("#backupSection");
     var list = $("#backupList");
+    var more = $("#backupMore");
+    var moreList = $("#backupMoreList");
+    var empty = $("#backupEmpty");
     if (!section || !list) return;
     while (list.firstChild) list.removeChild(list.firstChild);
-    (picker.backups || []).forEach(function (row) {
-      var li = document.createElement("li");
-      li.className = "backup-row-item";
-      var name = document.createElement("span");
-      name.className = "backup-name";
-      name.textContent = row.name;
-      var meta = document.createElement("span");
-      meta.className = "backup-meta";
-      meta.textContent = row.modified + " · " + Math.round((row.size || 0) / 1024) + " KB";
-      var btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "backup-restore";
-      btn.textContent = "Restore";
-      btn.addEventListener("click", function () {
-        if (!window.confirm("Restore " + row.name + "? Data files are replaced; keys are untouched.")) return;
-        btn.disabled = true;
-        fetch("/api/v1/backup/" + encodeURIComponent(row.name) + "/restore", {
-          method: "POST", headers: headers()
-        }).then(function (r) { return r.json(); }).then(function (body) {
-          var status = $("#backupStatus");
-          if (status) status.textContent = body && body.success
-            ? "restored " + body.restored + " files"
-            : "restore failed";
-          btn.disabled = false;
-        }).catch(function () { btn.disabled = false; });
-      });
-      li.appendChild(name);
-      li.appendChild(meta);
-      li.appendChild(btn);
-      list.appendChild(li);
-    });
+    if (moreList) while (moreList.firstChild) moreList.removeChild(moreList.firstChild);
+    var rows = (picker.backups || []).slice();
+    var newest = rows.slice(0, BACKUP_AT_REST);
+    var older = rows.slice(BACKUP_AT_REST);
+    newest.forEach(function (row) { list.appendChild(backupItem(row)); });
+    if (empty) empty.hidden = rows.length > 0;
+    if (more && moreList) {
+      older.forEach(function (row) { moreList.appendChild(backupItem(row)); });
+      var label = $("#backupMoreLabel");
+      if (older.length) {
+        if (label) label.textContent = "Older backups (" + older.length + ")";
+        more.hidden = false;
+      } else {
+        more.open = false;
+        more.hidden = true;
+      }
+    }
     section.hidden = false;
   }
 

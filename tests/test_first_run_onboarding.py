@@ -833,3 +833,40 @@ def test_no_windows_only_imports_at_module_import_time():
         source = (ROOT / name).read_text(encoding="utf-8")
         top = source.split("\n\n\n")[0]
         assert not re.search(r"^import (win32|winreg|msvcrt)\b", top, re.M), name
+
+
+def test_the_diagnostics_sheet_keeps_its_lists_short_behind_disclosures():
+    """The Room's Diagnostics sheet is an overview, not a scrolling store.
+
+    Voice and backup each show a few rows at rest and fold the rest behind a
+    native <details>; the download/restore buttons and their flows stay, and
+    the sheet still carries exactly one <input> (the room's line).
+    """
+    root = ROOT / "gateway/static"
+    html = (root / "companion.html").read_text(encoding="utf-8")
+    css = (root / "companion.css").read_text(encoding="utf-8")
+    js = (root / "companion.js").read_text(encoding="utf-8")
+
+    voice = html[html.index('id="voicePicker"') : html.index('id="backupSection"')]
+    for piece in ('id="voiceList"', 'id="voiceMore"', 'id="voiceMoreList"'):
+        assert piece in voice, piece
+    assert voice.index('id="voiceList"') < voice.index('id="voiceMore"')
+    assert "<details" in voice
+    backup = html[html.index('id="backupSection"') : html.index('id="systemsDiagnostics"')]
+    for piece in ('id="backupCreate"', 'id="backupStatus"', 'id="backupList"', 'id="backupMore"', 'id="backupMoreList"'):
+        assert piece in backup, piece
+    assert backup.index('id="backupList"') < backup.index('id="backupMore"')
+    assert "<details" in backup
+    assert html.count("<input") == 1
+
+    # JS: at most three rows visible at rest, installed voices first, and the
+    # same POST flows behind the buttons that remain.
+    assert "var VOICE_AT_REST = 3;" in js and "var BACKUP_AT_REST = 3;" in js
+    assert js.count('fetch("/speech/voices/download"') == 1
+    assert "/restore" in js and "window.confirm(" in js
+    assert "More voices (" in js and "Older backups (" in js
+    assert "setInterval(" not in js
+
+    # CSS: the folded lists open in place and never become a nested scroller.
+    more_css = css[css.index(".voice-more[hidden]") : css.index(".sheet-diagnostics {")]
+    assert "overflow-y" not in more_css and "max-height" not in more_css

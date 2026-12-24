@@ -157,6 +157,13 @@
     <h3 class="sheet-section-title">Voice</h3>
     <p class="sheet-section-sub" id="voicePickerNote">A local neural voice, downloaded only when you ask.</p>
     <ul class="voice-list" id="voiceList" aria-label="Available voices"></ul>
+    <details class="voice-more" id="voiceMore" hidden>
+      <summary>
+        <span id="voiceMoreLabel">More voices</span>
+        <svg class="sheet-diagnostics-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.2 2.6 8.2 6.4 4.2 10.2"/></svg>
+      </summary>
+      <ul class="voice-list voice-more-list" id="voiceMoreList" aria-label="More voices to download"></ul>
+    </details>
   </div>
   <div class="sheet-section" id="backupSection" hidden>
     <h3 class="sheet-section-title">Backup</h3>
@@ -165,7 +172,15 @@
       <button class="btn primary" id="backupCreate" type="button">Back up now</button>
       <span class="backup-status" id="backupStatus" role="status"></span>
     </div>
+    <p class="backup-empty" id="backupEmpty" hidden>No backups yet.</p>
     <ul class="backup-list" id="backupList" aria-label="Backups"></ul>
+    <details class="sheet-more backup-more" id="backupMore" hidden>
+      <summary>
+        <span id="backupMoreLabel">Older backups</span>
+        <svg class="sheet-diagnostics-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.2 2.6 8.2 6.4 4.2 10.2"/></svg>
+      </summary>
+      <ul class="backup-list" id="backupMoreList" aria-label="Older backups"></ul>
+    </details>
   </div>
   <details class="sheet-diagnostics" id="systemsDiagnostics">
     <summary>
