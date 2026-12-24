@@ -1003,6 +1003,37 @@ async def mission_get_api(mission_id: str):
     return report.to_dict()
 
 
+@router.get("/missions/{mission_id}/report")
+async def mission_report_api(mission_id: str):
+    """Evidence-backed report built only from stored data (roadmap item 14).
+
+    Unknown id -> 404 like ``GET /missions/{id}``. A mission file that exists
+    but cannot be parsed answers 200 with ``verified: false`` and an empty
+    evidence list, never 500. Verification is never invented: a mission with no
+    stored verification evidence reports ``verified: false``.
+    """
+    from core.learned_report import build_mission_report, unreadable_mission_report, valid_mission_id
+    from core.mission import mission_engine
+
+    def _build():
+        from pathlib import Path
+
+        if not valid_mission_id(mission_id):
+            return None
+        storage = Path(mission_engine.storage_dir)
+        if not (storage / f"{mission_id}.json").exists():
+            return None
+        report = mission_engine.get_mission(mission_id)
+        if report is None:
+            return unreadable_mission_report(mission_id)
+        return build_mission_report(report, storage_dir=storage)
+
+    out = await asyncio.to_thread(_build)
+    if out is None:
+        return JSONResponse({"error": f"Mission {mission_id} not found"}, status_code=404)
+    return out
+
+
 @router.post("/missions/{mission_id}/preflight/approvals")
 async def mission_preflight_approvals_api(mission_id: str):
     from core.autonomy_preflight import create_preflight_approval_requests
