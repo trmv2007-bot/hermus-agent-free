@@ -29,6 +29,8 @@
     group: 'all',
     filter: '',
     open: {},           // panel id -> raw JSON expanded
+    openCards: {},      // panel id -> card disclosure remembered across re-renders
+    openGroups: {},     // group id -> group disclosure remembered across re-renders
     results: {},        // panel id -> action result (text)
   };
 
@@ -167,11 +169,21 @@
     }).join('');
   }
 
+  /* A check is a compact disclosure row: name and one-line description are
+   * always visible, the readings / endpoints / actions open on click. Anything
+   * not answering starts open so a real problem is never hidden. */
   function cardHtml(panel, view) {
-    return '<section class="console-card ' + (view.status === 'ready' ? 'ok' : 'bad') + '" data-panel-card="' + esc(panel.id) + '">'
-      + '<div class="card-head"><div><div class="card-title">' + esc(panel.label) + '</div>'
-      + '<div class="card-sub">' + esc(panel.group) + ' · ' + esc(panel.source) + '</div></div></div>'
-      + '<div class="card-sum">' + esc(panel.summary) + '</div>'
+    const ready = view.status === 'ready';
+    const open = state.openCards[panel.id] !== undefined ? state.openCards[panel.id] : !ready;
+    return '<details class="console-card ' + (ready ? 'ok' : 'bad') + '" data-panel-card="' + esc(panel.id) + '"' + (open ? ' open' : '') + '>'
+      + '<summary class="card-head">'
+      + '<span class="card-dot" aria-hidden="true"></span>'
+      + '<span class="card-title">' + esc(panel.label) + '</span>'
+      + (ready ? '' : '<span class="tag bad">Not answering</span>')
+      + '<span class="card-sum">' + esc(panel.summary) + '</span>'
+      + '</summary>'
+      + '<div class="card-body">'
+      + '<div class="card-sub">' + esc(panel.group) + ' · ' + esc(panel.source) + '</div>'
       + bodyHtml(panel, view)
       + endpointsHtml(panel)
       + (panel.actions && panel.actions.length ? '<div class="acts">' + actionsHtml(panel) + '</div>' : '')
@@ -181,7 +193,34 @@
           : '<pre>' + esc(state.results[panel.id].text || state.results[panel.id]) + '</pre>')
         + (state.results[panel.id].raw ? '<details class="raw"><summary>raw output</summary><pre>' + esc(state.results[panel.id].raw) + '</pre></details>' : '')
         + '</div>' : '')
-      + '</section>';
+      + '</div></details>';
+  }
+
+  /* Checks are grouped the way the manifest groups them (7 tidy sections),
+   * closed when everything in them answered; a search or group filter opens
+   * the matching groups so the matches are on screen. */
+  function groupHtml(group, panels) {
+    const ready = panels.filter((p) => state.views[p.id].status === 'ready');
+    const bad = panels.filter((p) => state.views[p.id].status !== 'ready');
+    const forced = !!state.filter || state.group !== 'all';
+    const open = state.openGroups[group.id] !== undefined ? state.openGroups[group.id] : (bad.length > 0 || forced);
+    const stateText = bad.length
+      ? bad.length + ' not answering'
+      : ready.length + ' answered';
+    return '<details class="console-group' + (bad.length ? ' has-bad' : '') + '" data-console-group="' + esc(group.id) + '"' + (open ? ' open' : '') + '>'
+      + '<summary class="console-group-head">'
+      + '<span class="console-group-name">' + esc(group.label) + '</span>'
+      + '<span class="console-group-sub">' + esc(group.summary || '') + '</span>'
+      + '<span class="console-group-state">' + esc(stateText) + '</span>'
+      + '</summary>'
+      + '<div class="console-group-body">'
+      + (bad.length
+        ? '<p class="note console-note">Most of these are optional parts of Rover that are not installed on this machine. '
+          + 'They stay listed so a real failure is never lost here.</p>'
+        : '')
+      + bad.map((p) => cardHtml(p, state.views[p.id])).join('')
+      + ready.map((p) => cardHtml(p, state.views[p.id])).join('')
+      + '</div></details>';
   }
 
   function visible(panel) {
@@ -212,18 +251,25 @@
       return;
     }
     if (summary) summary.textContent = summaryHtml();
-    const ready = probed.filter((p) => state.views[p.id].status === 'ready');
-    const quiet = probed.filter((p) => state.views[p.id].status !== 'ready');
-    /* A missing optional integration is not a failure of the product, so the
-     * panels that are not answering fold into one line a person can open. */
-    host.innerHTML = ready.map((p) => cardHtml(p, state.views[p.id])).join('')
-      + (quiet.length
-        ? '<details class="console-quiet"><summary>' + quiet.length + ' not answering right now</summary>'
-          + '<p class="note">Most of these are optional parts of Rover that are not installed on this machine. '
-          + 'They stay listed so a real failure is never lost here.</p>'
-          + quiet.map((p) => cardHtml(p, state.views[p.id])).join('')
-          + '</details>'
-        : '');
+    /* Group definitions keep the manifest's order; any panel whose group is
+     * not declared still gets a section so it is never dropped. */
+    const groups = [];
+    const seen = {};
+    (m.groups || []).forEach((g) => {
+      if (!g || !g.id || seen[g.id]) return;
+      seen[g.id] = true;
+      groups.push({ id: g.id, label: g.label || g.id, summary: g.summary || '' });
+    });
+    probed.forEach((p) => {
+      const gid = p.group || 'other';
+      if (seen[gid]) return;
+      seen[gid] = true;
+      groups.push({ id: gid, label: gid, summary: '' });
+    });
+    host.innerHTML = groups.map((g) => {
+      const inGroup = probed.filter((p) => (p.group || 'other') === g.id);
+      return inGroup.length ? groupHtml(g, inGroup) : '';
+    }).join('');
   }
 
   function syncGroups() {
@@ -341,6 +387,17 @@
         const ep = ev.target.closest ? ev.target.closest('[data-ep-get]') : null;
         if (ep) { fetchEndpoint(ep.getAttribute('data-ep-get'), ep.getAttribute('data-ep-panel'), ep); return; }
       });
+      /* `toggle` does not bubble, so listen in the capture phase; remembering
+       * what a person opened keeps it open across refresh() / action re-renders. */
+      host.addEventListener('toggle', (ev) => {
+        const node = ev.target;
+        if (!node || !node.matches) return;
+        if (node.matches('details.console-card[data-panel-card]')) {
+          state.openCards[node.getAttribute('data-panel-card')] = node.open;
+        } else if (node.matches('details.console-group[data-console-group]')) {
+          state.openGroups[node.getAttribute('data-console-group')] = node.open;
+        }
+      }, true);
     }
     const filter = document.querySelector('#consoleFilter');
     if (filter) filter.addEventListener('input', () => { state.filter = (filter.value || '').trim().toLowerCase(); render(); });

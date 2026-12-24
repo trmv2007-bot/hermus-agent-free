@@ -124,6 +124,35 @@
     return (value / 24).toFixed(1) + " " + plural(value / 24, "day");
   }
 
+  function humanBytes(bytes) {
+    const value = Number(bytes);
+    if (!Number.isFinite(value) || value <= 0) return "";
+    if (value >= 1e9) return (value / 1e9).toFixed(1) + " GB";
+    if (value >= 1e6) return (value / 1e6).toFixed(1) + " MB";
+    return Math.max(1, Math.round(value / 1e3)) + " KB";
+  }
+
+  /* One quiet sentence at the top so the page answers before anything is
+     opened. It reads the same numbers the blocks below show. */
+  function glanceText(report) {
+    const bits = [];
+    const turns = report.turns || {};
+    const total = Number(turns.total) || 0;
+    bits.push(total
+      ? num(total) + " " + plural(total, "turn") + " in " + DAYS + " days"
+      : "No turns yet in the last " + DAYS + " days");
+    const approvals = report.approvals || {};
+    const pending = Number(approvals.pending) || 0;
+    if (pending) bits.push(num(pending) + " " + plural(pending, "approval request") + " waiting for you");
+    const errors = Array.isArray(report.errors) ? report.errors.length : 0;
+    if (errors) bits.push(num(errors) + " " + plural(errors, "error") + " recorded");
+    const storage = Array.isArray(report.storage) ? report.storage : [];
+    const used = storage.reduce((sum, item) => sum + (item && item.present ? Number(item.bytes) || 0 : 0), 0);
+    const size = humanBytes(used);
+    if (size) bits.push(size + " stored on this PC");
+    return bits.join(" · ") + ".";
+  }
+
   function block(title, nodes) {
     const wrap = el("div", "usage-block");
     wrap.appendChild(el("h3", "", title));
@@ -435,19 +464,28 @@
 
   function renderReport(report, host) {
     host.textContent = "";
-    if (report && report.empty && report.empty.all) {
-      host.appendChild(el("p", "usage-quiet", "No data yet. Rover has not recorded any turns, usage or feedback in the last " + DAYS + " days."));
-      host.appendChild(exportBlock());
-      return;
+    const nothing = !!(report && report.empty && report.empty.all);
+    /* Overview first: one plain sentence, then the full report behind one
+       disclosure. Every block is still built on load, just folded. */
+    if (!nothing) host.appendChild(el("p", "usage-line usage-glance", glanceText(report)));
+    const more = el("details", "usage-more");
+    more.appendChild(el("summary", "", "Full weekly report"));
+    const body = el("div", "usage-more-body");
+    if (nothing) {
+      body.appendChild(el("p", "usage-quiet", "No data yet. Rover has not recorded any turns, usage or feedback in the last " + DAYS + " days."));
+      body.appendChild(exportBlock());
+    } else {
+      body.appendChild(turnsBlock(report));
+      body.appendChild(modelsBlock(report));
+      body.appendChild(ratingsBlock(report));
+      body.appendChild(toolsBlock(report));
+      body.appendChild(approvalsBlock(report));
+      body.appendChild(errorsBlock(report));
+      body.appendChild(storageBlock(report));
+      body.appendChild(exportBlock());
     }
-    host.appendChild(turnsBlock(report));
-    host.appendChild(modelsBlock(report));
-    host.appendChild(ratingsBlock(report));
-    host.appendChild(toolsBlock(report));
-    host.appendChild(approvalsBlock(report));
-    host.appendChild(errorsBlock(report));
-    host.appendChild(storageBlock(report));
-    host.appendChild(exportBlock());
+    more.appendChild(body);
+    host.appendChild(more);
   }
 
   /* ------------------------------------------------------------------ flow */

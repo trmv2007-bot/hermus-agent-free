@@ -714,21 +714,6 @@
         <!-- the generated console mounts here (core/console.py manifest) -->
         <section id="consolePanels" data-tab="systems" class="console-panels" aria-label="ROVER systems console"></section>
 
-        <div class="card">
-          <div class="card-head"><h2>Raw command</h2></div>
-          <div class="form-grid">
-            <label for="cmdName">Command</label><input id="cmdName" class="input" placeholder="command name">
-            <label for="cmdArgs">Args (JSON)</label><input id="cmdArgs" class="input" placeholder='{"example": true}'>
-          </div>
-          <div class="btn-row"><button id="cmdBtn" class="btn primary" type="button">Send command</button></div>
-          <div class="feed" id="cmdOut"><div class="note">command output appears here</div></div>
-        </div>
-
-        <div class="card">
-          <div class="card-head"><h2>Event log</h2></div>
-          <div class="feed" id="consoleEvents"><div class="note">console events stream here</div></div>
-        </div>
-
         <!-- Moved off Home (item 10): the machine, model routes, live telemetry
              and the quick surfaces stay reachable behind the Systems door. -->
         <div class="today-grid systems-moved">
@@ -801,7 +786,29 @@
           </nav>
         </details>
 
-        <p class="meta auth-note">Browser auth: HTTP calls send the <code>X-Rover-Token</code> header; stream and voice transports carry <code>__ROVER_GATEWAY_TOKEN</code> as <code>?token=</code>. Telemetry sources: /events/recent?limit= · /jobs · /queue/status · /dashboard/events · /remote/status · /remote/approvals.</p>
+        <!-- Raw tools stay reachable but folded: nothing here is needed for
+             normal use, so the Diagnostics page reads as a settings page. -->
+        <details class="card dev-card" id="devDetails">
+          <summary>For developers</summary>
+          <div class="dev-body">
+            <div class="dev-block">
+              <div class="card-head"><h3>Raw command</h3></div>
+              <div class="form-grid">
+                <label for="cmdName">Command</label><input id="cmdName" class="input" placeholder="command name">
+                <label for="cmdArgs">Args (JSON)</label><input id="cmdArgs" class="input" placeholder='{"example": true}'>
+              </div>
+              <div class="btn-row"><button id="cmdBtn" class="btn primary" type="button">Send command</button></div>
+              <div class="feed" id="cmdOut"><div class="note">command output appears here</div></div>
+            </div>
+
+            <div class="dev-block">
+              <div class="card-head"><h3>Event log</h3></div>
+              <div class="feed" id="consoleEvents"><div class="note">console events stream here</div></div>
+            </div>
+
+            <p class="meta auth-note">Browser auth: HTTP calls send the <code>X-Rover-Token</code> header; stream and voice transports carry <code>__ROVER_GATEWAY_TOKEN</code> as <code>?token=</code>. Telemetry sources: /events/recent?limit= · /jobs · /queue/status · /dashboard/events · /remote/status · /remote/approvals.</p>
+          </div>
+        </details>
       </section>
 
     </main>

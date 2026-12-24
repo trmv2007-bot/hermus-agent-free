@@ -599,6 +599,13 @@ button:not(.btn):not([role="tab"]):focus-visible { outline: 2px solid #ececee; o
 .usage-report-body { margin-top: 4px; }
 .usage-block { padding: 12px 0; border-top: 1px solid #161619; }
 .usage-block:first-child { border-top: 0; padding-top: 8px; }
+.usage-glance { padding: 8px 0 2px; }
+.usage-more { margin-top: 2px; }
+.usage-more > summary { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; cursor: pointer; list-style: none; padding: 10px 0; border-top: 1px solid #161619; font-size: 13px; color: var(--ink-2); }
+.usage-more > summary::-webkit-details-marker { display: none; }
+.usage-more > summary::after { content: "Show"; color: var(--muted); font-size: 12.5px; text-decoration: underline; text-decoration-color: #38383e; text-underline-offset: 4px; }
+.usage-more[open] > summary::after { content: "Hide"; }
+.usage-more-body { padding-bottom: 2px; }
 .usage-block h3 { font-family: var(--font); font-size: 12.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ink-2); margin: 0 0 4px; }
 .usage-line { margin: 0; color: var(--ink-2); font-size: 13px; line-height: 1.5; }
 .usage-sub { margin: 5px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
@@ -610,7 +617,7 @@ button:not(.btn):not([role="tab"]):focus-visible { outline: 2px solid #ececee; o
 .usage-report .usage-table td { padding: 5px 14px 5px 0; border: 0; border-bottom: 1px solid #141416; color: var(--ink-2); vertical-align: top; overflow-wrap: anywhere; }
 .usage-report .usage-table tr:last-child td { border-bottom: 0; }
 .usage-report .usage-table tr:hover td { background: transparent; }
-.usage-report .usage-table .num { text-align: right; padding-right: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.usage-report .usage-table .num { text-align: right; padding-right: 14px; padding-left: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .usage-report .usage-day-empty td { color: var(--dim); }
 /* Export: plain format choice, plain words, the preview text in a scrollable pre. */
 .usage-export-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin-top: 8px; }

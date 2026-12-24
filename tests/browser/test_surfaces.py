@@ -383,7 +383,10 @@ class TestDiagnosticsIsDeliberate:
             assert "pending" not in early["summary"] + early["grid"], early
             assert "not probed" not in early["grid"], early
 
-            page.wait_for_selector("#consolePanels .console-card", timeout=120000)
+            # Checks render as collapsed disclosures inside closed groups once
+            # they answer, so wait for them to exist in the DOM rather than be
+            # visible on screen.
+            page.wait_for_selector("#consolePanels .console-card", state="attached", timeout=120000)
             page.wait_for_timeout(500)
             later = page.evaluate(chrome)
             for word in ("pending", "not probed"):
