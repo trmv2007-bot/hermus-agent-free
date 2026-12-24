@@ -261,6 +261,159 @@
     no.addEventListener("click", function () { send("down"); });
   }
 
+  /* --------------------------------------------------------------- capture */
+
+  /* Quick capture: a line that starts with "task:" or "note:" is saved to the
+     Personal OS task list or the local notes file instead of being sent to the
+     model. Nothing is added to the conversation and the prefix is the whole
+     consent - a normal message never matches, and while a prefix is typed the
+     Send button says what Enter will do. The hint line is built by script so
+     the room markup keeps its single input. */
+  var CAPTURE = {
+    task: {
+      prefix: "task:",
+      route: "/api/v1/tasks",
+      label: "Save task",
+      nouns: "tasks",
+      typing: "Press Enter to save this as a task.",
+      empty: "Nothing to save yet - type the task after \"task:\"."
+    },
+    note: {
+      prefix: "note:",
+      route: "/api/v1/notes",
+      label: "Save note",
+      nouns: "notes",
+      typing: "Press Enter to save this as a note.",
+      empty: "Nothing to save yet - type the note after \"note:\"."
+    }
+  };
+  var captureHint = null;
+  var captureOpen = 0;
+  var captureLatest = "";
+  var captureBusy = false;
+  var captureTouched = false;
+
+  function captureKind(text) {
+    var lower = String(text || "").trim().toLowerCase();
+    if (lower.indexOf("task:") === 0) return "task";
+    if (lower.indexOf("note:") === 0) return "note";
+    return "";
+  }
+
+  function shortTitle(text) {
+    var s = String(text || "");
+    return s.length > 60 ? s.slice(0, 57) + "..." : s;
+  }
+
+  function idleHint() {
+    var how = "Start with \"task:\" or \"note:\" to save it without sending.";
+    if (captureOpen > 0 && captureLatest) {
+      return captureOpen + (captureOpen === 1 ? " open task" : " open tasks") +
+        " - latest: \"" + captureLatest + "\". Start with \"task:\" or \"note:\" to save another without sending.";
+    }
+    if (captureOpen > 0) {
+      return captureOpen + (captureOpen === 1 ? " open task" : " open tasks") + ". " + how;
+    }
+    return how;
+  }
+
+  function paintHint(text, tone) {
+    if (!captureHint) return;
+    captureHint.textContent = text || "";
+    if (tone) captureHint.setAttribute("data-tone", tone);
+    else captureHint.removeAttribute("data-tone");
+  }
+
+  function paintGo(kind) {
+    if (busy) return;
+    var go = $("#go");
+    if (kind && CAPTURE[kind]) {
+      go.textContent = CAPTURE[kind].label;
+      go.setAttribute("aria-label", CAPTURE[kind].label + " without sending");
+    } else {
+      go.textContent = "Send";
+      go.setAttribute("aria-label", "Send your message");
+    }
+  }
+
+  function syncCapture() {
+    if (busy) return;
+    var kind = captureKind($("#say").value);
+    paintGo(kind);
+    if (kind) paintHint(CAPTURE[kind].typing, "");
+    else paintHint(idleHint(), "");
+  }
+
+  function saveCapture(kind, content) {
+    var spec = CAPTURE[kind];
+    var input = $("#say");
+    captureBusy = true;
+    captureTouched = true;
+    input.value = "";
+    paintGo("");
+    paintHint("Saving to your " + spec.nouns + ".", "");
+    fetch(spec.route, {
+      method: "POST",
+      headers: headers({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ text: content })
+    }).then(function (resp) {
+      return resp.json().catch(function () { return null; }).then(function (body) {
+        if (!resp.ok || !body || body.ok !== true) {
+          var why = body && (typeof body.detail === "string" ? body.detail : body.message);
+          throw new Error(typeof why === "string" && why ? why : "the gateway did not save it (HTTP " + resp.status + ")");
+        }
+        return body;
+      });
+    }).then(function (body) {
+      captureBusy = false;
+      if (kind === "task") {
+        var open = typeof body.open_tasks === "number" ? body.open_tasks : 0;
+        if (open > 0) captureOpen = open;
+        captureLatest = shortTitle(content);
+        paintHint(open > 0
+          ? "Saved to your tasks. You have " + open + (open === 1 ? " open task." : " open tasks.")
+          : "Saved to your tasks.", "");
+      } else {
+        var count = Number(body.count) || 0;
+        paintHint(count > 0
+          ? "Saved to your notes. You have " + count + (count === 1 ? " note." : " notes.")
+          : "Saved to your notes.", "");
+      }
+    }).catch(function (err) {
+      captureBusy = false;
+      if (!input.value) {
+        input.value = spec.prefix + " " + content;
+        paintGo(kind);
+      }
+      paintHint("Not saved: " + String((err && err.message) || "could not reach Rover"), "bad");
+    });
+  }
+
+  function loadRecentCaptures() {
+    fetch("/api/v1/capture/recent?limit=3", { headers: headers() })
+      .then(function (resp) { return resp.ok ? resp.json() : null; })
+      .then(function (body) {
+        if (!body || captureTouched || captureBusy || busy) return;
+        captureOpen = Number(body.open_tasks) || 0;
+        var tasks = body.tasks || [];
+        captureLatest = tasks.length ? shortTitle(tasks[0].title) : "";
+        var input = $("#say");
+        if (!captureKind(input && input.value)) paintHint(idleHint(), "");
+      })
+      .catch(function () { /* the hint keeps its plain sentence */ });
+  }
+
+  function installCaptureHint() {
+    var dock = document.querySelector(".dock");
+    if (!dock) return;
+    captureHint = document.createElement("p");
+    captureHint.className = "capture-hint";
+    captureHint.id = "captureHint";
+    captureHint.setAttribute("role", "status");
+    dock.appendChild(captureHint);
+    paintHint(idleHint(), "");
+  }
+
   /* ---------------------------------------------------------- the thinking */
 
   /* What the turn already knows and the room used to keep to itself: the plan
@@ -1915,6 +2068,10 @@
     document.body.setAttribute("data-busy", "false");
     document.body.setAttribute("data-said", "false");
 
+    installCaptureHint();
+    loadRecentCaptures();
+    $("#say").addEventListener("input", syncCapture);
+
     fetch("/api/v1/onboarding/state", { headers: headers() })
       .then(function (r) { return r.json(); })
       .then(function (s) {
@@ -1968,6 +2125,13 @@
       if (busy) { stop(); return; }
       var text = (input.value || "").trim();
       if (!text) return;
+      var kind = captureKind(text);
+      if (kind) {
+        var content = text.slice(CAPTURE[kind].prefix.length).trim();
+        if (!content) { paintHint(CAPTURE[kind].empty, "bad"); return; }
+        if (!captureBusy) saveCapture(kind, content);
+        return;
+      }
       input.value = "";
       say(text);
     });
@@ -2051,6 +2215,7 @@
   /* The room's own contract, exposed for the Node harness; not a page API. */
   window.RoverRoom = {
     sections: SECTIONS,
+    captureKind: captureKind,
     plain: plain,
     splitNote: splitNote,
     drawPlan: drawPlan,

@@ -762,6 +762,23 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
 }
 .under[data-tone="bad"] { color: var(--bad); }
 
+/* quick capture: one quiet line under the model footer. Plain sentence case,
+   no badge - it says what "task:" and "note:" do, then what just happened. */
+.capture-hint {
+  margin: 0;
+  max-width: min(660px, 100%);
+  min-height: 15px;
+  font-family: var(--font);
+  font-size: 11.5px;
+  line-height: 1.5;
+  letter-spacing: 0;
+  color: var(--dim);
+  text-align: center;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.capture-hint[data-tone="bad"] { color: var(--bad); }
+
 /* ================= systems sheet ================= */
 .sheet {
   width: min(520px, calc(100vw - 28px));

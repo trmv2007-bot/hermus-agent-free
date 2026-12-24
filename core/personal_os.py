@@ -36,7 +36,14 @@ class POSTask:
 class PersonalOS:
     """Unified personal control plane backed by durable local state."""
 
-    def __init__(self, path: str | Path = "data/personal_os.json") -> None:
+    def __init__(self, path: str | Path | None = None) -> None:
+        if path is None:
+            # Resolve at construction time so ROVER_DATA_DIR (or a different
+            # working directory) points the store at the active data folder,
+            # like every other data/*.json store. An explicit path wins.
+            from core.config import config
+
+            path = config.resolve_path("data/personal_os.json")
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()

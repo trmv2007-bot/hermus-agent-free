@@ -734,6 +734,7 @@ from gateway.routes_personal_space import router as _personal_space_router  # no
 from gateway.routes_presence import router as _presence_router  # noqa: E402
 from gateway.routes_presence_overlay import router as _presence_overlay_router  # noqa: E402
 from gateway.routes_backup import router as _backup_router  # noqa: E402
+from gateway.routes_capture import router as _capture_router  # noqa: E402
 from gateway.routes_feedback import router as _feedback_router  # noqa: E402
 from gateway.routes_registry import router as _registry_router  # noqa: E402
 from gateway.routes_routines import router as _routines_router  # noqa: E402
@@ -771,6 +772,7 @@ app.include_router(_computer_router, dependencies=_gate_control)
 app.include_router(_computer_ws_router)
 app.include_router(_backup_router, dependencies=_gate_control)
 app.include_router(_feedback_router, dependencies=_gate_control)
+app.include_router(_capture_router, dependencies=_gate_control)
 app.include_router(_speech_router, dependencies=_gate_control)
 app.include_router(_speech_ws_router)
 app.include_router(_jarvis_router, dependencies=_gate_control)
