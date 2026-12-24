@@ -68,7 +68,30 @@ def test_doctor_apply_fixes_on_healthy_machine_skips(tmp_path, monkeypatch):
 
 
 def test_doctor_apply_fixes_maps_legacy_names_without_leaking(tmp_path, monkeypatch):
+    import sys
+
     from core.doctor import RoverDoctor
+
+    # apply_fixes persists mapped names into the Windows User environment on
+    # Windows. Patch the registry calls so running the suite never writes the
+    # real HKCU\Environment: a test value there once shadowed the person's
+    # real ROVER_POOLED_API_KEY and pushed Rover onto a keyless fallback.
+    persisted: list[tuple[str, str]] = []
+
+    class _Key:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    if sys.platform.startswith("win"):
+        import winreg
+
+        monkeypatch.setattr(winreg, "OpenKey", lambda *a, **k: _Key())
+        monkeypatch.setattr(
+            winreg, "SetValueEx", lambda key, name, reserved, typ, value: persisted.append((name, value))
+        )
 
     monkeypatch.setenv("CATO_POOLED_API_KEY", "test-value-xyz")
     monkeypatch.delenv("ROVER_POOLED_API_KEY", raising=False)
@@ -77,6 +100,9 @@ def test_doctor_apply_fixes_maps_legacy_names_without_leaking(tmp_path, monkeypa
     assert "legacy_env_names" in applied
     # the fix must never print the secret value anywhere in its report
     assert "test-value-xyz" not in str(result)
+    if sys.platform.startswith("win"):
+        # the persistence attempt targets the ROVER_ name, not the legacy one
+        assert persisted == [("ROVER_POOLED_API_KEY", "test-value-xyz")]
 
 
 def test_backup_routes_exist(tmp_path, monkeypatch):
