@@ -75,9 +75,16 @@ def redirect_target() -> str:
 def state_payload() -> dict[str, Any]:
     state = onboarding.load()
     status = brain_mod.local_status()
-    stored = (state.get("brain") or {}).get("model")
-    resolved = brain_mod.resolve_brain(preferred=stored, status=status, chosen=bool((state.get("brain") or {}).get("chosen")))
-    upgrade = brain_mod.upgrade_offer(recorded=stored, status=status)
+    recorded = state.get("brain") or {}
+    stored = recorded.get("model")
+    resolved = brain_mod.resolve_brain(preferred=stored, status=status, chosen=bool(recorded.get("chosen")))
+    # A local model someone picked in the room is a decision about the rung, and
+    # the machine-wide set-aside is about the unasked default. Comparing their
+    # model against a ladder that structurally cannot see a local one would
+    # always find it below best and offer to move them off what they chose, so
+    # the comparison runs with local allowed in that one case.
+    compare_local = True if (stored and model_catalog.is_local(str(stored)) and recorded.get("chosen")) else None
+    upgrade = brain_mod.upgrade_offer(recorded=stored, status=status, allow_local=compare_local)
     # The resolver plans what *should* answer; the ladder measured what did. A
     # dead pool is not a reason to keep naming it, so when the measured route is
     # a backup, the endpoint names the model that actually answered and the
@@ -171,6 +178,7 @@ def state_payload() -> dict[str, Any]:
         # room repeats the migration's sentence instead of starting blank.
         "home_migration": home_migration.status_payload(),
         "free_keys": brain_mod.free_key_status(),
+        "free_key_options": brain_mod.free_key_options(),
         "smallest_model": brain_mod.SMALLEST_LOCAL_MODEL,
         "prepare": dict(_prepare),
     }
@@ -363,17 +371,23 @@ async def set_brain(payload: dict[str, Any] | None = None):
         _start_prepare()
 
     fresh = brain_mod.local_status(force=True)
-    resolved = brain_mod.resolve_brain(status=fresh)
+    # An explicit "use a model on this machine" is honoured: ``only_local`` keeps
+    # the pooled gateway above the local rung out of the answer, so a click that
+    # asked for a local model can never come back "ok" on a hosted one.
+    resolved = brain_mod.resolve_brain(status=fresh, allow_local=True, only_local=True)
     state = onboarding.load()
-    onboarding.record_brain(state, resolved, chosen=resolved["kind"] == "local")
-    state.pop("declined_all", None)
-    onboarding.save(state)
-    _warm_later(resolved["model"])
+    if resolved["kind"] == "local":
+        onboarding.record_brain(state, resolved, chosen=True)
+        state.pop("declined_all", None)
+        onboarding.save(state)
+        _warm_later(resolved["model"])
     return {
         "ok": resolved["kind"] == "local",
         "brain": state["brain"],
         "pickup": brain_mod.pickup_line(resolved),
+        "error": "" if resolved["kind"] == "local" else "no local model answered yet",
         "fix": brain_mod.fix_command(resolved, status=fresh),
+        "smallest_model": brain_mod.SMALLEST_LOCAL_MODEL,
         "complete": False,
         "reason": onboarding.incomplete_reason(state),
         "prepare": dict(_prepare),
@@ -630,18 +644,22 @@ def _prepare_worker() -> None:
             _log("Ollama is up")
 
         if brain_mod.ollama_models():
-            resolved = brain_mod.resolve_brain()
-            _warm_later(resolved["model"])
+            # This worker only runs because a person asked for a local model, so
+            # the local rung is allowed and is the only rung considered.
+            resolved = brain_mod.resolve_brain(allow_local=True, only_local=True)
+            if resolved["kind"] == "local":
+                _warm_later(resolved["model"])
             _log(f"{resolved['name']} is already pulled")
             state = onboarding.load()
-            onboarding.record_brain(state, resolved, chosen=True)
+            onboarding.record_brain(state, resolved, chosen=resolved["kind"] == "local")
             onboarding.save(state)
             with _prepare_lock:
-                _prepare.update({"phase": "done", "done": True, "ok": True})
+                _prepare.update({"phase": "done" if resolved["kind"] == "local" else "failed",
+                                 "done": True, "ok": resolved["kind"] == "local"})
             return
 
         model = brain_mod.SMALLEST_LOCAL_MODEL
-        _log(f"pulling {model} (about 0.6 GB, once)")
+        _log(f"pulling {model} (about 1.3 GB, once)")
         proc = subprocess.Popen(  # noqa: S603 - fixed argv
             ["ollama", "pull", model],
             stdout=subprocess.PIPE,
@@ -661,14 +679,19 @@ def _prepare_worker() -> None:
             with _prepare_lock:
                 _prepare.update({"phase": "failed", "done": True, "ok": False})
             return
-        resolved = brain_mod.resolve_brain()
-        _warm_later(resolved["model"])
-        state = onboarding.load()
-        onboarding.record_brain(state, resolved, chosen=True)
-        onboarding.save(state)
-        _log(f"{model} is ready")
+        resolved = brain_mod.resolve_brain(allow_local=True, only_local=True)
+        if resolved["kind"] == "local":
+            _warm_later(resolved["model"])
+            state = onboarding.load()
+            onboarding.record_brain(state, resolved, chosen=True)
+            onboarding.save(state)
+            _log(f"{model} is ready")
+            with _prepare_lock:
+                _prepare.update({"phase": "done", "done": True, "ok": True})
+            return
+        _log(f"{model} was pulled but no local model can answer yet. Check Ollama, then press Check again.")
         with _prepare_lock:
-            _prepare.update({"phase": "done", "done": True, "ok": True})
+            _prepare.update({"phase": "failed", "done": True, "ok": False})
     except Exception as exc:  # noqa: BLE001 - reported to the person, never raised
         _log(f"{type(exc).__name__}: {exc}")
         with _prepare_lock:

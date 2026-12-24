@@ -123,13 +123,17 @@ class RoverDoctor:
         self._auto_count = 0
 
     # ------------------------------------------------------------------ signals
-    def collect(self, *, stuck_minutes: int | None = None) -> dict[str, Any]:
-        """Gather every signal the doctor reasons over. Never raises."""
+    def collect(self, *, stuck_minutes: int | None = None, verify_answer: bool = False) -> dict[str, Any]:
+        """Gather every signal the doctor reasons over. Never raises.
+
+        ``verify_answer`` asks the diagnostics for one real model reply. It is
+        off by default so cached status calls stay cheap and offline-safe.
+        """
         signals: dict[str, Any] = {
             "collected_at": _now(),
             "issues": self._runtime_issues(),
             "stuck": self.find_stuck_work(stuck_minutes=stuck_minutes),
-            "diagnostics": self._diagnostics(),
+            "diagnostics": self._diagnostics(verify_answer=verify_answer),
             "watchdog": self._watchdog_history(),
             "engines": self._engine_state(),
             "media": self._media_state(),
@@ -147,11 +151,11 @@ class RoverDoctor:
             return []
 
     @staticmethod
-    def _diagnostics() -> dict[str, Any]:
+    def _diagnostics(verify_answer: bool = False) -> dict[str, Any]:
         try:
             from .diagnostics import run_diagnostics
 
-            return run_diagnostics()
+            return run_diagnostics(verify_answer=verify_answer)
         except Exception as exc:  # noqa: BLE001
             return {"error": f"{type(exc).__name__}: {exc}", "checks": []}
 
@@ -995,8 +999,13 @@ class RoverDoctor:
         max_findings: int = 8,
         save: bool = True,
         auto: bool = False,
+        verify_answer: bool | None = None,
     ) -> dict[str, Any]:
-        """Full examination: signals → findings → research → triage → report."""
+        """Full examination: signals → findings → research → triage → report.
+
+        A requested run proves a real model answer by default (``auto`` triage
+        does not: it runs on its own and must stay quiet and cheap).
+        """
         if auto and not self._auto_allowed():
             return {
                 "status": "skipped",
@@ -1006,8 +1015,10 @@ class RoverDoctor:
             }
         if ask_internet is None:
             ask_internet = bool(getattr(config, "doctor_ask_internet", True))
+        if verify_answer is None:
+            verify_answer = not auto
 
-        signals = self.collect(stuck_minutes=stuck_minutes)
+        signals = self.collect(stuck_minutes=stuck_minutes, verify_answer=verify_answer)
         findings = self.analyze(signals)
         research: dict[str, Any] = {"performed": False, "reason": "disabled", "queries": []}
         if ask_internet:
@@ -1023,6 +1034,8 @@ class RoverDoctor:
         # "critical" is reserved for critical findings — calling a high finding
         # critical trains the user to ignore the label.
         status = _overall_status(worst, findings)
+        diag_checks = (signals.get("diagnostics") or {}).get("checks") or []
+        answer = next((c for c in diag_checks if c.get("name") == "model_answer"), None)
         report = {
             "id": f"dr-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}",
             "ts": _now(),
@@ -1039,8 +1052,10 @@ class RoverDoctor:
             "reap": reap_result,
             "research": research,
             "triage": triage,
+            "model_answer": answer,
             "signals_summary": {
                 "issues": len(signals.get("issues") or []),
+                "model_answer": answer,
                 "diagnostics_failed": sum(1 for c in (signals.get("diagnostics") or {}).get("checks", []) if not c.get("ok")),
                 "watchdog_failures": len([h for h in (signals.get("watchdog") or []) if h.get("ok") is False]),
                 "media": signals.get("media") or {},
@@ -1292,6 +1307,13 @@ def to_markdown(report: dict[str, Any]) -> str:
         f"**Engine:** mode `{(report.get('engine') or {}).get('mode')}`, "
         f"status `{(report.get('engine') or {}).get('status')}`, "
         f"doctor model `{(report.get('engine') or {}).get('doctor_model') or 'none'}`",
+    ]
+    answer = report.get("model_answer") or {}
+    if answer:
+        lines.append(
+            f"**Model answer:** {'OK' if answer.get('ok') else 'FAILED'} — {answer.get('detail', '')}"
+        )
+    lines += [
         "",
         "## What went wrong and how to manage it",
         "",

@@ -22,6 +22,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import pytest
+
 sys.path.append(str(Path(__file__).parent.parent))
 
 _TMP = tempfile.mkdtemp(prefix="rover_test_onboarding_")
@@ -54,6 +56,21 @@ def _reset_state() -> None:
         raise AssertionError(f"refusing to touch the real install's state file: {path}")
     if path.exists():
         path.unlink()
+
+
+@pytest.fixture
+def fresh_onboarding_state():
+    """A clean state file before and after a test, so no case leaks a choice.
+
+    The room's first-run tests share one temporary ROVER_HOME per process; a
+    recorded "local" left behind makes a later free-tier case read someone
+    else's brain.  Resetting at teardown as well keeps order irrelevant.
+    """
+    _reset_state()
+    try:
+        yield
+    finally:
+        _reset_state()
 
 
 @contextlib.contextmanager
@@ -409,6 +426,126 @@ def test_declining_everything_records_the_stub_without_completing():
     assert body["complete"] is False
     assert "stub" in body["pickup"]
     assert onboarding.load()["brain"]["kind"] == "stub"
+
+
+def test_choosing_local_answers_locally_even_when_the_pooled_gateway_could(monkeypatch, fresh_onboarding_state):
+    """A click that asks for a model on this machine is not answered by the pool.
+
+    Local models are set aside by default and the pooled gateway outranks the
+    local rung, so the old path resolved the pool and reported ``ok`` for a
+    choice nobody made. The click is a decision about the rung: it runs the
+    local rung alone, and the record says a person chose it.
+    """
+    from core.config import config
+
+    monkeypatch.setattr(config, "allow_local_models", False)
+    monkeypatch.setenv("ROVER_POOLED_API_KEY", "kp_" + "T" * 40 + "_not-a-real-key")
+    original = brain.local_status
+    brain.local_status = lambda *a, **k: SERVING_OLLAMA
+    try:
+        with _no_named_model():
+            body = _client().post("/api/v1/onboarding/brain", json={"choice": "local"}).json()
+    finally:
+        brain.local_status = original
+    assert body["ok"] is True, body
+    assert body["brain"]["kind"] == "local"
+    assert body["brain"]["chosen"] is True
+    assert body["brain"]["model"].startswith("ollama/")
+    assert "on your machine" in body["pickup"]
+    assert "pooled" not in body["pickup"]
+    # And the ladder says why the rung above was passed over, rather than
+    # silently leaving it out.
+    assert onboarding.load()["brain"]["model"] == body["brain"]["model"]
+
+
+def test_choosing_local_does_not_claim_success_when_no_local_model_answers(monkeypatch, fresh_onboarding_state):
+    """No Ollama, no download: the answer is the fix, and nothing is recorded."""
+    from gateway import routes_onboarding
+
+    # The background installer must never run for real from a test.
+    monkeypatch.setattr(routes_onboarding, "_start_prepare", lambda: None)
+    original = brain.local_status
+    brain.local_status = lambda *a, **k: NO_LOCAL
+    try:
+        with _no_named_model():
+            body = _client().post("/api/v1/onboarding/brain", json={"choice": "local", "allow_install": True}).json()
+    finally:
+        brain.local_status = original
+    assert body["ok"] is False
+    assert "no local model answered yet" == body["error"]
+    assert "Ollama" in body["fix"]
+    assert body["smallest_model"] == brain.SMALLEST_LOCAL_MODEL
+    # A stub is not recorded as if it were the model someone asked for.
+    assert (onboarding.load().get("brain") or {}).get("kind") != "stub"
+    assert onboarding.is_complete(onboarding.load()) is False
+
+
+def test_choosing_local_without_ollama_says_what_to_install(fresh_onboarding_state):
+    original = brain.local_status
+    brain.local_status = lambda *a, **k: NO_LOCAL
+    try:
+        with _no_named_model():
+            body = _client().post("/api/v1/onboarding/brain", json={"choice": "local"}).json()
+    finally:
+        brain.local_status = original
+    assert body["ok"] is False
+    assert body["needs_install"] is True
+    assert body["installed"] is False
+    assert "Ollama is not answering yet" == body["error"]
+    assert "ollama.com/download" in body["fix"]
+    assert body["smallest_model"] == brain.SMALLEST_LOCAL_MODEL
+
+
+def test_the_state_endpoint_does_not_offer_to_move_off_a_local_model_you_chose(monkeypatch, fresh_onboarding_state):
+    """A chosen local model is not "below best" just because the ladder cannot see it."""
+    from core.config import config
+
+    only_smallest = {
+        "ollama": {"installed": True, "serving": True, "models": [brain.SMALLEST_LOCAL_MODEL]},
+        "lmstudio": {"serving": False, "models": []},
+        "nollama": {"serving": False, "models": []},
+    }
+    monkeypatch.setattr(config, "allow_local_models", False)
+    monkeypatch.setenv("ROVER_POOLED_API_KEY", "kp_" + "T" * 40 + "_not-a-real-key")
+    state = onboarding.load()
+    onboarding.record_brain(
+        state,
+        {
+            "kind": "local",
+            "provider": "ollama",
+            "name": brain.SMALLEST_LOCAL_MODEL,
+            "model": f"ollama/{brain.SMALLEST_LOCAL_MODEL}",
+            "source": "Ollama on your machine",
+        },
+        chosen=True,
+    )
+    onboarding.save(state)
+    original = brain.local_status
+    brain.local_status = lambda *a, **k: only_smallest
+    try:
+        from gateway import routes_onboarding
+
+        payload = routes_onboarding.state_payload()
+    finally:
+        brain.local_status = original
+    offer = payload["upgrade_offer"]
+    assert offer["from"] == f"ollama/{brain.SMALLEST_LOCAL_MODEL}"
+    assert offer["needed"] is False, offer
+    assert offer["to"] == f"ollama/{brain.SMALLEST_LOCAL_MODEL}"
+    assert payload["resolved"]["kind"] == "local"
+
+
+def test_the_free_key_options_are_one_list_with_their_own_pages(fresh_onboarding_state):
+    """The card offers what the resolver actually has, never a second copy."""
+    options = brain.free_key_options()
+    assert [row["provider"] for row in options] == [row[0] for row in brain.FREE_TIER]
+    for row in options:
+        assert row["url"].startswith("https://")
+        assert row["label"] and "/" not in row["label"] and " (" not in row["label"]
+        assert row["model"] == dict((p, m) for p, _e, m, _u in brain.FREE_TIER)[row["provider"]]
+        assert row["env_key"].endswith("_API_KEY")
+    assert set(brain.free_key_status()) == {row["provider"] for row in options}
+
 
 
 def test_a_real_streamed_answer_is_what_completes_the_run():

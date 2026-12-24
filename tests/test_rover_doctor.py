@@ -593,3 +593,325 @@ def test_doctor_falls_back_to_configured_provider_when_local_unavailable(doc, mo
     assert ref == "openrouter/auto"
     assert llm is not None
     assert llm.model == "openrouter/auto"
+
+
+# ---------------------------------------------------------------------------
+# "It answers on day one": prove one real model reply, without a network
+# ---------------------------------------------------------------------------
+class _Reply:
+    def __init__(self, content="", error=""):
+        self.content = content
+        if error:
+            self.error = error
+
+
+class _FakeLLM:
+    def __init__(self, reply=None, *, exc=None, delay=0.0, route=None):
+        self.reply = reply
+        self.exc = exc
+        self.delay = delay
+        self.last_route = route if route is not None else {
+            "provider": "ollama",
+            "model": "llama3.2:1b",
+            "tier": "local",
+        }
+        self.request_timeout = 90.0
+        self.seen = []
+
+    def chat(self, messages, tools=None):
+        self.seen.append(list(messages))
+        if self.delay:
+            time.sleep(self.delay)
+        if self.exc is not None:
+            raise self.exc
+        return self.reply
+
+
+class _FakeGateway:
+    def __init__(self, llm):
+        self._llm = llm
+        self.asked = []
+
+    def llm(self, model=None):
+        self.asked.append(model)
+        return self._llm
+
+
+def _patch_answer(monkeypatch, *, resolved=None, llm=None, gateway=None, state=None, fix="run: rover doctor --fix"):
+    """Keep verify_real_answer offline: fake resolver, state file and gateway."""
+    import core.brain as brain_mod
+    import core.models as models_mod
+    import core.onboarding as onboarding_mod
+
+    resolved = resolved if resolved is not None else {
+        "kind": "local",
+        "model": "ollama/llama3.2:1b",
+        "reachable": True,
+        "tier": "local",
+    }
+    state = state if state is not None else {"brain": {"model": "ollama/llama3.2:1b", "chosen": True}}
+    gateway = gateway if gateway is not None else _FakeGateway(llm or _FakeLLM(_Reply("ready")))
+    seen = {}
+
+    def fake_resolve(*, preferred=None, status=None, chosen=False):
+        seen["resolve"] = {"preferred": preferred, "chosen": chosen}
+        return dict(resolved)
+
+    monkeypatch.setattr(onboarding_mod, "load", lambda: state)
+    monkeypatch.setattr(brain_mod, "local_status", lambda: {"serving": False, "installed": False})
+    monkeypatch.setattr(brain_mod, "resolve_brain", fake_resolve)
+    monkeypatch.setattr(brain_mod, "fix_command", lambda result, status=None: fix)
+    monkeypatch.setattr(models_mod, "get_model_gateway", lambda: gateway)
+    return gateway, seen
+
+
+def test_verify_real_answer_accepts_a_real_reply_and_reports_the_route(monkeypatch):
+    from core.diagnostics import verify_real_answer
+
+    llm = _FakeLLM(_Reply("Ready."))
+    gateway, seen = _patch_answer(monkeypatch, llm=llm)
+    check = verify_real_answer(timeout=10)
+    assert check["name"] == "model_answer"
+    assert check["ok"] is True
+    assert gateway.asked == ["ollama/llama3.2:1b"]
+    assert seen["resolve"] == {"preferred": "ollama/llama3.2:1b", "chosen": True}
+    # One governed request: the doctor's two messages, nothing appended.
+    assert len(llm.seen) == 1
+    assert [m["role"] for m in llm.seen[0]] == ["system", "user"]
+    assert "ready" in llm.seen[0][1]["content"].lower()
+    assert "answered in" in check["detail"]
+    assert check["detail"].startswith("ollama/llama3.2:1b answered in ")
+    assert " via " not in check["detail"], "the same route needs no via clause"
+    assert "(local)" in check["detail"]
+    assert "'Ready.'" in check["detail"]
+    assert llm.request_timeout <= 10.0, "the doctor bounds the request"
+
+
+def test_verify_real_answer_reports_the_provider_when_it_differs_from_the_ref(monkeypatch):
+    from core.diagnostics import verify_real_answer
+
+    llm = _FakeLLM(
+        _Reply("ready"),
+        route={"provider": "pooled", "model": "openai-fast", "tier": "keyless"},
+    )
+    resolved = {"kind": "pooled", "model": "pooled/pooled-model", "reachable": True}
+    _patch_answer(
+        monkeypatch,
+        llm=llm,
+        resolved=resolved,
+        state={"brain": {"model": "pooled/pooled-model", "chosen": False}},
+    )
+    check = verify_real_answer(timeout=10)
+    assert check["ok"] is True
+    assert "pooled/pooled-model via pooled/openai-fast" in check["detail"]
+    assert "(keyless)" in check["detail"]
+
+
+@pytest.mark.parametrize(
+    "reply, expected",
+    [
+        (_Reply("error (base_url=http://localhost:11434/v1): connection refused"), "did not answer"),
+        (_Reply("Ollama not running"), "did not answer"),
+        (_Reply(""), "empty answer"),
+        (_Reply("   \n "), "empty answer"),
+        (_Reply("ignored", error="HTTP 401 unauthorized"), "did not answer"),
+    ],
+)
+def test_verify_real_answer_never_mistakes_an_error_reply_for_an_answer(monkeypatch, reply, expected):
+    from core.diagnostics import verify_real_answer
+
+    _patch_answer(monkeypatch, llm=_FakeLLM(reply))
+    check = verify_real_answer(timeout=10)
+    assert check["ok"] is False
+    assert expected in check["detail"]
+    assert check["hint"] == "run: rover doctor --fix"
+
+
+def test_verify_real_answer_fails_before_any_request_when_no_model_is_resolved(monkeypatch):
+    from core.diagnostics import verify_real_answer
+
+    gateway, _ = _patch_answer(
+        monkeypatch,
+        resolved={"kind": "stub", "model": "mock/mock", "reachable": False, "reason": "nothing is reachable"},
+        state={"brain": {}},
+    )
+    check = verify_real_answer(timeout=10)
+    assert check["ok"] is False
+    assert "no model answered: nothing is reachable" in check["detail"]
+    assert gateway.asked == [], "a stub never sends a request"
+
+
+def test_verify_real_answer_fails_before_any_request_when_the_model_is_unreachable(monkeypatch):
+    from core.diagnostics import verify_real_answer
+
+    gateway, _ = _patch_answer(
+        monkeypatch,
+        resolved={
+            "kind": "keyed",
+            "model": "groq/llama-3.1-8b",
+            "reachable": False,
+            "reason": "GROQ_API_KEY is not set",
+        },
+        state={"brain": {"model": "groq/llama-3.1-8b", "chosen": True}},
+        fix="set GROQ_API_KEY",
+    )
+    check = verify_real_answer(timeout=10)
+    assert check["ok"] is False
+    assert "groq/llama-3.1-8b cannot be asked: GROQ_API_KEY is not set" in check["detail"]
+    assert check["hint"] == "set GROQ_API_KEY"
+    assert gateway.asked == []
+
+
+def test_verify_real_answer_refuses_a_mock_ref_and_a_provider_exception(monkeypatch):
+    from core.diagnostics import verify_real_answer
+
+    gateway, _ = _patch_answer(
+        monkeypatch,
+        resolved={"kind": "pooled", "model": "mock/mock", "reachable": True},
+        state={"brain": {"model": "mock/mock"}},
+    )
+    check = verify_real_answer(timeout=10)
+    assert check["ok"] is False
+    assert "no real model is configured to ask" in check["detail"]
+    assert gateway.asked == []
+
+    _patch_answer(
+        monkeypatch,
+        llm=_FakeLLM(exc=RuntimeError("socket closed")),
+        resolved={"kind": "local", "model": "ollama/llama3.2:1b", "reachable": True},
+    )
+    check = verify_real_answer(timeout=10)
+    assert check["ok"] is False
+    assert "ollama/llama3.2:1b failed: RuntimeError: socket closed" in check["detail"]
+
+
+def test_verify_real_answer_bounds_a_slow_provider(monkeypatch):
+    from core.diagnostics import verify_real_answer
+
+    _patch_answer(monkeypatch, llm=_FakeLLM(_Reply("ready"), delay=0.6))
+    started = time.monotonic()
+    check = verify_real_answer(timeout=0.2)
+    elapsed = time.monotonic() - started
+    assert check["ok"] is False
+    assert "no answer within" in check["detail"]
+    assert "asked ollama/llama3.2:1b" in check["detail"]
+    assert elapsed < 0.55, "the doctor waits at most the timeout, not the provider"
+
+
+def test_verify_real_answer_reports_a_broken_gateway_without_raising(monkeypatch):
+    from core.diagnostics import verify_real_answer
+
+    import core.models as models_mod
+
+    _patch_answer(monkeypatch)
+    monkeypatch.setattr(models_mod, "get_model_gateway", lambda: (_ for _ in ()).throw(RuntimeError("gateway down")))
+    check = verify_real_answer(timeout=10)
+    assert check["ok"] is False
+    assert "answer check failed: RuntimeError: gateway down" in check["detail"]
+    assert check["hint"] == "Run: rover doctor --fix"
+
+
+def test_run_diagnostics_asks_a_model_only_when_asked(monkeypatch):
+    import core.diagnostics as diag
+
+    calls = []
+
+    def spy(timeout=30.0):
+        calls.append(timeout)
+        return {"name": "model_answer", "ok": True, "detail": "answered", "hint": "", "level": "required"}
+
+    monkeypatch.setattr(diag, "verify_real_answer", spy)
+
+    plain = diag.run_diagnostics()
+    assert calls == [], "the default diagnostics stay offline"
+    assert not any(c.get("name") == "model_answer" for c in plain["checks"])
+
+    asked = diag.run_diagnostics(verify_answer=True)
+    assert calls == [30.0]
+    answers = [c for c in asked["checks"] if c.get("name") == "model_answer"]
+    assert len(answers) == 1 and answers[0]["ok"] is True
+
+
+def _cheap_collect(monkeypatch, doc, seen):
+    monkeypatch.setattr(doc, "_runtime_issues", lambda limit=200: [])
+    monkeypatch.setattr(doc, "find_stuck_work", lambda stuck_minutes=None: {"count": 0, "jobs": [], "runs": [], "threshold_minutes": 20})
+    monkeypatch.setattr(doc, "_watchdog_history", lambda limit=20: [])
+    monkeypatch.setattr(doc, "_engine_state", lambda: signals()["engines"])
+    monkeypatch.setattr(doc, "_media_state", lambda: signals()["media"])
+    monkeypatch.setattr(doc, "_resources", lambda: signals()["resources"])
+
+    def diagnostics(verify_answer=False):
+        seen.append(verify_answer)
+        check = {
+            "name": "model_answer",
+            "ok": True,
+            "detail": "answered in 0.4s (local): 'ready'",
+            "hint": "",
+            "level": "required",
+        }
+        checks = [check] if verify_answer else []
+        return {"checks": checks}
+
+    monkeypatch.setattr(doc, "_diagnostics", diagnostics)
+
+
+def test_doctor_collect_and_status_never_ask_a_model_by_default(doc, monkeypatch):
+    seen = []
+    _cheap_collect(monkeypatch, doc, seen)
+    monkeypatch.setattr(doc, "_doctor_llm", lambda model=None: (None, "nollama/minicpm"))
+
+    doc.collect()
+    doc.status()
+    assert seen == [False, False], "collect and status keep the answer check off"
+
+    doc.collect(verify_answer=True)
+    assert seen == [False, False, True]
+
+
+def test_doctor_run_verifies_a_real_answer_and_marks_the_report(doc, monkeypatch):
+    seen = []
+    _cheap_collect(monkeypatch, doc, seen)
+    monkeypatch.setattr(doc, "_doctor_llm", lambda model=None: (None, ""))
+    import core.doctor as doctor_mod
+
+    monkeypatch.setattr(doctor_mod, "_record_lessons", lambda report: [])
+
+    report = doc.run(use_llm=False, ask_internet=False, save=False)
+    assert seen == [True], "a requested doctor run proves a real answer by default"
+    assert report["model_answer"]["name"] == "model_answer"
+    assert report["model_answer"]["ok"] is True
+    assert report["signals_summary"]["model_answer"] == report["model_answer"]
+    md = to_markdown(report)
+    assert "**Model answer:**" in md
+    assert "answered in 0.4s (local): 'ready'" in md
+
+
+def test_doctor_run_without_the_check_omits_the_answer_row(doc, monkeypatch):
+    seen = []
+    _cheap_collect(monkeypatch, doc, seen)
+    monkeypatch.setattr(doc, "_doctor_llm", lambda model=None: (None, ""))
+    import core.doctor as doctor_mod
+
+    monkeypatch.setattr(doctor_mod, "_record_lessons", lambda report: [])
+    report = doc.run(use_llm=False, ask_internet=False, save=False, verify_answer=False)
+    assert seen == [False]
+    assert report["model_answer"] is None
+    assert "**Model answer:**" not in to_markdown(report)
+
+
+def test_auto_triage_does_not_ask_the_model_for_a_proof_answer(doc, monkeypatch):
+    seen = []
+    _cheap_collect(monkeypatch, doc, seen)
+    monkeypatch.setattr(doc, "_doctor_llm", lambda model=None: (None, ""))
+    import core.doctor as doctor_mod
+    from core.config import config
+
+    monkeypatch.setattr(doctor_mod, "_record_lessons", lambda report: [])
+    monkeypatch.setattr(config, "doctor_auto", True, raising=False)
+    monkeypatch.setattr(config, "doctor_cooldown_minutes", 60, raising=False)
+    monkeypatch.setattr(config, "doctor_daily_cap", 2, raising=False)
+
+    report = doc.run(auto=True, use_llm=False, ask_internet=False, save=False)
+    assert report["status"] == "ok"
+    assert seen == [False], "auto triage stays quiet and cheap"
+    assert report["model_answer"] is None

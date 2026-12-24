@@ -98,12 +98,157 @@ def _ffmpeg_available() -> bool:
         return False
 
 
-def run_diagnostics(*, deep: bool = False) -> dict[str, Any]:
+#: Text a provider helper returns in place of a real answer. Some of these come
+#: back as ``LLMResponse.content`` with no ``error`` attribute, so the doctor
+#: cannot rely on ``resp.error`` alone to tell an error from an answer.
+_ANSWER_ERROR_MARKERS = (
+    "error (base_url=",
+    "No usable provider",
+    "Ollama not running",
+    "no model was reachable",
+    "Recommended provider",
+    "Requested provider",
+    "No tool-capable provider",
+    "Fallback mock for",
+)
+
+
+def _answer_failure(resp: Any) -> str:
+    """Why this reply is not a model answer, or ``""`` if it is one."""
+    if resp is None:
+        return "no response object"
+    err = str(getattr(resp, "error", "") or "").strip()
+    if err:
+        return err
+    content = str(getattr(resp, "content", "") or "").strip()
+    lower = content.lower()
+    for marker in _ANSWER_ERROR_MARKERS:
+        if marker.lower() in lower:
+            return content[:300]
+    if not content:
+        return "empty answer"
+    return ""
+
+
+def verify_real_answer(timeout: float = 30.0) -> dict[str, Any]:
+    """Ask the model this install says will answer for one real reply.
+
+    Read-only: one short prompt, no tools, no memory write. A stub, or a
+    recorded model that is not reachable, fails before any request is sent. The
+    request runs on a daemon thread with a wall-clock bound, because a provider
+    chain retries each rung and the doctor must not hang on one that cannot
+    answer. Nothing here invents success: an error-shaped helper reply, an empty
+    reply or a timeout all fail the check, with the resolver's own fix line.
+    """
+    import time as _time
+
+    started = _time.monotonic()
+    try:
+        from . import onboarding
+        from .brain import fix_command, local_status, resolve_brain
+        from .models import get_model_gateway
+
+        state = onboarding.load()
+        recorded = state.get("brain") or {}
+        ref = str(recorded.get("model") or "").strip()
+        chosen = bool(recorded.get("chosen"))
+        status = local_status()
+        if ref:
+            resolved = resolve_brain(preferred=ref, status=status, chosen=chosen)
+        else:
+            resolved = resolve_brain(status=status)
+        hint = fix_command(resolved, status=status)
+        if resolved.get("kind") == "stub":
+            return _check(
+                "model_answer",
+                False,
+                f"no model answered: {resolved.get('reason') or 'nothing is reachable'}",
+                hint,
+            )
+        if resolved.get("reachable") is False:
+            return _check(
+                "model_answer",
+                False,
+                f"{resolved.get('model') or ref} cannot be asked: {resolved.get('reason') or 'it is not reachable'}",
+                hint,
+            )
+        ref = str(resolved.get("model") or ref).strip()
+        if not ref or ref.startswith("mock/"):
+            return _check("model_answer", False, "no real model is configured to ask", hint)
+
+        llm = get_model_gateway().llm(model=ref)
+        if hasattr(llm, "request_timeout"):
+            try:
+                current = float(getattr(llm, "request_timeout") or timeout)
+                llm.request_timeout = max(1.0, min(current, float(timeout)))
+            except (TypeError, ValueError):
+                pass
+
+        box: dict[str, Any] = {}
+
+        def ask() -> None:
+            try:
+                from .harness.runtime import governed_call
+
+                # Budget-only governance: the doctor measures the configured
+                # model's own reply, so no memory or notices block is appended,
+                # but the call is still recorded on the harness event stream.
+                box["resp"] = llm.chat(
+                    governed_call(
+                        [
+                            {"role": "system", "content": "You are checking that you can answer. Reply with one short word."},
+                            {"role": "user", "content": "Reply with the single word: ready"},
+                        ],
+                        session_id="doctor.answer",
+                        model=ref,
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001 - an exception is a failed answer, not a crash
+                box["exc"] = f"{type(exc).__name__}: {exc}"
+
+        worker = threading.Thread(target=ask, name="rover-doctor-answer", daemon=True)
+        worker.start()
+        worker.join(float(timeout))
+        elapsed = _time.monotonic() - started
+        if worker.is_alive():
+            return _check(
+                "model_answer",
+                False,
+                f"no answer within {int(timeout)}s (asked {ref})",
+                hint,
+            )
+        if box.get("exc"):
+            return _check("model_answer", False, f"{ref} failed: {box['exc']}", hint)
+        failure = _answer_failure(box.get("resp"))
+        if failure:
+            return _check("model_answer", False, f"{ref} did not answer: {failure[:300]}", hint)
+
+        route = getattr(llm, "last_route", None)
+        route = route if isinstance(route, dict) else {}
+        served = "/".join(str(part) for part in (route.get("provider"), route.get("model")) if part) or ref
+        tier = str(route.get("tier") or resolved.get("tier") or resolved.get("kind") or "")
+        word = " ".join(str(getattr(box["resp"], "content", "") or "").split())[:60]
+        via = f" via {served}" if served != ref else ""
+        detail = f"{ref}{via} answered in {elapsed:.1f}s" + (f" ({tier})" if tier else "") + f": {word!r}"
+        return _check("model_answer", True, detail)
+    except Exception as exc:  # noqa: BLE001 - the doctor reports, never raises
+        return _check(
+            "model_answer",
+            False,
+            f"answer check failed: {type(exc).__name__}: {exc}",
+            "Run: rover doctor --fix",
+        )
+
+
+def run_diagnostics(*, deep: bool = False, verify_answer: bool = False) -> dict[str, Any]:
     """Run the existing Doctor checks.
 
     ``deep=False`` preserves the inexpensive ``rover doctor`` behavior.  The
     installer uses ``deep=True`` to add operational checks and to produce the
-    subsystem report consumed by the final setup summary.
+    subsystem report consumed by the final setup summary.  ``verify_answer=True``
+    adds one real model request (see :func:`verify_real_answer`); it is opt-in
+    because cached callers (the room, ``RoverDoctor.status``, the self-model)
+    must stay cheap and offline-safe.
     """
     checks: list[dict[str, Any]] = []
 
@@ -187,6 +332,9 @@ def run_diagnostics(*, deep: bool = False) -> dict[str, Any]:
         checks.append(_check("computer_agent", False, f"import error: {exc}", "Run: pip install -r requirements.txt"))
 
     checks.extend(_web_acquisition_checks())
+
+    if verify_answer:
+        checks.append(verify_real_answer())
 
     subsystems: dict[str, dict[str, Any]] = {}
     if deep:
@@ -1206,5 +1354,6 @@ __all__ = [
     "MISSING_BROKEN",
     "OPTIONAL_UNAVAILABLE",
     "run_diagnostics",
+    "verify_real_answer",
     "print_diagnostics",
 ]

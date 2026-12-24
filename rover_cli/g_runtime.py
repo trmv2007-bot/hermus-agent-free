@@ -241,6 +241,7 @@ def _run_doctor(args, ctx: CLIContext) -> None:
             ask_internet=not getattr(args, "no_internet", False),
             use_llm=not getattr(args, "no_llm", False),
             reap=bool(getattr(args, "reap", False)),
+            verify_answer=True,
         )
         if getattr(args, "json", False):
             print(__import__("json").dumps(report, indent=2, default=str))
@@ -249,7 +250,9 @@ def _run_doctor(args, ctx: CLIContext) -> None:
         raise SystemExit(0 if report.get("status") == "ok" else 1)
     from core.diagnostics import print_diagnostics, run_diagnostics
 
-    report = run_diagnostics()
+    # Doctor's job is to prove the install can answer; one real model request
+    # is the check the rest of the tool cannot fake.
+    report = run_diagnostics(verify_answer=True)
     if getattr(args, "json", False):
         print(__import__("json").dumps(report, indent=2, default=str))
     else:

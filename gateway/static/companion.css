@@ -1237,3 +1237,154 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
 }
 .survey-status[hidden] { display: none; }
 .survey-status[data-tone="bad"] { color: var(--bad); }
+
+/* ================= setup: what answers when no model does ================= */
+/* One small card at the top of the stage, shown only when nothing can answer.
+   Plain hairline surfaces in the room's own colours, sentence case, no badge
+   and no modal; the dock never moves, so the input stays reachable. */
+.setup {
+  flex: 0 0 auto;
+  width: min(660px, 100%);
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink);
+  text-align: left;
+}
+.setup[hidden] { display: none; }
+/* The setup card is the first thing to do; the character steps aside while
+   it is open so the card and the dock both fit the first screen. */
+body[data-setup="open"] .being { display: none; }
+.setup-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--ink);
+}
+.setup-lead {
+  margin: 4px 0 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.setup-section + .setup-section {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.setup-sub {
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.setup-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.setup-providers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.setup-keyrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.setup button {
+  min-height: 36px;
+  padding: 6px 12px;
+  background: none;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+  transition: border-color 160ms var(--ease), color 160ms var(--ease);
+}
+.setup button:hover,
+.setup button:focus-visible {
+  border-color: var(--accent-line);
+  color: var(--accent-ink);
+}
+.setup button:disabled { cursor: default; opacity: 0.6; }
+.setup .setup-local {
+  min-height: 36px;
+  padding: 6px 14px;
+}
+.setup-provider[aria-pressed="true"] {
+  border-color: var(--accent-line);
+  color: var(--ink);
+}
+.setup-keyrow input {
+  flex: 1 1 190px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 10px;
+  background: var(--glass);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.setup-keyrow input::placeholder { color: var(--dim); }
+.setup-keyrow input:focus {
+  border-color: var(--accent-line);
+  outline: 2px solid var(--accent-line);
+  outline-offset: 1px;
+}
+.setup-link {
+  color: var(--accent);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.setup-link:hover { color: var(--accent-ink); }
+.setup-link[hidden] { display: none; }
+.setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 10px;
+}
+.setup .setup-quiet {
+  min-height: 36px;
+  padding: 4px 6px;
+  border-color: transparent;
+  color: var(--muted);
+  background: none;
+}
+.setup .setup-quiet:hover,
+.setup .setup-quiet:focus-visible { color: var(--accent-ink); }
+.setup-status {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.setup-status[hidden] { display: none; }
+.setup-status[data-tone="bad"] { color: var(--bad); }
+@media (max-width: 560px) {
+  .setup { padding: 10px 12px; }
+  .setup button,
+  .setup .setup-local,
+  .setup .setup-quiet,
+  .setup-provider,
+  .setup-keyrow input { min-height: 44px; }
+  .setup-keyrow input { font-size: 16px; }
+}

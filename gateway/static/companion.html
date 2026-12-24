@@ -53,6 +53,16 @@
     </div>
     <ul class="brief-lines" id="briefLines"></ul>
   </section>
+  <!-- A person with no model yet gets one small card: use a local model on
+       this machine, or paste a free key. It starts hidden and the script
+       fills it only when the state says nothing can answer. -->
+  <section class="setup" id="setupCard" aria-labelledby="setupTitle" hidden>
+    <h2 class="setup-title" id="setupTitle">No model yet</h2>
+    <p class="setup-lead" id="setupLead">Choose how Rover answers on this machine. You can change it later.</p>
+    <div class="setup-body" id="setupBody"></div>
+    <div class="setup-actions" id="setupActions"></div>
+    <p class="setup-status" id="setupStatus" role="status" hidden></p>
+  </section>
   <div class="being" id="being" data-mood="idle" aria-hidden="true">
     <svg class="fairy" viewBox="0 0 120 120" aria-hidden="true">
       <defs>

@@ -2240,6 +2240,421 @@
       });
   }
 
+  /* ----------------------------------------------------------------- setup */
+
+  /* A person whose machine has no model yet gets one small card in the room:
+     use a local model on this machine, or paste a free key. It is shown only
+     when the state says nothing can answer, sends one explicit choice, and
+     never keeps, logs or repeats the key. Local preparation is polled with a
+     bounded setTimeout chain (no interval) only while the installer is
+     running; "Check again" re-reads the state when the person asks. */
+
+  var SETUP_CHOICE_URL = "/api/v1/onboarding/brain";
+  var SETUP_PREPARE_URL = "/api/v1/onboarding/prepare/status";
+  var SETUP_POLL_MS = 2000;
+  var SETUP_POLL_LIMIT = 120;
+
+  var setupOpen = false;
+  var setupBuilt = false;
+  var setupDismissed = false;
+  var setupBusy = false;
+  var setupTimer = 0;
+  var setupGeneration = 0;
+  var setupState = null;
+  var setupProvider = "";
+  var setupParts = null;
+
+  function localChoicePayload(state) {
+    var serving = !!(state && state.detection && state.detection.ollama && state.detection.ollama.serving);
+    return serving ? { choice: "local" } : { choice: "local", allow_install: true };
+  }
+
+  function setupKeyPayload(provider, key) {
+    return { choice: "freekey", provider: String(provider || ""), key: String(key == null ? "" : key).trim() };
+  }
+
+  function safeSetupText(text, secret) {
+    var clean = String(text == null ? "" : text);
+    var value = String(secret || "");
+    if (value) clean = clean.split(value).join("[hidden]");
+    return clean;
+  }
+
+  function setupFreeChoices(state) {
+    var rows = state && Array.isArray(state.free_key_options) ? state.free_key_options : [];
+    var keys = (state && state.free_keys) || {};
+    var out = [];
+    rows.forEach(function (row) {
+      if (!row || typeof row !== "object" || !row.provider || !row.label) return;
+      var provider = String(row.provider);
+      var url = String(row.url || "");
+      out.push({
+        provider: provider,
+        label: String(row.label),
+        url: /^https?:\/\//i.test(url) ? url : "",
+        configured: !!(row.configured || keys[provider])
+      });
+    });
+    return out;
+  }
+
+  function setSetupStatus(text, bad) {
+    var el = $("#setupStatus");
+    if (!el) return;
+    el.textContent = text || "";
+    el.hidden = !text;
+    if (bad) el.setAttribute("data-tone", "bad");
+    else el.removeAttribute("data-tone");
+  }
+
+  function setSetupBusy(parts, on) {
+    setupBusy = !!on;
+    if (!parts) return;
+    if (parts.localBtn) parts.localBtn.disabled = setupBusy;
+    if (parts.saveBtn) parts.saveBtn.disabled = setupBusy;
+    if (parts.field) parts.field.disabled = setupBusy;
+    if (parts.check) parts.check.disabled = setupBusy;
+    if (parts.providers) {
+      var chips = parts.providers.querySelectorAll("button");
+      for (var i = 0; i < chips.length; i += 1) chips[i].disabled = setupBusy;
+    }
+  }
+
+  function buildSetup() {
+    if (setupBuilt) return setupParts;
+    var body = $("#setupBody");
+    var actions = $("#setupActions");
+    if (!body || !actions) return null;
+
+    var localSection = document.createElement("div");
+    localSection.className = "setup-section";
+    var localBtn = document.createElement("button");
+    localBtn.type = "button";
+    localBtn.id = "setupLocal";
+    localBtn.className = "btn primary setup-local";
+    localBtn.textContent = "Use a local model";
+    localBtn.addEventListener("click", chooseLocal);
+    localSection.appendChild(localBtn);
+    var localNote = document.createElement("p");
+    localNote.className = "setup-note";
+    localNote.id = "setupLocalNote";
+    localSection.appendChild(localNote);
+    body.appendChild(localSection);
+
+    var keySection = document.createElement("div");
+    keySection.className = "setup-section";
+    var sub = document.createElement("p");
+    sub.className = "setup-sub";
+    sub.textContent = "Or paste a free key.";
+    keySection.appendChild(sub);
+    var providers = document.createElement("div");
+    providers.className = "setup-providers";
+    providers.setAttribute("role", "group");
+    providers.setAttribute("aria-label", "Free key providers");
+    keySection.appendChild(providers);
+    var row = document.createElement("div");
+    row.className = "setup-keyrow";
+    var label = document.createElement("label");
+    label.className = "sr-only";
+    label.setAttribute("for", "setupKey");
+    label.textContent = "Paste your free key";
+    row.appendChild(label);
+    /* The key field is built here, never in the page's markup, and is a
+       password field so the value is not left readable on screen. */
+    var field = document.createElement("input");
+    field.type = "password";
+    field.id = "setupKey";
+    field.autocomplete = "off";
+    field.spellcheck = false;
+    field.placeholder = "Paste your key";
+    field.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); chooseKey(); }
+    });
+    row.appendChild(field);
+    var saveBtn = document.createElement("button");
+    saveBtn.type = "button";
+    saveBtn.id = "setupKeySave";
+    saveBtn.className = "setup-key-save";
+    saveBtn.textContent = "Use this key";
+    saveBtn.addEventListener("click", chooseKey);
+    row.appendChild(saveBtn);
+    keySection.appendChild(row);
+    var linkNote = document.createElement("p");
+    linkNote.className = "setup-note";
+    var link = document.createElement("a");
+    link.id = "setupKeyLink";
+    link.className = "setup-link";
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.hidden = true;
+    linkNote.appendChild(link);
+    keySection.appendChild(linkNote);
+    body.appendChild(keySection);
+
+    var check = document.createElement("button");
+    check.type = "button";
+    check.id = "setupCheck";
+    check.className = "setup-quiet";
+    check.textContent = "Check again";
+    check.addEventListener("click", checkSetup);
+    actions.appendChild(check);
+    var later = document.createElement("button");
+    later.type = "button";
+    later.id = "setupLater";
+    later.className = "setup-quiet";
+    later.textContent = "Not now";
+    later.addEventListener("click", dismissSetup);
+    actions.appendChild(later);
+
+    setupParts = {
+      localBtn: localBtn,
+      localNote: localNote,
+      providers: providers,
+      field: field,
+      saveBtn: saveBtn,
+      link: link,
+      check: check,
+      later: later
+    };
+    setupBuilt = true;
+    return setupParts;
+  }
+
+  function paintSetupLink(parts, choices) {
+    var current = null;
+    (choices || []).forEach(function (choice) {
+      if (choice.provider === setupProvider) current = choice;
+    });
+    if (!current) {
+      parts.link.hidden = true;
+      return;
+    }
+    parts.link.hidden = false;
+    if (current.url) parts.link.href = current.url;
+    else parts.link.removeAttribute("href");
+    parts.link.textContent = "Get a free " + current.label + " key";
+  }
+
+  function renderSetup(state) {
+    var card = $("#setupCard");
+    if (!card) return;
+    setupState = state || null;
+    var kind = (setupState && setupState.resolved && setupState.resolved.kind) || "";
+    if (kind !== "stub" || setupDismissed) {
+      setupOpen = false;
+      setupGeneration += 1;
+      setupTimer = 0;
+      card.hidden = true;
+      document.body.removeAttribute("data-setup");
+      return;
+    }
+    var parts = buildSetup();
+    if (!parts) return;
+    card.hidden = false;
+    setupOpen = true;
+    /* While the card is open the character steps aside: the card is the
+       first thing to do, and the dock must stay above the fold with it. */
+    document.body.setAttribute("data-setup", "open");
+    var smallest = String((setupState && setupState.smallest_model) || "");
+    parts.localNote.textContent = smallest
+      ? smallest + " downloads once, about 1.3 GB."
+      : "A small model downloads once, about 1.3 GB.";
+
+    var choices = setupFreeChoices(setupState);
+    var selected = "";
+    choices.forEach(function (choice) {
+      if (choice.provider === setupProvider) selected = choice.provider;
+    });
+    if (!selected && choices.length) selected = choices[0].provider;
+    setupProvider = selected;
+    parts.providers.textContent = "";
+    choices.forEach(function (choice) {
+      var chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "setup-provider";
+      chip.textContent = choice.label + (choice.configured ? " (saved)" : "");
+      chip.setAttribute("data-provider", choice.provider);
+      chip.setAttribute("aria-pressed", choice.provider === setupProvider ? "true" : "false");
+      chip.addEventListener("click", function () {
+        setupProvider = choice.provider;
+        var chips = parts.providers.querySelectorAll("button");
+        for (var i = 0; i < chips.length; i += 1) {
+          chips[i].setAttribute("aria-pressed", chips[i].getAttribute("data-provider") === setupProvider ? "true" : "false");
+        }
+        paintSetupLink(parts, choices);
+        if (parts.field && parts.field.focus) parts.field.focus();
+      });
+      parts.providers.appendChild(chip);
+    });
+    paintSetupLink(parts, choices);
+    setSetupBusy(parts, setupBusy);
+  }
+
+  function postSetupChoice(payload) {
+    return fetch(SETUP_CHOICE_URL, {
+      method: "POST",
+      headers: headers({ "Content-Type": "application/json" }),
+      body: JSON.stringify(payload)
+    }).then(function (resp) {
+      return resp.json().catch(function () { return null; }).then(function (body) {
+        return body && typeof body === "object" ? body : {};
+      });
+    });
+  }
+
+  function pollSetupPrepare(tries) {
+    setupGeneration += 1;
+    var gen = setupGeneration;
+    if (tries >= SETUP_POLL_LIMIT) {
+      setSetupBusy(setupParts, false);
+      setSetupStatus("Still preparing. Press Check again in a moment.", false);
+      return;
+    }
+    setupTimer = setTimeout(function () {
+      setupTimer = 0;
+      if (gen !== setupGeneration || setupDismissed) return;
+      fetch(SETUP_PREPARE_URL, { headers: headers() })
+        .then(function (resp) { return resp.ok ? resp.json() : null; })
+        .then(function (p) {
+          if (gen !== setupGeneration) return;
+          if (!p || typeof p !== "object") {
+            setSetupBusy(setupParts, false);
+            setSetupStatus("Rover did not answer. Press Check again in a moment.", true);
+            return;
+          }
+          setSetupStatus(String(p.detail || "Preparing the local model..."), p.phase === "failed");
+          if (p.phase === "running") { pollSetupPrepare(tries + 1); return; }
+          if (p.phase === "done" && p.ok) {
+            setSetupStatus("The local model is ready.", false);
+            refreshSetupState();
+            return;
+          }
+          setSetupBusy(setupParts, false);
+        })
+        .catch(function () {
+          if (gen !== setupGeneration) return;
+          setSetupBusy(setupParts, false);
+          setSetupStatus("Rover did not answer. Press Check again in a moment.", true);
+        });
+    }, SETUP_POLL_MS);
+  }
+
+  function refreshSetupState() {
+    return fetch("/api/v1/onboarding/state", { headers: headers() })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (s) {
+        if (!s) throw new Error("no state");
+        setupBusy = false;
+        applyRoomState(s);
+        if (modelInfo.kind !== "stub") {
+          under(modelLabel);
+          setSetupStatus("", false);
+        } else {
+          if (setupParts) setSetupBusy(setupParts, false);
+          setSetupStatus("", false);
+        }
+      })
+      .catch(function () {
+        setupBusy = false;
+        if (setupParts) setSetupBusy(setupParts, false);
+        setSetupStatus("Rover did not answer. Check again in a moment.", true);
+      });
+  }
+
+  function chooseLocal() {
+    if (setupBusy || !setupState) return;
+    var parts = setupParts;
+    setSetupBusy(parts, true);
+    setSetupStatus("Starting the local model...", false);
+    postSetupChoice(localChoicePayload(setupState))
+      .then(function (body) {
+        if (body && body.ok === true) {
+          setSetupBusy(parts, false);
+          setSetupStatus("Saved. Checking what answers...", false);
+          refreshSetupState();
+          return;
+        }
+        var prep = (body && body.prepare) || null;
+        if (prep && prep.phase === "running") {
+          setSetupStatus(String(prep.detail || "Preparing the local model..."), false);
+          pollSetupPrepare(0);
+          return;
+        }
+        setSetupBusy(parts, false);
+        var why = (body && (body.error || body.detail)) || "The local model did not start.";
+        var fix = body && body.fix;
+        if (!prep && fix) {
+          setSetupStatus(safeSetupText(why + " - " + fix, ""), true);
+          return;
+        }
+        if (prep && prep.detail) {
+          setSetupStatus(safeSetupText(prep.detail, ""), prep.phase === "failed");
+          return;
+        }
+        setSetupStatus(safeSetupText(why, ""), true);
+      })
+      .catch(function () {
+        setSetupBusy(parts, false);
+        setSetupStatus("Rover did not answer. Check again in a moment.", true);
+      });
+  }
+
+  function chooseKey() {
+    if (setupBusy || !setupState) return;
+    var parts = setupParts;
+    if (!parts || !parts.field) return;
+    var key = String(parts.field.value || "").trim();
+    var provider = String(setupProvider || "");
+    parts.field.value = "";
+    if (!key) {
+      setSetupStatus("Paste the key first.", true);
+      return;
+    }
+    if (!provider) {
+      setSetupStatus("Pick a provider first.", true);
+      return;
+    }
+    setSetupBusy(parts, true);
+    setSetupStatus("Saving the key...", false);
+    postSetupChoice(setupKeyPayload(provider, key))
+      .then(function (body) {
+        if (body && body.ok === true) {
+          setSetupBusy(parts, false);
+          setSetupStatus("Saved. Checking what answers...", false);
+          refreshSetupState();
+          return;
+        }
+        setSetupBusy(parts, false);
+        var why = (body && (body.error || body.detail)) || "The key was not saved.";
+        setSetupStatus(safeSetupText(why, key), true);
+      })
+      .catch(function () {
+        setSetupBusy(parts, false);
+        setSetupStatus("Rover did not answer, so the key was not saved.", true);
+      });
+  }
+
+  function checkSetup() {
+    if (setupBusy) return;
+    if (setupParts) setSetupBusy(setupParts, true);
+    setSetupStatus("Checking this machine...", false);
+    setupGeneration += 1;
+    setupTimer = 0;
+    refreshSetupState();
+  }
+
+  function dismissSetup() {
+    setupDismissed = true;
+    setupOpen = false;
+    setupBusy = false;
+    setupGeneration += 1;
+    setupTimer = 0;
+    var card = $("#setupCard");
+    if (card) card.hidden = true;
+    document.body.removeAttribute("data-setup");
+    setSetupStatus("", false);
+  }
+
   /* -------------------------------------------------------------- the survey */
 
   /* One quiet line above the dock, asked once ever. The server decides when:
@@ -2494,47 +2909,7 @@
 
     fetch("/api/v1/onboarding/state", { headers: headers() })
       .then(function (r) { return r.json(); })
-      .then(function (s) {
-        name = s.name || "Rover";
-        document.title = name;
-        $("#roomName").textContent = name;
-        var brain = s.brain || {};
-        modelInfo = { kind: (s.resolved && s.resolved.kind) || brain.kind, fix: s.fix || "" };
-        /* One fact on the line after an answer: whether the words stayed here.
-           The model ref, the endpoint and the routing reason are in Systems. */
-        modelRef = (s.answering && s.answering.ref) || (s.resolved && s.resolved.model) || "";
-        privacyFull = s.privacy || "";
-        modelLabel = modelInfo.kind === "local"
-          ? "answered on this machine"
-          : (modelInfo.kind && modelInfo.kind !== "stub" ? "words leave this machine" : "");
-        $("#under").title = privacyFull;
-        if (s.degraded && s.degraded.active) {
-          degradedNow = s.degraded;
-          modelLabel = String(s.degraded.status_line || modelLabel);
-          /* A reload must not hide the fact that the room is on a backup: the
-             line stays until the configured model answers again. */
-          under(modelLabel);
-        }
-        /* The first paint says nothing about the machinery. The one exception
-           is a missing model, because that changes what the answer will be and
-           a person deserves to know before they type. */
-        if (modelInfo.kind === "stub") {
-          mood("error");
-          under("no model yet — Diagnostics explains what to install", "bad");
-        }
-        /* A copied home, a refused one, or a home that could not be published:
-           the migration's own sentence is shown exactly once, on the first
-           screen, before the person types. The page never invents one. */
-        var migration = s.home_migration || null;
-        if (migration && migration.attention && migration.notice) {
-          var homeNotice = $("#homeNotice");
-          if (homeNotice) {
-            homeNotice.textContent = migration.notice;
-            homeNotice.hidden = false;
-          }
-        }
-        hello();
-      })
+      .then(function (s) { applyRoomState(s); })
       .catch(function () { hello(); });
 
     restore();
@@ -2640,6 +3015,54 @@
     });
   });
 
+  /* The room's one record of what answers. Boot calls it once, and the setup
+     card calls it again after a choice is saved so the footer, the badge and
+     the card all read the same fresh state. */
+  function applyRoomState(s) {
+    if (!s || typeof s !== "object") { hello(); return; }
+    name = s.name || "Rover";
+    document.title = name;
+    var roomName = $("#roomName");
+    if (roomName) roomName.textContent = name;
+    var brain = s.brain || {};
+    modelInfo = { kind: (s.resolved && s.resolved.kind) || brain.kind, fix: s.fix || "" };
+    /* One fact on the line after an answer: whether the words stayed here.
+       The model ref, the endpoint and the routing reason are in Systems. */
+    modelRef = (s.answering && s.answering.ref) || (s.resolved && s.resolved.model) || "";
+    privacyFull = s.privacy || "";
+    modelLabel = modelInfo.kind === "local"
+      ? "answered on this machine"
+      : (modelInfo.kind && modelInfo.kind !== "stub" ? "words leave this machine" : "");
+    $("#under").title = privacyFull;
+    if (s.degraded && s.degraded.active) {
+      degradedNow = s.degraded;
+      modelLabel = String(s.degraded.status_line || modelLabel);
+      /* A reload must not hide the fact that the room is on a backup: the
+         line stays until the configured model answers again. */
+      under(modelLabel);
+    }
+    /* The first paint says nothing about the machinery. The one exception
+       is a missing model, because that changes what the answer will be and
+       a person deserves to know before they type. */
+    if (modelInfo.kind === "stub") {
+      mood("error");
+      under("no model yet — Diagnostics explains what to install", "bad");
+    }
+    /* A copied home, a refused one, or a home that could not be published:
+       the migration's own sentence is shown exactly once, on the first
+       screen, before the person types. The page never invents one. */
+    var migration = s.home_migration || null;
+    if (migration && migration.attention && migration.notice) {
+      var homeNotice = $("#homeNotice");
+      if (homeNotice) {
+        homeNotice.textContent = migration.notice;
+        homeNotice.hidden = false;
+      }
+    }
+    renderSetup(s);
+    hello();
+  }
+
   /* The room's own contract, exposed for the Node harness; not a page API. */
   window.RoverRoom = {
     sections: SECTIONS,
@@ -2658,6 +3081,11 @@
     surveyPayload: surveyPayload,
     shouldShowSurvey: shouldShowSurvey,
     loadSurvey: loadSurvey,
-    hideSurvey: hideSurvey
+    hideSurvey: hideSurvey,
+    renderSetup: renderSetup,
+    localChoicePayload: localChoicePayload,
+    setupKeyPayload: setupKeyPayload,
+    safeSetupText: safeSetupText,
+    applyRoomState: applyRoomState
   };
 })();

@@ -208,6 +208,32 @@ def free_key_status() -> dict[str, bool]:
     return {provider: key_sources.available(provider) for provider, _env_key, _url in _FREE_KEYS}
 
 
+def free_key_options() -> list[dict[str, Any]]:
+    """The free tiers a person can paste a key for, in the one ranked order.
+
+    One row per provider, so a surface offering the choice never keeps a second
+    copy of the list, the model or the page where the key is made: all three
+    come from :data:`FREE_TIER`, and ``configured`` says whether one is already
+    in place. The label is the provider's own short name, because "Mistral /
+    Devstral" is a model family, not a place to get a key.
+    """
+    configured = free_key_status()
+    rows: list[dict[str, Any]] = []
+    for provider, env_key, model, url in FREE_TIER:
+        name = str(get_provider(provider).get("name") or provider)
+        rows.append(
+            {
+                "provider": provider,
+                "label": name.split(" / ")[0].split(" (")[0].strip() or provider,
+                "model": model,
+                "env_key": env_key,
+                "url": url,
+                "configured": bool(configured.get(provider)),
+            }
+        )
+    return rows
+
+
 def _pick_pulled(models: list[str]) -> str | None:
     """Choose from already-pulled models by capability, never by arrival order.
 
@@ -742,6 +768,8 @@ def resolve_brain(
     need_tools: bool = True,
     incumbent: str | None = None,
     chosen: bool = False,
+    allow_local: bool | None = None,
+    only_local: bool = False,
 ) -> dict[str, Any]:
     """Resolve once down the ladder: pooled, local, keyless, keyed, then the honest stub.
 
@@ -757,6 +785,14 @@ def resolve_brain(
     on; the reason it was skipped is in the ladder like any other. Nothing here
     is a silent fallback: every rung that was passed over says why, and the rung
     that answered says what it is.
+
+    ``allow_local`` overrides that switch for one call. The environment variable
+    is a decision about the *unasked* default — a ladder that would otherwise
+    reach for a model nobody asked for — so a person who clicks "use a model on
+    this machine" is not overruled by it. ``only_local`` goes further and runs
+    the local rung alone, because a click that asks for a local model must not
+    be answered by the pooled gateway above it: that would report success for a
+    question nobody asked.
     """
     named = (preferred or os.environ.get("ROVER_MODEL") or "").strip()
     pinned_step: dict[str, Any] | None = None
@@ -794,26 +830,37 @@ def resolve_brain(
     steps: list[dict[str, Any]] = [pinned_step] if pinned_step else []
     refused: list[dict[str, Any]] = []
 
-    brain = _pooled_rung(steps=steps)
+    if not only_local:
+        brain = _pooled_rung(steps=steps)
+    else:
+        brain = None
+        steps.append(
+            _step("pooled", "skipped", why="a local model was asked for by name, so the gateway above it is not used")
+        )
     # Local models are kept and set aside: the path is intact and one environment
     # variable away, but the person who runs this machine asked for it not to be
     # used, and a ladder that quietly used it anyway would answer a different
     # question than the one they asked. The step is recorded even when the pooled
-    # rung answers, so the rung is visibly skipped rather than invisible.
+    # rung answers, so the rung is visibly skipped rather than invisible. An
+    # explicit local choice passes ``allow_local=True`` and is not overruled.
     from .config import config
 
-    allow_local = bool(config.allow_local_models)
-    if not allow_local:
+    local_wanted = bool(config.allow_local_models) if allow_local is None else bool(allow_local)
+    if not local_wanted:
         steps.append(_step("local", "skipped", why=LOCAL_SET_ASIDE))
-    if brain is None and allow_local:
+    if brain is None and local_wanted:
         brain = _local_rung(st, need_tools=need_tools, steps=steps, recorded=str(incumbent or ""))
-    if brain is None:
-        brain = _keyless_rung(need_tools=need_tools, steps=steps)
-    if brain is None:
-        brain, refused = _keyed_rung(need_tools=need_tools, steps=steps, recorded=str(incumbent or ""))
+    if not only_local:
+        if brain is None:
+            brain = _keyless_rung(need_tools=need_tools, steps=steps)
+        if brain is None:
+            brain, refused = _keyed_rung(need_tools=need_tools, steps=steps, recorded=str(incumbent or ""))
     if brain is None:
         fell_through = "; ".join(f"{step['rung']}: {step['why']}" for step in steps if step["why"]) or "nothing was reachable"
-        brain = stub_brain(f"no model on this machine, no pooled gateway and no free-tier key answered ({fell_through})")
+        if only_local:
+            brain = stub_brain(f"no model on this machine answered ({fell_through})")
+        else:
+            brain = stub_brain(f"no model on this machine, no pooled gateway and no free-tier key answered ({fell_through})")
 
     brain["ladder"] = steps
     brain["tier"] = catalog.tier_of(brain["model"]) if brain["kind"] != "stub" else "stub"
@@ -891,7 +938,11 @@ def _recorded_blocked(recorded: str, st: dict[str, Any]) -> str:
 
 
 def upgrade_offer(
-    *, recorded: str | None = None, status: dict[str, Any] | None = None, need_tools: bool = True
+    *,
+    recorded: str | None = None,
+    status: dict[str, Any] | None = None,
+    need_tools: bool = True,
+    allow_local: bool | None = None,
 ) -> dict[str, Any]:
     """The recorded model against the strongest one reachable now.
 
@@ -899,9 +950,24 @@ def upgrade_offer(
     HTTP 404, and one that is simply weaker than something reachable all count as
     below best. A 429 does not: that is capacity, and the model stays. This decides
     and explains; :func:`apply_resolved_default` performs the change at startup.
+
+    ``allow_local`` is passed to the comparison for the same reason
+    :func:`resolve_brain` takes it: comparing a model someone chose on this
+    machine against a ladder that cannot see any local model would always find
+    it "below best" and offer to move them off a decision they made.
     """
     st = status or local_status()
-    best = resolve_brain(status=st, need_tools=need_tools, incumbent=recorded)
+    best = None
+    if allow_local is True and recorded and catalog.is_local(str(recorded)):
+        # Comparing a local model someone asked for against a ladder that lets
+        # the pooled gateway run first would always find the pool "above" it.
+        # Stay on the local rung for the comparison; only if nothing local can
+        # answer any more does the full ladder get to offer a replacement.
+        best = resolve_brain(status=st, need_tools=need_tools, incumbent=recorded, allow_local=True, only_local=True)
+        if best["kind"] == "stub":
+            best = None
+    if best is None:
+        best = resolve_brain(status=st, need_tools=need_tools, incumbent=recorded, allow_local=allow_local)
     if best["kind"] == "stub":
         return {
             "needed": False,
