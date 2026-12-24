@@ -48,6 +48,11 @@ def test_computer_and_remote_emergency_routes_mirror_global_red_line_brake():
 
 
 def test_control_room_computer_task_payload_matches_route_contract():
+    # /computer/run takes ``task`` (required), ``dry_run`` (default true) and
+    # ``task_id``. The UI must send the task under ``task`` and keep dry-run
+    # explicit: the control room's live-run box opts in, the nexus action stays
+    # a dry run.
     src = control_room_source()
-    assert "body: JSON.stringify({ task: task })" in src
+    assert "body: JSON.stringify({ task: task, dry_run: !live })" in src
+    assert "body: JSON.stringify({ task: task, dry_run: true })" in src
     assert "body: JSON.stringify({ objective: task })" not in src

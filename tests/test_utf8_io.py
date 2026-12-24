@@ -42,6 +42,11 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     # Not a stream either: this hands a URL to the platform's browser launcher.
     ("rover_cli/start.py", "webbrowser.open"): "launches the browser with a URL; no text is read or written",
     ("core/mic_selftest.py", "webbrowser.open"): "launches the self-test page in the browser; no text is read or written",
+    ("tools/launcher.py", "webbrowser.open"): "launches the room in the browser with a URL; no text is read or written",
+    ("tools/tray.py", "webbrowser.open"): "launches the room in the browser with a URL; no text is read or written",
+    # ZipFile.open() in its default read mode returns a binary stream (zip members
+    # are bytes); restore_backup copies it into a "wb" target.
+    ("tools/backup.py", "zf.open"): "zip member opened in binary read mode",
     # An HTTP request, not a filesystem open: the opener returns a response whose body
     # is decoded by the caller (core/model_measurement.py, landed on main with #105).
     ("core/model_measurement.py", "urllib.request.build_opener.open"): "HTTP GET through an opener; no file is read",
