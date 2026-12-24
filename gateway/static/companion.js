@@ -2064,12 +2064,72 @@
       });
   }
 
+  /* ---------------------------------------------------------------- the brief */
+
+  /* One quiet card, on boot only: the morning brief or the evening digest the
+     gateway computes on demand. No timer, no toast, no modal; a failed fetch
+     leaves the card hidden exactly as the markup ships it. Dismissing remembers
+     the local date in localStorage, so it stays gone until tomorrow. */
+
+  var BRIEF_DISMISS_PREFIX = "rover.brief.dismissed.";
+
+  function briefDismissed(localDate) {
+    try {
+      return localStorage.getItem(BRIEF_DISMISS_PREFIX + localDate) === "1";
+    } catch (e) { return false; }
+  }
+
+  function dismissBrief() {
+    var card = $("#briefCard");
+    if (!card) return;
+    var day = card.getAttribute("data-date") || "";
+    if (day) {
+      try { localStorage.setItem(BRIEF_DISMISS_PREFIX + day, "1"); } catch (e) { /* private mode: hides for this page only */ }
+    }
+    card.hidden = true;
+  }
+
+  function renderBrief(body) {
+    var card = $("#briefCard");
+    if (!card || !body || body.kind === "none" || !Array.isArray(body.lines)) return;
+    var day = String(body.local_date || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || briefDismissed(day)) return;
+    var lines = body.lines.slice(0, 5).map(function (line) {
+      return String(line == null ? "" : line).trim();
+    }).filter(function (line) { return line.length > 0; });
+    if (!lines.length) return;
+    var title = $("#briefTitle");
+    var list = $("#briefLines");
+    if (!title || !list) return;
+    /* Plain text nodes only: nothing from the server is ever parsed as markup. */
+    title.textContent = String(body.title || (body.kind === "morning" ? "Morning brief" : "Evening digest"));
+    list.textContent = "";
+    lines.forEach(function (line) {
+      var item = document.createElement("li");
+      item.textContent = line;
+      list.appendChild(item);
+    });
+    card.setAttribute("data-kind", String(body.kind));
+    card.setAttribute("data-date", day);
+    card.hidden = false;
+  }
+
+  function loadBrief() {
+    fetch("/api/v1/brief/today", { headers: headers() })
+      .then(function (resp) { return resp.ok ? resp.json() : null; })
+      .then(function (body) { if (body) renderBrief(body); })
+      .catch(function () { /* no card when Rover cannot be reached */ });
+  }
+
   window.addEventListener("DOMContentLoaded", function () {
     document.body.setAttribute("data-busy", "false");
     document.body.setAttribute("data-said", "false");
 
     installCaptureHint();
     loadRecentCaptures();
+    loadBrief();
+    var briefDismiss = $("#briefDismiss");
+    if (briefDismiss) briefDismiss.addEventListener("click", dismissBrief);
     $("#say").addEventListener("input", syncCapture);
 
     fetch("/api/v1/onboarding/state", { headers: headers() })
@@ -2207,7 +2267,9 @@
       }
       if (e.key === "Escape") {
         if (open) { e.preventDefault(); showPalette(false); return; }
-        if ($("#systems").open) { e.preventDefault(); closeSystems(); }
+        if ($("#systems").open) { e.preventDefault(); closeSystems(); return; }
+        var briefCard = $("#briefCard");
+        if (briefCard && !briefCard.hidden) { e.preventDefault(); dismissBrief(); return; }
       }
     });
   });
@@ -2222,6 +2284,10 @@
     settleReceipt: settleReceipt,
     routingLine: routingLine,
     setRouting: function (decision) { routingNow = decision || null; },
-    checkSystems: checkSystems
+    checkSystems: checkSystems,
+    renderBrief: renderBrief,
+    dismissBrief: dismissBrief,
+    briefDismissed: briefDismissed,
+    loadBrief: loadBrief
   };
 })();

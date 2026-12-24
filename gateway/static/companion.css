@@ -986,3 +986,53 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
   color: var(--dim);
 }
 .first-look-all a { color: var(--accent); }
+
+/* ================= brief: one quiet card ================= */
+/* Shown once in the morning or evening, sits above the character at the top
+   of the stage, and goes away for the day when dismissed. No badge, no
+   uppercase label, no accent border: plain words on the room's own surface. */
+.brief {
+  flex: 0 0 auto;
+  width: min(660px, 100%);
+  padding: 14px 18px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink);
+  text-align: left;
+}
+.brief[hidden] { display: none; }
+.brief-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.brief-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--ink);
+}
+.brief-dismiss {
+  flex: none;
+  padding: 6px 10px;
+  min-height: 32px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.brief-lines {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.brief-lines li {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}

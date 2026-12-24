@@ -1,0 +1,303 @@
+"""Morning brief and evening digest for the Room (roadmap item 9).
+
+``build_brief`` is one read-only projection over stores Rover already writes:
+
+* tasks    -> ``data/personal_os.json`` (open count, the next task)
+* notes    -> ``data/notes.json`` (notes saved today, evening only)
+* goals    -> ``<ROVER_HOME>/missions/*.json`` (in progress / blocked counts)
+* approvals-> ``<ROVER_HOME>/memory/approval_requests.json`` (pending count)
+* turns    -> ``data/jobs/jobs.jsonl`` (runtime turns yesterday / today)
+
+Nothing is written, cached or generated ahead of time, and nothing calls a
+model or the network: the brief is computed when the Room asks for it. Missing,
+empty or corrupt stores simply contribute no line, and the result is always a
+well-formed payload. Every store is read directly as JSON/JSONL (the store
+classes create directories or hold live state on construction), reusing the
+read helpers ``core/usage_report.py`` already proved for the same files.
+
+Windows (local time of ``now``):
+
+* morning  05:00-11:00 -> kind ``"morning"``, title ``"Morning brief"``
+* evening  17:00-22:00 -> kind ``"evening"``, title ``"Evening digest"``
+* otherwise              -> kind ``"none"``, no lines (``quiet`` is true during
+  the quiet hours 22:00-05:00 and false in the midday gap)
+
+There is no scheduler hook here on purpose: the brief is pull-first. The Room
+asks once when it opens; a client-side per-day dismissal in localStorage is
+the whole "one card, dismissible" mechanism, so the server stays read-only.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, time as dtime, timedelta
+from pathlib import Path
+from typing import Any
+
+from core import usage_report
+
+#: Local-time windows, half-open ``[start, end)`` in hours.
+MORNING_START, MORNING_END = 5, 11
+EVENING_START, EVENING_END = 17, 22
+QUIET_START, QUIET_END = 22, 5
+
+MAX_LINES = 5
+TEXT_MAX = 70
+
+MORNING_TITLE = "Morning brief"
+EVENING_TITLE = "Evening digest"
+
+#: ``MissionState`` values that mean "still being worked on" (core/mission.py).
+_ACTIVE_GOAL_STATES = {
+    "pending",
+    "requirements",
+    "planning",
+    "executing",
+    "observing",
+    "verifying",
+    "diagnosing",
+    "repairing",
+    "continuing",
+}
+_DONE_TASK_STATES = {"done", "completed", "cancelled"}
+_PRIORITY_ORDER = {"urgent": 0, "high": 1, "normal": 2, "low": 3}
+
+
+# --------------------------------------------------------------------- helpers
+def _window(now_dt: datetime) -> tuple[str, bool]:
+    """(kind, quiet) for an aware local datetime. Quiet hours are 22:00-05:00."""
+    hour = now_dt.hour
+    quiet = hour >= QUIET_START or hour < QUIET_END
+    if MORNING_START <= hour < MORNING_END:
+        return "morning", False
+    if EVENING_START <= hour < EVENING_END:
+        return "evening", False
+    return "none", quiet
+
+
+def _read_json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None
+
+
+def _short(value: Any, cap: int = TEXT_MAX) -> str:
+    """One plain line, capped with three dots (never a newline or a control char)."""
+    raw = "".join(" " if ord(ch) < 32 or ord(ch) == 127 else ch for ch in str(value or ""))
+    text = " ".join(raw.split())
+    if len(text) <= cap:
+        return text
+    return text[: cap - 3].rstrip() + "..."
+
+
+def _count_line(count: int, one: str, many: str) -> str:
+    return one if count == 1 else many.format(n=count)
+
+
+# -------------------------------------------------------------------- sections
+def _task_lines(data_path: Path) -> list[str]:
+    """Open task count and the next task to do (highest priority, then earliest due)."""
+    raw = _read_json(data_path / "personal_os.json")
+    if not isinstance(raw, list):
+        return []
+    open_rows: list[dict[str, Any]] = []
+    for row in raw:
+        if not isinstance(row, dict):
+            continue
+        if not _short(row.get("title")):
+            continue
+        if str(row.get("status") or "open").strip().lower() in _DONE_TASK_STATES:
+            continue
+        open_rows.append(row)
+    if not open_rows:
+        return []
+
+    def _key(row: dict[str, Any]) -> tuple[int, str, float]:
+        priority = _PRIORITY_ORDER.get(str(row.get("priority") or "normal").strip().lower(), 2)
+        due = str(row.get("due") or "9999")
+        try:
+            created = float(row.get("created_at") or 0)
+        except (TypeError, ValueError):
+            created = 0.0
+        return (priority, due, created)
+
+    open_rows.sort(key=_key)
+    total = len(open_rows)
+    next_title = _short(open_rows[0].get("title"))
+    what = _count_line(total, "1 open task", "{n} open tasks")
+    return [f"{what} - next: {next_title}"]
+
+
+def _approval_lines(home_path: Path, now_dt: datetime) -> list[str]:
+    """Pending approval requests, read the same way the weekly usage report reads them."""
+    section = usage_report._approvals_section(home_path / "memory" / "approval_requests.json", now_dt)
+    pending = int(section.get("pending") or 0)
+    if pending <= 0:
+        return []
+    return [_count_line(pending, "You have 1 approval waiting.", "You have {n} approvals waiting.")]
+
+
+def _goal_lines(missions_path: Path) -> list[str]:
+    """Counts of goals in progress and blocked across the stored mission files."""
+    try:
+        if not missions_path.is_dir():
+            return []
+        files = list(missions_path.glob("*.json"))
+    except OSError:
+        return []
+    active = blocked = 0
+    for path in files:
+        raw = _read_json(path)
+        if not isinstance(raw, dict):
+            continue
+        state = str(raw.get("state") or "").strip().lower()
+        if state == "blocked":
+            blocked += 1
+        elif state in _ACTIVE_GOAL_STATES:
+            active += 1
+    lines: list[str] = []
+    if blocked:
+        lines.append(_count_line(blocked, "1 goal is blocked.", "{n} goals are blocked."))
+    if active:
+        lines.append(_count_line(active, "1 goal is in progress.", "{n} goals are in progress."))
+    return lines
+
+
+def _turns_between(jobs_path: Path, start: datetime, end: datetime, tz: Any) -> int:
+    """Runtime turns queued in ``[start, end)``; usage_report owns the jobs.jsonl parsing."""
+    try:
+        queued, _finished = usage_report._read_jobs(jobs_path, start, end, tz)
+    except Exception:  # noqa: BLE001 - a broken log is no turns, never a failed brief
+        return 0
+    return len(queued)
+
+
+def _completed_today(data_path: Path, day_start: datetime, now_dt: datetime, tz: Any) -> int:
+    raw = _read_json(data_path / "personal_os.json")
+    if not isinstance(raw, list):
+        return 0
+    count = 0
+    for row in raw:
+        if not isinstance(row, dict):
+            continue
+        stamp = usage_report._parse_ts(row.get("completed_at"), tz)
+        if stamp is not None and day_start <= stamp <= now_dt:
+            count += 1
+    return count
+
+
+def _notes_today(data_path: Path, day_start: datetime, now_dt: datetime, tz: Any) -> int:
+    raw = _read_json(data_path / "notes.json")
+    if not isinstance(raw, list):
+        return 0
+    count = 0
+    for row in raw:
+        if not isinstance(row, dict) or not isinstance(row.get("text"), str):
+            continue
+        stamp = usage_report._parse_ts(row.get("created_at"), tz)
+        if stamp is not None and day_start <= stamp <= now_dt:
+            count += 1
+    return count
+
+
+def _safe(build, *args: Any) -> list[str]:
+    try:
+        return list(build(*args))
+    except Exception:  # noqa: BLE001 - one unreadable store must never fail the whole brief
+        return []
+
+
+def _safe_count(count, *args: Any) -> int:
+    try:
+        return int(count(*args))
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+# --------------------------------------------------------------------- build
+def build_brief(
+    now: datetime | None = None,
+    *,
+    data_dir: str | Path | None = None,
+    home: str | Path | None = None,
+    missions_dir: str | Path | None = None,
+) -> dict[str, Any]:
+    """Build today's brief (or digest) from existing local stores; never raises.
+
+    ``now`` pins the clock for tests (naive means local time). ``data_dir``,
+    ``home`` and ``missions_dir`` override the resolved roots for tests.
+    """
+    now_dt = usage_report._now_for(now)
+    tz = now_dt.tzinfo or usage_report._local_tz()
+    try:
+        data_path = Path(data_dir).expanduser() if data_dir is not None else usage_report.default_data_dir()
+    except Exception:  # noqa: BLE001
+        data_path = Path("data")
+    try:
+        home_path = Path(home).expanduser() if home is not None else usage_report.default_home()
+    except Exception:  # noqa: BLE001
+        home_path = Path("~/.rover").expanduser()
+    missions_path = Path(missions_dir).expanduser() if missions_dir is not None else home_path / "missions"
+
+    kind, quiet = _window(now_dt)
+    result: dict[str, Any] = {
+        "kind": kind,
+        "title": "",
+        "lines": [],
+        "quiet": quiet,
+        "generated_at": now_dt.isoformat(timespec="seconds"),
+        "local_date": now_dt.date().isoformat(),
+    }
+    if kind == "none":
+        return result
+
+    day_start = datetime.combine(now_dt.date(), dtime.min, tzinfo=tz)
+    jobs_path = data_path / "jobs" / "jobs.jsonl"
+
+    tasks = _safe(_task_lines, data_path)
+    approvals = _safe(_approval_lines, home_path, now_dt)
+    goals = _safe(_goal_lines, missions_path)
+
+    activity: list[str] = []
+    if kind == "morning":
+        # Yesterday's local day is [day_start - 1 day, day_start).
+        y_start = day_start - timedelta(days=1)
+        turns = _turns_between(jobs_path, y_start, day_start, tz)
+        if turns > 0:
+            activity.append(_count_line(turns, "Yesterday you asked Rover 1 thing.", "Yesterday you asked Rover {n} things."))
+        lines = (tasks + approvals + goals + activity)[:MAX_LINES]
+        if not lines:
+            lines = ["Nothing new since yesterday."]
+        result["title"] = MORNING_TITLE
+    else:
+        turns = _turns_between(jobs_path, day_start, now_dt, tz)
+        if turns > 0:
+            activity.append(_count_line(turns, "You asked Rover 1 thing today.", "You asked Rover {n} things today."))
+        done_count = _safe_count(_completed_today, data_path, day_start, now_dt, tz)
+        if done_count > 0:
+            activity.append(_count_line(done_count, "You finished 1 task today.", "You finished {n} tasks today."))
+        notes_count = _safe_count(_notes_today, data_path, day_start, now_dt, tz)
+        if notes_count > 0:
+            activity.append(_count_line(notes_count, "You saved 1 note today.", "You saved {n} notes today."))
+        lines = (activity + tasks + approvals + goals)[:MAX_LINES]
+        if not lines:
+            lines = ["Nothing new today."]
+        result["title"] = EVENING_TITLE
+
+    result["lines"] = lines
+    return result
+
+
+__all__ = [
+    "EVENING_END",
+    "EVENING_START",
+    "EVENING_TITLE",
+    "MAX_LINES",
+    "MORNING_END",
+    "MORNING_START",
+    "MORNING_TITLE",
+    "QUIET_END",
+    "QUIET_START",
+    "build_brief",
+]

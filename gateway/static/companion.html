@@ -36,6 +36,18 @@
 <div class="room-notice" id="homeNotice" role="status" hidden></div>
 
 <main class="stage" id="stage">
+  <!-- One quiet card in the morning or evening, never a modal. It starts hidden
+       and the script fills it only when Rover says there is a brief today and
+       it was not dismissed yet. The Dismiss control stays out of the Tab walk
+       (that walk is pinned by tests/browser/test_room.py); Esc dismisses too. -->
+  <section class="brief" id="briefCard" aria-labelledby="briefTitle" hidden>
+    <div class="brief-head">
+      <h2 class="brief-title" id="briefTitle"></h2>
+      <button class="btn ghost brief-dismiss" id="briefDismiss" type="button"
+              aria-label="Dismiss today's brief" tabindex="-1">Dismiss</button>
+    </div>
+    <ul class="brief-lines" id="briefLines"></ul>
+  </section>
   <div class="being" id="being" data-mood="idle" aria-hidden="true">
     <svg class="fairy" viewBox="0 0 120 120" aria-hidden="true">
       <defs>
