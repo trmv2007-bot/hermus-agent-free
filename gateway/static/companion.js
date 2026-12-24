@@ -126,7 +126,7 @@
     if (wasPinned) stage.scrollTop = stage.scrollHeight;
   }
 
-  function exchange(saidText) {
+  function exchange(saidText, runId) {
     var hello = $("#thread .hello");
     if (hello) hello.remove();
     var row = document.createElement("section");
@@ -139,6 +139,10 @@
     reply.dataset.streaming = "true";
     row.appendChild(said);
     row.appendChild(reply);
+    if (validRunId(runId)) {
+      row.dataset.runId = runId;
+      drawVerdict(row);
+    }
     $("#thread").appendChild(row);
     markSaid();
     toBottom(true);
@@ -152,8 +156,13 @@
     reply.dataset.streaming = "false";
     if (split.note) reply.dataset.note = split.note;
     else reply.removeAttribute("data-note");
-    if (tone) reply.dataset.tone = tone;
-    else reply.removeAttribute("data-tone");
+    if (tone) {
+      reply.dataset.tone = tone;
+      /* A quiet or error line is not an answer to rate. */
+      if (tone === "quiet" || tone === "error") clearVerdict(reply.parentNode);
+    } else {
+      reply.removeAttribute("data-tone");
+    }
   }
 
   /* The runtime appends its one evidence sentence to the answer text, so every
@@ -165,6 +174,91 @@
     var at = body.search(/\n\n(?:Not verified|Verified): /);
     if (at === -1) return { body: body, note: "" };
     return { body: body.slice(0, at), note: body.slice(at + 2) };
+  }
+
+  /* -------------------------------------------------------------- verdicts */
+
+  /* Did this reply help? Two plain words, built by script so the page markup
+     keeps its single input, and only for a turn that carries the gateway's
+     own run id. A click appends one line to the local usage log; nothing
+     here is read by the model, and a quiet or error line gets no controls. */
+  var RUN_ID = /^(?:run|job)_[a-z0-9]{4,32}$/;
+
+  function validRunId(id) {
+    return typeof id === "string" && RUN_ID.test(id);
+  }
+
+  function clearVerdict(row) {
+    if (!row) return;
+    var box = row.querySelector(".verdict");
+    if (box) box.remove();
+  }
+
+  function drawVerdict(row) {
+    if (!row || !validRunId(row.dataset.runId) || row.querySelector(".verdict")) return;
+    var box = document.createElement("div");
+    box.className = "verdict";
+    box.setAttribute("role", "group");
+    box.setAttribute("aria-label", "Was this reply helpful?");
+    var yes = document.createElement("button");
+    yes.type = "button";
+    yes.textContent = "Helpful";
+    yes.setAttribute("aria-pressed", "false");
+    var no = document.createElement("button");
+    no.type = "button";
+    no.textContent = "Not helpful";
+    no.setAttribute("aria-pressed", "false");
+    box.appendChild(yes);
+    box.appendChild(no);
+    row.appendChild(box);
+
+    function note(text, bad) {
+      var line = document.createElement("p");
+      line.className = "verdict-note";
+      line.textContent = text;
+      if (bad) line.setAttribute("data-tone", "bad");
+      return line;
+    }
+
+    function send(rating) {
+      var runId = row.dataset.runId || "";
+      if (!validRunId(runId)) return;
+      var old = box.querySelector(".verdict-note");
+      if (old) old.remove();
+      yes.disabled = true;
+      no.disabled = true;
+      yes.setAttribute("aria-pressed", rating === "up" ? "true" : "false");
+      no.setAttribute("aria-pressed", rating === "down" ? "true" : "false");
+      fetch("/api/v1/feedback", {
+        method: "POST",
+        headers: headers({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ run_id: runId, surface: "room", rating: rating })
+      }).then(function (resp) {
+        return resp.json().catch(function () { return null; }).then(function (body) {
+          if (!resp.ok || !body || body.saved !== true) {
+            var why = body && (body.detail || body.message);
+            throw new Error(typeof why === "string" && why ? why : "the gateway did not save it (" + resp.status + ")");
+          }
+          return body;
+        });
+      }).then(function () {
+        while (box.firstChild) box.removeChild(box.firstChild);
+        box.dataset.settled = "true";
+        box.appendChild(note("Thanks - kept on this PC.", false));
+      }).catch(function (err) {
+        yes.disabled = false;
+        no.disabled = false;
+        yes.setAttribute("aria-pressed", "false");
+        no.setAttribute("aria-pressed", "false");
+        var stale = box.querySelector(".verdict-note");
+        if (stale) stale.remove();
+        box.dataset.settled = "true";
+        box.appendChild(note("Not saved: " + String((err && err.message) || "could not reach the gateway"), true));
+      });
+    }
+
+    yes.addEventListener("click", function () { send("up"); });
+    no.addEventListener("click", function () { send("down"); });
   }
 
   /* ---------------------------------------------------------- the thinking */
@@ -446,6 +540,10 @@
       if (resp.status === 401) throw new Error("this gateway needs its access token — add ?token=… to the address once");
       if (resp.status === 400) throw new Error("the gateway rejected the message");
       jobId = resp.headers.get("X-Rover-Job") || "";
+      if (validRunId(jobId)) {
+        made.row.dataset.runId = jobId;
+        drawVerdict(made.row);
+      }
       if (!resp.body || !resp.body.getReader) throw new Error("this browser cannot stream responses");
       var reader = resp.body.getReader();
       var decoder = new TextDecoder();
@@ -1114,6 +1212,8 @@
   /* A yellow action arrives as one card in the conversation. It is not a modal:
      the person can keep reading, and nothing steals the caret. */
   function approvalCard(reply, request) {
+    /* Approving or denying is the signal here; a verdict row would be noise. */
+    clearVerdict(reply.parentNode);
     if (!request || !request.id) {
       answer(reply, "This needs your approval, and the request arrived without a card to answer. Say it again to get one.", "quiet");
       return;
@@ -1619,16 +1719,22 @@
         /* The turn's thinking is on the turn, so a reload redraws the plan and
            the receipt from the server instead of from the page's memory. */
         var lastQ = "";
+        var lastRun = "";
         var lastPlan = null;
         turns.slice(-6).forEach(function (t) {
-          if (t.role === "user") { lastQ = t.text || ""; return; }
+          if (t.role === "user") {
+            lastQ = t.text || "";
+            lastRun = validRunId(t.run_id) ? t.run_id : "";
+            return;
+          }
           if (t.role !== "assistant" || !lastQ) return;
-          var made = exchange(lastQ);
+          var made = exchange(lastQ, validRunId(t.run_id) ? t.run_id : lastRun);
           answer(made.reply, plain(t.text || ""));
           settleReceipt(made.row, t.thinking && t.thinking.receipt);
           settleNote(made.row);
           lastPlan = t.thinking && t.thinking.plan ? t.thinking.plan.steps : null;
           lastQ = "";
+          lastRun = "";
         });
         if (lastPlan && lastPlan.length) drawPlan(lastPlan, false);
         markSaid();

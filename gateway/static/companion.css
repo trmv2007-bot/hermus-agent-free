@@ -421,6 +421,49 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
 .reply[data-tone="error"] { color: var(--bad); }
 .reply[data-tone="quiet"] { color: var(--muted); }
 
+/* verdict on one reply: two plain words, drawn by script only when the turn
+   carries the gateway's run id. Quiet until the row is hovered or focused,
+   always there on the newest exchange and on touch screens. */
+.verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 14px;
+  margin: -10px 0 -10px -2px;
+  opacity: 0;
+  transition: opacity 160ms var(--ease);
+}
+.exchange:hover .verdict,
+.exchange:focus-within .verdict,
+.exchange:last-child .verdict,
+.verdict[data-settled="true"] { opacity: 1; }
+@media (hover: none) { .verdict { opacity: 1; } }
+.verdict button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 2px;
+  background: none;
+  border: 0;
+  color: var(--dim);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: color 160ms var(--ease);
+}
+.verdict button:hover,
+.verdict button:focus-visible { color: var(--accent-ink); text-decoration: underline; }
+.verdict button:disabled { cursor: default; opacity: 0.6; }
+.verdict button[aria-pressed="true"] { color: var(--ink); }
+.verdict-note {
+  margin: 0;
+  padding: 12px 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.verdict-note[data-tone="bad"] { color: var(--bad); }
+
 /* the turn: the words, and the plan beside them -------------------------
    The plan is a column of hairline marks, not a checklist panel. A step is
    hollow while it is still planned, a ring while the turn is working through
@@ -918,7 +961,7 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
   }
   .plan-step[data-state="running"] .plan-dot { animation: none !important; box-shadow: 0 0 0 3px rgba(236, 236, 238, 0.12); }
   .sheet-diagnostics-mark { transition: none !important; }
-  .being, .skip, .line, .systems { transition: none !important; }
+  .being, .skip, .line, .systems, .verdict, .verdict button { transition: none !important; }
   .plan-head, .plan-mark, .plan-dot, .plan-step { transition: none !important; }
 }
 
