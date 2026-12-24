@@ -251,6 +251,9 @@ kbd {
   backdrop-filter: blur(8px);
 }
 .btn.ghost:hover { background: var(--surface-3); border-color: var(--accent-line); color: var(--accent-ink); }
+/* .btn sets display: inline-flex, which beats the UA [hidden] rule; a toggle
+   button that has nothing to reveal must actually disappear. */
+.btn[hidden] { display: none; }
 .btn.danger {
   background: linear-gradient(180deg, #ff8ba1, #e84a67);
   color: #2b060c;

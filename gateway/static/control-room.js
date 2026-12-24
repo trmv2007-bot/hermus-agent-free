@@ -642,6 +642,62 @@ function postCommand(){
     .catch((e) => { out.innerHTML = '<div class="note">command failed: ' + esc(e.message) + '</div>'; });
 }
 
+// ---------- ACTIVE / RECENT VIEW ----------
+/* Goals (missions) and Running now (jobs) open on what can still use a
+ * person: rows in an active state, rows with a pending approval, and anything
+ * touched in the last RECENT_DAYS days. Older finished or long-blocked
+ * history sits behind an explicit "Show N old/blocked" toggle, and its count
+ * stays on screen so nothing disappears silently. A row with no readable
+ * timestamp is never hidden: unknown age is not the same as stale. */
+const RECENT_DAYS = 7;
+const RECENT_WINDOW_MS = RECENT_DAYS * 24 * 60 * 60 * 1000;
+const JOB_ACTIVE_STATES = new Set(["queued", "running", "pending", "retrying"]);
+let SHOW_OLD_MISSIONS = false;
+let SHOW_OLD_JOBS = false;
+function latestStampMs(row){
+  if (!row || typeof row !== "object") return NaN;
+  let best = NaN;
+  for (const key of ["updated_at", "finished_at", "started_at", "created_at", "created"]){
+    const t = parseStamp(row[key]);
+    if (!isNaN(t) && t > 0 && (isNaN(best) || t > best)) best = t;
+  }
+  return best;
+}
+function missionIsActive(m){
+  const s = String((m && m.state) || "").toLowerCase();
+  if (MISSION_ACTIVE_STATES.has(s)) return true;
+  const ap = m && m.approval_request;
+  return !!(ap && ap.id);
+}
+function jobIsActive(x){
+  return JOB_ACTIVE_STATES.has(String((x && x.status) || "").toLowerCase());
+}
+function rowIsCurrent(row, isActive, now, windowMs){
+  if (isActive(row)) return true;
+  const t = latestStampMs(row);
+  if (isNaN(t)) return true;
+  return (now - t) <= windowMs;
+}
+function partitionCurrent(rows, isActive, now, windowMs){
+  const current = [];
+  const old = [];
+  for (const r of rows || []) (rowIsCurrent(r, isActive, now, windowMs) ? current : old).push(r);
+  return { current, old };
+}
+function viewSummary(currentN, oldN, showOld, oldLabel, capNote){
+  return currentN + " active or recent"
+    + (oldN ? " · " + oldN + " " + oldLabel + " " + (showOld ? "shown" : "hidden") : "")
+    + (capNote || "");
+}
+function viewToggleLabel(oldN, showOld, oldLabel){
+  return showOld ? "Hide " + oldLabel : "Show " + oldN + " " + oldLabel;
+}
+window.RoverRecency = {
+  RECENT_DAYS, RECENT_WINDOW_MS, JOB_ACTIVE_STATES,
+  latestStampMs, missionIsActive, jobIsActive, rowIsCurrent, partitionCurrent,
+  viewSummary, viewToggleLabel,
+};
+
 // ---------- JOBS ----------
 /* A job row is a door, not a dead end: clicking it expands the payload
  * (the user's own words, for runtime.turn jobs), the run linkage, error and
@@ -714,17 +770,35 @@ async function refreshJobs(){
   const body = $("#jobs tbody");
   try {
     const { j } = await getJSON("/jobs");
-    const rows = (Array.isArray(j) ? j : j.jobs || []).slice(0, 60);
-    if (!rows.length) { body.innerHTML = stateRowHtml({ empty: "queue idle — no jobs yet" }, 6); }
-    else body.innerHTML = rows.map(jobRowHtml).join("");
+    const allRows = Array.isArray(j) ? j : (j.jobs || []);
+    // Active jobs first; finished ones stay while they are recent. Old
+    // finished history is counted on screen and listed on request only.
+    const view = partitionCurrent(allRows, jobIsActive, Date.now(), RECENT_WINDOW_MS);
+    const rows = (SHOW_OLD_JOBS ? allRows : view.current).slice(0, 60);
+    const toggle = $("#jobsShowOld");
+    if (toggle) {
+      toggle.hidden = !view.old.length;
+      toggle.textContent = viewToggleLabel(view.old.length, SHOW_OLD_JOBS, "old");
+      toggle.setAttribute("aria-expanded", SHOW_OLD_JOBS ? "true" : "false");
+    }
+    const note = $("#jobFilterNote");
+    if (note) note.textContent = allRows.length
+      ? viewSummary(view.current.length, view.old.length, SHOW_OLD_JOBS, "old")
+      : "";
+    if (!rows.length) {
+      const empty = allRows.length
+        ? "no active or recent jobs in the last " + RECENT_DAYS + " days — " + view.old.length
+          + " old hidden; the Show " + view.old.length + " old button lists them"
+        : "queue idle — no jobs yet";
+      body.innerHTML = stateRowHtml({ empty }, 6);
+    } else body.innerHTML = rows.map(jobRowHtml).join("");
     body.querySelectorAll("tr.job-row").forEach((tr) => {
       tr.addEventListener("click", () => toggleJobDetail(tr));
       tr.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); toggleJobDetail(tr); } });
       // A poll refresh must not slam shut the detail row the user is reading.
       if (EXPANDED_JOBS.has(String(tr.dataset.job || ""))) toggleJobDetail(tr, true);
     });
-    const n = Array.isArray(j) ? j.length : (j.jobs || []).length;
-    $("#jobcount").textContent = n + " jobs";
+    $("#jobcount").textContent = allRows.length + " jobs";
     const { j: st } = await getJSON("/queue/status");
     const q = (st && st.queue) || st || {};
     const bs = q.by_status || {};
@@ -758,16 +832,43 @@ async function refreshMissions(){
     const { j } = await getJSON("/missions");
     const rows = j.missions || [];
     const filter = $("#missionStateFilter")?.value || "all";
-    const shown = filter === "all" ? rows : rows.filter((m) => missionBucket(m.state) === filter);
     const blockedN = rows.filter((m) => String(m.state).toLowerCase() === "blocked" || m.approval_request).length;
     setPill("#blockedMissionCount", "blocked missions: " + blockedN, blockedN ? "warn" : "ok");
     updateSafetyCore();
+    // "all" is the default view: active rows plus anything touched in the last
+    // RECENT_DAYS days. Picking a named state is an explicit request for that
+    // bucket, so it bypasses the recency gate.
+    const view = filter === "all"
+      ? partitionCurrent(rows, missionIsActive, Date.now(), RECENT_WINDOW_MS)
+      : { current: rows, old: [] };
+    const showOld = filter === "all" && SHOW_OLD_MISSIONS;
+    const shown = filter === "all"
+      ? (showOld ? rows : view.current)
+      : rows.filter((m) => missionBucket(m.state) === filter);
     const count = $("#missionCount");
-    if (count) count.textContent = rows.length ? ("showing " + shown.length + " of " + rows.length) : "";
+    const toggle = $("#missionShowOld");
+    if (toggle) {
+      toggle.hidden = !view.old.length;
+      toggle.textContent = viewToggleLabel(view.old.length, showOld, "old/blocked");
+      toggle.setAttribute("aria-expanded", showOld ? "true" : "false");
+    }
+    if (count) {
+      if (!rows.length) count.textContent = "";
+      else if (filter === "all") {
+        count.textContent = viewSummary(view.current.length, view.old.length, showOld, "old/blocked",
+          shown.length > 80 ? " · showing first 80 of " + shown.length : "");
+      } else count.textContent = "showing " + Math.min(shown.length, 80) + " of " + rows.length;
+    }
     const bulk = $("#missionBulkResume");
     if (bulk) bulk.disabled = !rows.some((m) => MISSION_RESUMABLE_STATES.has(String(m.state).toLowerCase()));
     if (!rows.length) { body.innerHTML = stateRowHtml({ empty: "no missions yet" }, 5); return; }
-    if (!shown.length) { body.innerHTML = stateRowHtml({ empty: "no missions in this state — switch the filter to see the other " + rows.length }, 5); return; }
+    if (!shown.length) {
+      const empty = filter === "all" && view.old.length
+        ? "no active or recent missions in the last " + RECENT_DAYS + " days — " + view.old.length
+          + " old/blocked hidden; the Show " + view.old.length + " old/blocked button lists them"
+        : "no missions in this state — switch the filter to see the other " + rows.length;
+      body.innerHTML = stateRowHtml({ empty }, 5); return;
+    }
     body.innerHTML = shown.slice(0, 80).map((m) => {
       const ap = m.approval_request || {};
       const failure = m.failure || {};
@@ -1495,6 +1596,8 @@ $("#missionPreflight").addEventListener("click", missionPreflight);
 $("#missionStart").addEventListener("click", () => startMission(false));
 $("#missionPlanBlocked").addEventListener("click", () => startMission(true));
 $("#missionStateFilter").addEventListener("change", refreshMissions);
+$("#missionShowOld")?.addEventListener("click", () => { SHOW_OLD_MISSIONS = !SHOW_OLD_MISSIONS; refreshMissions(); });
+$("#jobsShowOld")?.addEventListener("click", () => { SHOW_OLD_JOBS = !SHOW_OLD_JOBS; refreshJobs(); });
 $("#missionBulkResume").addEventListener("click", bulkResumeMissions);
 $("#runId").addEventListener("keydown", (e) => { if (e.key === "Enter") replayTimeline($("#runId").value.trim()); });
 $("#cmdName").addEventListener("keydown", (e) => { if (e.key === "Enter") postCommand(); });

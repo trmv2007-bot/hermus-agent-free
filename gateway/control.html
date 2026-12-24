@@ -230,6 +230,8 @@
           <div class="card-head">
             <h2>Jobs</h2>
             <div class="card-actions">
+              <span class="meta" id="jobFilterNote" aria-live="polite"></span>
+              <button id="jobsShowOld" class="btn ghost" type="button" aria-expanded="false" aria-controls="jobs" hidden>Show old</button>
               <span class="tag" id="jobcount">0 jobs</span>
               <span class="tag" id="qstatus">queue: —</span>
             </div>
@@ -281,13 +283,14 @@
           <div class="mission-tools">
             <label class="meta" for="missionStateFilter">show</label>
             <select id="missionStateFilter" aria-label="Filter missions by state">
-              <option value="all">all states</option>
+              <option value="all">active and recent</option>
               <option value="blocked">blocked</option>
               <option value="failed">failed</option>
               <option value="active">active (planning / executing / verifying…)</option>
               <option value="terminal">terminal (completed / cancelled)</option>
             </select>
             <span class="meta" id="missionCount" aria-live="polite">—</span>
+            <button id="missionShowOld" class="btn ghost" type="button" aria-expanded="false" aria-controls="missions" hidden>Show old/blocked</button>
             <span class="topbar-spacer"></span>
             <button id="missionBulkResume" class="btn ghost" type="button" title="Resume every blocked or failed mission (approve + retry, extra steps)" disabled>resume blocked</button>
           </div>
