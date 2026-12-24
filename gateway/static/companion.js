@@ -136,7 +136,7 @@
     var said = document.createElement("p");
     said.className = "said";
     said.textContent = saidText;
-    var reply = document.createElement("p");
+    var reply = document.createElement("div");
     reply.className = "reply";
     reply.dataset.streaming = "true";
     row.appendChild(said);
@@ -151,10 +151,248 @@
     return { row: row, reply: reply };
   }
 
+  /* ------------------------------------------------------ reply formatting */
+
+  /* Models answer in Markdown. This renders the common shapes - headings,
+     emphasis, lists, quotes, fenced code, inline code, links, rules - as real
+     elements. Every piece of model text goes through textContent/createTextNode,
+     so a reply can never inject markup or script into the room. Quiet and error
+     lines are app-written plain sentences and keep their exact text. */
+  var MD_HTTP = /^https?:\/\//i;
+  var MD_ESCAPABLE = /[\\`*_{}\[\]()#+\-.!~|>]/;
+
+  function mdInline(host, text) {
+    var s = String(text || "");
+    var i = 0;
+    var buf = "";
+    function flush() {
+      if (buf) { host.appendChild(document.createTextNode(buf)); buf = ""; }
+    }
+    function wordChar(ch) { return /[A-Za-z0-9]/.test(ch || ""); }
+    while (i < s.length) {
+      var ch = s.charAt(i);
+      if (ch === "\\" && i + 1 < s.length && MD_ESCAPABLE.test(s.charAt(i + 1))) {
+        buf += s.charAt(i + 1); i += 2; continue;
+      }
+      if (ch === "`") {
+        var endTick = s.indexOf("`", i + 1);
+        if (endTick > i + 1) {
+          flush();
+          var code = document.createElement("code");
+          code.className = "md-code";
+          code.textContent = s.slice(i + 1, endTick);
+          host.appendChild(code);
+          i = endTick + 1; continue;
+        }
+      }
+      if ((ch === "*" || ch === "_") && s.charAt(i + 1) === ch) {
+        var mark = ch + ch;
+        var closeMark = s.indexOf(mark, i + 2);
+        if (closeMark > i + 2 && !/\s/.test(s.charAt(i + 2))) {
+          flush();
+          var strong = document.createElement("strong");
+          mdInline(strong, s.slice(i + 2, closeMark));
+          host.appendChild(strong);
+          i = closeMark + 2; continue;
+        }
+      }
+      if (ch === "~" && s.charAt(i + 1) === "~") {
+        var closeDel = s.indexOf("~~", i + 2);
+        if (closeDel > i + 2) {
+          flush();
+          var del = document.createElement("del");
+          mdInline(del, s.slice(i + 2, closeDel));
+          host.appendChild(del);
+          i = closeDel + 2; continue;
+        }
+      }
+      if (ch === "*" || ch === "_") {
+        var prev = i > 0 ? s.charAt(i - 1) : "";
+        var next = s.charAt(i + 1);
+        var opener = next && !/\s/.test(next) && (ch === "*" || !wordChar(prev));
+        if (opener) {
+          var closeEm = -1;
+          for (var j = i + 1; j < s.length; j++) {
+            if (s.charAt(j) !== ch) continue;
+            var after = s.charAt(j + 1);
+            if (/\s/.test(s.charAt(j - 1))) continue;
+            if (ch === "_" && wordChar(after)) continue;
+            closeEm = j; break;
+          }
+          if (closeEm > i + 1) {
+            flush();
+            var em = document.createElement("em");
+            mdInline(em, s.slice(i + 1, closeEm));
+            host.appendChild(em);
+            i = closeEm + 1; continue;
+          }
+        }
+      }
+      if (ch === "[") {
+        var link = /^\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/.exec(s.slice(i));
+        if (link && MD_HTTP.test(link[2])) {
+          flush();
+          var a = document.createElement("a");
+          a.href = link[2];
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          mdInline(a, link[1]);
+          host.appendChild(a);
+          i += link[0].length; continue;
+        }
+      }
+      if ((ch === "h" || ch === "H") && MD_HTTP.test(s.slice(i)) && !wordChar(i > 0 ? s.charAt(i - 1) : "")) {
+        var urlMatch = /^https?:\/\/[^\s<>()]+/i.exec(s.slice(i));
+        if (urlMatch) {
+          var url = urlMatch[0].replace(/[.,;:!?]+$/, "");
+          if (url.length > 8) {
+            flush();
+            var ua = document.createElement("a");
+            ua.href = url;
+            ua.target = "_blank";
+            ua.rel = "noopener noreferrer";
+            ua.textContent = url;
+            host.appendChild(ua);
+            i += url.length; continue;
+          }
+        }
+      }
+      buf += ch; i++;
+    }
+    flush();
+  }
+
+  function mdBlocks(text) {
+    var frag = document.createDocumentFragment();
+    var lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+    var i = 0;
+    var FENCE = /^\s*(```|~~~)/;
+    var HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
+    var RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
+    var QUOTE = /^\s{0,3}>\s?/;
+    var ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+    function isBlockStart(line) {
+      return FENCE.test(line) || HEADING.test(line) || RULE.test(line) ||
+        QUOTE.test(line) || ITEM.test(line);
+    }
+    while (i < lines.length) {
+      var line = lines[i];
+      if (/^\s*$/.test(line)) { i++; continue; }
+      var fence = FENCE.exec(line);
+      if (fence) {
+        var lang = line.replace(/^\s*(```|~~~)\s*/, "").trim().split(/\s+/)[0] || "";
+        var closer = fence[1];
+        i++;
+        var codeLines = [];
+        while (i < lines.length && lines[i].indexOf(closer) === -1) { codeLines.push(lines[i]); i++; }
+        if (i < lines.length) i++;
+        var pre = document.createElement("pre");
+        var codeEl = document.createElement("code");
+        if (lang) codeEl.setAttribute("data-lang", lang.slice(0, 24));
+        codeEl.textContent = codeLines.join("\n");
+        pre.appendChild(codeEl);
+        frag.appendChild(pre);
+        continue;
+      }
+      var heading = HEADING.exec(line);
+      if (heading) {
+        var level = heading[1].length;
+        var hd = document.createElement("div");
+        hd.className = "md-h md-h" + level;
+        hd.setAttribute("role", "heading");
+        hd.setAttribute("aria-level", String(Math.min(level + 2, 6)));
+        mdInline(hd, heading[2]);
+        frag.appendChild(hd);
+        i++; continue;
+      }
+      if (RULE.test(line)) {
+        frag.appendChild(document.createElement("hr"));
+        i++; continue;
+      }
+      if (QUOTE.test(line)) {
+        var quoted = [];
+        while (i < lines.length && QUOTE.test(lines[i])) {
+          quoted.push(lines[i].replace(QUOTE, "")); i++;
+        }
+        var bq = document.createElement("blockquote");
+        bq.appendChild(mdBlocks(quoted.join("\n")));
+        frag.appendChild(bq);
+        continue;
+      }
+      var item = ITEM.exec(line);
+      if (item) {
+        var stack = [];
+        while (i < lines.length) {
+          var m = ITEM.exec(lines[i]);
+          if (!m) break;
+          var indent = m[1].replace(/\t/g, "    ").length;
+          var ordered = /\d/.test(m[2]);
+          var listTag = ordered ? "ol" : "ul";
+          var top = stack.length ? stack[stack.length - 1] : null;
+          if (!top) {
+            var first = document.createElement(listTag);
+            if (ordered) {
+              var startsAt = parseInt(m[2], 10);
+              if (startsAt > 1) first.setAttribute("start", String(startsAt));
+            }
+            frag.appendChild(first);
+            stack.push({ indent: indent, el: first, tag: listTag });
+          } else if (indent > top.indent) {
+            var nested = document.createElement(listTag);
+            if (top.last) top.last.appendChild(nested);
+            stack.push({ indent: indent, el: nested, tag: listTag });
+          } else {
+            while (stack.length > 1 && indent < stack[stack.length - 1].indent) stack.pop();
+            top = stack[stack.length - 1];
+            if (top.tag !== listTag) {
+              var switched = document.createElement(listTag);
+              if (top.el.parentNode) top.el.parentNode.insertBefore(switched, top.el.nextSibling);
+              else frag.appendChild(switched);
+              stack[stack.length - 1] = { indent: indent, el: switched, tag: listTag };
+            }
+          }
+          top = stack[stack.length - 1];
+          var li = document.createElement("li");
+          mdInline(li, m[3]);
+          top.el.appendChild(li);
+          top.last = li;
+          i++;
+          /* Indented continuation lines belong to the item they follow. */
+          while (i < lines.length && /^\s+\S/.test(lines[i]) && !isBlockStart(lines[i])) {
+            li.appendChild(document.createTextNode(" "));
+            mdInline(li, lines[i].trim());
+            i++;
+          }
+        }
+        continue;
+      }
+      var para = [line];
+      i++;
+      while (i < lines.length && !/^\s*$/.test(lines[i]) && !isBlockStart(lines[i])) {
+        para.push(lines[i]); i++;
+      }
+      var p = document.createElement("p");
+      for (var k = 0; k < para.length; k++) {
+        if (k) p.appendChild(document.createElement("br"));
+        mdInline(p, para[k]);
+      }
+      frag.appendChild(p);
+    }
+    return frag;
+  }
+
+  function renderMarkdown(host, text) {
+    host.textContent = "";
+    var body = String(text || "");
+    if (!body) return;
+    host.appendChild(mdBlocks(body));
+  }
+
   function answer(reply, text, tone) {
     var split = splitNote(text);
     reply.removeAttribute("data-ack");
-    reply.textContent = split.body;
+    if (tone === "quiet" || tone === "error") reply.textContent = split.body;
+    else renderMarkdown(reply, split.body);
     reply.dataset.streaming = "false";
     if (split.note) reply.dataset.note = split.note;
     else reply.removeAttribute("data-note");
