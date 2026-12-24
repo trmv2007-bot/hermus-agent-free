@@ -159,14 +159,38 @@ class MemoryFacade:
         except Exception:
             return []
 
-    def forget(self, memory_id: int, *, reason: str = "manual") -> dict[str, Any]:
+    def forget(
+        self,
+        memory_id: int | None = None,
+        *,
+        reason: str = "manual",
+        kind: str | None = None,
+        query: str = "",
+        limit: int = 20,
+    ) -> dict[str, Any]:
+        """Tombstone one typed memory by id, or the rows matching ``query`` (optionally by ``kind``)."""
         try:
+            if query or kind is not None:
+                return self._store.forget(memory_id, kind=kind, query=query, reason=reason, limit=limit)
             return self._store.forget(memory_id, reason=reason)
         except AttributeError:
             try:
                 return self._store.store.forget(memory_id, reason=reason)
             except Exception as exc:
                 return {"success": False, "error": str(exc)}
+        except TypeError:
+            # A backend whose forget() has no query/kind pass-through.
+            try:
+                return self._store.forget(memory_id, reason=reason)
+            except Exception as exc:
+                return {"success": False, "error": str(exc)}
+
+    def compact_working_memory(self, *args, **kw) -> dict[str, Any]:
+        """Evict aged working-memory rows into episodic through the typed backend."""
+        fn = getattr(self._store, "compact_working_memory", None)
+        if fn is None:
+            return {"success": False, "error": "compact_working_memory unavailable"}
+        return fn(*args, **kw)
 
     def pin(self, memory_id: int, pinned: bool = True) -> dict[str, Any]:
         """Pin or unpin one typed memory (pinned rows are exempt from decay/sweep)."""

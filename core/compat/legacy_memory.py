@@ -1,4 +1,10 @@
-"""Memory - SQLite FTS5 free, no vector DB cost, plus curated memory, nudges, user modeling (free Honcho alternative)"""
+"""Memory - SQLite FTS5 free, no vector DB cost, plus curated memory, nudges, user modeling (free Honcho alternative)
+
+Private backend of the canonical memory facade (``core.memory.MemoryFacade``), which
+owns session history, curated memory, the user model and token usage. Do not import
+this module from production code outside ``core/memory/*`` - use ``core.memory``
+(see docs/STACK_OWNERSHIP.md).
+"""
 
 import json
 import sqlite3

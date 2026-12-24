@@ -7,6 +7,13 @@ PRIORITY ORDER:
 3. Paid services (disabled by default) - USER MUST ENABLE
 
 This ensures ROVER works 100% offline with zero configuration.
+
+Scope (docs/STACK_OWNERSHIP.md): hardware/capability detection only - probes for
+local model servers, the GPU/VRAM and a recommended setup. It is NOT the answer
+selector: which model actually answers is planned by ``core.brain.resolve_brain``
+and measured per turn by ``core.ladder``, and a single model call goes through
+``core.models.ModelGateway``. The only production consumer is the agent-pool
+status route (``gateway/routes_agents.py``), for GPU info and the recommendation.
 """
 
 from __future__ import annotations

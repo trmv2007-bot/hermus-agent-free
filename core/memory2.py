@@ -1,4 +1,9 @@
-"""Memory 2.0 — typed long-term memory with hybrid retrieval, decay, eviction.
+"""Memory 2.0 - typed long-term memory with hybrid retrieval, decay, eviction.
+
+Backend, not a public write path: production code reads and writes memory through
+the canonical facade ``core.memory.MemoryFacade`` (``core.memory.memory`` /
+``get_memory()``), which owns this engine plus the legacy session/curated store.
+Only ``core/memory/*`` may import this module (docs/STACK_OWNERSHIP.md).
 
 Five typed stores (`working`, `episodic`, `semantic`, `procedural`, `project`)
 in one SQLite DB. Recall scores each memory across six signals — importance,

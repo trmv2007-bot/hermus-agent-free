@@ -60,17 +60,20 @@ def _configure_mem2(subparsers) -> None:
 
 
 def _run_mem2(args, ctx: CLIContext) -> None:
-    from core.memory2 import memory2
+    # Canonical memory path: the facade, never the memory2 backend directly
+    # (docs/STACK_OWNERSHIP.md). CLI admin actions the facade does not wrap
+    # with the same signature go through the facade's `.store` property.
+    from core.memory import memory
 
     action = args.mem2_action
     if action == "remember":
         success = None if args.success == "none" else (args.success == "true")
-        r = memory2.remember(args.kind, args.content, importance=args.importance, success=success)
+        r = memory.remember(args.kind, args.content, importance=args.importance, success=success)
         print(
             f"{'✅' if r.get('success') else '❌'} {args.kind} memory {'merged' if r.get('merged') else 'saved'} id={r.get('id')}"
         )
     elif action == "recall":
-        res = memory2.recall(args.query, limit=args.limit)
+        res = memory.recall(args.query, limit=args.limit)
         if not res:
             print("No memories found.")
         for m in res:
@@ -81,11 +84,11 @@ def _run_mem2(args, ctx: CLIContext) -> None:
             )
     elif action == "hybrid":
         if args.explain:
-            out = memory2.explain(args.query, limit=args.limit, project=args.project, kinds=args.kinds)
+            out = memory.explain(args.query, limit=args.limit, project=args.project, kinds=args.kinds)
             print(__import__("json").dumps(out, indent=2, default=str)[:4000])
         else:
-            hits = memory2.hybrid_recall(args.query, limit=args.limit, project=args.project, kinds=args.kinds)
-            idx = memory2.store.index_stats()
+            hits = memory.hybrid_recall(args.query, limit=args.limit, project=args.project, kinds=args.kinds)
+            idx = memory.index_stats()
             print(
                 f"hybrid index: fts5={idx.get('fts5')} vectors={idx.get('vectors_indexed')}/"
                 f"{idx.get('corpus')} backend={idx.get('vector_backend')}"
@@ -103,16 +106,16 @@ def _run_mem2(args, ctx: CLIContext) -> None:
                     f"decay={h.get('decay', 1.0):.2f} | {(h['content'] or '')[:100]}"
                 )
     elif action == "index":
-        print(__import__("json").dumps(memory2.store.index_stats(), indent=2, default=str))
+        print(__import__("json").dumps(memory.index_stats(), indent=2, default=str))
     elif action == "sweep":
-        r = memory2.sweep(project=args.project, dry_run=not args.apply)
-        print(("DRY RUN — " if r.get("dry_run") else "") + __import__("json").dumps(r, indent=2, default=str))
+        r = memory.sweep(project=args.project, dry_run=not args.apply)
+        print(("DRY RUN - " if r.get("dry_run") else "") + __import__("json").dumps(r, indent=2, default=str))
     elif action == "pin":
-        r = memory2.pin(args.id, not args.off)
+        r = memory.pin(args.id, not args.off)
         print(f"{'✅' if r.get('success') else '❌'} id={args.id} pinned={r.get('pinned')}")
     elif action == "update":
         pinned = True if getattr(args, "pin", False) else (False if getattr(args, "unpin", False) else None)
-        r = memory2.update(
+        r = memory.update(
             args.id,
             content=args.content,
             kind=args.kind,
@@ -125,10 +128,12 @@ def _run_mem2(args, ctx: CLIContext) -> None:
         else:
             print(f"❌ {r.get('error', 'update failed')}")
     elif action == "compact":
-        r = memory2.compact_working_memory(max_age_hours=args.age_hours)
+        r = memory.compact_working_memory(max_age_hours=args.age_hours)
         print(f"compacted {r.get('deleted_count', 0)} working rows -> {r.get('promoted_to') or 'no promotion'}")
     elif action == "context":
-        out = memory2.recall_context(args.query or "")
+        # budget=None keeps the store's own configured token budget (the facade's
+        # default knob is 2000; the CLI never overrode it before).
+        out = memory.recall_context(args.query or "", budget=None)
         print(
             f"budget={out.get('budget_tokens')} used={out.get('tokens')} "
             f"({out.get('utilization', 0):.0%}) kept={len(out.get('kept') or [])} "
@@ -139,12 +144,12 @@ def _run_mem2(args, ctx: CLIContext) -> None:
         print("--- prompt block ---")
         print(out.get("text") or "(empty)")
     elif action == "reindex":
-        print(__import__("json").dumps(memory2.reindex(), indent=2, default=str))
+        print(__import__("json").dumps(memory.reindex(), indent=2, default=str))
     elif action == "forget":
-        r = memory2.forget(args.id, query=args.query, kind=args.kind, limit=args.limit, reason="cli")
+        r = memory.forget(args.id, query=args.query, kind=args.kind, limit=args.limit, reason="cli")
         print(
             f"{'✅' if r.get('success') else '❌'} forgotten={r.get('forgotten')}"
-            + ("" if r.get("success") else f" — {r.get('error', '')}")
+            + ("" if r.get("success") else f" - {r.get('error', '')}")
         )
     else:
         no_action(ctx, "mem2")
