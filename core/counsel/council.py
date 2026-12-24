@@ -34,6 +34,7 @@ from ..memory import memory
 from ..reasoning.governor import governor
 from ..reasoning.scaffold import Plan, PlanStep
 from ..tool_select import EXPAND_TOOL_NAME, select_tools
+from . import quota
 from .constitution import constitution
 from .members import CounselMember, build_roster, describe_roster
 
@@ -90,6 +91,12 @@ class CouncilSession:
         self.final_answer: str = ""
         self.replanned = False
         self.errors: list[str] = []
+        # Free-quota preflight (quota.py): voices kept, voices skipped and why,
+        # whether the session refused before spending a single call, and the free
+        # rung the roster was re-pointed at when discovery found nothing usable.
+        self.skipped: list[dict] = []
+        self.refused = False
+        self.reassigned = ""
         self.task_id: str | None = None
         self.rules = self.doc.get("rules", {})
         self.budget_doc = self.doc.get("budget", {})
@@ -168,6 +175,12 @@ class CouncilSession:
             )
 
             self.convene()
+            if self.refused:
+                # The preflight already answered: no voice has free quota, so no
+                # member call, no vote and no synthesis is attempted. The turn
+                # gets one sentence instead of a long silence.
+                self.save()
+                return self.summary()
             self.proposals()
             if not self._out_of_time():
                 self.deliberate()
@@ -197,11 +210,53 @@ class CouncilSession:
 
     def convene(self):
         self.members = build_roster(self.doc, self.max_members, model=self.model if self.model_pinned else None)
+        self._gate_roster()
         self.debaters = [m for m in self.members if m.role in DEBATE_ROLES]
         logger.info(f"[⚖️ Counsel] Roster: {describe_roster(self.members)}")
         self._add_turn("system", f"Council convened. Roster: {describe_roster(self.members)}")
+        if self.skipped:
+            self._add_turn(
+                "system",
+                f"{len(self.skipped)} voice(s) skipped for now: "
+                + "; ".join(f"{row['name']} ({row['model']}): {row['reason']}" for row in self.skipped[:4]),
+            )
         self._track_start()
         self._track("Convened; drafting proposals")
+
+    def _gate_roster(self):
+        """Keep only the voices whose provider has free quota available right now.
+
+        A council is many calls behind one question, so a member on a down
+        provider, a spent allowance or a refused key does not make the answer
+        worse — it makes the turn silent, and it is how a keyed fallback can spend
+        a paid credential. The preflight reads measurements the product already
+        keeps (no request, no sleep) and drops those voices with the reason.
+
+        An unpinned roster with nothing left is re-pointed at the first free rung
+        that can answer; only when that is empty too does the session refuse.
+        """
+        max_wait = min(quota.DEFAULT_MAX_WAIT, max(5.0, self._remaining() / 8))
+        pinned = self.model if self.model_pinned else None
+        allowed, skipped = quota.gate(self.members, pinned_ref=pinned, max_wait=max_wait)
+        if not allowed and not self.model_pinned:
+            fallback = quota.fallback_ref(max_wait=max_wait)
+            if fallback and fallback != self.model:
+                self.reassigned = fallback
+                self.model = fallback
+                allowed, skipped = quota.gate(
+                    build_roster(self.doc, self.max_members, model=fallback),
+                    pinned_ref=fallback,
+                    max_wait=max_wait,
+                )
+                if allowed:
+                    logger.info(f"[⚖️ Counsel] Roster had no free voice; re-pointed at {fallback}")
+        self.members = allowed
+        self.skipped = skipped
+        if not allowed:
+            self.refused = True
+            self.final_answer = quota.refusal_sentence(skipped)
+            logger.warning(f"[⚖️ Counsel] {self.final_answer}")
+            self._add_turn("system", self.final_answer)
 
     # ---------------------------------------------------------------- talk
 
@@ -270,13 +325,64 @@ class CouncilSession:
 
         return governed_call(messages, session_id=self.session_id, model=str(member.model or ""))
 
+    def _chat(
+        self,
+        member: CounselMember,
+        messages: list[dict],
+        user_text: str = "",
+        *,
+        strict: bool = False,
+        tools: list[dict] | None = None,
+    ):
+        """One governed member call, bounded by what is left of the council's budget.
+
+        A member's call can queue behind a free endpoint's published allowance,
+        and that wait happens inside the transport, not in this session's loop —
+        the socket timeout does not cover it. So the call runs on a daemon thread
+        and the session stops waiting at its own deadline: a member that has not
+        answered is recorded as timed out instead of holding the whole turn open.
+        """
+        llm = self._member_llm(member)
+        timeout = self._remaining()
+        if timeout != float("inf"):
+            timeout = min(600.0, max(1.0, timeout))
+        else:
+            timeout = 600.0
+
+        box: dict = {}
+        done = threading.Event()
+
+        def call():
+            try:
+                # Prose turns get the full governance block; JSON-contract calls
+                # get the token budget only. Both happen in the function that sends.
+                prepared = self._budget(member, messages) if strict else self._govern(member, messages, user_text)
+                box["response"] = llm.chat(prepared, tools=tools) if tools is not None else llm.chat(prepared)
+            except BaseException as exc:  # noqa: BLE001 - handed back to the caller below
+                box["error"] = exc
+            finally:
+                done.set()
+
+        threading.Thread(target=call, name=f"council-{member.name}", daemon=True).start()
+        if not done.wait(timeout):
+            self.timed_out = True
+            self._add_turn(
+                "system",
+                f"{member.name} did not answer within the council budget; the council moved on.",
+            )
+            raise TimeoutError(f"{member.name} did not answer within the council budget")
+        if "error" in box:
+            raise box["error"]
+        return box.get("response")
+
     def _turn(self, member: CounselMember, messages: list[dict], user_text: str = ""):
         """One governed member turn (prose in, prose out)."""
-        return self._member_llm(member).chat(self._govern(member, messages, user_text))
+        return self._chat(member, messages, user_text)
 
     def _call(self, member: CounselMember, messages: list[dict]):
         """One governed member call under a strict output contract."""
-        return self._member_llm(member).chat(self._budget(member, messages))
+        return self._chat(member, messages, strict=True)
+
 
     def _base_messages(self, member: CounselMember, extra_system: str = "") -> list[dict]:
         rules_text = json.dumps(self.rules, indent=1)[:600]
@@ -571,7 +677,7 @@ class CouncilSession:
                 try:
                     # Tool observations append to this list every round; the
                     # harness is what keeps the loop inside the token budget.
-                    resp = self._member_llm(executor).chat(self._govern(executor, messages, step.goal), tools=tools)
+                    resp = self._chat(executor, messages, step.goal, tools=tools)
                 except Exception as e:
                     observations.append(f"executor error: {e}")
                     step_failed = True
@@ -746,6 +852,9 @@ class CouncilSession:
             "max_members": self.max_members,
             "max_rounds": self.max_rounds,
             "members": [{"name": m.name, "role": m.role, "model": m.model} for m in self.members],
+            "skipped_members": list(self.skipped),
+            "refused": self.refused,
+            "reassigned": self.reassigned,
             "proposals": {k: v[:400] for k, v in self.proposal_texts.items()},
             "votes": self.votes,
             "plan": self.plan.to_dict() if self.plan else None,

@@ -398,9 +398,12 @@ class ToolRegistry:
                 cs = CouncilSession(goal, execute=execute)
                 result = cs.run()
                 return {
-                    "success": True,
+                    # A preflight refusal is an honest "did not run", not a success.
+                    "success": not result.get("refused"),
+                    "refused": bool(result.get("refused")),
                     "session_id": result.get("session_id"),
                     "members": [m["name"] for m in result.get("members", [])],
+                    "skipped_members": result.get("skipped_members") or [],
                     "votes": result.get("votes"),
                     "plan": result.get("plan"),
                     "replanned": result.get("replanned"),
