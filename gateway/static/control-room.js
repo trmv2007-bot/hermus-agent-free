@@ -379,7 +379,7 @@ function refreshTab(name){
     }
   } catch (e) {}
   if (name === "jobs") { refreshJobs(); refreshRemote(); }
-  else if (name === "missions") refreshMissions();
+  else if (name === "missions") { refreshMissions(); refreshLearned(); }
   else if (name === "telemetry") refreshTelemetry(true);
   else if (name === "computer") refreshComputer();
   else if (name === "remote") refreshRemote();
@@ -1009,8 +1009,10 @@ async function refreshMissions(){
       const approveBtn = ap.id ? `<button class="ghost" data-mission-approve="${esc(m.mission_id)}" data-approval-id="${esc(ap.id)}">approve+retry</button>` : '';
       const promptsBtn = createPrompts.endpoint ? `<button class="ghost" data-mission-prompts="${esc(m.mission_id)}">create approval requests</button>` : '';
       const resumeBtn = MISSION_RESUMABLE_STATES.has(String(m.state).toLowerCase()) || ["executing","pending","continuing"].includes(String(m.state)) ? `<button class="ghost" data-mission-resume="${esc(m.mission_id)}">resume</button>` : '';
-      return `<tr><td><code>${esc(m.mission_id)}</code></td><td><span class="status s-${esc(m.state)}">${esc(m.state)}</span></td><td>${esc(m.progress_pct ?? 0)}%</td><td>${blocker}${modelBtn}</td><td>${approveBtn} ${promptsBtn} ${resumeBtn}</td></tr>`;
+      const reportBtn = `<button class="ghost" data-mission-report="${esc(m.mission_id)}">Evidence</button>`;
+      return `<tr><td><code>${esc(m.mission_id)}</code></td><td><span class="status s-${esc(m.state)}">${esc(m.state)}</span></td><td>${esc(m.progress_pct ?? 0)}%</td><td>${blocker}${modelBtn}</td><td>${reportBtn} ${approveBtn} ${promptsBtn} ${resumeBtn}</td></tr>`;
     }).join("");
+    body.querySelectorAll("button[data-mission-report]").forEach((b) => b.addEventListener("click", () => loadMissionReport(b.dataset.missionReport)));
     body.querySelectorAll("button[data-mission-approve]").forEach((b) => b.addEventListener("click", () => approveMission(b.dataset.missionApprove, b.dataset.approvalId)));
     body.querySelectorAll("button[data-mission-prompts]").forEach((b) => b.addEventListener("click", () => createMissionPrompts(b.dataset.missionPrompts)));
     body.querySelectorAll("button[data-mission-resume]").forEach((b) => b.addEventListener("click", () => resumeMission(b.dataset.missionResume)));
@@ -1021,6 +1023,240 @@ async function refreshMissions(){
   }
 }
 RETRY_ACTIONS.missions = refreshMissions;
+
+/* Goal report (evidence-backed, item 14): GET /missions/{id}/report returns
+ * only what is stored - checks, requirements, files, linked runs, blocker and
+ * error. The card repeats the server's own verdict ("Verified" only when the
+ * report says verified is true; otherwise "Not confirmed done") and never
+ * upgrades a goal on its own. No timer - a row button or the close button
+ * drives it. */
+const MISSION_REPORT_KIND_WORDS = {
+  verification: "check", requirement: "requirement", artifact: "file",
+  job: "run", timeline: "timeline", blocker: "blocker", error: "error",
+};
+let MISSION_REPORT_SEQ = 0;
+function evidenceOutcomeWord(kind, ok){
+  if (ok === true) {
+    if (kind === "artifact") return "present";
+    if (kind === "requirement") return "met";
+    if (kind === "job") return "succeeded";
+    return "passed";
+  }
+  if (ok === false) {
+    if (kind === "artifact") return "missing";
+    if (kind === "requirement") return "not met";
+    if (kind === "job") return "did not succeed";
+    if (kind === "blocker") return "blocked";
+    if (kind === "error") return "error";
+    return "not passed";
+  }
+  return "";
+}
+function missionEvidenceHtml(e){
+  const kind = String((e && e.kind) || "evidence");
+  const kindWord = MISSION_REPORT_KIND_WORDS[kind] || kind;
+  const label = String((e && e.label) || "").trim() || kindWord;
+  const detail = String((e && e.detail) || "").trim();
+  const outcome = evidenceOutcomeWord(kind, e ? e.ok : null);
+  return '<div class="goal-evidence-row">'
+    + '<div class="goal-evidence-head"><strong>' + esc(label) + '</strong>'
+    + '<span class="meta">' + esc(kindWord) + (outcome ? " - " + esc(outcome) : "") + '</span></div>'
+    + (detail ? '<div class="goal-evidence-detail">' + esc(detail) + '</div>' : '')
+    + '</div>';
+}
+function renderMissionReport(d){
+  const body = $("#missionReportBody");
+  if (!body) return;
+  const n = (d && typeof d === "object") ? d : {};
+  const c = (n.counts && typeof n.counts === "object") ? n.counts : {};
+  const verified = n.verified === true;
+  const verdict = verified ? "Verified" : "Not confirmed done";
+  const counts = Number(c.evidence || 0) + " evidence items - " + Number(c.verification || 0) + " checks - "
+    + Number(c.artifacts || 0) + " files - " + Number(c.jobs || 0) + " runs";
+  const evidence = Array.isArray(n.evidence) ? n.evidence : [];
+  const list = evidence.length
+    ? evidence.map(missionEvidenceHtml).join("")
+    : '<div class="note">No evidence has been recorded for this goal yet.</div>';
+  body.innerHTML = '<div class="goal-report-head">'
+    + '<h3>' + esc(String(n.title || n.mission_id || "Goal")) + '</h3>'
+    + '<span class="goal-report-verdict ' + (verified ? "is-verified" : "is-unconfirmed") + '">' + esc(verdict) + '</span>'
+    + '</div>'
+    + '<p class="meta">Goal ' + esc(String(n.mission_id || "")) + ' - state: ' + esc(String(n.state || "unknown")) + '</p>'
+    + '<p class="goal-report-status">' + esc(String(n.status_line || (verified ? "Verified." : "Not confirmed done."))) + '</p>'
+    + '<p class="meta">' + esc(counts) + '</p>'
+    + '<div class="goal-evidence-list">' + list + '</div>';
+}
+async function loadMissionReport(missionId){
+  const id = String(missionId || "").trim();
+  if (!id) return;
+  const card = $("#missionReportCard");
+  const body = $("#missionReportBody");
+  if (card) card.hidden = false;
+  const seq = ++MISSION_REPORT_SEQ;
+  if (body) body.innerHTML = '<div class="note">Loading the goal report.</div>';
+  try {
+    const { j } = await getJSON("/missions/" + encodeURIComponent(id) + "/report");
+    if (seq !== MISSION_REPORT_SEQ) return;
+    renderMissionReport(j);
+  } catch(e){
+    if (seq !== MISSION_REPORT_SEQ) return;
+    const notFound = Number(e && e.status) === 404;
+    const msg = notFound
+      ? "No report found for that goal. It may not exist on this PC."
+      : "Could not load the goal report: " + ((e && e.message) || "no answer");
+    if (body) body.innerHTML = '<div class="note">' + esc(msg) + '</div>';
+  }
+  if (card && card.scrollIntoView) { try { card.scrollIntoView({ block: "nearest" }); } catch (e) {} }
+}
+function closeMissionReport(){
+  const card = $("#missionReportCard");
+  if (card) card.hidden = true;
+  MISSION_REPORT_SEQ += 1;
+}
+
+/* "Rover learned" (item 14): GET /api/v1/learned is read-only - lessons,
+ * skills and proposals with counts. A pending proposal is decided only
+ * through the existing Personal Space routes named in the payload
+ * (/personal-space/proposals/{id}/approve and .../dismiss); nothing else here
+ * sends a write. No timer - opening the Goals tab and Refresh drive it. */
+const LEARNED_LESSON_PREVIEW = 8;
+let LEARNED_DATA = null;
+let LEARNED_SHOW_ALL_LESSONS = false;
+function learnedJsonHeaders(){
+  return Object.assign({ "Accept": "application/json" },
+    GW_TOKEN ? { "X-Rover-Token": GW_TOKEN } : {});
+}
+function proposalPathFor(prop, action){
+  const id = String((prop && prop.id) || "");
+  const suffix = action === "approve" ? "/approve" : "/dismiss";
+  const fallback = "/personal-space/proposals/" + encodeURIComponent(id) + suffix;
+  const raw = String((prop && (action === "approve" ? prop.approve_path : prop.reject_path)) || "");
+  // Only the known same-origin Personal Space routes are ever called.
+  return /^\/personal-space\/proposals\/[^/?#]+\/(approve|dismiss)$/.test(raw) && raw.endsWith(suffix) ? raw : fallback;
+}
+function learnedLessonHtml(l){
+  const text = String((l && (l.text || l.title)) || "").trim();
+  const bits = [];
+  if (l && l.category) bits.push(String(l.category));
+  if (l && Number(l.times_applied) > 0) bits.push("used " + Number(l.times_applied) + " times");
+  if (l && Number(l.outcome_improved) > 0) bits.push("improved " + Number(l.outcome_improved) + " times");
+  return '<div class="learned-item"><div class="learned-text">' + esc(text || "Untitled lesson") + '</div>'
+    + (bits.length ? '<div class="learned-meta">' + esc(bits.join(" - ")) + '</div>' : '') + '</div>';
+}
+function learnedSkillHtml(s){
+  const runs = Number((s && s.runs) || 0);
+  const wins = Number((s && s.successes) || 0);
+  const status = String((s && s.status) || "active");
+  const runText = runs ? wins + " of " + runs + " runs worked" : "no runs yet";
+  return '<div class="learned-item"><div class="learned-text"><strong>' + esc(String((s && (s.title || s.name)) || "Untitled skill")) + '</strong></div>'
+    + '<div class="learned-meta">' + esc(status + " - " + runText) + '</div></div>';
+}
+function learnedProposalStatusWord(status){
+  const s = String(status || "").toLowerCase();
+  if (s === "pending") return "waiting for you";
+  if (s === "approved" || s === "queued") return "approved";
+  if (s === "dismissed" || s === "rejected") return "dismissed";
+  return s || "unknown";
+}
+function learnedProposalHtml(p){
+  const id = String((p && p.id) || "");
+  const statusRaw = String((p && p.status) || "pending").toLowerCase();
+  const pending = statusRaw === "pending" && id !== "";
+  const summary = String((p && p.summary) || "").trim();
+  const actions = pending
+    ? '<div class="card-actions learned-actions">'
+      + '<button class="btn ghost" type="button" data-learned-decision="approve" data-proposal-id="' + esc(id) + '">Approve</button>'
+      + '<button class="btn ghost" type="button" data-learned-decision="dismiss" data-proposal-id="' + esc(id) + '">Dismiss</button>'
+      + '</div>'
+    : '';
+  return '<div class="learned-item"><div class="learned-text"><strong>' + esc(String((p && p.title) || "Untitled proposal")) + '</strong></div>'
+    + (summary ? '<div class="learned-summary">' + esc(summary) + '</div>' : '')
+    + '<div class="learned-meta">' + esc(learnedProposalStatusWord(statusRaw)) + '</div>'
+    + actions + '</div>';
+}
+function renderLearned(data){
+  const note = $("#learnedNote");
+  const countsEl = $("#learnedCounts");
+  const lessonsHost = $("#learnedLessons");
+  const skillsHost = $("#learnedSkills");
+  const proposalsHost = $("#learnedProposals");
+  if (note) note.textContent = "";
+  const d = (data && typeof data === "object") ? data : {};
+  if (!d.counts) {
+    const why = d.error || "no answer";
+    if (countsEl) countsEl.textContent = "What Rover learned is unavailable right now: " + why;
+    if (lessonsHost) lessonsHost.innerHTML = '<div class="note">Lessons could not be loaded.</div>';
+    if (skillsHost) skillsHost.innerHTML = '<div class="note">Skills could not be loaded.</div>';
+    if (proposalsHost) proposalsHost.innerHTML = '<div class="note">Proposals could not be loaded.</div>';
+    return;
+  }
+  const c = d.counts || {};
+  const pending = Number(c.pending_proposals || 0);
+  if (countsEl) countsEl.textContent = Number(c.lessons || 0) + " lessons - " + Number(c.skills || 0) + " skills - "
+    + pending + " proposal" + (pending === 1 ? "" : "s") + " waiting for you";
+  const lessons = Array.isArray(d.lessons) ? d.lessons : [];
+  if (lessonsHost) {
+    const all = lessons.length;
+    const shown = LEARNED_SHOW_ALL_LESSONS ? lessons : lessons.slice(0, LEARNED_LESSON_PREVIEW);
+    let html = shown.length
+      ? shown.map(learnedLessonHtml).join("")
+      : '<div class="note">No lessons recorded yet. They appear here after Rover finishes work and reflects on it.</div>';
+    if (all > LEARNED_LESSON_PREVIEW) {
+      html += '<div class="learned-more"><button class="btn ghost" type="button" data-learned-all="1">'
+        + (LEARNED_SHOW_ALL_LESSONS ? "Show fewer" : "Show all " + all) + '</button></div>';
+    }
+    lessonsHost.innerHTML = html;
+  }
+  const skills = Array.isArray(d.skills) ? d.skills : [];
+  if (skillsHost) skillsHost.innerHTML = skills.length
+    ? skills.map(learnedSkillHtml).join("")
+    : '<div class="note">No skills recorded yet. A skill appears here only after a real run proves it works.</div>';
+  const proposals = Array.isArray(d.proposals) ? d.proposals : [];
+  if (proposalsHost) proposalsHost.innerHTML = proposals.length
+    ? proposals.map(learnedProposalHtml).join("")
+    : '<div class="note">No proposals yet. Rover only suggests things it could do in its own time.</div>';
+}
+async function refreshLearned(){
+  const countsEl = $("#learnedCounts");
+  const note = $("#learnedNote");
+  if (note) note.textContent = "";
+  if (countsEl && !LEARNED_DATA) countsEl.textContent = "Loading what Rover learned.";
+  try {
+    const { j } = await getJSON("/api/v1/learned?limit=20");
+    LEARNED_DATA = j;
+    renderLearned(j);
+  } catch(e){
+    LEARNED_DATA = null;
+    renderLearned({ error: (e && e.message) || "no answer" });
+  }
+}
+async function decideProposal(proposalId, action, btn){
+  const id = String(proposalId || "");
+  if (!id) return;
+  const verb = action === "approve" ? "approve" : "dismiss";
+  const list = (LEARNED_DATA && Array.isArray(LEARNED_DATA.proposals)) ? LEARNED_DATA.proposals : [];
+  const prop = list.find((p) => String((p && p.id) || "") === id);
+  const note = $("#learnedNote");
+  if (!prop) {
+    if (note) note.textContent = "That proposal is no longer in the list. Refresh to see the current ones.";
+    return;
+  }
+  const row = (btn && btn.closest) ? btn.closest(".learned-actions") : null;
+  const buttons = row ? Array.from(row.querySelectorAll("button")) : [btn];
+  buttons.forEach((b) => { if (b) b.disabled = true; });
+  if (note) note.textContent = verb === "approve" ? "Approving the proposal." : "Dismissing the proposal.";
+  const path = proposalPathFor(prop, verb);
+  const res = await requestJSON(path, { method: "POST", headers: learnedJsonHeaders() });
+  if (!res.ok) {
+    buttons.forEach((b) => { if (b) b.disabled = false; });
+    if (note) note.textContent = "Could not " + verb + " that proposal: " + (res.message || ("HTTP " + res.status));
+    return;
+  }
+  await refreshLearned();
+  const after = $("#learnedNote");
+  if (after) after.textContent = verb === "approve" ? "Proposal approved and queued." : "Proposal dismissed.";
+}
+
 function missionPreflight(){
   const goal = $("#missionGoal").value.trim();
   const out = $("#missionPreflightOut");
@@ -1726,6 +1962,19 @@ $("#missionStateFilter").addEventListener("change", refreshMissions);
 $("#missionShowOld")?.addEventListener("click", () => { SHOW_OLD_MISSIONS = !SHOW_OLD_MISSIONS; refreshMissions(); });
 $("#jobsShowOld")?.addEventListener("click", () => { SHOW_OLD_JOBS = !SHOW_OLD_JOBS; refreshJobs(); });
 $("#missionBulkResume").addEventListener("click", bulkResumeMissions);
+$("#missionReportClose")?.addEventListener("click", closeMissionReport);
+$("#learnedRefresh")?.addEventListener("click", refreshLearned);
+$("#learnedLessons")?.addEventListener("click", (e) => {
+  const btn = (e.target && e.target.closest) ? e.target.closest("button[data-learned-all]") : null;
+  if (!btn) return;
+  LEARNED_SHOW_ALL_LESSONS = !LEARNED_SHOW_ALL_LESSONS;
+  if (LEARNED_DATA) renderLearned(LEARNED_DATA);
+});
+$("#learnedProposals")?.addEventListener("click", (e) => {
+  const btn = (e.target && e.target.closest) ? e.target.closest("button[data-learned-decision]") : null;
+  if (!btn || btn.disabled) return;
+  return decideProposal(btn.dataset.proposalId, btn.dataset.learnedDecision, btn);
+});
 $("#runId").addEventListener("keydown", (e) => { if (e.key === "Enter") replayTimeline($("#runId").value.trim()); });
 $("#cmdName").addEventListener("keydown", (e) => { if (e.key === "Enter") postCommand(); });
 $("#tmClear").addEventListener("click", () => { const f = $("#tmFeed"); f.innerHTML = ""; f.dataset.ready = ""; refreshTelemetry(true); });

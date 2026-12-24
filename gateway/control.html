@@ -299,6 +299,28 @@
             <tbody><tr><td colspan="5" class="note">loading…</td></tr></tbody>
           </table>
         </div>
+        <div class="card" id="missionReportCard" hidden>
+          <div class="card-head">
+            <h2>Goal report</h2>
+            <div class="card-actions"><button id="missionReportClose" class="btn ghost" type="button">Close</button></div>
+          </div>
+          <div id="missionReportBody"><div class="note">Choose Evidence on a goal to see what was checked.</div></div>
+        </div>
+        <div class="card" id="learnedCard">
+          <div class="card-head">
+            <h2>Rover learned</h2>
+            <div class="card-actions"><button id="learnedRefresh" class="btn ghost" type="button">Refresh</button></div>
+          </div>
+          <p class="meta">What Rover has learned from finished work, and the suggestions it wants you to decide on.</p>
+          <p class="meta" id="learnedCounts">loading what Rover learned.</p>
+          <h3 class="learned-subhead">Lessons</h3>
+          <div class="feed" id="learnedLessons"><div class="note">loading lessons.</div></div>
+          <h3 class="learned-subhead">Skills</h3>
+          <div class="feed" id="learnedSkills"><div class="note">loading skills.</div></div>
+          <h3 class="learned-subhead">Proposals</h3>
+          <div class="feed" id="learnedProposals"><div class="note">loading proposals.</div></div>
+          <p class="meta" id="learnedNote"></p>
+        </div>
         <div class="card">
           <div class="card-head"><h2>Check the goal</h2></div>
           <div class="form-grid">

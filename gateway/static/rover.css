@@ -640,3 +640,27 @@ button:not(.btn):not([role="tab"]):focus-visible { outline: 2px solid #ececee; o
 .memory-item .memory-text { color: var(--ink); overflow-wrap: anywhere; }
 .memory-item .memory-meta { color: var(--muted); font-size: 11.5px; }
 .memory-item .card-actions { margin-top: 4px; }
+
+/* ============ goals: evidence-backed report + "Rover learned" ============ */
+/* Plain paper: hairline rows, sentence-case headings, no pills or glow. The
+   verdict is written in words; colour only echoes the state. */
+.goal-report-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.goal-report-head h3 { margin: 0; font-family: var(--font); font-size: 14px; font-weight: 600; letter-spacing: 0; color: var(--ink); overflow-wrap: anywhere; }
+.goal-report-verdict { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.goal-report-verdict.is-verified { color: var(--good); }
+.goal-report-verdict.is-unconfirmed { color: var(--warn); }
+.goal-report-status { margin: 8px 0 4px; color: var(--ink-2); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.goal-evidence-list { margin-top: 10px; border-top: 1px solid #161619; }
+.goal-evidence-row { padding: 8px 0; border-bottom: 1px solid #141416; }
+.goal-evidence-row:last-child { border-bottom: 0; }
+.goal-evidence-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.goal-evidence-head strong { font-family: var(--font); font-size: 13px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.goal-evidence-detail { margin-top: 2px; color: var(--muted); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.learned-subhead { margin: 14px 0 6px; font-family: var(--font); font-size: 12.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ink-2); }
+.learned-item { padding: 8px 0; border-top: 1px solid var(--line); }
+.learned-item:first-child { border-top: 0; padding-top: 0; }
+.learned-text { color: var(--ink); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.learned-summary { margin-top: 2px; color: var(--ink-2); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.learned-meta { color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+.learned-item .learned-actions { margin-top: 6px; }
+.learned-more { padding-top: 8px; border-top: 1px solid var(--line); }
