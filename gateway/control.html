@@ -236,10 +236,12 @@
               <span class="tag" id="qstatus">queue: —</span>
             </div>
           </div>
-          <table id="jobs">
-            <thead><tr><th>job</th><th>kind</th><th>state</th><th>tries</th><th>run</th><th>age</th></tr></thead>
-            <tbody><tr><td colspan="6" class="note">loading…</td></tr></tbody>
-          </table>
+          <div class="table-wrap" role="region" aria-label="Jobs">
+            <table id="jobs">
+              <thead><tr><th>job</th><th>kind</th><th>state</th><th>tries</th><th>run</th><th>age</th></tr></thead>
+              <tbody><tr><td colspan="6" class="note">loading…</td></tr></tbody>
+            </table>
+          </div>
         </div>
         <div class="card">
           <div class="card-head"><h2>Replay</h2></div>
@@ -294,10 +296,12 @@
             <span class="topbar-spacer"></span>
             <button id="missionBulkResume" class="btn ghost" type="button" title="Resume every blocked or failed goal (approve, then retry, extra steps)" disabled>Resume blocked</button>
           </div>
-          <table id="missions">
-            <thead><tr><th>goal</th><th>state</th><th>progress</th><th>blocker</th><th>actions</th></tr></thead>
-            <tbody><tr><td colspan="5" class="note">loading…</td></tr></tbody>
-          </table>
+          <div class="table-wrap" role="region" aria-label="Goal list">
+            <table id="missions">
+              <thead><tr><th>goal</th><th>state</th><th>progress</th><th>blocker</th><th>actions</th></tr></thead>
+              <tbody><tr><td colspan="5" class="note">loading…</td></tr></tbody>
+            </table>
+          </div>
         </div>
         <div class="card" id="missionReportCard" hidden>
           <div class="card-head">
@@ -348,18 +352,24 @@
               <button class="btn danger" id="bundleDenyAll" type="button" disabled title="Nothing is waiting">Deny all</button>
             </div>
           </div>
-          <table id="approvalBundles">
-            <thead><tr><th>request</th><th>goal</th><th>waiting</th><th>title</th><th>actions</th></tr></thead>
-            <tbody><tr><td colspan="5" class="note">loading…</td></tr></tbody>
-          </table>
-          <table id="pendingApprovals">
-            <thead><tr><th>prompt</th><th>tool</th><th>red lines</th><th>resources</th><th>purpose</th><th>created</th><th>expires</th><th>actions</th></tr></thead>
-            <tbody><tr><td colspan="8" class="note">loading…</td></tr></tbody>
-          </table>
-          <table id="approvalGrants">
-            <thead><tr><th>grant</th><th>tool</th><th>red lines</th><th>resources</th><th>purpose</th><th>uses</th><th>expires</th><th>actions</th></tr></thead>
-            <tbody><tr><td colspan="8" class="note">loading…</td></tr></tbody>
-          </table>
+          <div class="table-wrap" role="region" aria-label="Waiting requests">
+            <table id="approvalBundles">
+              <thead><tr><th>request</th><th>goal</th><th>waiting</th><th>title</th><th>actions</th></tr></thead>
+              <tbody><tr><td colspan="5" class="note">loading…</td></tr></tbody>
+            </table>
+          </div>
+          <div class="table-wrap" role="region" aria-label="Pending approvals">
+            <table id="pendingApprovals">
+              <thead><tr><th>prompt</th><th>tool</th><th>red lines</th><th>resources</th><th>purpose</th><th>created</th><th>expires</th><th>actions</th></tr></thead>
+              <tbody><tr><td colspan="8" class="note">loading…</td></tr></tbody>
+            </table>
+          </div>
+          <div class="table-wrap" role="region" aria-label="Scoped approval grants">
+            <table id="approvalGrants">
+              <thead><tr><th>grant</th><th>tool</th><th>red lines</th><th>resources</th><th>purpose</th><th>uses</th><th>expires</th><th>actions</th></tr></thead>
+              <tbody><tr><td colspan="8" class="note">loading…</td></tr></tbody>
+            </table>
+          </div>
           <div class="feed" id="approvals"><div class="note">loading pending approvals…</div></div>
         </div>
         <div class="card">
@@ -404,10 +414,12 @@
             <div class="card-actions"><span class="tag">read live from /red-lines/policy</span></div>
           </div>
           <p class="meta">Hard authority limits. Actions in the red zone are blocked before they run.</p>
-          <table id="redLines">
-            <thead><tr><th>#</th><th>red line</th><th>rule</th></tr></thead>
-            <tbody><tr><td colspan="3" class="note">loading policy…</td></tr></tbody>
-          </table>
+          <div class="table-wrap" role="region" aria-label="Red-line policy">
+            <table id="redLines">
+              <thead><tr><th>#</th><th>red line</th><th>rule</th></tr></thead>
+              <tbody><tr><td colspan="3" class="note">loading policy…</td></tr></tbody>
+            </table>
+          </div>
         </div>
 
         <div class="card" id="undoJournal">
@@ -418,10 +430,12 @@
             </div>
           </div>
           <p class="meta">Every change is recorded before it runs, and can be put back from here.</p>
-          <table id="undoEntries">
-            <thead><tr><th>when</th><th>action</th><th>what it touched</th><th>state</th><th></th></tr></thead>
-            <tbody><tr><td colspan="5" class="note">loading undo history…</td></tr></tbody>
-          </table>
+          <div class="table-wrap" role="region" aria-label="Undo history">
+            <table id="undoEntries">
+              <thead><tr><th>when</th><th>action</th><th>what it touched</th><th>state</th><th></th></tr></thead>
+              <tbody><tr><td colspan="5" class="note">loading undo history…</td></tr></tbody>
+            </table>
+          </div>
           <p class="meta" id="undoStatus"></p>
         </div>
 
@@ -639,10 +653,12 @@
             <h2>Recent tasks</h2>
             <div class="card-actions"><span class="tag">latest 30</span></div>
           </div>
-          <table id="compTasks">
-            <thead><tr><th>task</th><th>state</th><th>updated</th><th>objective</th></tr></thead>
-            <tbody><tr><td colspan="4" class="note">loading…</td></tr></tbody>
-          </table>
+          <div class="table-wrap" role="region" aria-label="Recent tasks">
+            <table id="compTasks">
+              <thead><tr><th>task</th><th>state</th><th>updated</th><th>objective</th></tr></thead>
+              <tbody><tr><td colspan="4" class="note">loading…</td></tr></tbody>
+            </table>
+          </div>
         </div>
         <div class="card">
           <div class="card-head"><h2>Run a task</h2></div>

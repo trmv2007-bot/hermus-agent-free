@@ -313,12 +313,34 @@ function humanSummary(d){
  * a native tab strip does. */
 function selectTab(name, opts) {
   const o = opts || {};
+  let activeBtn = null;
   document.querySelectorAll("nav [role=tab]").forEach((b) => {
     const on = b.dataset.tab === name;
     b.classList.toggle("on", on);
     b.setAttribute("aria-selected", on ? "true" : "false");
     b.tabIndex = on ? 0 : -1;
+    if (on) activeBtn = b;
   });
+  // On the narrow scrolling tab rail the chosen tab may sit off-screen. Bring
+  // it into view inside the rail without moving the page (no timers). Guarded
+  // because the Node DOM stubs used by tests define no scrollIntoView.
+  if (activeBtn && typeof activeBtn.scrollIntoView === "function") {
+    try { activeBtn.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch (e) {}
+    // Proximity scroll-snap can pull a "nearest" scroll back to the previous
+    // tab and leave the chosen tab's tail clipped. When the rail really does
+    // scroll sideways (phone), park the chosen tab at the leading edge; its
+    // own snap point then wins and the whole label is visible.
+    try {
+      const rail = activeBtn.closest ? activeBtn.closest(".tabrail") : null;
+      if (rail && rail.scrollWidth > rail.clientWidth + 1 && rail.getBoundingClientRect && activeBtn.getBoundingClientRect) {
+        const rr = rail.getBoundingClientRect();
+        const br = activeBtn.getBoundingClientRect();
+        if (br.left < rr.left + 6 || br.right > rr.right - 34) {
+          rail.scrollLeft = rail.scrollLeft + (br.left - rr.left) - 10;
+        }
+      }
+    } catch (e) {}
+  }
   document.querySelectorAll(".tab").forEach((t) => {
     const on = t.id === "tab-" + name;
     t.classList.toggle("on", on);

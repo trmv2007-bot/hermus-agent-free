@@ -126,7 +126,10 @@
       body.appendChild(tr);
     });
     node.appendChild(body);
-    return node;
+    // A sideways scroller on narrow screens so the report never widens the page.
+    const wrap = el("div", "table-wrap");
+    wrap.appendChild(node);
+    return wrap;
   }
 
   /* ---------------------------------------------------------------- blocks */

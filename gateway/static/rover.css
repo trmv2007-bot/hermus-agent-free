@@ -579,6 +579,10 @@ button:not(.btn):not([role="tab"]):focus-visible { outline: 2px solid #ececee; o
     border-bottom: 1px solid #18181b;
     scrollbar-width: none;
     align-items: center;
+    flex-wrap: nowrap;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
     -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 28px), transparent 100%);
     mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 28px), transparent 100%);
   }
@@ -612,6 +616,59 @@ button:not(.btn):not([role="tab"]):focus-visible { outline: 2px solid #ececee; o
 @media (prefers-reduced-motion: reduce) {
   .tab.on { animation: none; }
   .card, .btn { transition: none; }
+}
+
+/* ============ phone: tab rail touch targets + sideways tables ============ */
+/* Wide tables sit in a .table-wrap scroller (the static ones in control.html,
+   the usage report wraps its own). On a desktop the table fits, so nothing
+   scrolls or changes; at 390px the wrap scrolls sideways instead of squeezing
+   seven or eight columns into 362px, and the row actions stay reachable at
+   the end of the scroll. The wraps carry no tabindex on purpose: the control
+   room keeps exactly two deliberately tabbable elements (the selected tab and
+   the status badge); row action buttons stay tabbable and scroll into view. */
+.table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
+@media (max-width: 720px) {
+  .tabrail {
+    padding: 6px 34px 6px 10px;
+    scroll-padding: 0 6px;
+    scrollbar-width: thin;
+    scrollbar-color: #3a3a40 transparent;
+  }
+  .tabrail::-webkit-scrollbar { display: block; height: 3px; }
+  .tabrail::-webkit-scrollbar-thumb { background: #3a3a40; border-radius: 2px; }
+  .tabrail::-webkit-scrollbar-track { background: transparent; }
+  .tabrail [role="tab"] {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 12px;
+    scroll-snap-align: start;
+    font-size: 13.5px;
+  }
+  .table-wrap > table { min-width: 600px; }
+  /* Empty-state rows (colspan) are centred on desktop; at 390 that centred
+     line lands half off-screen at the right end of a wide table. Keep the
+     sentence at the start of the scroll where it can be read. */
+  .table-wrap > table td[colspan] { text-align: left; }
+  .table-wrap > table td, .table-wrap > table th { padding-left: 8px; padding-right: 8px; }
+  .table-wrap > table td:first-child, .table-wrap > table th:first-child { padding-left: 0; }
+  .table-wrap > table#redLines { min-width: 520px; }
+  .table-wrap > table.usage-table { min-width: 520px; }
+  .table-wrap > table#compTasks { min-width: 600px; }
+  .table-wrap > table#approvalBundles,
+  .table-wrap > table#undoEntries { min-width: 680px; }
+  .table-wrap > table#jobs { min-width: 760px; }
+  .table-wrap > table#missions { min-width: 820px; }
+  .table-wrap > table#pendingApprovals,
+  .table-wrap > table#approvalGrants { min-width: 920px; }
 }
 
 /* ============ memory: what Rover remembers about you ============ */
