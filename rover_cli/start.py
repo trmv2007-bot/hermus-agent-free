@@ -30,10 +30,10 @@ ROOT = Path(__file__).resolve().parents[1]
 #: How long a cold gateway may take before the CLI stops promising and says so.
 READY_TIMEOUT_S = 180.0
 
-#: The companion launch listens on this machine only. `rover gateway start` keeps
-#: binding every interface for the people who want webhooks or a LAN fleet, but a
-#: listener nobody asked for is not something the default command should open to the
-#: network, and it must not outlive the terminal without that being the safe case.
+#: The companion launch listens on this machine only, and pins that explicitly even
+#: though `rover gateway start` now defaults to loopback too (a listener nobody asked
+#: for must never open the network; exposing it needs --host/ROVER_GATEWAY_HOST plus
+#: ROVER_GATEWAY_TOKEN, and it must not outlive the terminal without that being safe).
 LOOPBACK = "127.0.0.1"
 
 

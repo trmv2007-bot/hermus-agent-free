@@ -27,15 +27,16 @@ class PresenceClient:
 
     # ------------------------------------------------------------------ plumbing
     def _url(self, path: str) -> str:
-        url = f"{self.base_url}{path}"
-        if self.token:
-            join = "&" if "?" in url else "?"
-            url = f"{url}{join}token={urllib.parse.quote(self.token)}"
-        return url
+        # The token travels in the X-Rover-Token header (see ``_request``), not the
+        # URL: query tokens are accepted only on browser transports that cannot set
+        # a header, and an API path is not one of them.
+        return f"{self.base_url}{path}"
 
     def _request(self, method: str, path: str, payload: Any = None) -> dict[str, Any]:
         data = None
         headers = {"Accept": "application/json"}
+        if self.token:
+            headers["X-Rover-Token"] = self.token
         if payload is not None:
             data = json.dumps(payload).encode("utf-8")
             headers["Content-Type"] = "application/json"
@@ -121,7 +122,13 @@ class PresenceClient:
 
 
 def page_url(base_url: str = "http://127.0.0.1:8000", token: str | None = None) -> str:
-    """The renderer URL the shell loads (token attached as a query string)."""
+    """The renderer URL the shell loads.
+
+    The token stays a query parameter here on purpose: this is a page navigation
+    whose rendered HTML loads asset/EventSource URLs before any script could add a
+    header, and the overlay page (plus its assets and stream) is the documented
+    query-token exception. JSON API calls use the header instead.
+    """
     url = f"{base_url.rstrip('/')}/presence/overlay"
     if token:
         url = f"{url}?token={urllib.parse.quote(token)}"

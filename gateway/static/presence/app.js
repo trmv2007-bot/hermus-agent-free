@@ -21,7 +21,8 @@
   "use strict";
 
   const params = new URLSearchParams(location.search);
-  const tokenQuery = params.get("token") ? `?token=${encodeURIComponent(params.get("token"))}` : "";
+  const tokenValue = params.get("token") || "";
+  const tokenQuery = tokenValue ? `?token=${encodeURIComponent(tokenValue)}` : "";
   const STATIC = params.get("static") === "1";
   const REDUCED =
     params.get("reduced") === "1" ||
@@ -890,7 +891,10 @@
 
   async function poll() {
     try {
-      const res = await fetch(`/api/presence/state${tokenQuery}`, { cache: "no-store" });
+      // JSON calls carry the token as a header; only EventSource below needs the
+      // query parameter (it cannot set headers). See gateway/context.py.
+      const headers = tokenValue ? { "X-Rover-Token": tokenValue } : {};
+      const res = await fetch("/api/presence/state", { cache: "no-store", headers });
       if (res.ok) applySnapshot(await res.json());
     } catch (err) {
       /* offline gateway: keep the character breathing, retry on next tick */

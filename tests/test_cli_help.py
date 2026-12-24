@@ -120,11 +120,13 @@ def test_a_port_that_is_not_a_gateway_is_not_believed():
 # What the start path must not do: open the network, or open a room it cannot answer
 # ---------------------------------------------------------------------------
 def test_the_companion_listens_on_this_machine_only(monkeypatch):
-    """`rover gateway start` may bind every interface; `rover` may not.
+    """The companion pins loopback explicitly, even though `gateway start` defaults to it.
 
     A terminal chat that starts listening on 0.0.0.0 would turn one word into an
     unauthenticated control plane for the whole network, running after the window
-    is closed.
+    is closed. `gateway start` now also defaults to 127.0.0.1 and refuses a
+    non-loopback bind without ROVER_GATEWAY_TOKEN; the explicit flag keeps the
+    companion's promise independent of any ROVER_GATEWAY_HOST in the environment.
     """
     seen: list[list[str]] = []
 

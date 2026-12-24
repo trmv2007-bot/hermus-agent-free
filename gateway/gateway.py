@@ -751,8 +751,10 @@ from gateway.routes_workshop import router as _workshop_router  # noqa: E402
 # The channel *webhook* router is intentionally NOT gated: an external service
 # (Telegram/Discord) cannot attach an auth header, so gating it would break
 # inbound channel delivery. The channel *control* router (status/start/send) IS
-# gated like every other control-plane router, and each gated router opens when
-# ROVER_GATEWAY_TOKEN is unset (local default).
+# gated like every other control-plane router. With ROVER_GATEWAY_TOKEN unset a
+# gated router answers only this machine (loopback peers); with it set, the caller
+# must present the token (X-Rover-Token header, or ?token= only on the browser
+# transports that cannot set headers).
 _gate_control = [Depends(_check_gateway_auth)]
 app.include_router(_channels_router)
 app.include_router(_channels_control_router, dependencies=_gate_control)
@@ -1620,11 +1622,11 @@ def setup(platform: str):
         logger.info(f"Platform {platform} setup - just set env token")
 
 
-#: What the gateway binds when nothing says otherwise. The developer command keeps
-#: listening on every interface, because Telegram/Discord webhooks and a fleet on the
-#: LAN need it. The companion launch (`rover` on its own) passes loopback explicitly:
-#: a listener a person did not ask for must not be reachable from the network.
-DEFAULT_GATEWAY_HOST = "0.0.0.0"
+#: What the gateway binds when nothing says otherwise: loopback. A listener a person
+#: did not ask to expose must not be reachable from the network. Put the room on every
+#: interface on purpose with ``--host 0.0.0.0`` or ``ROVER_GATEWAY_HOST`` — and then
+#: ``ROVER_GATEWAY_TOKEN`` is required (``gateway.ports.require_free`` refuses without it).
+DEFAULT_GATEWAY_HOST = "127.0.0.1"
 
 
 def start(port: int = None, host: str = None):
@@ -1668,8 +1670,13 @@ if __name__ == "__main__":
     parser.add_argument("action", choices=["setup", "start"], help="setup or start")
     parser.add_argument("--platform", default="telegram", help="telegram, discord, etc.")
     parser.add_argument("--port", type=int, default=config.gateway_port)
+    parser.add_argument(
+        "--host",
+        default=None,
+        help="Interface to bind (default 127.0.0.1, or ROVER_GATEWAY_HOST); another interface needs ROVER_GATEWAY_TOKEN.",
+    )
     args = parser.parse_args()
     if args.action == "setup":
         setup(args.platform)
     else:
-        start(args.port)
+        start(args.port, args.host)

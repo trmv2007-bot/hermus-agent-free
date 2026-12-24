@@ -49,7 +49,10 @@ function apiBase() {
   }
 }
 
-function withToken(url) {
+// Query token is only for page navigations (the overlay page and the browser
+// room), whose HTML loads assets/EventSource before a script can set a header.
+// JSON API calls in this process send X-Rover-Token instead (see postJson).
+function withTokenQuery(url) {
   if (!TOKEN) return url;
   const target = new URL(url);
   target.searchParams.set("token", TOKEN);
@@ -96,9 +99,11 @@ function withDock(url) {
 
 async function postJson(path, body) {
   try {
-    const res = await fetch(withToken(`${apiBase()}${path}`), {
+    const headers = { "Content-Type": "application/json" };
+    if (TOKEN) headers["X-Rover-Token"] = TOKEN;
+    const res = await fetch(`${apiBase()}${path}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(body ?? {}),
     });
     return res.ok;
@@ -162,7 +167,7 @@ function createWindow() {
   win.setAlwaysOnTop(true, "screen-saver");
   win.setIgnoreMouseEvents(true, { forward: true });
   cursorIgnored = true;
-  win.loadURL(withDock(withToken(PRESENCE_URL)));
+  win.loadURL(withDock(withTokenQuery(PRESENCE_URL)));
   win.once("ready-to-show", () => win.showInactive());
   win.webContents.on("did-finish-load", () => {
     // The bridge owns the layout: the renderer and the API must agree on how a
@@ -259,7 +264,7 @@ ipcMain.on("presence:open-room", () => {
   // The click is the person's own action: opening the room and taking focus is
   // the point of it. Nothing here fires on its own.
   try {
-    electronShell.openExternal(withToken(`${apiBase()}/`));
+    electronShell.openExternal(withTokenQuery(`${apiBase()}/`));
   } catch (err) {
     /* an unavailable browser must not take the character down */
   }

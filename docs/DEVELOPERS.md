@@ -62,7 +62,7 @@ real user home, because a suite once deleted a person's setup record.
 | Command | What it does |
 |---|---|
 | `rover` | Install if needed, start the gateway on `127.0.0.1`, open the room |
-| `rover gateway start [--port N] [--host H]` | The gateway on its own; binds `0.0.0.0` unless `--host` or `ROVER_GATEWAY_HOST` says otherwise |
+| `rover gateway start [--port N] [--host H]` | The gateway on its own; binds `127.0.0.1` unless `--host` or `ROVER_GATEWAY_HOST` says otherwise. Any other interface refuses to start without `ROVER_GATEWAY_TOKEN`; with no token configured, gated routes answer loopback peers only. |
 | `rover gateway service [--port N] [--host H]` | The same gateway kept up: starts it, starts it again whenever it exits, and leaves a gateway that is already serving alone. Binds `127.0.0.1` by default. This is the action a logon task runs. |
 | `rover tui` | Terminal chat |
 | `rover doctor` | Full installation and runtime diagnosis |

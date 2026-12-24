@@ -201,6 +201,22 @@ def test_the_second_start_refuses_a_loopback_listener(tmp_path, loopback_port):
     assert "already in use" in done.stdout
 
 
+def test_a_network_facing_start_without_a_token_refuses_in_one_line(tmp_path, monkeypatch):
+    """`--host 0.0.0.0` with no token must stop before uvicorn ever binds anything."""
+    monkeypatch.delenv("ROVER_GATEWAY_TOKEN", raising=False)
+    monkeypatch.delenv("ROVER_GATEWAY_HOST", raising=False)
+    port = _free_port()
+
+    done = _cli("gateway", "start", "--port", str(port), "--host", "0.0.0.0", home=tmp_path, timeout=120)
+
+    assert done.returncode != 0, done.stdout + done.stderr
+    lines = [line for line in done.stdout.strip().splitlines() if line.strip()]
+    assert len(lines) == 1, done.stdout
+    assert "ROVER_GATEWAY_TOKEN" in lines[0]
+    assert "127.0.0.1" in lines[0]
+    assert "Traceback" not in done.stderr
+
+
 def test_a_free_port_reads_as_free():
     assert ports.port_in_use(_free_port()) is False
 
@@ -232,7 +248,7 @@ def test_require_free_refuses_in_one_line(capsys, held_port):
     assert refused.value.code == 1
     message = capsys.readouterr().out
     assert str(held_port) in message
-    assert "0.0.0.0" in message
+    assert "127.0.0.1" in message
     assert str(os.getpid()) in message
     assert message.strip().count("\n") == 0
 
@@ -292,8 +308,13 @@ def test_status_finds_a_gateway_bound_to_a_lan_address():
     assert str(os.getpid()) in line
 
 
-def test_a_host_this_machine_does_not_own_refuses_with_the_right_reason(capsys):
-    """A stale ROVER_GATEWAY_HOST is not a port somebody holds; say so."""
+def test_a_host_this_machine_does_not_own_refuses_with_the_right_reason(monkeypatch, capsys):
+    """A stale ROVER_GATEWAY_HOST is not a port somebody holds; say so.
+
+    A non-loopback address now needs a token before the bind is even attempted, so
+    wear one here to reach the bind check this test is about.
+    """
+    monkeypatch.setenv("ROVER_GATEWAY_TOKEN", "start-guard-token")
     port = _free_port()
     for address in ("192.0.2.1", "198.51.100.1", "203.0.113.1"):
         if ports._bind_problem(address, port) != "unavailable":

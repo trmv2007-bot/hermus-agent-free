@@ -24,6 +24,11 @@ PROBE_TIMEOUT_S = 1.0
 CONNECT_TIMEOUT_S = 0.2
 
 #: The address a start binds when nothing names one, as `gateway start` resolves it.
+#: Loopback: a listener nobody asked to expose must not be reachable from the network.
+DEFAULT_HOST = "127.0.0.1"
+
+#: The wildcard address, kept named for callers that mean "every interface" on purpose.
+#: Binding it (or any other non-loopback address) needs ROVER_GATEWAY_TOKEN.
 ANY_INTERFACE = "0.0.0.0"
 
 #: "Someone already holds this port": POSIX EADDRINUSE and WIN32's WSAEADDRINUSE.
@@ -180,16 +185,40 @@ def holder(port: int) -> dict | None:
     return None
 
 
-def bind_blocker(port: int, host: str = ANY_INTERFACE) -> str | None:
+def resolve_host(host: str | None = None) -> str:
+    """The interface a start binds: explicit host, then ROVER_GATEWAY_HOST, then loopback."""
+    return host or os.environ.get("ROVER_GATEWAY_HOST") or DEFAULT_HOST
+
+
+def is_loopback_host(host: str | None) -> bool:
+    """True when every address ``host`` names is this machine (127.0.0.0/8 included)."""
+    from core.turn_origin import is_loopback
+
+    name = str(host or "").strip().strip("[]").lower()
+    return is_loopback(name) or name.startswith("127.")
+
+
+def gateway_token_configured() -> bool:
+    """Is a gateway token configured (environment or config)? Same source auth reads."""
+    if os.getenv("ROVER_GATEWAY_TOKEN"):
+        return True
+    try:
+        from core.config import config
+    except Exception:
+        return False
+    return bool(getattr(config, "gateway_api_token", None))
+
+
+def bind_blocker(port: int, host: str | None = None) -> str | None:
     """Why this machine would refuse to listen on ``host:port`` — see ``_bind_problem``.
 
     None is a port this start may take. Anything else is not a held port: it is the
     machine saying no, and a caller must not report that as another process.
     """
-    return _bind_problem(host, port)
+    return _bind_problem(resolve_host(host), port)
 
 
-def port_in_use(port: int, host: str = ANY_INTERFACE) -> bool:
+def port_in_use(port: int, host: str | None = None) -> bool:
     """Is something already serving or holding this port?
 
     Three questions, because one is not enough: a connect catches a gateway serving
@@ -204,12 +233,24 @@ def port_in_use(port: int, host: str = ANY_INTERFACE) -> bool:
         return True
     # A bind this machine would refuse is not a free port: a start that proceeded
     # would meet uvicorn's own error instead of our one line.
-    return _bind_problem(host, port) is not None
+    return _bind_problem(resolve_host(host), port) is not None
 
 
 def require_free(port: int, host: str | None = None) -> None:
-    """Refuse to start when this machine cannot take the port: one line, then exit 1."""
-    host = host or os.environ.get("ROVER_GATEWAY_HOST") or ANY_INTERFACE
+    """Refuse to start when this start is unsafe or impossible: one line, then exit 1.
+
+    Two rules, in this order: a non-loopback bind needs a gateway token (otherwise
+    the room would be exposed to the network with nothing guarding it), and the port
+    must be free where this machine would bind it.
+    """
+    host = resolve_host(host)
+    if not is_loopback_host(host) and not gateway_token_configured():
+        print(
+            f"Rover gateway did not start: binding {host}:{port} exposes the room to your network with no token. "
+            "Set ROVER_GATEWAY_TOKEN, or bind 127.0.0.1.",
+            flush=True,
+        )
+        raise SystemExit(1)
     if not port_in_use(port, host):
         return
     pid = listener_pid(port)

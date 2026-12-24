@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any
@@ -82,8 +83,13 @@ def _bad(error: str, status_code: int = 400) -> JSONResponse:
 
 
 def _token_query() -> str:
-    """The gateway token as a query suffix, so a rendered URL stays authenticated."""
-    token = config.gateway_api_token
+    """The gateway token as a query suffix, so the page's asset URLs stay authenticated.
+
+    The page and its assets are the one navigation exception to header-only HTTP
+    auth (the Electron shell loads this URL before any script runs); JSON calls
+    from the page send ``X-Rover-Token`` instead.
+    """
+    token = config.gateway_api_token or os.getenv("ROVER_GATEWAY_TOKEN")
     return f"?token={token}" if token else ""
 
 

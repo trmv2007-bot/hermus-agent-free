@@ -13,8 +13,11 @@ monolith out of this concern:
 * ``/memory/*``, ``/skills/forge/*``, ``/sandbox/*``, ``/delegate*`` — the new
   subsystems exposed over HTTP the same way the rest of the gateway is.
 
-Auth follows the existing gateway convention (``ROVER_GATEWAY_TOKEN``); SSE/WS
-accept it as ``?token=`` too, since browsers cannot set headers on EventSource.
+Auth follows the existing gateway convention (``ROVER_GATEWAY_TOKEN``). HTTP
+calls send it as ``X-Rover-Token``; SSE (``/jobs/{id}/events``, ``/stream/run/...``)
+and the WS upgrade also accept ``?token=``, because browsers cannot set headers
+on EventSource or a WebSocket handshake. With no token configured, routes answer
+only this machine (loopback) — see ``gateway.context._check_gateway_auth``.
 """
 
 from __future__ import annotations
@@ -399,8 +402,9 @@ async def ws_agent(websocket: WebSocket):
     server → client: every run event (token deltas, tool calls/results, steps)
     plus {"type":"ack"|"result"|"error"|"pong"|"hello"}.
     """
-    token = websocket.query_params.get("token") or websocket.headers.get("X-Rover-Token")
-    if not _auth_ok(token, None):
+    from gateway.context import ws_token_ok
+
+    if not ws_token_ok(websocket):
         await websocket.close(code=1008, reason="Unauthorized")
         return
     await websocket.accept()
@@ -1650,12 +1654,13 @@ async def shutdown() -> None:
 def install(app, *, agent_getter: Callable[..., Any] | None = None) -> dict[str, str]:
     """Mount the realtime router on the app and wire queue ⇄ app lifecycle.
 
-    The control-plane HTTP/SSE router is gated by the optional gateway token
-    (``_check_gateway_auth``: no-op when ROVER_GATEWAY_TOKEN is unset, else every
-    job/command/delegate/memory/skill/sandbox/mission/swe/rollback endpoint
-    requires it). The single WebSocket is mounted separately on ``ws_router`` so
-    it keeps its own 1008-close token check rather than a router dependency that
-    would close it with the wrong code.
+    The control-plane HTTP/SSE router is gated by ``_check_gateway_auth``: when
+    ROVER_GATEWAY_TOKEN is set every job/command/delegate/memory/skill/sandbox/
+    mission/swe/rollback endpoint requires it (``X-Rover-Token`` header; a query
+    token only on SSE streams), and when it is unset only this machine is
+    answered. The single WebSocket is mounted separately on ``ws_router`` so it
+    keeps its own 1008-close check (``ws_token_ok``) rather than a router
+    dependency that would close it with the wrong code.
     """
     from .context import _check_gateway_auth
 

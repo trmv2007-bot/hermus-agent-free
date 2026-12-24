@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hmac
 import os
+import re
 
 from fastapi import Request
 
@@ -66,26 +67,95 @@ def _token_matches(provided: str | None, expected: str) -> bool:
     return hmac.compare_digest(str(provided or ""), str(expected))
 
 
-def _check_gateway_auth(request: Request, x_rover_token: str | None = None) -> None:
-    """Optional gateway token auth via ROVER_GATEWAY_TOKEN / config.gateway_api_token.
+#: In-process peers: Starlette's TestClient ("testclient") and a scope that names no
+#: socket peer at all (a direct call, not a request that arrived on a wire). Neither
+#: is a network hop, so they count as this machine — never a real socket peer.
+_NON_NETWORK_PEERS = frozenset({"testclient", "unknown"})
 
-    Used as a FastAPI dependency on the control-plane HTTP routers. When no token is
-    configured the gateway stays open (local default); when ``ROVER_GATEWAY_TOKEN``
-    or ``config.gateway_api_token`` is set, every gated HTTP route requires it. A
-    missing or wrong token raises ``HTTPException`` so the request is rejected before
-    any handler runs. (Note: a dependency that merely *returns* a ``Response`` does
-    not short-circuit in FastAPI — it must raise.)
+#: Refusal when no token is configured and the caller is not this machine.
+REMOTE_NO_TOKEN_REFUSAL = (
+    "Forbidden - this gateway has no token configured, so it only answers requests from this machine. "
+    "Set ROVER_GATEWAY_TOKEN to allow other devices."
+)
 
-    Must only be applied to routers whose routes are all HTTP. WebSocket routes must
-    live on a separate, ungated router (or self-authenticate) because a WS route
-    cannot inject ``request: Request``.
+#: Browser transports that cannot attach a request header keep accepting ?token=:
+#: EventSource GET streams (WS upgrades are handled by ``ws_token_ok``). The
+#: Electron-loaded presence page and its assets are the one navigation exception,
+#: because their URLs are rendered before any script can add a header.
+_QUERY_TOKEN_SSE = (
+    re.compile(r"^/stream/run/[^/]+$"),
+    re.compile(r"^/jobs/[^/]+/events$"),
+)
+
+
+def _scope_peer(conn) -> str:
+    """The TCP peer from an ASGI scope, or "unknown" for an in-process call."""
+    scope = getattr(conn, "scope", None)
+    client = scope.get("client") if isinstance(scope, dict) else None
+    if isinstance(client, (tuple, list)) and client:
+        return str(client[0] or "unknown")
+    return "unknown"
+
+
+def _first_forwarded(conn) -> str:
+    """The first X-Forwarded-For hop, when the caller sent one."""
+    headers = getattr(conn, "headers", None)
+    try:
+        raw = headers.get("x-forwarded-for") if headers is not None else ""
+    except (AttributeError, TypeError):
+        raw = ""
+    return str(raw or "").split(",")[0].strip()
+
+
+def _is_local_connection(conn) -> bool:
+    """True for a loopback/in-process peer; a forwarded remote hop makes it remote."""
+    peer = _scope_peer(conn)
+    forwarded = _first_forwarded(conn)
+    if forwarded and forwarded not in _NON_NETWORK_PEERS and not _is_loopback(forwarded):
+        return False
+    return peer in _NON_NETWORK_PEERS or _is_loopback(peer)
+
+
+def _allows_query_token(request: Request) -> bool:
+    """The only HTTP routes that accept ?token= (what a browser cannot put in a header)."""
+    if request.method.upper() not in ("GET", "HEAD"):
+        return False
+    path = request.url.path.rstrip("/") or "/"
+    if path == "/api/presence/stream" or path == "/presence/overlay" or path.startswith("/presence/overlay/"):
+        return True
+    return any(pattern.match(path) for pattern in _QUERY_TOKEN_SSE)
+
+
+def _check_gateway_auth(request: Request) -> None:
+    """Gateway auth for every gated HTTP route: token when set, this machine when not.
+
+    When ``ROVER_GATEWAY_TOKEN`` / ``config.gateway_api_token`` is configured the
+    caller must present it in the ``X-Rover-Token`` header (constant-time match).
+    ``?token=`` is accepted only on the few transports that cannot set a header:
+    EventSource streams (``/stream/run/...``, ``/jobs/.../events``,
+    ``/api/presence/stream``) and the Electron-loaded presence page with its
+    assets; every other HTTP route ignores a query token, so it cannot leak as a
+    general-purpose credential in URLs and logs. When no token is configured the
+    route answers only this machine (loopback or in-process peer), so an install
+    that was deliberately exposed without a token is not an open control plane; any
+    other peer gets 403 before a handler runs.
+
+    Used as a FastAPI dependency on the control-plane HTTP routers; raises
+    ``HTTPException`` (a dependency that merely *returns* a ``Response`` does not
+    short-circuit in FastAPI — it must raise). Must only be applied to routers whose
+    routes are all HTTP. WebSocket routes must live on a separate, ungated router
+    and use :func:`ws_token_ok`, because a WS route cannot inject ``request: Request``.
     """
     from fastapi import HTTPException
 
     expected = config.gateway_api_token or os.getenv("ROVER_GATEWAY_TOKEN")
     if not expected:
-        return None  # open (local default)
-    provided = x_rover_token or request.headers.get("X-Rover-Token") or request.query_params.get("token")
+        if not _is_local_connection(request):
+            raise HTTPException(status_code=403, detail=REMOTE_NO_TOKEN_REFUSAL)
+        return None
+    provided = request.headers.get("X-Rover-Token")
+    if not provided and _allows_query_token(request):
+        provided = request.query_params.get("token")
     if not _token_matches(provided, expected):
         raise HTTPException(status_code=401, detail="Unauthorized - set X-Rover-Token header")
     return None
@@ -140,15 +210,17 @@ def require_local_pointer(request: Request) -> None:
 def pointer_security() -> dict[str, str]:
     """What pointer control answers for, in the words the room shows once.
 
-    An install with no token is open on purpose (local default), so it has to be
-    visible instead of silent: the room says it, and the mouse stays local either
-    way.
+    An install with no token is local-only on purpose, so it has to be visible
+    instead of silent: the room says it, and the mouse stays local either way.
     """
     token_set = bool(config.gateway_api_token or os.getenv("ROVER_GATEWAY_TOKEN"))
     if token_set:
         note = "pointer local-only; a gateway token is required"
     else:
-        note = "pointer local-only; no gateway token, so your network can chat here but never touch the mouse"
+        note = (
+            "pointer local-only; no gateway token, so the gateway only answers this machine "
+            "and nothing on the network can touch the mouse"
+        )
     return {"pointer": "local-only", "gateway_token": "set" if token_set else "unset", "note": note}
 
 
@@ -157,16 +229,17 @@ def ws_token_ok(websocket) -> bool:
 
     WS routes cannot use the ``_check_gateway_auth`` FastAPI dependency (a
     WebSocket handler cannot inject ``Request``), so every WS endpoint calls
-    this instead. Single-sourcing it here means the policy — open when no
-    token is configured, constant-time match otherwise, token accepted from
-    ``?token=`` or ``X-Rover-Token`` — has exactly one owner.
+    this instead. Single-sourcing it here means the policy has exactly one owner:
 
-    Returns ``True`` when no token is configured (local default) or the client
-    presented a matching one.
+    * token configured — constant-time match; the token may come from ``?token=``
+      or ``X-Rover-Token`` because a browser cannot set a header on a WebSocket
+      handshake;
+    * no token configured — only this machine (loopback or in-process peer) may
+      connect; any other peer is refused and the route closes with 1008.
     """
     expected = config.gateway_api_token or os.getenv("ROVER_GATEWAY_TOKEN")
     if not expected:
-        return True
+        return _is_local_connection(websocket)
     provided = websocket.query_params.get("token") or websocket.headers.get("X-Rover-Token")
     return _token_matches(provided, expected)
 

@@ -96,7 +96,10 @@ def _configure_gateway(subparsers) -> None:
     gateway_start.add_argument(
         "--host",
         default=None,
-        help="Interface to bind (default 0.0.0.0, or ROVER_GATEWAY_HOST). 127.0.0.1 keeps it on this machine.",
+        help=(
+            "Interface to bind (default 127.0.0.1, or ROVER_GATEWAY_HOST). "
+            "Binding anything else requires ROVER_GATEWAY_TOKEN."
+        ),
     )
     gateway_status = gateway_sub.add_parser("status", help="Is the gateway running, on which port, and its pid")
     gateway_status.add_argument("--port", type=int, default=int(os.environ.get("ROVER_GATEWAY_PORT") or config.gateway_port))
@@ -108,7 +111,10 @@ def _configure_gateway(subparsers) -> None:
     gateway_service.add_argument(
         "--host",
         default="127.0.0.1",
-        help="Interface to bind (default 127.0.0.1: the room answers on this machine only)",
+        help=(
+            "Interface to bind (default 127.0.0.1: the room answers on this machine only). "
+            "Binding anything else requires ROVER_GATEWAY_TOKEN."
+        ),
     )
 
 

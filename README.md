@@ -98,8 +98,10 @@ that answer, and the installer no longer asks for a key — a credential is adde
 in the one place Systems names it.
 
 The room listens on `127.0.0.1` only, because a command nobody asked for a network
-listener from should not open one. `rover gateway start` is the deliberate version
-that binds every interface, for webhooks and a fleet on your LAN.
+listener from should not open one. `rover gateway start` binds `127.0.0.1` by
+default too: putting it on every interface (for webhooks or a LAN fleet) is the
+deliberate step `--host 0.0.0.0` (or `ROVER_GATEWAY_HOST`), and it refuses to start
+unless `ROVER_GATEWAY_TOKEN` is set.
 
 The room is the first screen. There is no setup questionnaire: the model is
 resolved by measurement — a local runtime when one is serving, the keyless free
