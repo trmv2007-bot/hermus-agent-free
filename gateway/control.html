@@ -691,6 +691,15 @@
           <p class="meta">Under the hood: live readings from the gateway. For when something looks wrong.</p>
         </div>
 
+        <!-- "How you use Rover this week": read-only report over local data (usage-report.js). -->
+        <section id="usageReport" class="usage-report" aria-labelledby="usageReportTitle">
+          <div class="usage-report-head">
+            <h2 id="usageReportTitle">How you use Rover this week</h2>
+            <button id="usageReportRefresh" class="btn ghost" type="button">Refresh</button>
+          </div>
+          <div id="usageReportBody" class="usage-report-body" aria-live="polite"></div>
+        </section>
+
         <div class="card console-toolbar">
           <div class="card-head">
             <h2>Probes</h2>
@@ -803,6 +812,7 @@
   <script src="/static/console.js" defer></script>
   <script src="/static/personal-space.js" defer></script>
   <script src="/static/hud.js" defer></script>
+  <script src="/static/usage-report.js" defer></script>
   <script>
     // Thin helpers over the shared client: every control maps to a real
     // backend route — the page never simulates success and never owns truth.

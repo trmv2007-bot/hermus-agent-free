@@ -370,6 +370,14 @@ document.querySelectorAll("nav [role=tab]").forEach((b) => {
   }
 })();
 function refreshTab(name){
+  // Tell self-contained panels which tab just opened (the Diagnostics usage
+  // report loads on first open this way, without owning a timer). Guarded
+  // because the Node DOM stubs used by tests define no dispatchEvent.
+  try {
+    if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+      window.dispatchEvent(new CustomEvent("rover:tab", { detail: { name } }));
+    }
+  } catch (e) {}
   if (name === "jobs") { refreshJobs(); refreshRemote(); }
   else if (name === "missions") refreshMissions();
   else if (name === "telemetry") refreshTelemetry(true);

@@ -992,6 +992,12 @@ async def control_console_js():
     return _serve_control_asset("console.js", "application/javascript; charset=utf-8")
 
 
+@app.get("/static/usage-report.js")
+async def usage_report_js():
+    """Diagnostics "How you use Rover this week" report (feedback design, Slice 2)."""
+    return _serve_control_asset("usage-report.js", "application/javascript; charset=utf-8")
+
+
 @app.get("/static/nexus.css")
 async def nexus_css():
     """Nexus dashboard stylesheet."""

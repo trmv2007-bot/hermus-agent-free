@@ -1,7 +1,9 @@
 """Feedback surface: explicit Helpful / Not helpful verdicts on Room replies.
 
 * ``POST /api/v1/feedback``           record one rating (append-only, local)
-* ``GET  /api/v1/feedback/summary``   roll-up for the Diagnostics report
+* ``GET  /api/v1/feedback/summary``   roll-up for the Diagnostics report (only route with notes)
+* ``GET  /api/v1/usage/report``       "How you use Rover this week" over existing local data
+  (read-only, counts only, no message or prompt text - built by ``core/usage_report.py``)
 
 Mounted under the same gateway gate as every other control-plane router
 (``_check_gateway_auth`` in ``gateway.gateway``): when a token is configured
@@ -25,7 +27,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from core import usage_log
+from core import usage_log, usage_report
 
 router = APIRouter(prefix="/api/v1", tags=["feedback"])
 
@@ -188,3 +190,14 @@ def feedback_summary(days: int = Query(default=7, ge=1, le=365)) -> dict[str, An
             "days": days,
         },
     }
+
+
+@router.get("/usage/report")
+def usage_report_view(days: int = Query(default=7, ge=1, le=90)) -> dict[str, Any]:
+    """Read-only weekly report; missing stores come back as empty rows, never a 500.
+
+    Unlike ``/feedback/summary`` this response never carries rating notes or any
+    message text - only counts, model names, tool names, capped error clusters
+    and storage sizes.
+    """
+    return usage_report.build_report(days=days)
