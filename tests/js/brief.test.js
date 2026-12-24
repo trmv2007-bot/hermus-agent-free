@@ -141,5 +141,5 @@ test('the server side is gated, read-only and follows the five windows', () => {
   assert.ok(BRIEF.includes('EVENING_START, EVENING_END = 17, 22'));
   assert.ok(BRIEF.includes('QUIET_START, QUIET_END = 22, 5'));
   assert.ok(BRIEF.includes('"Morning brief"') && BRIEF.includes('"Evening digest"'));
-  assert.ok(ROUTE.includes('brief.build_brief(now=_clock_from(at))'));
+  assert.ok(ROUTE.includes('brief.build_brief(now=_clock_from(at), awareness=True)'));
 });

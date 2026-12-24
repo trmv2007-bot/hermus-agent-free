@@ -7,6 +7,9 @@
 * goals    -> ``<ROVER_HOME>/missions/*.json`` (in progress / blocked counts)
 * approvals-> ``<ROVER_HOME>/memory/approval_requests.json`` (pending count)
 * turns    -> ``data/jobs/jobs.jsonl`` (runtime turns yesterday / today)
+* pc       -> ``data/awareness/journal.jsonl`` (optional, only when the caller
+  asks with ``awareness=True``: minutes at the PC today/yesterday and a
+  low-battery note; see ``core/awareness/brief_feed.py``)
 
 Nothing is written, cached or generated ahead of time, and nothing calls a
 model or the network: the brief is computed when the Room asks for it. Missing,
@@ -30,11 +33,13 @@ the whole "one card, dismissible" mechanism, so the server stays read-only.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from datetime import datetime, time as dtime, timedelta
 from pathlib import Path
 from typing import Any
 
 from core import usage_report
+from core.awareness import brief_feed as awareness_brief
 
 #: Local-time windows, half-open ``[start, end)`` in hours.
 MORNING_START, MORNING_END = 5, 11
@@ -215,6 +220,30 @@ def _safe_count(count, *args: Any) -> int:
         return 0
 
 
+def _awareness_lines(
+    awareness: Any,
+    *,
+    kind: str,
+    data_path: Path,
+    now_dt: datetime,
+    day_start: datetime,
+) -> list[str]:
+    """Optional PC-signal lines (battery first, then minutes at the PC), else [].
+
+    ``None``/``False``  no lines, nothing is read (the default)
+    ``True``            read the awareness journal under ``data_path``
+    a mapping           use the injected snapshot as-is (tests, other callers)
+    """
+    try:
+        if awareness is True:
+            return list(awareness_brief.brief_lines(data_path, now=now_dt, day_start=day_start, kind=kind))
+        if isinstance(awareness, Mapping):
+            return list(awareness_brief.lines_from_snapshot(kind, awareness))
+    except Exception:  # noqa: BLE001 - PC lines are optional, never a failed brief
+        return []
+    return []
+
+
 # --------------------------------------------------------------------- build
 def build_brief(
     now: datetime | None = None,
@@ -222,11 +251,16 @@ def build_brief(
     data_dir: str | Path | None = None,
     home: str | Path | None = None,
     missions_dir: str | Path | None = None,
+    awareness: bool | Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build today's brief (or digest) from existing local stores; never raises.
 
     ``now`` pins the clock for tests (naive means local time). ``data_dir``,
     ``home`` and ``missions_dir`` override the resolved roots for tests.
+    ``awareness`` opts in to the PC-signal lines: leave it unset for no PC
+    lines at all, pass ``True`` to read the awareness journal under the data
+    directory, or pass a snapshot mapping to inject one (see
+    ``core/awareness/brief_feed.py``).
     """
     now_dt = usage_report._now_for(now)
     tz = now_dt.tzinfo or usage_report._local_tz()
@@ -258,6 +292,9 @@ def build_brief(
     tasks = _safe(_task_lines, data_path)
     approvals = _safe(_approval_lines, home_path, now_dt)
     goals = _safe(_goal_lines, missions_path)
+    aware = _awareness_lines(awareness, kind=kind, data_path=data_path, now_dt=now_dt, day_start=day_start)
+    battery = [line for line in aware if line.startswith("Battery is at ")]
+    pc = [line for line in aware if not line.startswith("Battery is at ")]
 
     activity: list[str] = []
     if kind == "morning":
@@ -266,7 +303,9 @@ def build_brief(
         turns = _turns_between(jobs_path, y_start, day_start, tz)
         if turns > 0:
             activity.append(_count_line(turns, "Yesterday you asked Rover 1 thing.", "Yesterday you asked Rover {n} things."))
-        lines = (tasks + approvals + goals + activity)[:MAX_LINES]
+        # Low battery sits high (it is rare and timely); the minutes-at-the-PC
+        # line is the last thing dropped when the card is full.
+        lines = (tasks + approvals + battery + goals + activity + pc)[:MAX_LINES]
         if not lines:
             lines = ["Nothing new since yesterday."]
         result["title"] = MORNING_TITLE
@@ -280,7 +319,7 @@ def build_brief(
         notes_count = _safe_count(_notes_today, data_path, day_start, now_dt, tz)
         if notes_count > 0:
             activity.append(_count_line(notes_count, "You saved 1 note today.", "You saved {n} notes today."))
-        lines = (activity + tasks + approvals + goals)[:MAX_LINES]
+        lines = (activity + battery + tasks + approvals + goals + pc)[:MAX_LINES]
         if not lines:
             lines = ["Nothing new today."]
         result["title"] = EVENING_TITLE

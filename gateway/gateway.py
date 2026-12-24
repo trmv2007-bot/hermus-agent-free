@@ -439,6 +439,16 @@ async def lifespan(app: FastAPI):
             _get_bus().subscribe("sentinel.decision")(_on_sentinel_decision)
         except Exception as e:
             logger.error(f"[Gateway] sentinel failed to start: {type(e).__name__}: {e}")
+    # Awareness poller: samples idle/power/process into the 24h journal so the
+    # Room brief can show minutes at the PC and a low-battery note. It honours
+    # the person's settings (enabled/paused) and ROVER_AWARENESS_POLLER; only
+    # the coarsest fields are journaled (no titles, no clipboard).
+    try:
+        from core.awareness.service import get_awareness as _get_awareness
+
+        _get_awareness().ensure_poller()
+    except Exception as e:
+        logger.warning(f"[Gateway] awareness poller skipped: {type(e).__name__}: {e}")
     if getattr(config, "presence_enabled", True):
         try:
             from core.ambient_loop import ambient_loop
@@ -513,6 +523,12 @@ async def lifespan(app: FastAPI):
             from core.personal_space import personal_space
 
             personal_space.stop()
+        except Exception:
+            pass
+        try:
+            from core.awareness.service import get_awareness as _get_awareness
+
+            _get_awareness().stop_poller()
         except Exception:
             pass
         try:

@@ -14,6 +14,13 @@ caller sends ``X-Rover-Token``; with no token only this machine is served.
 ``at`` is an optional ISO timestamp that pins the clock for tests and for a
 person checking what the card would say at another hour; an unreadable value
 is ignored and the server's own local time is used.
+
+The brief opts in (``awareness=True``) to the optional PC-signal lines from the
+awareness journal under the data directory (``core/awareness/brief_feed.py``):
+minutes at the PC and a low-battery note. That feed only reads the journal the
+awareness layer already writes; no desktop, clipboard or battery call happens
+per request, and with no journal (or awareness turned off/paused) no PC line
+appears.
 """
 
 from __future__ import annotations
@@ -47,7 +54,7 @@ def _clock_from(at: str | None) -> datetime | None:
 @router.get("/brief/today")
 def brief_today(at: str | None = Query(default=None, max_length=AT_MAX)) -> dict[str, Any]:
     """Today's brief (kind morning/evening/none); missing stores read empty, never 500."""
-    return brief.build_brief(now=_clock_from(at))
+    return brief.build_brief(now=_clock_from(at), awareness=True)
 
 
 __all__ = ["router"]

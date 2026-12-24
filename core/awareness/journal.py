@@ -89,6 +89,44 @@ class AwarenessJournal:
 
     # -- reading ------------------------------------------------------------
 
+    def activity_between(self, start_ts: float, end_ts: float) -> dict[str, Any]:
+        """Read-only aggregate of the samples in ``[start_ts, end_ts)``.
+
+        Returns the active minutes Rover observed in that window (same rule as
+        :meth:`summary`: a sample with idle under the limit counts as one sample
+        interval) and the latest power reading that had a percentage. No app
+        name, window title or clipboard value is returned. Nothing is written.
+        """
+        with self._lock:
+            records = self._load()
+        active_samples = 0
+        last_power: dict[str, Any] | None = None
+        last_power_ts = float("-inf")
+        for row in records:
+            if row.get("kind") != "sample":
+                continue
+            try:
+                ts = float(row.get("ts"))
+            except (TypeError, ValueError):
+                continue
+            if ts < start_ts or ts >= end_ts:
+                continue
+            data = row.get("data")
+            if not isinstance(data, dict):
+                continue
+            idle = data.get("idle")
+            if isinstance(idle, (int, float)) and not isinstance(idle, bool) and idle < IDLE_LIMIT_SECONDS:
+                active_samples += 1
+            percent = data.get("percent")
+            on_ac = data.get("on_ac")
+            if isinstance(on_ac, bool) and isinstance(percent, int) and not isinstance(percent, bool):
+                if ts >= last_power_ts:
+                    last_power_ts = ts
+                    last_power = {"on_ac": on_ac, "percent": percent}
+        window_minutes = max(0.0, (float(end_ts) - float(start_ts)) / 60.0)
+        active_minutes = min(active_samples * SAMPLE_INTERVAL_SECONDS / 60.0, window_minutes)
+        return {"active_minutes": round(active_minutes, 1), "last_power": last_power}
+
     def summary(self) -> dict[str, Any]:
         with self._lock:
             records = self._load()
