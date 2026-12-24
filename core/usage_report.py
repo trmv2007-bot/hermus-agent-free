@@ -640,3 +640,31 @@ def build_report(
         "storage": storage,
         "empty": flags,
     }
+
+
+def count_answered_turns(
+    days: int = usage_log.RETENTION_DAYS,
+    now: datetime | None = None,
+    *,
+    home: str | os.PathLike[str] | None = None,
+    data_dir: str | os.PathLike[str] | None = None,
+) -> int:
+    """Succeeded runtime turns in recent local history (the survey's "8 replies" gate).
+
+    Counts allowlisted job fields only - a queued ``data.text`` is never read.
+    Missing or broken files mean 0, never an exception.
+    """
+    try:
+        window_days = max(1, min(int(days), usage_log.RETENTION_DAYS))
+    except (TypeError, ValueError):
+        window_days = usage_log.RETENTION_DAYS
+    now_dt = _now_for(now)
+    tz = now_dt.tzinfo or _local_tz()
+    start_day = now_dt.date() - timedelta(days=window_days - 1)
+    cutoff = datetime.combine(start_day, dtime.min, tzinfo=tz)
+    data_path = Path(data_dir).expanduser() if data_dir is not None else default_data_dir()
+    try:
+        queued, finished = _read_jobs(data_path / "jobs" / "jobs.jsonl", cutoff, now_dt, tz)
+    except Exception:
+        return 0
+    return sum(1 for job_id in queued if (finished.get(job_id) or {}).get("status") == "succeeded")

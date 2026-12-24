@@ -461,6 +461,48 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
   color: var(--muted);
 }
 .verdict-note[data-tone="bad"] { color: var(--bad); }
+.verdict button[hidden] { display: none; }
+/* "Not helpful" opens one inline row: tag chips, an optional line, Send and
+   Cancel. Plain buttons, one hairline under the field, sentence case. */
+.verdict-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  width: 100%;
+  padding: 2px 0;
+}
+.verdict-tags { display: flex; flex-wrap: wrap; gap: 0 6px; }
+.verdict-tag {
+  min-height: 44px;
+  padding: 0 8px;
+  background: none;
+  border: 1px solid transparent;
+  color: var(--dim);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: color 160ms var(--ease), border-color 160ms var(--ease);
+}
+.verdict-tag:hover,
+.verdict-tag:focus-visible { color: var(--accent-ink); border-color: var(--line); }
+.verdict-tag[aria-pressed="true"] { color: var(--ink); border-color: var(--line); }
+.verdict-text {
+  flex: 1 1 200px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 2px;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  resize: none;
+}
+.verdict-text::placeholder { color: var(--dim); }
+.verdict-actions { display: flex; align-items: center; gap: 0 12px; }
+.verdict-actions .verdict-send { color: var(--ink-2); }
 
 /* the turn: the words, and the plan beside them -------------------------
    The plan is a column of hairline marks, not a checklist panel. A step is
@@ -1036,3 +1078,77 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }
+
+/* ================= survey: one quiet line above the dock ================= */
+/* Built by script only when the server says so, sits between the stage and
+   the dock, and disappears after one interaction. Inline at the bottom of the
+   room on phones so it never pushes the input off screen, and never a modal,
+   a badge, an uppercase label or a glow. */
+.survey {
+  width: min(660px, 100%);
+  margin: 0 auto;
+  padding: 10px clamp(16px, 4vw, 34px) 10px;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  text-align: left;
+}
+.survey[hidden] { display: none; }
+.survey-title {
+  margin: 0 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--ink-2);
+}
+.survey-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+}
+.survey-actions[hidden] { display: none; }
+.survey button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 2px;
+  background: none;
+  border: 0;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: color 160ms var(--ease);
+}
+.survey button:hover,
+.survey button:focus-visible { color: var(--accent-ink); text-decoration: underline; }
+.survey button:disabled { cursor: default; opacity: 0.6; }
+.survey .survey-later { color: var(--dim); }
+.survey-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.survey-text {
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 2px;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  resize: none;
+}
+.survey-text::placeholder { color: var(--dim); }
+.survey-status {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.survey-status[hidden] { display: none; }
+.survey-status[data-tone="bad"] { color: var(--bad); }

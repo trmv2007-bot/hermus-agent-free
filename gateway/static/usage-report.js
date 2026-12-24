@@ -11,6 +11,9 @@
   "use strict";
 
   const REPORT_URL = "/api/v1/usage/report?days=7";
+  const PREVIEW_URL = "/api/v1/usage/export/preview";
+  const EXPORT_URL = "/api/v1/usage/export";
+  const SETTINGS_URL = "/api/v1/usage/settings";
   const DAYS = 7;
   const TAG_WORDS = {
     wrong: "Wrong",
@@ -50,6 +53,27 @@
       return window.RoverNexus.api(REPORT_URL);
     }
     const res = await fetch(REPORT_URL, { headers: headers() });
+    const raw = await res.text();
+    let data = null;
+    try { data = raw ? JSON.parse(raw) : null; } catch (err) { data = null; }
+    if (!res.ok) {
+      const detail = data && (data.message || data.detail || data.error);
+      throw new Error(detail ? String(detail) : "HTTP " + res.status);
+    }
+    return data && typeof data === "object" ? data : {};
+  }
+
+  async function request(url, options) {
+    // Writes (and fallback reads) go through the same shared client when it is
+    // present; it adds X-Rover-Token and JSON Content-Type and throws the
+    // server's own message on failure. The fetch fallback keeps the page usable
+    // if nexus.js did not load.
+    const opts = options || {};
+    if (window.RoverNexus && typeof window.RoverNexus.api === "function") {
+      return window.RoverNexus.api(url, opts);
+    }
+    const extra = opts.body ? { "Content-Type": "application/json", Accept: "application/json" } : {};
+    const res = await fetch(url, Object.assign({}, opts, { headers: headers(extra) }));
     const raw = await res.text();
     let data = null;
     try { data = raw ? JSON.parse(raw) : null; } catch (err) { data = null; }
@@ -263,10 +287,157 @@
     return block("Storage on this PC", nodes);
   }
 
+  /* Export: preview first, then an explicit local save. The rendered text is
+     redacted on the server; this view only shows it as plain text and never
+     uploads or copies anything. The toggle is the server-side opt-out for
+     timing marks; ratings and answers the owner sends stay local. */
+  function listBlock(title, items) {
+    const wrap = el("div", "usage-export-list");
+    wrap.appendChild(el("h4", "", title));
+    const list = el("ul", "usage-list");
+    (items || []).forEach((item) => { list.appendChild(el("li", "", String(item))); });
+    wrap.appendChild(list);
+    return wrap;
+  }
+
+  function exportBlock() {
+    const wrap = el("div", "usage-block usage-export");
+    wrap.appendChild(el("h3", "", "Export"));
+    wrap.appendChild(el("p", "usage-sub", "Preview a local summary you can paste into a chat. Keys, home paths and e-mails are scrubbed before you see it."));
+
+    const controls = el("div", "usage-export-controls");
+    const formatLabel = el("label", "usage-export-label", "Format");
+    formatLabel.setAttribute("for", "usageExportFormat");
+    const select = el("select", "usage-export-format");
+    select.id = "usageExportFormat";
+    [["md", "Markdown"], ["json", "JSON"]].forEach((pair) => {
+      const option = el("option", "", pair[1]);
+      option.value = pair[0];
+      select.appendChild(option);
+    });
+    const previewBtn = el("button", "btn ghost usage-export-preview", "Preview export");
+    previewBtn.type = "button";
+    const saveBtn = el("button", "btn ghost usage-export-save", "Save export");
+    saveBtn.type = "button";
+    controls.appendChild(formatLabel);
+    controls.appendChild(select);
+    controls.appendChild(previewBtn);
+    controls.appendChild(saveBtn);
+    wrap.appendChild(controls);
+
+    const status = el("p", "usage-quiet usage-export-status");
+    status.setAttribute("role", "status");
+    wrap.appendChild(status);
+
+    const lists = el("div", "usage-export-lists");
+    const pre = el("pre", "usage-export-pre");
+    pre.hidden = true;
+    pre.setAttribute("tabindex", "0");
+    pre.setAttribute("aria-label", "Export preview");
+    wrap.appendChild(lists);
+    wrap.appendChild(pre);
+
+    function say(text, bad) {
+      status.textContent = text;
+      if (bad) status.classList.add("usage-error");
+      else status.classList.remove("usage-error");
+    }
+
+    function currentFormat() {
+      return select.value === "json" ? "json" : "md";
+    }
+
+    function paintLists(data) {
+      lists.textContent = "";
+      lists.appendChild(listBlock("Included", data.includes));
+      lists.appendChild(listBlock("Excluded", data.excluded));
+    }
+
+    async function preview() {
+      previewBtn.disabled = true;
+      say("Building the preview...", false);
+      try {
+        const data = await request(PREVIEW_URL + "?days=" + DAYS + "&format=" + encodeURIComponent(currentFormat()));
+        const text = String(data.text || "");
+        paintLists(data);
+        pre.textContent = text;
+        pre.hidden = false;
+        say("Preview ready: " + num(data.bytes || text.length) + " bytes. Nothing was saved or uploaded.", false);
+      } catch (err) {
+        say("Could not build the preview: " + String((err && err.message) || "Rover is not answering"), true);
+      } finally {
+        previewBtn.disabled = false;
+      }
+    }
+
+    async function save() {
+      saveBtn.disabled = true;
+      say("Saving the export...", false);
+      try {
+        const data = await request(EXPORT_URL, {
+          method: "POST",
+          body: JSON.stringify({ days: DAYS, format: currentFormat() }),
+        });
+        say("Saved to " + String(data.path || "") + " (" + num(data.bytes || 0) + " bytes).", false);
+      } catch (err) {
+        say("Not saved: " + String((err && err.message) || "could not reach Rover"), true);
+      } finally {
+        saveBtn.disabled = false;
+      }
+    }
+
+    previewBtn.addEventListener("click", preview);
+    saveBtn.addEventListener("click", save);
+
+    // Opt-out for the timing marks Rover captures without a click.
+    const setting = el("div", "usage-export-setting");
+    const toggle = el("button", "btn ghost usage-export-toggle");
+    toggle.type = "button";
+    toggle.setAttribute("aria-pressed", "true");
+    toggle.textContent = "Save timing marks: on";
+    toggle.disabled = true;
+    const toggleNote = el("p", "usage-sub", "When on, Rover records how long each reply takes to start, with no text. When off, no timing mark is saved. Ratings and survey answers you send are always kept on this PC, and the report and export still read old data.");
+    setting.appendChild(toggle);
+    setting.appendChild(toggleNote);
+    wrap.appendChild(setting);
+
+    let timingOn = true;
+    function paintToggle() {
+      toggle.disabled = false;
+      toggle.setAttribute("aria-pressed", timingOn ? "true" : "false");
+      toggle.textContent = timingOn ? "Save timing marks: on" : "Save timing marks: off";
+    }
+
+    request(SETTINGS_URL).then((data) => {
+      timingOn = !(data && data.enabled === false);
+      paintToggle();
+    }).catch(() => { paintToggle(); });
+
+    toggle.addEventListener("click", async () => {
+      const next = !timingOn;
+      toggle.disabled = true;
+      try {
+        const data = await request(SETTINGS_URL, {
+          method: "POST",
+          body: JSON.stringify({ enabled: next }),
+        });
+        timingOn = !(data && data.enabled === false);
+        paintToggle();
+        say(timingOn ? "Timing marks are on again." : "Timing marks are off. Nothing new is recorded until you turn them back on.", false);
+      } catch (err) {
+        toggle.disabled = false;
+        say("Not saved: " + String((err && err.message) || "could not reach Rover"), true);
+      }
+    });
+
+    return wrap;
+  }
+
   function renderReport(report, host) {
     host.textContent = "";
     if (report && report.empty && report.empty.all) {
       host.appendChild(el("p", "usage-quiet", "No data yet. Rover has not recorded any turns, usage or feedback in the last " + DAYS + " days."));
+      host.appendChild(exportBlock());
       return;
     }
     host.appendChild(turnsBlock(report));
@@ -276,6 +447,7 @@
     host.appendChild(approvalsBlock(report));
     host.appendChild(errorsBlock(report));
     host.appendChild(storageBlock(report));
+    host.appendChild(exportBlock());
   }
 
   /* ------------------------------------------------------------------ flow */

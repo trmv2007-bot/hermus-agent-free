@@ -136,6 +136,61 @@ def test_turn_mark_is_noop_when_disabled_ratings_still_recorded(home):
     assert [r["kind"] for r in _lines(home)] == ["turn_mark", "rating", "ui_survey"]
 
 
+def test_survey_state_is_mirrored_in_settings_and_survives_log_loss(home):
+    from core import usage_log
+
+    assert usage_log.survey_state() == {"version": "v1", "answered": False, "answer": None}
+    assert usage_log.record("ui_survey", version="v1", answer="useful") is True
+    settings = json.loads((home / "usage" / "settings.json").read_text(encoding="utf-8"))
+    assert settings["survey_answers"] == {"v1": "useful"}
+    assert usage_log.survey_state() == {"version": "v1", "answered": True, "answer": "useful"}
+
+    # Retention pruning or rotation dropping the event row must not make the survey ask again.
+    (home / "usage" / "usage_events.jsonl").write_text("", encoding="utf-8")
+    assert usage_log.survey_state() == {"version": "v1", "answered": True, "answer": "useful"}
+
+    # A reset moves to the next version never asked before, keeping the old answer on record.
+    assert usage_log.reset_survey() == "v2"
+    assert usage_log.survey_state() == {"version": "v2", "answered": False, "answer": None}
+    assert usage_log.record("ui_survey", version="v2", answer="dismissed") is True
+    assert usage_log.survey_state() == {"version": "v2", "answered": True, "answer": "dismissed"}
+    assert usage_log.reset_survey() == "v3"
+    settings = json.loads((home / "usage" / "settings.json").read_text(encoding="utf-8"))
+    assert settings["survey_version"] == "v3"
+    assert settings["survey_answers"] == {"v1": "useful", "v2": "dismissed"}
+
+
+def test_one_time_survey_answer_from_a_legacy_event_still_counts(home):
+    from core import usage_log
+
+    # An event log written before survey_answers existed in settings.json.
+    usage = home / "usage"
+    usage.mkdir(parents=True, exist_ok=True)
+    row = {"ts": datetime.now().astimezone().isoformat(timespec="seconds"), "kind": "ui_survey", "version": "v1", "answer": "not_sure"}
+    (usage / "usage_events.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+    assert usage_log.survey_state() == {"version": "v1", "answered": True, "answer": "not_sure"}
+    # Reset sees the event-only answer too, so it never reuses v1.
+    assert usage_log.reset_survey() == "v2"
+
+
+def test_settings_update_and_broken_settings_file_fall_back_to_defaults(home):
+    from core import usage_log
+
+    assert usage_log.update_settings(enabled=False)["enabled"] is False
+    assert usage_log.get_settings()["enabled"] is False
+    assert usage_log.update_settings(enabled=True)["enabled"] is True
+    # Invalid survey versions are ignored, both on update and when read back.
+    usage_log.update_settings(survey_version="not a version")
+    assert usage_log.get_settings()["survey_version"] == "v1"
+    (home / "usage" / "settings.json").write_text("{broken json", encoding="utf-8")
+    data = usage_log.get_settings()
+    assert data["enabled"] is True and data["survey_version"] == "v1" and data["survey_answers"] == {}
+    # A settings file that only holds {"enabled": false} still yields every default key.
+    (home / "usage" / "settings.json").write_text(json.dumps({"enabled": False}), encoding="utf-8")
+    data = usage_log.get_settings()
+    assert data["enabled"] is False and data["survey_version"] == "v1" and data["survey_answers"] == {}
+
+
 def test_prune_drops_rows_older_than_180_days(home):
     from core import usage_log
 

@@ -612,6 +612,21 @@ button:not(.btn):not([role="tab"]):focus-visible { outline: 2px solid #ececee; o
 .usage-report .usage-table tr:hover td { background: transparent; }
 .usage-report .usage-table .num { text-align: right; padding-right: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .usage-report .usage-day-empty td { color: var(--dim); }
+/* Export: plain format choice, plain words, the preview text in a scrollable pre. */
+.usage-export-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin-top: 8px; }
+.usage-export-label { color: var(--muted); font-size: 12.5px; }
+.usage-export-format { background: #0d0d0e; border: 1px solid #222226; color: var(--ink); font: inherit; font-size: 12.5px; padding: 6px 8px; min-height: 36px; }
+.usage-export-status { margin-top: 8px; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.usage-export-status:empty { display: none; }
+.usage-export-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 20px; margin-top: 10px; }
+.usage-export-lists:empty { display: none; }
+.usage-export-list h4 { margin: 0 0 2px; font-family: var(--font); font-size: 12.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ink-2); }
+.usage-export-list .usage-list { margin-top: 0; font-size: 12.5px; color: var(--muted); }
+.usage-export-pre { margin: 10px 0 0; padding: 10px 12px; max-width: 100%; max-height: 420px; overflow: auto; background: #0b0b0c; border: 1px solid #1a1a1d; color: var(--ink-2); font-family: var(--mono); font-size: 12px; line-height: 1.55; white-space: pre; tab-size: 2; }
+.usage-export-pre[hidden] { display: none; }
+.usage-export-setting { margin-top: 14px; padding-top: 12px; border-top: 1px solid #161619; }
+.usage-export-toggle { min-height: 36px; }
+.usage-export-setting .usage-sub { margin-top: 4px; }
 
 /* ============ phone: a scrolling tab strip with real labels ============ */
 @media (max-width: 1080px) {

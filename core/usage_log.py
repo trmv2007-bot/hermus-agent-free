@@ -36,7 +36,8 @@ SURVEY_ANSWERS = ("useful", "too_complicated", "not_sure", "dismissed")
 
 EVENTS_NAME = "usage_events.jsonl"
 SETTINGS_NAME = "settings.json"
-DEFAULT_SETTINGS: dict[str, Any] = {"enabled": True, "survey_version": "v1"}
+DEFAULT_SETTINGS: dict[str, Any] = {"enabled": True, "survey_version": "v1", "survey_answers": {}}
+SURVEY_MIN_REPLIES = 8
 
 RUN_ID_RE = re.compile(r"(?:run|job)_[a-z0-9]{4,32}")
 JOB_ID_RE = re.compile(r"(?:run|job)_[a-z0-9]{4,32}")
@@ -119,7 +120,7 @@ def _now_for(now: datetime | None) -> datetime:
 # ----------------------------------------------------------------- settings
 def get_settings() -> dict[str, Any]:
     """Read ``usage/settings.json``; a missing or broken file means defaults."""
-    out = dict(DEFAULT_SETTINGS)
+    out: dict[str, Any] = {**DEFAULT_SETTINGS, "survey_answers": {}}
     try:
         path = settings_path()
         if path.exists():
@@ -128,19 +129,97 @@ def get_settings() -> dict[str, Any]:
                 if isinstance(raw.get("enabled"), bool):
                     out["enabled"] = raw["enabled"]
                 if isinstance(raw.get("survey_version"), str):
-                    out["survey_version"] = raw["survey_version"][:16]
+                    version = raw["survey_version"].strip()
+                    if VERSION_RE.fullmatch(version):
+                        out["survey_version"] = version
+                answers = raw.get("survey_answers")
+                if isinstance(answers, dict):
+                    for version, answer in answers.items():
+                        if isinstance(version, str) and VERSION_RE.fullmatch(version) and answer in SURVEY_ANSWERS:
+                            out["survey_answers"][version] = answer
     except Exception:
         pass
     return out
+
+
+def _write_settings(data: dict[str, Any]) -> None:
+    """Replace ``settings.json`` atomically; never raises."""
+    try:
+        path = settings_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        os.replace(tmp, path)
+    except Exception:
+        pass
 
 
 def _ensure_settings() -> None:
     try:
         path = settings_path()
         if not path.exists():
-            path.write_text(json.dumps(DEFAULT_SETTINGS), encoding="utf-8")
+            _write_settings({**DEFAULT_SETTINGS, "survey_answers": {}})
     except Exception:
         pass
+
+
+def update_settings(*, enabled: bool | None = None, survey_version: str | None = None) -> dict[str, Any]:
+    """Persist an opt-out or survey version change; returns the new settings."""
+    with _LOCK:
+        current = get_settings()
+        if enabled is not None:
+            current["enabled"] = bool(enabled)
+        if isinstance(survey_version, str) and VERSION_RE.fullmatch(survey_version.strip()):
+            current["survey_version"] = survey_version.strip()
+        _write_settings(current)
+        return current
+
+
+def current_survey_version(settings: dict[str, Any] | None = None) -> str:
+    data = settings if settings is not None else get_settings()
+    version = data.get("survey_version") or "v1"
+    return version if isinstance(version, str) and VERSION_RE.fullmatch(version) else "v1"
+
+
+def survey_state() -> dict[str, Any]:
+    """Has the current survey version been answered or dismissed?
+
+    The answer is stored in two places: the append-only event log and
+    ``settings.json`` (``survey_answers``), so an old answer survives retention
+    pruning and rotation. Any recorded answer, including ``dismissed``, counts.
+    """
+    settings = get_settings()
+    version = current_survey_version(settings)
+    answer = settings["survey_answers"].get(version)
+    if answer not in SURVEY_ANSWERS:
+        answer = None
+        latest = latest_by_run("ui_survey")
+        row = latest.get(version)
+        if isinstance(row, dict) and row.get("answer") in SURVEY_ANSWERS:
+            answer = row["answer"]
+    return {"version": version, "answered": answer is not None, "answer": answer}
+
+
+def reset_survey() -> str:
+    """Forget the current survey answer by moving to the next unasked version."""
+    with _LOCK:
+        settings = get_settings()
+        used = set(settings["survey_answers"]) | set(latest_by_run("ui_survey"))
+        current = current_survey_version(settings)
+        candidate = "v1"
+        match = re.fullmatch(r"v(\d+)", current)
+        if match:
+            number = int(match.group(1))
+            while f"v{number}" in used:
+                number += 1
+            candidate = f"v{number}"
+        else:
+            while candidate in used:
+                match = re.fullmatch(r"v(\d+)", candidate)
+                candidate = f"v{(int(match.group(1)) + 1) if match else 2}"
+        settings["survey_version"] = candidate
+        _write_settings(settings)
+        return candidate
 
 
 # ------------------------------------------------------------------ cleaning
@@ -324,8 +403,10 @@ def record(kind: str, **fields: Any) -> bool:
     """Append one allowlisted event. Returns True when a line was written.
 
     Never raises: a telemetry failure is a dropped event, not a broken turn.
-    Explicit ratings and survey answers are recorded regardless of the
-    ``enabled`` toggle; only ``turn_mark`` honours it.
+    The ``enabled`` opt-out stops ``turn_mark`` (timing marks captured without a
+    click); explicit ratings and survey answers the owner sends are still
+    accepted while it is off, and the export/report keep reading old events.
+    A survey answer is also mirrored into ``settings.json`` so it is asked once.
     """
     try:
         if kind not in KINDS:
@@ -349,6 +430,12 @@ def record(kind: str, **fields: Any) -> bool:
             _rotate_if_needed(path, len(line))
             with path.open("ab") as fh:
                 fh.write(line)
+            if kind == "ui_survey":
+                # Persist the one-time state in settings.json too, so retention
+                # pruning or rotation can never make the survey ask again.
+                data = get_settings()
+                data["survey_answers"][clean["version"]] = clean["answer"]
+                _write_settings(data)
         return True
     except Exception:
         return False

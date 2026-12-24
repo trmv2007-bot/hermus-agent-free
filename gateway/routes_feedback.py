@@ -4,6 +4,11 @@
 * ``GET  /api/v1/feedback/summary``   roll-up for the Diagnostics report (only route with notes)
 * ``GET  /api/v1/usage/report``       "How you use Rover this week" over existing local data
   (read-only, counts only, no message or prompt text - built by ``core/usage_report.py``)
+* ``GET  /api/v1/usage/export/preview`` redacted export text (md or json); writes nothing
+* ``POST /api/v1/usage/export``       writes the same text to ``~/.rover/exports/`` (newest 10 kept)
+* ``GET  /api/v1/usage/survey``       one-time survey state (asked once, never again after any answer)
+* ``POST /api/v1/usage/survey``       records the one-time answer (idempotent once answered)
+* ``GET|POST /api/v1/usage/settings`` feedback opt-out (``enabled``) and survey reset
 
 Mounted under the same gateway gate as every other control-plane router
 (``_check_gateway_auth`` in ``gateway.gateway``): when a token is configured
@@ -25,9 +30,9 @@ from collections import deque
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
-from core import usage_log, usage_report
+from core import usage_export, usage_log, usage_report
 
 router = APIRouter(prefix="/api/v1", tags=["feedback"])
 
@@ -201,3 +206,137 @@ def usage_report_view(days: int = Query(default=7, ge=1, le=90)) -> dict[str, An
     and storage sizes.
     """
     return usage_report.build_report(days=days)
+
+
+# ------------------------------------------------------------------- export
+@router.get("/usage/export/preview")
+def usage_export_preview(
+    days: int = Query(default=7, ge=1, le=90),
+    format: Literal["md", "json"] = Query(default="md"),
+) -> dict[str, Any]:
+    """Redacted export text for review; strictly read-only, writes no file."""
+    try:
+        return usage_export.build_export_text(days=days, format=format)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+class ExportIn(BaseModel):
+    """Save request: days window and file format only; unknown keys are a 422."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    days: int = Field(default=7, ge=1, le=90)
+    format: Literal["md", "json"] = "md"
+
+
+@router.post("/usage/export", dependencies=[Depends(_guard_write)])
+def usage_export_save(body: ExportIn) -> dict[str, Any]:
+    """Write the redacted export under the Rover home and keep the newest 10 files."""
+    try:
+        saved = usage_export.save_export(days=body.days, format=body.format)
+    except usage_export.ExportError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return {"ok": True, "path": saved["path"], "bytes": saved["bytes"]}
+
+
+# ------------------------------------------------------------- one-time survey
+def _survey_answer_for(version: str) -> str | None:
+    """Recorded answer or dismissal for one survey version, from either store."""
+    settings = usage_log.get_settings()
+    answer = settings.get("survey_answers", {}).get(version)
+    if answer in usage_log.SURVEY_ANSWERS:
+        return answer
+    row = usage_log.latest_by_run("ui_survey").get(version)
+    if isinstance(row, dict) and row.get("answer") in usage_log.SURVEY_ANSWERS:
+        return row["answer"]
+    return None
+
+
+def _survey_payload() -> dict[str, Any]:
+    state = usage_log.survey_state()
+    settings = usage_log.get_settings()
+    enabled = bool(settings.get("enabled", True))
+    try:
+        replies = usage_report.count_answered_turns()
+    except Exception:
+        replies = 0
+    threshold = usage_log.SURVEY_MIN_REPLIES
+    return {
+        "version": state["version"],
+        "answered": state["answered"],
+        "answer": state["answer"],
+        "enabled": enabled,
+        "replies": replies,
+        "threshold": threshold,
+        "needs_prompt": bool(enabled and not state["answered"] and replies >= threshold),
+    }
+
+
+class SurveyIn(BaseModel):
+    """One survey answer; unknown keys are a 422."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    answer: Literal["useful", "too_complicated", "not_sure", "dismissed"]
+    note: str | None = Field(default=None, max_length=usage_log.NOTE_MAX)
+    version: str | None = Field(default=None, max_length=8)
+
+    @field_validator("version")
+    @classmethod
+    def _valid_version(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not usage_log.VERSION_RE.fullmatch(value):
+            raise ValueError("version must look like v1")
+        return value
+
+
+@router.get("/usage/survey")
+def usage_survey_state() -> dict[str, Any]:
+    """Whether to show the one-time card: only after 8 replies and only once ever."""
+    return _survey_payload()
+
+
+@router.post("/usage/survey", dependencies=[Depends(_guard_write)])
+def usage_survey_answer(body: SurveyIn) -> dict[str, Any]:
+    """Record the survey once; after any answer or dismissal the existing state wins."""
+    version = body.version or usage_log.survey_state()["version"]
+    existing = _survey_answer_for(version)
+    if existing is not None:
+        return {"ok": True, "saved": False, "already": True, "version": version, "answer": existing}
+    saved = usage_log.record("ui_survey", version=version, answer=body.answer, note=body.note or "")
+    if not saved:
+        raise HTTPException(status_code=500, detail="Could not save the survey answer on this PC")
+    return {"ok": True, "saved": True, "already": False, "version": version, "answer": body.answer}
+
+
+# ------------------------------------------------------------------- settings
+class UsageSettingsIn(BaseModel):
+    """Edge-triggered settings: ``{"enabled": bool}`` and/or ``{"reset_survey": true}``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: StrictBool | None = None
+    reset_survey: StrictBool = False
+
+
+@router.get("/usage/settings")
+def usage_settings_view() -> dict[str, Any]:
+    settings = usage_log.get_settings()
+    return {"enabled": bool(settings.get("enabled", True)), "survey_version": usage_log.current_survey_version(settings)}
+
+
+@router.post("/usage/settings", dependencies=[Depends(_guard_write)])
+def usage_settings_update(body: UsageSettingsIn) -> dict[str, Any]:
+    if body.enabled is None and not body.reset_survey:
+        raise HTTPException(status_code=422, detail="Nothing to change: send enabled or reset_survey")
+    if body.enabled is not None:
+        usage_log.update_settings(enabled=body.enabled)
+    if body.reset_survey:
+        usage_log.reset_survey()
+    settings = usage_log.get_settings()
+    return {"ok": True, "enabled": bool(settings.get("enabled", True)), "survey_version": usage_log.current_survey_version(settings)}

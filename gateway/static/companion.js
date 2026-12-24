@@ -257,8 +257,113 @@
       });
     }
 
+    /* "Not helpful" opens one inline row instead of posting straight away:
+       up to three tag chips among the six the route accepts, one optional
+       line the owner types, and Send. Nothing is stored until Send, and the
+       textarea is created by script so the page markup keeps one input. */
+    function openDetail() {
+      yes.hidden = true;
+      no.hidden = true;
+      var tags = [];
+      var detail = document.createElement("div");
+      detail.className = "verdict-detail";
+      var chips = document.createElement("div");
+      chips.className = "verdict-tags";
+      chips.setAttribute("role", "group");
+      chips.setAttribute("aria-label", "What was wrong? Pick up to three");
+      var choices = [
+        ["wrong", "Wrong"],
+        ["too_long", "Too long"],
+        ["didnt_do_it", "Didn't do it"],
+        ["slow", "Slow"],
+        ["unsafe", "Unsafe"],
+        ["confusing", "Confusing"]
+      ];
+      choices.forEach(function (pair) {
+        var chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "verdict-tag";
+        chip.textContent = pair[1];
+        chip.setAttribute("aria-pressed", "false");
+        chip.addEventListener("click", function () {
+          var at = tags.indexOf(pair[0]);
+          if (at >= 0) {
+            tags.splice(at, 1);
+            chip.setAttribute("aria-pressed", "false");
+            return;
+          }
+          if (tags.length >= 3) return;
+          tags.push(pair[0]);
+          chip.setAttribute("aria-pressed", "true");
+        });
+        chips.appendChild(chip);
+      });
+      detail.appendChild(chips);
+      var area = document.createElement("textarea");
+      area.className = "verdict-text";
+      area.rows = 1;
+      area.maxLength = 280;
+      area.placeholder = "What was wrong? (optional)";
+      area.setAttribute("aria-label", "What was wrong? (optional)");
+      detail.appendChild(area);
+      var actionsRow = document.createElement("div");
+      actionsRow.className = "verdict-actions";
+      var sendBtn = document.createElement("button");
+      sendBtn.type = "button";
+      sendBtn.className = "verdict-send";
+      sendBtn.textContent = "Send feedback";
+      var cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.className = "verdict-cancel";
+      cancel.textContent = "Cancel";
+      actionsRow.appendChild(sendBtn);
+      actionsRow.appendChild(cancel);
+      detail.appendChild(actionsRow);
+      box.appendChild(detail);
+
+      cancel.addEventListener("click", function () {
+        detail.remove();
+        yes.hidden = false;
+        no.hidden = false;
+      });
+
+      sendBtn.addEventListener("click", function () {
+        var runId = row.dataset.runId || "";
+        if (!validRunId(runId)) return;
+        sendBtn.disabled = true;
+        cancel.disabled = true;
+        var payload = { run_id: runId, surface: "room", rating: "down" };
+        if (tags.length) payload.tags = tags.slice();
+        var text = area.value.trim().slice(0, 280);
+        if (text) payload.note = text;
+        fetch("/api/v1/feedback", {
+          method: "POST",
+          headers: headers({ "Content-Type": "application/json" }),
+          body: JSON.stringify(payload)
+        }).then(function (resp) {
+          return resp.json().catch(function () { return null; }).then(function (body) {
+            if (!resp.ok || !body || body.saved !== true) {
+              var why = body && (body.detail || body.message);
+              throw new Error(typeof why === "string" && why ? why : "Rover did not save it (" + resp.status + ")");
+            }
+            return body;
+          });
+        }).then(function () {
+          while (box.firstChild) box.removeChild(box.firstChild);
+          box.dataset.settled = "true";
+          box.appendChild(note("Thanks - kept on this PC.", false));
+        }).catch(function (err) {
+          sendBtn.disabled = false;
+          cancel.disabled = false;
+          var stale = box.querySelector(".verdict-note");
+          if (stale) stale.remove();
+          box.appendChild(note("Not saved: " + String((err && err.message) || "could not reach Rover"), true));
+        });
+      });
+    }
+
     yes.addEventListener("click", function () { send("up"); });
-    no.addEventListener("click", function () { send("down"); });
+    no.addEventListener("click", openDetail);
   }
 
   /* --------------------------------------------------------------- capture */
@@ -835,6 +940,7 @@
       $("#under").title = degradedNow ? String(degradedNow.notice || "")
         : [modelRef, privacyFull || (routed ? String(routingNow.reason || "") : "")].filter(Boolean).join(" · ");
       $("#say").focus();
+      loadSurvey();
     }).catch(function () {
       setBusy(false);
     });
@@ -2064,6 +2170,189 @@
       });
   }
 
+  /* -------------------------------------------------------------- the survey */
+
+  /* One quiet line above the dock, asked once ever. The server decides when:
+     timing marks are on, at least eight replies have finished on this PC, and
+     this survey version has no answer or dismissal on record. Checked on boot
+     and when a turn finishes; no timer. Any answer or "Not now" is recorded as
+     ui_survey (dismissed for Not now) and mirrored in settings.json by the
+     server, so retention pruning never makes it ask again. */
+
+  var SURVEY_URL = "/api/v1/usage/survey";
+  var SURVEY_CHOICES = [
+    { answer: "useful", label: "Useful" },
+    { answer: "too_complicated", label: "Too complicated" },
+    { answer: "not_sure", label: "Not sure yet" }
+  ];
+  var surveySettled = false;
+
+  function surveyPayload(answer, note) {
+    var payload = { answer: String(answer || "") };
+    var clean = String(note == null ? "" : note).trim().slice(0, 280);
+    if (clean) payload.note = clean;
+    return payload;
+  }
+
+  function shouldShowSurvey(state) {
+    return !!(state && state.needs_prompt === true && state.answered !== true);
+  }
+
+  function hideSurvey() {
+    surveySettled = true;
+    var card = $("#surveyCard");
+    if (card) card.hidden = true;
+  }
+
+  function postSurvey(answer, note) {
+    return fetch(SURVEY_URL, {
+      method: "POST",
+      headers: headers({ "Content-Type": "application/json" }),
+      body: JSON.stringify(surveyPayload(answer, note))
+    }).then(function (resp) {
+      return resp.json().catch(function () { return null; }).then(function (body) {
+        if (!resp.ok || !body || body.ok !== true) {
+          var why = body && (body.detail || body.message);
+          throw new Error(typeof why === "string" && why ? why : "Rover did not save it (" + resp.status + ")");
+        }
+        return body;
+      });
+    });
+  }
+
+  function drawSurvey() {
+    var existing = $("#surveyCard");
+    if (existing) return existing;
+    var dock = document.querySelector(".dock");
+    if (!dock || !dock.parentNode) return null;
+    var card = document.createElement("section");
+    card.className = "survey";
+    card.id = "surveyCard";
+    card.setAttribute("aria-labelledby", "surveyTitle");
+    card.hidden = true;
+    var title = document.createElement("p");
+    title.className = "survey-title";
+    title.id = "surveyTitle";
+    title.textContent = "How does Rover feel so far?";
+    card.appendChild(title);
+    var actions = document.createElement("div");
+    actions.className = "survey-actions";
+    card.appendChild(actions);
+    var detail = null;
+    var status = document.createElement("p");
+    status.className = "survey-status";
+    status.setAttribute("role", "status");
+    status.hidden = true;
+    card.appendChild(status);
+
+    function setBusy(on) {
+      var all = card.querySelectorAll("button");
+      for (var i = 0; i < all.length; i += 1) all[i].disabled = on;
+    }
+
+    function sayStatus(text, bad) {
+      status.textContent = text;
+      status.hidden = !text;
+      if (bad) status.setAttribute("data-tone", "bad");
+      else status.removeAttribute("data-tone");
+    }
+
+    function answer(answerValue, note, button) {
+      setBusy(true);
+      sayStatus("Sending...", false);
+      postSurvey(answerValue, note).then(function () {
+        hideSurvey();
+      }).catch(function (err) {
+        setBusy(false);
+        sayStatus("Not saved: " + String((err && err.message) || "could not reach Rover"), true);
+      });
+    }
+
+    function showChoices() {
+      if (detail) {
+        detail.remove();
+        detail = null;
+      }
+      actions.hidden = false;
+      actions.textContent = "";
+      sayStatus("", false);
+      SURVEY_CHOICES.forEach(function (choice) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "survey-choice";
+        b.textContent = choice.label;
+        b.addEventListener("click", function () {
+          if (choice.answer === "too_complicated") {
+            showNote();
+            return;
+          }
+          answer(choice.answer, "", b);
+        });
+        actions.appendChild(b);
+      });
+      var later = document.createElement("button");
+      later.type = "button";
+      later.className = "survey-later";
+      later.textContent = "Not now";
+      later.addEventListener("click", function () {
+        hideSurvey();
+        postSurvey("dismissed", "").catch(function () {
+          /* hidden for this page; the next boot asks again only if still unanswered */
+        });
+      });
+      actions.appendChild(later);
+    }
+
+    function showNote() {
+      actions.hidden = true;
+      sayStatus("", false);
+      detail = document.createElement("div");
+      detail.className = "survey-detail";
+      var area = document.createElement("textarea");
+      area.className = "survey-text";
+      area.rows = 1;
+      area.maxLength = 280;
+      area.placeholder = "What feels complicated? (optional)";
+      area.setAttribute("aria-label", "What feels complicated? (optional)");
+      detail.appendChild(area);
+      var row = document.createElement("div");
+      row.className = "survey-actions";
+      var sendBtn = document.createElement("button");
+      sendBtn.type = "button";
+      sendBtn.className = "survey-choice";
+      sendBtn.textContent = "Send answer";
+      sendBtn.addEventListener("click", function () { answer("too_complicated", area.value, sendBtn); });
+      var cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.className = "survey-later";
+      cancel.textContent = "Cancel";
+      cancel.addEventListener("click", showChoices);
+      row.appendChild(sendBtn);
+      row.appendChild(cancel);
+      detail.appendChild(row);
+      card.insertBefore(detail, status);
+      area.focus();
+    }
+
+    showChoices();
+    dock.parentNode.insertBefore(card, dock);
+    return card;
+  }
+
+  function loadSurvey() {
+    if (surveySettled) return Promise.resolve(false);
+    return fetch(SURVEY_URL, { headers: headers() })
+      .then(function (resp) { return resp.ok ? resp.json() : null; })
+      .then(function (state) {
+        if (!shouldShowSurvey(state)) return false;
+        var card = drawSurvey();
+        if (!card) return false;
+        card.hidden = false;
+        return true;
+      })
+      .catch(function () { return false; });
+  }
+
   /* ---------------------------------------------------------------- the brief */
 
   /* One quiet card, on boot only: the morning brief or the evening digest the
@@ -2128,6 +2417,7 @@
     installCaptureHint();
     loadRecentCaptures();
     loadBrief();
+    loadSurvey();
     var briefDismiss = $("#briefDismiss");
     if (briefDismiss) briefDismiss.addEventListener("click", dismissBrief);
     $("#say").addEventListener("input", syncCapture);
@@ -2288,6 +2578,10 @@
     renderBrief: renderBrief,
     dismissBrief: dismissBrief,
     briefDismissed: briefDismissed,
-    loadBrief: loadBrief
+    loadBrief: loadBrief,
+    surveyPayload: surveyPayload,
+    shouldShowSurvey: shouldShowSurvey,
+    loadSurvey: loadSurvey,
+    hideSurvey: hideSurvey
   };
 })();
