@@ -292,5 +292,9 @@ def test_hud_leaves_the_approval_card_label_alone_and_speaks_as_rover():
     assert 'who.textContent = "FAIRY"' not in hud
     assert 'who.textContent = "ROVER"' in hud
     assert "<div class=\"msg-who\">ROVER</div>" in hud
+    # Roadmap item 10 moved the live transcript to the Room; control.html no
+    # longer carries the hero transcript header. The old fairy wording stays
+    # gone, and the HUD still speaks as ROVER (pins above).
     assert "fairy · live channel" not in html
-    assert "rover · live channel" in html
+    assert "rover · live channel" not in html
+    assert 'id="transcript"' not in html

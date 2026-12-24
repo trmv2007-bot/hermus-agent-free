@@ -90,39 +90,19 @@
             </div>
           </header>
 
-          <!-- ask Rover -->
-          <section class="card today-card hero" aria-label="Ask Rover">
-            <canvas id="roverCore" width="420" height="420" hidden aria-hidden="true"></canvas>
-            <div class="command-shell">
-              <span class="command-prefix" aria-hidden="true">&gt;</span>
-              <input id="command" autocomplete="off" placeholder="Tell ROVER what you need"
-                     aria-label="Command ROVER" autofocus>
-              <button id="voiceButton" class="btn voice" type="button" title="Voice input" aria-label="Voice input">
-                <span aria-hidden="true">Voice</span>
-              </button>
-              <button id="send" class="btn primary" type="button">Send</button>
-            </div>
-            <div class="suggestions" aria-label="Suggested commands">
-              <button type="button" data-command="Research the state of open-source voice assistants and write a summary">Research briefing</button>
-              <button type="button" data-command="Plan a small tool that renames my screenshots by date">Plan a tool</button>
-              <button type="button" data-command="Check system health and tell me if anything needs attention">System check</button>
-            </div>
-            <p class="hint"><kbd>Enter</kbd> run · <kbd>Ctrl+K</kbd> focus command · <kbd>Ctrl+P</kbd> palette</p>
-
-            <div class="transcript" id="transcript">
-              <div class="transcript-head">
-                <span class="transcript-title">rover · live channel</span>
-                <button id="transcriptClear" class="btn ghost" type="button"
-                        title="Clear the conversation history kept in this browser">Clear</button>
-              </div>
-              <div class="transcript-body" id="transcriptBody" aria-live="polite" aria-label="Conversation with ROVER">
-                <div class="note">Ask ROVER anything - answers stream here and are kept in this browser.</div>
-              </div>
-            </div>
-          </section>
+          <!-- One front door: the Room is where you talk to Rover. Home is the
+               short daily overview; everything else lives behind Diagnostics. -->
+          <p class="today-links">
+            <a class="room-link" href="/companion">Talk to Rover in the Room</a>
+            <span class="today-sep" aria-hidden="true">·</span>
+            <span class="model-line">Model: <span id="homeModel">checking…</span></span>
+            <button type="button" class="link-btn" data-goto="systems">Change</button>
+            <span class="today-sep" aria-hidden="true">·</span>
+            <button type="button" class="link-btn" data-goto="systems">Diagnostics</button>
+          </p>
 
           <div class="today-grid">
-            <!-- left: what needs you, what is happening -->
+            <!-- left: what needs you, what Rover is working toward -->
             <div class="today-col">
               <div class="card">
                 <div class="card-head"><h2>Needs you</h2></div>
@@ -135,88 +115,16 @@
                 <div class="mission-line"><strong id="missionStatus">IDLE</strong><span class="meta" id="missionDetail">no active goal</span></div>
                 <p class="meta" id="missionProgress">Goal runs stream here as Rover works.</p>
               </div>
+            </div>
 
+            <!-- right: today's activity -->
+            <div class="today-col">
               <div class="card">
                 <div class="card-head"><h2>Activity</h2></div>
                 <div class="feed" id="activity"><div class="empty-event">listening.</div></div>
               </div>
-
-              <div class="card telemetry-card">
-                <div class="card-head">
-                  <h2>Timeline</h2>
-                  <div class="card-actions">
-                    <input id="tmSearch" class="input" placeholder="filter events" aria-label="Filter timeline">
-                    <button id="tmClear" class="btn ghost" type="button">Clear</button>
-                  </div>
-                </div>
-                <div class="feed" id="tmFeed" aria-live="polite"><div class="note">connecting to the event stream.</div></div>
-              </div>
-            </div>
-
-            <!-- right: the machine and the models -->
-            <div class="today-col">
-              <div class="card">
-                <div class="card-head"><h2>This PC</h2><button id="healthDiagnose" class="btn ghost" type="button" data-goto="systems" title="Open Diagnostics and run the check">Diagnose</button></div>
-                <div class="kpi-row"><div class="kpi"><div class="v" id="healthValue">.</div><div class="l">local service</div></div></div>
-                <ul class="cap-list" id="capabilities"></ul>
-              </div>
-
-              <div class="card">
-                <div class="card-head"><h2>Right now</h2></div>
-                <div class="kpi-row">
-                  <div class="kpi"><div class="v" id="nowModel">-</div><div class="l">model</div></div>
-                  <div class="kpi"><div class="v" id="nowQueue">-</div><div class="l">queue</div></div>
-                  <div class="kpi"><div class="v" id="nowAgents">-</div><div class="l">helpers</div></div>
-                  <div class="kpi"><div class="v" id="nowContext">-</div><div class="l">context</div></div>
-                </div>
-                <p class="meta" id="harnessTurn">No turn recorded yet.</p>
-                <div class="kpi-row" id="harnessContext"></div>
-              </div>
-
-              <div class="card model-surface">
-                <div class="card-head">
-                  <h2>Models</h2>
-                  <div class="card-actions">
-                    <button id="modelRefresh" class="btn ghost" type="button">Refresh</button>
-                    <button id="modelSave" class="btn primary" type="button">Save routes</button>
-                  </div>
-                </div>
-                <div class="model-toolbar">
-                  <label for="modelRole">Role</label>
-                  <select id="modelRole" aria-label="ROVER model role"><option value="default">Default</option><option value="reasoning">Reasoning</option><option value="vision">Vision</option><option value="coding">Coding</option><option value="background">Background</option><option value="doctor">Doctor</option><option value="voice">Voice</option></select>
-                  <label for="modelSelect">Model</label>
-                  <select id="modelSelect"><option value="">loading.</option></select>
-                </div>
-                <p class="meta" id="modelMeta">available models appear here</p>
-                <div class="model-fleet" id="modelFleet"></div>
-              </div>
-
-              <div class="card personal-space-card">
-                <div class="card-head">
-                  <h2 aria-label="PERSONAL SPACE">Personal Space</h2>
-                  <span class="tag" id="personalSpaceStatus">quiet</span>
-                </div>
-                <p class="headline" id="personalSpaceHeadline">Rover has its own time.</p>
-                <p class="meta" id="personalSpaceDetail">Personal Space is a private curiosity loop - nothing here acts without your approval.</p>
-                <div class="proposal" id="personalSpaceProposal"><span>No proposal waiting for you.</span></div>
-                <button id="personalSpaceOpen" class="btn ghost" type="button">Open Personal Space</button>
-              </div>
             </div>
           </div>
-
-          <!-- quick surfaces -->
-          <nav class="dock" aria-label="ROVER systems">
-            <button data-open="System health" type="button">System health</button>
-            <button data-open="Capabilities" type="button">Capabilities</button>
-            <button data-open="Dashboard state" type="button">State</button>
-            <button data-open="Models" type="button">Models</button>
-            <button data-open="Console manifest" type="button">Console</button>
-            <button id="personalSpaceOpenDock" type="button">Personal Space</button>
-            <button data-open="Routines" type="button">Routines</button>
-            <button data-open="Devices" type="button">Devices</button>
-            <button data-open="Focus" type="button">Focus</button>
-            <button data-open="Learning" type="button">Learning</button>
-          </nav>
         </div>
       </section>
 
@@ -636,6 +544,18 @@
             <div class="feed" id="presenceMoments"><div class="note">recent moments appear here</div></div>
           </div>
         </div>
+
+        <!-- Moved off Home (item 10): Rover's own time sits with who Rover is. -->
+        <div class="card personal-space-card">
+          <div class="card-head">
+            <h2 aria-label="PERSONAL SPACE">Personal Space</h2>
+            <span class="tag" id="personalSpaceStatus">quiet</span>
+          </div>
+          <p class="headline" id="personalSpaceHeadline">Rover has its own time.</p>
+          <p class="meta" id="personalSpaceDetail">Personal Space is a private curiosity loop - nothing here acts without your approval.</p>
+          <div class="proposal" id="personalSpaceProposal"><span>No proposal waiting for you.</span></div>
+          <button id="personalSpaceOpen" class="btn ghost" type="button">Open Personal Space</button>
+        </div>
       </section>
 
       <!-- ============ COMPUTER ============ -->
@@ -792,6 +712,78 @@
           <div class="card-head"><h2>Event log</h2></div>
           <div class="feed" id="consoleEvents"><div class="note">console events stream here</div></div>
         </div>
+
+        <!-- Moved off Home (item 10): the machine, model routes, live telemetry
+             and the quick surfaces stay reachable behind the Systems door. -->
+        <div class="today-grid systems-moved">
+          <div class="today-col">
+            <div class="card">
+              <div class="card-head"><h2>This PC</h2></div>
+              <div class="kpi-row"><div class="kpi"><div class="v" id="healthValue">.</div><div class="l">local service</div></div></div>
+              <ul class="cap-list" id="capabilities"></ul>
+            </div>
+
+            <div class="card model-surface">
+              <div class="card-head">
+                <h2>Models</h2>
+                <div class="card-actions">
+                  <button id="modelRefresh" class="btn ghost" type="button">Refresh</button>
+                  <button id="modelSave" class="btn primary" type="button">Save routes</button>
+                </div>
+              </div>
+              <div class="model-toolbar">
+                <label for="modelRole">Role</label>
+                <select id="modelRole" aria-label="ROVER model role"><option value="default">Default</option><option value="reasoning">Reasoning</option><option value="vision">Vision</option><option value="coding">Coding</option><option value="background">Background</option><option value="doctor">Doctor</option><option value="voice">Voice</option></select>
+                <label for="modelSelect">Model</label>
+                <select id="modelSelect"><option value="">loading.</option></select>
+              </div>
+              <p class="meta" id="modelMeta">available models appear here</p>
+              <div class="model-fleet" id="modelFleet"></div>
+            </div>
+
+          </div>
+
+          <div class="today-col">
+            <div class="card">
+              <div class="card-head"><h2>Right now</h2></div>
+              <div class="kpi-row">
+                <div class="kpi"><div class="v" id="nowModel">-</div><div class="l">model</div></div>
+                <div class="kpi"><div class="v" id="nowQueue">-</div><div class="l">queue</div></div>
+                <div class="kpi"><div class="v" id="nowAgents">-</div><div class="l">helpers</div></div>
+                <div class="kpi"><div class="v" id="nowContext">-</div><div class="l">context</div></div>
+              </div>
+              <p class="meta" id="harnessTurn">No turn recorded yet.</p>
+              <div class="kpi-row" id="harnessContext"></div>
+            </div>
+
+            <div class="card telemetry-card">
+              <div class="card-head">
+                <h2>Timeline</h2>
+                <div class="card-actions">
+                  <input id="tmSearch" class="input" placeholder="filter events" aria-label="Filter timeline">
+                  <button id="tmClear" class="btn ghost" type="button">Clear</button>
+                </div>
+              </div>
+              <div class="feed" id="tmFeed" aria-live="polite"><div class="note">connecting to the event stream.</div></div>
+            </div>
+          </div>
+        </div>
+
+        <details class="card more-card">
+          <summary>More surfaces</summary>
+          <nav class="dock" aria-label="ROVER systems">
+            <button data-open="System health" type="button">System health</button>
+            <button data-open="Capabilities" type="button">Capabilities</button>
+            <button data-open="Dashboard state" type="button">State</button>
+            <button data-open="Models" type="button">Models</button>
+            <button data-open="Console manifest" type="button">Console</button>
+            <button id="personalSpaceOpenDock" type="button">Personal Space</button>
+            <button data-open="Routines" type="button">Routines</button>
+            <button data-open="Devices" type="button">Devices</button>
+            <button data-open="Focus" type="button">Focus</button>
+            <button data-open="Learning" type="button">Learning</button>
+          </nav>
+        </details>
 
         <p class="meta auth-note">Browser auth: HTTP calls send the <code>X-Rover-Token</code> header; stream and voice transports carry <code>__ROVER_GATEWAY_TOKEN</code> as <code>?token=</code>. Telemetry sources: /events/recent?limit= · /jobs · /queue/status · /dashboard/events · /remote/status · /remote/approvals.</p>
       </section>

@@ -396,7 +396,10 @@ def test_source_pins_no_more_press_sync_and_transcript_wired():
     html = CONTROL_HTML.read_text(encoding="utf-8")
     css = NEXUS_CSS.read_text(encoding="utf-8")
     assert "press SYNC" not in nexus, "the old dead-end instruction must be gone"
-    assert 'id="transcriptBody"' in html and 'id="transcriptClear"' in html
+    # Roadmap item 10: the transcript lives in the Room (/companion) only;
+    # control.html keeps no duplicate ask box or transcript body.
+    assert 'id="transcriptBody"' not in html and 'id="transcriptClear"' not in html
+    assert 'id="command"' not in html, "Home points at the Room instead of hosting a second ask box"
     assert 'data-goto="systems"' in nexus, "cross-panel jumps must be wired"
     assert ".msg.rover" in css and ".transcript-body" in css, "transcript must be styled"
     assert "palette-item" in css and ".active" in css, "palette active row must be styled"

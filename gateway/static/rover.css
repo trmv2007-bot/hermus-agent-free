@@ -382,6 +382,58 @@ tr:hover td { background: #0c0c0e; }
 .today-col > .card { margin-bottom: 0; min-width: 0; }
 .today-col > .card:last-child { padding-bottom: 8px; }
 
+/* one front door: a quiet line under the header (Room, model, Diagnostics) */
+.today-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.today-links a, .today-links .link-btn {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  color: var(--ink-2);
+  font: inherit;
+  transform: none;
+  text-decoration: underline;
+  text-decoration-color: #38383e;
+  text-underline-offset: 4px;
+}
+.today-links a:hover, .today-links .link-btn:hover { color: var(--ink); text-decoration-color: var(--ink); }
+.today-sep { color: #3a3a40; }
+.model-line { color: var(--muted); }
+#homeModel { color: var(--ink-2); }
+
+/* folded extras behind the Systems door: a plain disclosure, no chrome */
+details.card > summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+details.card > summary::-webkit-details-marker { display: none; }
+details.card > summary::after {
+  content: "Show";
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 400;
+  text-decoration: underline;
+  text-decoration-color: #38383e;
+  text-underline-offset: 4px;
+}
+details.card[open] > summary { margin-bottom: 10px; }
+details.card[open] > summary::after { content: "Hide"; }
+
 /* command bar: one quiet field */
 .hero { padding: 0; }
 .hero::before { display: none; }

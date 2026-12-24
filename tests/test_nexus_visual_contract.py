@@ -8,9 +8,11 @@ def test_nexus_visible_interactions_have_wiring():
     js = (ROOT / "gateway/static/nexus.js").read_text(encoding="utf-8")
     css = (ROOT / "gateway/static/nexus.css").read_text(encoding="utf-8")
 
+    # Roadmap item 10: Home no longer hosts a second ask-Rover box. Talking
+    # happens in the Room (/companion); send/voiceButton live there now.
+    # nexus.js keeps the wiring (startVoice, sendCommand), exercised by the
+    # Node tests below.
     required_ids = [
-        "send",
-        "voiceButton",
         "modelRefresh",
         "modelSave",
         "roverLogo",

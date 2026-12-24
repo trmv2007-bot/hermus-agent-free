@@ -653,6 +653,14 @@
   $('#paletteClose')?.addEventListener('click',()=>showPalette(false));
   $('#paletteBtn')?.addEventListener('click',()=>showPalette(true));
   $('#palette')?.addEventListener('click',e=>{
+    const tabItem=e.target.closest('[data-palette-tab]');
+    if(tabItem){
+      showPalette(false);
+      const tab=tabItem.dataset.paletteTab;
+      if(window.selectTab) window.selectTab(tab);
+      else { const b=document.querySelector('#tabbtn-'+tab); if(b) b.click(); }
+      return;
+    }
     const item=e.target.closest('[data-palette-open]');
     if(item){showPalette(false);open(item.dataset.paletteOpen);}
   });
@@ -668,7 +676,7 @@
     if(e.target.closest('#send'))sendCommand();
   });
   $('#command')?.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendCommand();}});
-  window.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('#palette')?.classList.contains('open')){showPalette(false);}else{$('#overlay')?.classList.remove('open');$('#overlay')?.setAttribute('aria-hidden','true');}}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('#command')?.focus();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='p'){e.preventDefault();showPalette(true);}});
+  window.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('#palette')?.classList.contains('open')){showPalette(false);}else{$('#overlay')?.classList.remove('open');$('#overlay')?.setAttribute('aria-hidden','true');}}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();const cmd=$('#command');if(cmd)cmd.focus();else location.href='/companion';}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='p'){e.preventDefault();showPalette(true);}});
   // One scheduler owns every timer in the room (scheduler.js).
   if (window.RoverBus) window.RoverBus.every('nexus-refresh', 10000, refresh, {immediate:false});
   refresh();
@@ -717,6 +725,7 @@
     const meta=$('#modelMeta');
     const fleet=$('#modelFleet');
     const pill=$('#modelPill');
+    const homeModel=$('#homeModel');
     if(!select || !meta || !fleet) return;
 
     const catalog=modelState.catalog || {};
@@ -763,6 +772,13 @@
     }
 
     if(pill) pill.textContent='Model · ' + (select.value==='auto' ? 'Auto' : select.value);
+    /* Home keeps one plain model line; the full Models card sits in Diagnostics. */
+    if(homeModel){
+      const chosen=models.find(row=>row.ref===select.value);
+      homeModel.textContent = select.value==='auto'
+        ? (models.length ? 'Auto, best available' : 'none reachable')
+        : (chosen ? modelLabel(chosen)+(chosen.reachable===false ? ' (offline)' : '') : select.value);
+    }
   }
 
   async function refreshModels(probe){
@@ -792,6 +808,8 @@
       if(meta) meta.textContent='Models are temporarily unavailable. Everything else still works.';
       const pill=$('#modelPill');
       if(pill) pill.textContent='Model · unavailable';
+      const homeModel=$('#homeModel');
+      if(homeModel) homeModel.textContent='unavailable';
       const fleet=$('#modelFleet');
       if(fleet) fleet.innerHTML='<div class="model-state unavailable"><span>Model hub unavailable</span><small>The model hub could not be reached. It usually comes back on its own; if not, open Diagnostics → Local engine.</small><button type="button" class="btn ghost" data-goto="systems">Open Diagnostics →</button></div>';
     }finally{
@@ -959,6 +977,30 @@
     ['Console manifest','Open the full subsystem console'],
     ['Dashboard state','Inspect runtime state'],
   ];
+  /* The eleven tabs are the palette's primary destinations (roadmap item 10):
+     type a tab name or a plain keyword ("approvals", "missions", "jobs",
+     "models") and Enter switches to that tab. Labels match the rail. */
+  const TAB_PALETTE_ITEMS=[
+    ['Home','overview, today, what needs you','overview'],
+    ['Waiting for you','approvals, approval requests, pending, yes or no','approvals'],
+    ['Goals','missions, mission list, start a goal','missions'],
+    ['Running now','jobs, runs, queue, replay, remote approvals','jobs'],
+    ['Helpers','agents, helper team, messages, api keys','agents'],
+    ['Your computer','pc, mouse, keyboard, recent tasks','computer'],
+    ['Who Rover is','presence, check-ins, identity, personal space','presence'],
+    ['Memory','recall, remembers, skills','memory'],
+    ['What it can do','capabilities, powers, setup','capabilities'],
+    ['Safety','emergency stop, red lines, undo history','safety'],
+    ['Diagnostics','systems, console, checks, health, telemetry, models, engine, doctor','systems'],
+  ];
+  function paletteEntries(q){
+    const want=(text)=>String(text).toLowerCase().includes(q);
+    const tabs=TAB_PALETTE_ITEMS.filter(([name,desc])=>want(name+' '+desc))
+      .map(([name,desc,tab])=>({kind:'tab',name,desc,tab}));
+    const surfaces=PALETTE_ITEMS.filter(([name,desc])=>want(name+' '+desc))
+      .map(([name,desc])=>({kind:'surface',name,desc}));
+    return tabs.concat(surfaces);
+  }
   /* A command palette is a keyboard instrument first: arrow keys move the
    * active row, Enter runs it, and the digit hints (1–9) are real shortcuts,
    * not decoration. */
@@ -983,8 +1025,11 @@
   function renderPalette(){
     const input=$('#paletteInput'); const host=$('#paletteList'); if(!host)return;
     const q=String(input?.value||'').toLowerCase();
-    const items=PALETTE_ITEMS.filter(([name,desc])=>(name+' '+desc).toLowerCase().includes(q));
-    host.innerHTML=items.length?items.map(([name,desc],i)=>'<button class="palette-item'+(i===paletteActive?' active':'')+'" data-palette-open="'+esc(name)+'"><b>'+esc(name)+'</b><span>'+esc(desc)+'</span><kbd>'+String(i+1)+'</kbd></button>').join(''):'<div class="empty-event">No ROVER surface found.</div>';
+    const items=paletteEntries(q);
+    host.innerHTML=items.length?items.map((it,i)=>{
+      const attr=it.kind==='tab' ? 'data-palette-tab="'+esc(it.tab)+'"' : 'data-palette-open="'+esc(it.name)+'"';
+      return '<button class="palette-item'+(i===paletteActive?' active':'')+'" '+attr+'><b>'+esc(it.name)+'</b><span>'+esc(it.desc)+'</span><kbd>'+String(i+1)+'</kbd></button>';
+    }).join(''):'<div class="empty-event">No ROVER surface found.</div>';
   }
   $('#paletteInput')?.addEventListener('keydown',e=>{
     if(e.key==='ArrowDown'){ e.preventDefault(); paletteMove(1); }

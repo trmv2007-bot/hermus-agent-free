@@ -68,7 +68,8 @@ def test_goals_tab_carries_report_then_learned_cards_in_order():
     assert not re.search(r"<input\b", block)
     assert not re.search(r"<script\b|<link\b", block)
     assert len(re.findall(r'role="tab"', HTML)) == 11
-    assert len(re.findall(r"<input\b", HTML)) == 32
+    # 31 after roadmap item 10 removed the Home hero ask box (one #command input).
+    assert len(re.findall(r"<input\b", HTML)) == 31
 
 
 def test_every_goal_row_offers_evidence_and_report_loads_on_click():

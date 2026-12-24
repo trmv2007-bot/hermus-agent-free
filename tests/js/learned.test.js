@@ -168,9 +168,11 @@ function learnedPayload(overrides) {
 // ---------------------------------------------------------------------------
 // Static contract
 // ---------------------------------------------------------------------------
-test('Goals tab carries both new cards in order and keeps 11 tabs and 32 inputs', () => {
+test('Goals tab carries both new cards in order and keeps 11 tabs and 31 inputs', () => {
   assert.equal((HTML.match(/role="tab"/g) || []).length, 11);
-  assert.equal((HTML.match(/<input\b/g) || []).length, 32, 'no new input was added to control.html');
+  // 31 after roadmap item 10 removed the Home hero ask box (its one #command input);
+  // the Room link replaces it, so no new input was added here.
+  assert.equal((HTML.match(/<input\b/g) || []).length, 31, 'no new input was added to control.html');
   const missionsAt = HTML.indexOf('id="tab-missions"');
   const tableAt = HTML.indexOf('<table id="missions">');
   const reportAt = HTML.indexOf('id="missionReportCard"');
