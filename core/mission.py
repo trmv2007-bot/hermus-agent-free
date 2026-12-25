@@ -80,6 +80,7 @@ class MissionState(str, Enum):
     REPAIRING = "repairing"
     CONTINUING = "continuing"
     BLOCKED = "blocked"
+    PAUSED = "paused"
     CANCELLED = "cancelled"
     COMPLETED = "completed"
     FAILED = "failed"
@@ -319,6 +320,7 @@ class MissionReport:
         MissionState.REPAIRING.value,
         MissionState.CONTINUING.value,
         MissionState.BLOCKED.value,
+        MissionState.PAUSED.value,
     )
 
     def is_terminal(self) -> bool:
@@ -1262,6 +1264,9 @@ class MissionEngine:
         # to completion inside one thread, so thread-local state is safe even
         # though the engine singleton is shared across queue workers.
         self._tls = threading.local()
+        # Missions paused by the person; checked at each loop step boundary so a
+        # running mission stops between steps and can be resumed later.
+        self._pause_flags: set[str] = set()
 
     @property
     def _raw_executor(self) -> Callable[[Any, dict[str, Any]], dict[str, Any]]:
@@ -1305,6 +1310,20 @@ class MissionEngine:
             return ""
 
     def _call_executor(self, node: DAGNode, parent_ctx: dict[str, Any]) -> dict[str, Any]:
+        # A pause requested while a mission is running takes effect between
+        # steps: the step already running finishes, later nodes do no work.
+        scope = getattr(self._tls, "scope", None)
+        mission_id = str(getattr(scope, "mission_id", "") or "")
+        if mission_id and mission_id in self._pause_flags:
+            return {
+                "success": False,
+                "blocked": True,
+                "paused": True,
+                "blocker_reason": "Paused by you - resume when ready.",
+                "output": "",
+                "error": "paused",
+                "evidence": [{"stage": str(getattr(node, "role", "?") or "?"), "status": "paused"}],
+            }
         executor = getattr(self._tls, "executor", None) or self._raw_executor
         try:
             sig = inspect.signature(executor)
@@ -1738,6 +1757,24 @@ class MissionEngine:
                 self._save_mission(report)
                 _emit("mission_finished", {"state": report.state})
                 return report
+            if report.mission_id in self._pause_flags:
+                # Paused by the person: stop at this step boundary and keep the
+                # mission resumable - nothing is marked done or failed.
+                self._pause_flags.discard(report.mission_id)
+                report.state = MissionState.PAUSED.value
+                report.blocker_reason = "Paused by you - resume when ready."
+                report.finished_at = None
+                self._save_mission(report)
+                _emit(
+                    "mission_paused",
+                    {
+                        "mission_id": report.mission_id,
+                        "state": report.state,
+                        "progress_pct": verified_progress(report),
+                        "steps_left": budget.steps_left(),
+                    },
+                )
+                return report
             report.state = MissionState.EXECUTING.value
             _emit(
                 "mission_state",
@@ -1755,6 +1792,27 @@ class MissionEngine:
                 node_executor=self._call_executor,
                 max_rounds=15,
             )
+            if report.mission_id in self._pause_flags:
+                # Paused between steps: keep the mission resumable, nothing is
+                # reported as done or failed. Blocked nodes reset on resume.
+                self._pause_flags.discard(report.mission_id)
+                report.state = MissionState.PAUSED.value
+                report.blocker_reason = "Paused by you - resume when ready."
+                report.finished_at = None
+                report.dag_state = dag.to_dict()
+                report.subgoals = [SubGoal(id=nid, role=n.role, goal=n.goal, status=n.status) for nid, n in dag.nodes.items()]
+                report.progress_pct = verified_progress(report)
+                self._save_mission(report)
+                _emit(
+                    "mission_paused",
+                    {
+                        "mission_id": report.mission_id,
+                        "state": report.state,
+                        "progress_pct": report.progress_pct,
+                        "steps_left": budget.steps_left(),
+                    },
+                )
+                return report
             _spend(PHASE_EXECUTION, max(1, int(dag_round_res.get("completed", 1) or 1)))
             report.dag_state = dag.to_dict()
             report.subgoals = [SubGoal(id=nid, role=n.role, goal=n.goal, status=n.status) for nid, n in dag.nodes.items()]
@@ -2054,6 +2112,54 @@ class MissionEngine:
     # RECOVERABLE: failed → only with restart_failed=True (a crash-looping
     #              mission must not be auto-resumed by a scheduler or by an
     #              eager retry path; the restart is explicit and auditable).
+    def pause_mission(self, mission_id: str) -> MissionReport:
+        """Pause a running goal at the next step boundary; it stays resumable.
+
+        Raises ``ValueError`` for unknown, already-terminal, failed or blocked
+        missions (a blocked mission is waiting on a blocker, not running).
+        """
+        report = self.get_mission(mission_id)
+        if not report:
+            raise ValueError(f"Mission {mission_id} not found")
+        if report.state == MissionState.PAUSED.value:
+            return report
+        if report.is_terminal():
+            raise ValueError(f"Mission {mission_id} is already {report.state}; nothing to pause")
+        if report.state == MissionState.FAILED.value:
+            raise ValueError(f"Mission {mission_id} is FAILED; extend/restart it instead of pausing")
+        if report.state == MissionState.BLOCKED.value:
+            raise ValueError(f"Mission {mission_id} is blocked, not running; resolve the blocker and resume it")
+        self._pause_flags.add(report.mission_id)
+        report.state = MissionState.PAUSED.value
+        report.blocker_reason = "Paused by you - resume when ready."
+        report.blocker_instructions = (
+            "Paused after the step that was already running. "
+            f"Resume with `rover mission resume {report.mission_id}` or the resume button in Goals."
+        )
+        report.finished_at = None
+        self._save_mission(report)
+        # Called from the API/CLI thread, not the run thread, so there may be
+        # no event listener bound here; emit best-effort when there is one.
+        self._emit_bound_event(
+            "mission_paused",
+            {
+                "mission_id": report.mission_id,
+                "state": report.state,
+                "progress_pct": report.progress_pct,
+                "steps_left": report.budget.steps_left(),
+            },
+        )
+        return report
+
+    def _emit_bound_event(self, event_type: str, data: dict[str, Any]) -> None:
+        """Emit a mission event through the run's on_event listener, if bound."""
+        try:
+            emit = getattr(self._tls, "on_event", None)
+            if emit:
+                emit(event_type, data)
+        except Exception:
+            pass
+
     def resume_mission(
         self,
         mission_id: str,
@@ -2077,6 +2183,9 @@ class MissionEngine:
         report = self.get_mission(mission_id)
         if not report:
             raise ValueError(f"Mission {mission_id} not found")
+        # Resuming clears any pause request so the loop does not re-pause on
+        # its first step.
+        self._pause_flags.discard(report.mission_id)
 
         if report.state == MissionState.COMPLETED.value:
             raise ValueError(f"Mission {mission_id} is already completed; nothing to resume")

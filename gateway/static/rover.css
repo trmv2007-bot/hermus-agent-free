@@ -883,3 +883,13 @@ tr[hidden] { display: none; }
 
 /* Safety core: real KPI strip above the two raw count pills. */
 .core-pills { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; }
+
+/* Home hierarchy: when something needs the person, "Needs you" leads the page
+ * full width with a state accent; when nothing does, it stays a quiet card. */
+.today-grid.needs-lead { grid-template-columns: minmax(0, 1fr); }
+.today-grid.needs-lead .needs-you.has-attention { border-left: 2px solid var(--warn, #ffc86b); padding-left: 14px; }
+
+
+/* Jobs: why an active job has not finished yet (from real queue fields). */
+.job-wait { display: block; margin-top: 2px; color: var(--muted, #8b93a1); font-size: 11px; white-space: normal; }
+

@@ -76,7 +76,11 @@ Rules:
 - **Look**: 3-column card grid. `Rover` card: name, "Personal companion on
   this PC.", state pill (`READY`/`IDLE`), model line + `Change`, links to Room
   and Diagnostics. `Needs you` card: one actionable item with `Diagnose` /
-  `Dismiss`, or "Nothing needs you right now / All systems ready". `Goal`
+  `Dismiss`, or "Nothing needs you right now / All systems ready". While
+  anything is listed the card is the full-width lead of Home
+  (`.today-grid.needs-lead`, warning left edge, status "1 item needs you");
+  once the last item is dismissed or resolved it returns to its quiet grid
+  cell. `Goal`
   card: state pill (`WORKING`/`IDLE`), goal title or "no active goal", helper
   line "Goal runs stream here as Rover works." `Activity`: live event feed,
   newest first, one line per event with time.
@@ -94,7 +98,12 @@ Rules:
   card with a form (prompt, tool, red lines, resources, purpose) and the
   active grants table (grant, tool, uses, purpose, created, expires,
   actions); request history below. Expired rows are dimmed and folded, never
-  mixed with things that need a decision.
+  mixed with things that need a decision. Each unexpired pending row offers
+  four choices: `allow once` (this exact action, one use, 30 minutes),
+  `allow 1 hour` (this tool and scope, reusable for an hour), `allow always`
+  (this tool and scope, no expiry, until revoked) and `deny`; an expired row
+  keeps only `dismiss`. The grant form asks for minutes (default 60) and uses
+  (default 1); a never-expiring grant needs `always: true` / `--always`.
 - **Live today**: 1525px. Pending shows its empty row. Eight expired
   `computer_task` rows from 2026-12-23 ("expired 20h ago") still show, and the
   grants table has nine `capability_activate` rows worded "0/inf never revoke"
@@ -107,6 +116,8 @@ Rules:
   count line when old/blocked goals are folded with an explicit
   `Show N old/blocked` button, `Goal report`, then the learning cards
   (`Rover learned`, `Lessons`, `Skills`, `Proposals`) and `Check the goal`.
+  A running goal carries `pause` (stops after the step already running; the
+  goal becomes `paused`, stays in the default list and offers `resume`).
 - **Live today**: 1593px; the list shows "no active or recent goals in the
   last 7 days — 344 old/blocked hidden" — the right pattern; other panels
   should copy it.
@@ -116,7 +127,10 @@ Rules:
 - **Job**: what is executing, replay a run, remote approvals.
 - **Look**: `Jobs` table, or the single quiet line "Nothing is running right
   now."; `Replay` card with one run-id input and a timeline feed; `Remote
-  approvals` card with its own empty line.
+  approvals` card with its own empty line. An active row prints why it is
+  still waiting under its status, from real queue fields only:
+  `queued - waiting for a free worker`, `retrying in Ns - attempt a/b
+  failed: <error>` (from `next_run_at`), `working for Ns`.
 - **Live today**: 589px, all empty states clean. Reference for empty states.
 
 ### Helpers — `agents`
@@ -256,6 +270,43 @@ the original finding is kept so the reasoning stays readable.
    blocked goals needing review / capabilities), with the raw count pills
    kept below it.
 
+### Top three follow-ups shipped 2026-12-25
+
+7. **Approval cards lock people into unlimited grants — fixed.** Resolving a
+   pending approval takes an explicit `grant_mode`: `once` keeps the exact
+   `args_digest`, one use, a 30-minute expiry (or the ttl passed); `hour`
+   drops the digest so the grant matches the tool/scope, unlimited uses for 60
+   minutes; `always` is scope-matched with no expiry and no use limit. An
+   unknown mode is refused before the request changes state, and the legacy
+   no-mode resolve still produces the bounded 30-minute / one-use grant.
+   Inline cards in Room and the companion page send `ttl_minutes: 30,
+   max_uses: 1`; the dashboard, Room and companion all request bounded grants.
+   `POST /permissions/approve` and `rover perms approve` now default to 60
+   minutes and one use; `always: true` (which forces no expiry and no use
+   limit even if ttl/uses were passed) or `--always` is the only way to mint an
+   unlimited grant from those surfaces. `rover perms resolve` gained
+   `--grant-mode once|hour|always`.
+8. **Home buried the thing that needs a person — fixed.** `#needsYouCard`
+   (class `needs-you`) becomes the single full-width lead of `.today-grid`
+   whenever it has attention items; `syncAttentionLead` in `nexus.js` toggles
+   `has-attention` on the card and `needs-lead` on the grid after every
+   render, dismiss and kernel failure. Live: `today-grid needs-lead` with
+   "1 item needs you".
+9. **Running goals could not be paused; running jobs did not say why they wait
+   — fixed.** `MissionState.PAUSED` is resumable and never terminal.
+   `pause_mission` refuses unknown, terminal (completed/cancelled), failed and
+   blocked goals with a clear message and is idempotent on an already-paused
+   goal; `POST /missions/{id}/pause` answers 200 / 409 (exists on ValueError)
+   / 404 (missing). A pause is cooperative: the step already running finishes,
+   `_call_executor` makes later nodes do no work, and the loop stops right
+   after `execute_dag` with state `paused` and no `finished_at`; `resume`
+   clears the flag and resets blocked/failed nodes to ready. Goals keeps
+   paused goals in the default list, offers `pause` on running rows and
+   `resume` on paused ones, and "Resume blocked" never touches paused goals.
+   The queue now records `next_run_at` while a retry waits (cleared on start
+   and finalize) and `Job.brief()` exposes it; the jobs table prints the wait
+   reason line (`.job-wait`).
+
 **Known residual (found during the live audit):** on a cold page load the
 model catalog probe and engine status can hold the browser's few
 connections for ~8s, so background refreshes queue behind them. The new
@@ -282,3 +333,21 @@ still fill in once the probes finish.
   The usage report detail lives behind the `Full weekly report` disclosure;
   opened, its `Waiting for you` block reads "Nothing waiting." followed by
   "8 expired requests can no longer be approved."
+- 2026-12-25 follow-up verification (after gateway restart, new pid):
+  read-only headless Edge at 1440x960 — Home shows `card needs-you
+  has-attention` inside `today-grid needs-lead`, status "1 item needs you";
+  Waiting for you lists 8 expired rows folded behind `Show 8 expired`, and
+  expanded every row carries only `dismiss` (0 approve buttons, 0 console
+  errors, 0 failed requests, 0 horizontal overflow); pins intact (11 tabs,
+  2 `tabindex="0"`, 8 regions, 8 tables, 4 stylesheets, 31 inputs). The
+  served `control-room.js` carries the three `data-pending-mode` choices,
+  `data-mission-pause` and `jobWaitReason`; served `rover.css` carries
+  `.job-wait` and `.today-grid.needs-lead`. Live data had no unexpired
+  pending approval, no running goal and no active job, so the three-choice
+  buttons, `pause` button and wait-reason line could not be observed on live
+  rows — they are covered by the JS tests (DOM stub) and the Python route
+  and engine tests instead. Tests: 174 JS tests pass; new
+  `tests/test_approval_choices.py` (18) and `tests/test_mission_pause.py` (6)
+  pass; regression subset (approvals, missions, queue, realtime, control-room
+  UX, JS client, dashboard, nexus, CLI) 250 passed / 2 skipped and 239 passed.
+  No live endpoint was mutated.

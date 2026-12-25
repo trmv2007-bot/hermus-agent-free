@@ -1086,6 +1086,28 @@ async def mission_resume_api(
         return JSONResponse({"error": str(e)}, status_code=400)
 
 
+@router.post("/missions/{mission_id}/pause")
+async def mission_pause_api(mission_id: str, payload: dict[str, Any] = None):
+    """Pause a running mission at its next step boundary; it stays resumable.
+
+    Nothing is stopped mid-step: a step already running finishes, then the
+    mission reports ``paused`` and ``/resume`` picks it up again.
+    """
+    from core.mission import mission_engine
+
+    try:
+        report = await asyncio.to_thread(mission_engine.pause_mission, mission_id)
+        return report.to_dict()
+    except ValueError as e:
+        current = await asyncio.to_thread(mission_engine.get_mission, mission_id)
+        body: dict[str, Any] = {"error": str(e), "mission_id": mission_id}
+        if current is not None:
+            body["state"] = current.state
+        return JSONResponse(body, status_code=409 if current is not None else 404)
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
 @router.post("/missions/{mission_id}/extend")
 async def mission_extend_api(
     mission_id: str,

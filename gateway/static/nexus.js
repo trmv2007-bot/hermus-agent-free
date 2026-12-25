@@ -192,7 +192,7 @@
       buttons.forEach(b=>{ b.disabled=true; });
       if(note) note.textContent='recording '+decision+'...';
       try{
-        const out=await api('/permissions/pending/resolve',{method:'POST',body:JSON.stringify({id, decision, retry:decision==='approve'})});
+        const out=await api('/permissions/pending/resolve',{method:'POST',body:JSON.stringify({id, decision, ttl_minutes:decision==='approve'?30:null, max_uses:decision==='approve'?1:null, retry:decision==='approve'})});
         if(out && (out.success===false || out.error) && !out.grant && !out.retry){
           if(note) note.textContent=String(out.error || out.message || 'the request could not be resolved');
           buttons.forEach(b=>{ b.disabled=false; });
@@ -884,6 +884,18 @@
     try{ localStorage.setItem(ATTENTION_DISMISS_KEY, JSON.stringify(rows.slice(-50))); }catch{/* ignore */}
   }
 
+  /* Current-gen hierarchy: the moment something actually needs a person, the
+   * "Needs you" card stops being one equal card in a two-column grid and
+   * becomes the full-width lead of Home. When nothing needs you it collapses
+   * back to the quiet overview card. */
+  function syncAttentionLead(host){
+    const has=!!(host && host.querySelector && host.querySelector('.attention-item'));
+    const card=$('#needsYouCard');
+    if(card && card.classList) card.classList.toggle('has-attention', has);
+    const scope=card && card.closest ? card.closest('.today-grid') : null;
+    if(scope && scope.classList) scope.classList.toggle('needs-lead', has);
+  }
+
   function renderKernel(kernel){
     if(!kernel) return;
     state.kernel=kernel;
@@ -921,13 +933,16 @@
         : (state.lastHealthHealthy===false
           ? degradedHealthAttention()
           : '<div class="empty-event">'+esc(String((kernel.summary||{}).headline||'All systems ready'))+'</div>');
+      syncAttentionLead(host);
       host.querySelectorAll('button[data-attention-dismiss]').forEach(btn=>btn.addEventListener('click',()=>{
         dismissAttention(btn.dataset.attentionDismiss);
         const sel='[data-attention-key="'+(window.CSS&&CSS.escape ? CSS.escape(btn.dataset.attentionDismiss) : btn.dataset.attentionDismiss.replace(/"/g,'\\"'))+'"]';
         const item=host.querySelector(sel);
         if(item) item.remove();
         const status=$('#attentionStatus');
-        if(status) status.textContent=host.querySelector('.attention-item') ? status.textContent : 'Nothing needs you right now';
+        const left=host.querySelectorAll('.attention-item').length;
+        if(status) status.textContent=left ? (left===1 ? '1 item needs you' : left+' items need you') : 'Nothing needs you right now';
+        syncAttentionLead(host);
       }));
     }
 
@@ -952,6 +967,7 @@
     }catch(e){
       const host=$('#attention');
       if(host) host.innerHTML='<div class="empty-event">Presence kernel unavailable — inspect system state.</div>';
+      syncAttentionLead(host);
       return null;
     }
   }

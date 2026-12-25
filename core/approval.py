@@ -543,9 +543,13 @@ class ApprovalStore:
         ttl_minutes: int | None = None,
         max_uses: int | None = None,
         notes: str = "",
+        grant_mode: str = "",
     ) -> dict[str, Any]:
         if decision not in {"approve", "deny"}:
             return {"success": False, "error": "decision must be approve or deny", "id": request_id}
+        mode = str(grant_mode or "").strip().lower()
+        if mode and mode not in {"once", "hour", "always"}:
+            return {"success": False, "error": "grant_mode must be once, hour or always", "id": request_id}
         requests = self._read_requests()
         target: ApprovalRequest | None = None
         for req in requests:
@@ -571,6 +575,27 @@ class ApprovalStore:
         grant_result = None
         if decision == "approve":
             safety_lines = [int(x) for x in target.safety.get("red_lines", [])]
+            # Three explicit choices, so an approval card is never only yes/no:
+            #   once   - this exact action, one use, 30 minutes (or the given ttl)
+            #   hour   - this tool/scope, any action within scope, unlimited uses
+            #            for one hour
+            #   always - same scope, no expiry and no use limit until revoked
+            # "once"/legacy keep the exact-args digest; hour/always drop it so
+            # the grant can match the scoped work and not only the first call.
+            grant_ttl = ttl_minutes
+            grant_max: int | None = 1 if max_uses is None else max_uses
+            grant_digest = target.args_digest
+            if mode == "once":
+                grant_ttl = 30 if ttl_minutes in (None, "", 0) else ttl_minutes
+                grant_max = 1
+            elif mode == "hour":
+                grant_ttl = 60
+                grant_max = None
+                grant_digest = ""
+            elif mode == "always":
+                grant_ttl = None
+                grant_max = None
+                grant_digest = ""
             grant = ApprovalGrant.create(
                 title=f"Grant for {target.tool} via {target.id}",
                 tool=target.tool,
@@ -578,9 +603,9 @@ class ApprovalStore:
                 red_lines=safety_lines,
                 resources=resources if resources is not None else target.suggested_resources,
                 purpose=purpose or target.suggested_purpose,
-                args_digest=target.args_digest,
-                ttl_minutes=ttl_minutes,
-                max_uses=1 if max_uses is None else max_uses,
+                args_digest=grant_digest,
+                ttl_minutes=grant_ttl,
+                max_uses=grant_max,
                 notes=notes or f"Created from pending approval {target.id}",
             )
             grants = self._read()

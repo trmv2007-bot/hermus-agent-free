@@ -342,14 +342,27 @@ async def permissions_approvals(include_inactive: bool = False):
 async def permissions_approve(payload: dict):
     from core.permissions import permission_manager
 
+    # A grant is bounded by default: one hour and one use. A never-expiring,
+    # unlimited grant must be asked for explicitly with ``always: true`` so the
+    # dashboard, CLI and API cannot mint one by leaving fields blank.
+    ttl_minutes = payload.get("ttl_minutes")
+    max_uses = payload.get("max_uses")
+    if payload.get("always"):
+        ttl_minutes = None
+        max_uses = None
+    else:
+        if ttl_minutes in (None, "", 0, "0"):
+            ttl_minutes = 60
+        if max_uses in (None, "", 0, "0"):
+            max_uses = 1
     return permission_manager.approval_grant(
         payload.get("title") or "User approval grant",
         tool=payload.get("tool", "*"),
         red_lines=[int(x) for x in payload.get("red_lines", [])],
         resources=[str(x) for x in payload.get("resources", [])],
         purpose=payload.get("purpose", ""),
-        ttl_minutes=payload.get("ttl_minutes"),
-        max_uses=payload.get("max_uses"),
+        ttl_minutes=ttl_minutes,
+        max_uses=max_uses,
         notes=payload.get("notes", ""),
     )
 
@@ -427,6 +440,7 @@ async def permissions_pending_resolve(payload: dict):
         ttl_minutes=payload.get("ttl_minutes"),
         max_uses=payload.get("max_uses"),
         notes=payload.get("notes", ""),
+        grant_mode=str(payload.get("grant_mode") or ""),
     )
     if payload.get("retry") and resolved.get("success") and payload.get("decision") == "approve":
         resolved["retry"] = permission_manager.approval_retry(payload.get("id", ""))

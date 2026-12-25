@@ -28,8 +28,11 @@ def _configure_perms(subparsers) -> None:
     perms_approve.add_argument("--red-line", dest="red_lines", type=int, action="append", default=[])
     perms_approve.add_argument("--resource", dest="resources", action="append", default=[])
     perms_approve.add_argument("--purpose", default="")
-    perms_approve.add_argument("--ttl-minutes", type=int, default=None)
-    perms_approve.add_argument("--max-uses", type=int, default=None)
+    perms_approve.add_argument("--ttl-minutes", type=int, default=60, help="Minutes until the grant expires (default 60)")
+    perms_approve.add_argument("--max-uses", type=int, default=1, help="How many times the grant can be used (default 1)")
+    perms_approve.add_argument(
+        "--always", action="store_true", help="Explicit opt-in: never expires and has no use limit until revoked"
+    )
     perms_approve.add_argument("--notes", default="")
     perms_revoke = perms_sub.add_parser("revoke", help="Revoke an approval grant")
     perms_revoke.add_argument("id")
@@ -42,6 +45,12 @@ def _configure_perms(subparsers) -> None:
     perms_resolve.add_argument("--purpose", default="")
     perms_resolve.add_argument("--ttl-minutes", type=int, default=None)
     perms_resolve.add_argument("--max-uses", type=int, default=None)
+    perms_resolve.add_argument(
+        "--grant-mode",
+        choices=["once", "hour", "always"],
+        default="",
+        help="once = this action, one use; hour = scoped, unlimited for 1 hour; always = scoped until revoked",
+    )
     perms_resolve.add_argument("--notes", default="")
     perms_resolve.add_argument(
         "--retry", action="store_true", help="Retry the approved action immediately through the ToolGateway"
@@ -87,8 +96,8 @@ def _run_perms(args, ctx: CLIContext) -> None:
             red_lines=args.red_lines,
             resources=args.resources,
             purpose=args.purpose,
-            ttl_minutes=args.ttl_minutes,
-            max_uses=args.max_uses,
+            ttl_minutes=None if getattr(args, "always", False) else args.ttl_minutes,
+            max_uses=None if getattr(args, "always", False) else args.max_uses,
             notes=args.notes,
         )
         grant = r.get("grant", {})
@@ -110,6 +119,7 @@ def _run_perms(args, ctx: CLIContext) -> None:
             ttl_minutes=args.ttl_minutes,
             max_uses=args.max_uses,
             notes=args.notes,
+            grant_mode=getattr(args, "grant_mode", "") or "",
         )
         retry = None
         if args.retry and r.get("success") and args.decision == "approve":

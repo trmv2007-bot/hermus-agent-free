@@ -654,6 +654,7 @@ class PermissionManager:
         ttl_minutes: int | None = None,
         max_uses: int | None = None,
         notes: str = "",
+        grant_mode: str = "",
     ) -> dict[str, Any]:
         if self.approvals is None:
             return {"success": False, "error": "approval store unavailable", "id": request_id}
@@ -665,6 +666,7 @@ class PermissionManager:
             ttl_minutes=ttl_minutes,
             max_uses=max_uses,
             notes=notes,
+            grant_mode=grant_mode,
         )
 
     def approval_retry(self, request_id: str) -> dict[str, Any]:

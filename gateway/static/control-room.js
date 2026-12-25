@@ -1666,6 +1666,9 @@ async function loadPendingApprovalIds(){
 function missionIsActive(m){
   const s = String((m && m.state) || "").toLowerCase();
   if (MISSION_ACTIVE_STATES.has(s)) return true;
+  // A paused goal is waiting on the person to resume it, so it must never
+  // fall into the old/blocked archive and disappear from the default view.
+  if (s === "paused") return true;
   const ap = m && m.approval_request;
   return !!(ap && ap.id);
 }
@@ -1705,7 +1708,7 @@ function jobViewSummary(activeN, finishedN, showFinished){
 window.RoverRecency = {
   RECENT_DAYS, RECENT_WINDOW_MS, JOB_ACTIVE_STATES,
   latestStampMs, missionIsActive, jobIsActive, rowIsCurrent, partitionCurrent,
-  viewSummary, viewToggleLabel, splitJobs, jobViewSummary,
+  viewSummary, viewToggleLabel, splitJobs, jobViewSummary, jobWaitReason,
 };
 
 // ---------- JOBS ----------
@@ -1720,16 +1723,42 @@ window.RoverRecency = {
  * refresh re-opens exactly those — the reader keeps their place, the detail
  * just gets fresher. */
 const EXPANDED_JOBS = new Set();
+/* Why an active job has not finished yet, from real queue fields only:
+ * queued = waiting for a free worker; queued with attempts + an error =
+ * waiting for its scheduled retry (next_run_at); running = elapsed work time. */
+function jobWaitReason(x){
+  const st = String((x && x.status) || "").toLowerCase();
+  const attempts = Number((x && x.attempts) || 0);
+  const max = Number((x && x.max_attempts) || Math.max(1, attempts || 1));
+  if (st === "queued") {
+    if (attempts > 0 && x.error) {
+      const next = x.next_run_at ? Date.parse(x.next_run_at) : NaN;
+      const when = Number.isFinite(next) && next > Date.now()
+        ? "retrying in " + Math.max(1, Math.round((next - Date.now()) / 1000)) + "s"
+        : (Number.isFinite(next) ? "retry due now" : "waiting to retry");
+      return when + " - attempt " + attempts + "/" + max + " failed: " + String(x.error).slice(0, 80);
+    }
+    return attempts > 0 ? "re-queued after attempt " + attempts + "/" + max : "queued - waiting for a free worker";
+  }
+  if (st === "running") {
+    const ms = x.elapsed_ms != null ? Number(x.elapsed_ms)
+      : (x.started_at ? Date.now() - Number(x.started_at) * 1000 : NaN);
+    return Number.isFinite(ms) && ms >= 0 ? "working for " + Math.max(0, Math.round(ms / 1000)) + "s" : "starting";
+  }
+  return "";
+}
 function jobRowHtml(x){
   const status = x.status || "unknown";
   const ask = x.payload && typeof x.payload === "object"
     ? String(x.payload.text || x.payload.task || x.payload.goal || "") : "";
   const preview = ask ? '<small class="cell-sub" title="' + esc(ask.slice(0, 200)) + '">' + esc(ask.slice(0, 80)) + '</small>' : "";
+  const waitText = jobWaitReason(x);
+  const wait = waitText ? '<small class="cell-sub job-wait">' + esc(waitText) + '</small>' : "";
   return '<tr class="job-row" data-job="' + esc(x.id) + '" tabindex="0" role="button" aria-expanded="false" '
     + 'title="click to inspect this job">'
     + '<td><code>' + esc(x.id) + '</code>' + preview + '</td>'
     + '<td>' + esc(x.kind) + '</td>'
-    + '<td><span class="status s-' + esc(status) + '">' + esc(status) + '</span></td>'
+    + '<td><span class="status s-' + esc(status) + '">' + esc(status) + '</span>' + wait + '</td>'
     + '<td>' + esc(x.attempts) + '/' + esc(x.max_attempts) + '</td>'
     + '<td><code>' + esc(x.run_id || "") + '</code></td>'
     + '<td>' + relCell(x.created_at) + '</td></tr>'
@@ -1902,14 +1931,17 @@ async function refreshMissions(){
         ? ' <button class="ghost" data-goto-tab="systems">connect a model →</button>' : '';
       const approveBtn = ap.id ? `<button class="ghost" data-mission-approve="${esc(m.mission_id)}" data-approval-id="${esc(ap.id)}">approve+retry</button>` : '';
       const promptsBtn = createPrompts.endpoint ? `<button class="ghost" data-mission-prompts="${esc(m.mission_id)}">create approval requests</button>` : '';
-      const resumeBtn = MISSION_RESUMABLE_STATES.has(String(m.state).toLowerCase()) || ["executing","pending","continuing"].includes(String(m.state)) ? `<button class="ghost" data-mission-resume="${esc(m.mission_id)}">resume</button>` : '';
+      const missionState = String(m.state || "").toLowerCase();
+      const resumeBtn = MISSION_RESUMABLE_STATES.has(missionState) || ["paused","executing","pending","continuing"].includes(missionState) ? `<button class="ghost" data-mission-resume="${esc(m.mission_id)}">resume</button>` : '';
+      const pauseBtn = MISSION_ACTIVE_STATES.has(missionState) ? `<button class="ghost" data-mission-pause="${esc(m.mission_id)}" title="Stop after the step that is running; resume whenever you like">pause</button>` : '';
       const reportBtn = `<button class="ghost" data-mission-report="${esc(m.mission_id)}">Evidence</button>`;
-      return `<tr><td><code>${esc(m.mission_id)}</code></td><td><span class="status s-${esc(m.state)}">${esc(m.state)}</span></td><td>${esc(m.progress_pct ?? 0)}%</td><td>${blocker}${modelBtn}</td><td>${reportBtn} ${approveBtn} ${promptsBtn} ${resumeBtn}</td></tr>`;
+      return `<tr><td><code>${esc(m.mission_id)}</code></td><td><span class="status s-${esc(m.state)}">${esc(m.state)}</span></td><td>${esc(m.progress_pct ?? 0)}%</td><td>${blocker}${modelBtn}</td><td>${reportBtn} ${approveBtn} ${promptsBtn} ${pauseBtn} ${resumeBtn}</td></tr>`;
     }).join("");
     body.querySelectorAll("button[data-mission-report]").forEach((b) => b.addEventListener("click", () => loadMissionReport(b.dataset.missionReport)));
     body.querySelectorAll("button[data-mission-approve]").forEach((b) => b.addEventListener("click", () => approveMission(b.dataset.missionApprove, b.dataset.approvalId)));
     body.querySelectorAll("button[data-mission-prompts]").forEach((b) => b.addEventListener("click", () => createMissionPrompts(b.dataset.missionPrompts)));
     body.querySelectorAll("button[data-mission-resume]").forEach((b) => b.addEventListener("click", () => resumeMission(b.dataset.missionResume)));
+    body.querySelectorAll("button[data-mission-pause]").forEach((b) => b.addEventListener("click", () => pauseMission(b.dataset.missionPause)));
     body.querySelectorAll("button[data-goto-tab]").forEach((b) => b.addEventListener("click", () => { if (window.selectTab) selectTab(b.dataset.gotoTab); }));
   } catch(e){ setPill("#blockedMissionCount", "blocked goals: ?", "warn");
     const blockedPill = $("#blockedMissionCount");
@@ -2196,6 +2228,17 @@ function resumeMission(missionId){
   fetch("/missions/" + encodeURIComponent(missionId) + "/resume", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ extra_steps: 8 }) })
     .then((r)=>r.json()).then((d)=>{ out.innerHTML = '<div>resume <code>' + esc(missionId) + '</code>: <span class="e">' + esc(d.state || d.status || d.success || d.error) + '</span></div>'; refreshMissions(); })
     .catch((e)=>{ out.innerHTML = '<div class="note">resume failed: ' + esc(e.message) + '</div>'; });
+}
+function pauseMission(missionId){
+  const out = $("#missionOut");
+  fetch("/missions/" + encodeURIComponent(missionId) + "/pause", { method:"POST", headers:{ "Content-Type":"application/json" }, body: "{}" })
+    .then((r)=>r.json()).then((d)=>{
+      const failed = !!d.error;
+      if (out) out.innerHTML = '<div>pause <code>' + esc(missionId) + '</code>: <span class="' + (failed ? "note" : "e") + '">' + esc(d.error || d.state || d.success || "?") + '</span>'
+        + (failed ? '' : ' <span class="note">stops after the step that is running; resume whenever you like</span>') + '</div>';
+      refreshMissions();
+    })
+    .catch((e)=>{ if (out) out.innerHTML = '<div class="note">pause failed: ' + esc(e.message) + '</div>'; });
 }
 /* Bulk resume: one click for the common "everything is blocked after a
  * restart" case. Each mission gets its own honest per-row result — a bulk
@@ -2516,12 +2559,14 @@ async function refreshSafety(){
       <td>${wait}</td>
       <td>${expired
         ? `<button class="ghost" data-pending-act="deny" data-pending-id="${esc(p.id)}" title="Expired cards cannot be approved; dismiss to clear it">dismiss</button>`
-        : `<button class="ghost" data-pending-act="approve" data-pending-id="${esc(p.id)}">approve</button>
+        : `<button class="ghost" data-pending-act="approve" data-pending-id="${esc(p.id)}" data-pending-mode="once" title="This exact action, one use, expires in 30 minutes">allow once</button>
+      <button class="ghost" data-pending-act="approve" data-pending-id="${esc(p.id)}" data-pending-mode="hour" title="This tool and scope, reusable for 1 hour">allow 1 hour</button>
+      <button class="ghost" data-pending-act="approve" data-pending-id="${esc(p.id)}" data-pending-mode="always" title="This tool and scope until you revoke it in grants">allow always</button>
       <button class="ghost" data-pending-act="deny" data-pending-id="${esc(p.id)}">deny</button>`}</td>
     </tr>`;
     }).join("") || '<tr><td colspan="8" class="hint">no pending approvals</td></tr>';
     applyExpiredApprovalVisibility();
-    body.querySelectorAll("button[data-pending-id]").forEach((b) => b.addEventListener("click", () => resolvePending(b.dataset.pendingId, b.dataset.pendingAct)));
+    body.querySelectorAll("button[data-pending-id]").forEach((b) => b.addEventListener("click", () => resolvePending(b.dataset.pendingId, b.dataset.pendingAct, b.dataset.pendingMode)));
     const feed = $("#approvals");
     if (feed) {
       const parts = [];
@@ -2819,9 +2864,21 @@ function resolveBundle(id, decision){
     .then((r)=>r.json()).then((d)=>{ $("#grantOut").innerHTML = '<div>' + esc(decision) + ' request <code>' + esc(id) + '</code> <span class="e">' + esc(d.success) + '</span>' + (d.resume ? ' resume <span class="e">' + esc(d.resume.state || d.resume.error) + '</span>' : '') + '</div>'; refreshSafety(); refreshMissions(); })
     .catch((e)=>{ $("#grantOut").innerHTML = '<div class="note">resolve request failed: ' + esc(e.message) + '</div>'; });
 }
-function resolvePending(id, decision){
+const GRANT_MODE_WORD = {
+  once: "allowed once - this exact action, one use, expires in 30 minutes",
+  hour: "allowed for 1 hour - reusable in scope until it expires",
+  always: "allowed always - no expiry until you revoke the grant",
+};
+function resolvePending(id, decision, mode){
+  // mode is the person's explicit choice: once (default/legacy) / hour / always.
+  // Without a known mode the legacy 30-minute, one-use grant is requested.
+  const body = { id, decision, retry: decision === "approve" };
+  if (decision === "approve") {
+    if (mode && GRANT_MODE_WORD[mode]) body.grant_mode = mode;
+    else { body.ttl_minutes = 30; body.max_uses = 1; }
+  } else { body.ttl_minutes = null; body.max_uses = null; }
   fetch("/permissions/pending/resolve", { method:"POST", headers:{ "Content-Type":"application/json" },
-    body: JSON.stringify({ id, decision, ttl_minutes: decision === "approve" ? 30 : null, max_uses: decision === "approve" ? 1 : null, retry: decision === "approve" }) })
+    body: JSON.stringify(body) })
     .then((r)=>r.json()).then((d)=>{
       const failed = d && d.success === false;
       const retryErr = d && d.retry && d.retry.success === false
@@ -2831,7 +2888,8 @@ function resolvePending(id, decision){
         ? '<span class="e">' + esc(d.error || "failed") + '</span>'
         : (d.grant ? 'grant <code>' + esc(d.grant.id) + '</code>' : '')
           + (d.retry ? ' retry <span class="e">' + esc(d.retry.success) + (retryErr ? ' — ' + esc(retryErr) : '') + '</span>' : '');
-      $("#grantOut").innerHTML = '<div>' + esc(decision) + ' pending <code>' + esc(id) + '</code> ' + outcome + '</div>';
+      const label = decision === "approve" && mode && GRANT_MODE_WORD[mode] ? GRANT_MODE_WORD[mode] : decision;
+      $("#grantOut").innerHTML = '<div>' + esc(label) + ' pending <code>' + esc(id) + '</code> ' + outcome + '</div>';
       refreshSafety();
     })
     .catch((e)=>{ $("#grantOut").innerHTML = '<div class="note">resolve failed: ' + esc(e.message) + '</div>'; });

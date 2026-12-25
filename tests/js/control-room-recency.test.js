@@ -373,3 +373,61 @@ test('control.html wires both toggles as plain hidden buttons and keeps 11 tabs'
   assert.ok(ROOM_JS.includes('SHOW_OLD_MISSIONS') && ROOM_JS.includes('SHOW_OLD_JOBS'));
   assert.ok(ROOM_JS.includes('window.RoverRecency'));
 });
+
+// ---------------------------------------------------------------------------
+// Jobs: why an active job has not finished yet (real queue fields only)
+// ---------------------------------------------------------------------------
+test('jobWaitReason: queued, retrying, running and finished jobs from real fields', () => {
+  const R = helperCtx();
+  assert.equal(R.jobWaitReason({ status: 'queued', attempts: 0, max_attempts: 3 }), 'queued - waiting for a free worker');
+  assert.equal(R.jobWaitReason({ status: 'queued', attempts: 2, max_attempts: 3, error: 'model timeout',
+    next_run_at: new Date(NOW + 7000).toISOString() }),
+    'retrying in 7s - attempt 2/3 failed: model timeout');
+  assert.equal(R.jobWaitReason({ status: 'queued', attempts: 1, max_attempts: 3, error: 'boom',
+    next_run_at: new Date(NOW - 5000).toISOString() }),
+    'retry due now - attempt 1/3 failed: boom');
+  assert.equal(R.jobWaitReason({ status: 'queued', attempts: 1, max_attempts: 3, error: 'boom' }),
+    'waiting to retry - attempt 1/3 failed: boom');
+  assert.equal(R.jobWaitReason({ status: 'queued', attempts: 2, max_attempts: 3 }),
+    're-queued after attempt 2/3');
+  assert.equal(R.jobWaitReason({ status: 'running', elapsed_ms: 12400 }), 'working for 12s');
+  assert.equal(R.jobWaitReason({ status: 'running', started_at: NOW / 1000 - 5 }), 'working for 5s');
+  assert.equal(R.jobWaitReason({ status: 'succeeded' }), '');
+  assert.equal(R.jobWaitReason({ status: 'failed', error: 'x' }), '');
+  assert.equal(R.jobWaitReason(null), '');
+});
+
+test('Running now: the queue row prints the wait reason and paused goals stay visible with resume + pause buttons', async () => {
+  const routes = {
+    '/jobs': { jobs: [
+      jobFixture('job_retry', 'queued', 0, { attempts: 2, max_attempts: 4, error: 'model timeout',
+        next_run_at: new Date(NOW + 9000).toISOString() }),
+      jobFixture('job_work', 'running', 0, { elapsed_ms: 30000 }),
+    ] },
+    '/queue/status': { queue: {} },
+    '/permissions/pending': { pending: [] },
+    '/missions': { missions: [
+      { mission_id: 'msn_exec', state: 'executing', started_at: daysAgo(40), progress_pct: 10 },
+      { mission_id: 'msn_paused_old', state: 'paused', started_at: daysAgo(40), progress_pct: 45 },
+      { mission_id: 'msn_blocked_old', state: 'blocked', started_at: daysAgo(40) },
+    ] },
+  };
+  const { ctx, el } = boot(routes);
+  await settle();
+  await ctx.refreshJobs();
+  const jobs = el('#jobs tbody').innerHTML;
+  assert.ok(jobs.includes('job-wait'));
+  assert.ok(jobs.includes('retrying in 9s - attempt 2/4 failed: model timeout'));
+  assert.ok(jobs.includes('working for 30s'));
+
+  await ctx.refreshMissions();
+  const goals = el('#missions tbody').innerHTML;
+  assert.ok(goals.includes('msn_exec'));
+  assert.ok(goals.includes('msn_paused_old'), 'a paused goal stays in the default active view even when old');
+  assert.ok(!goals.includes('msn_blocked_old'), 'old blocked goals still collapse behind the toggle');
+  assert.ok(/data-mission-pause="msn_exec"/.test(goals), 'a running goal can be paused');
+  assert.ok(/data-mission-resume="msn_paused_old"/.test(goals), 'a paused goal can be resumed');
+  assert.ok(!/data-mission-resume="msn_paused_old"[^>]*>[^<]*<\/button> pause/.test(goals));
+  assert.ok(!/data-mission-pause="msn_paused_old"/.test(goals), 'an already paused goal offers resume, not pause');
+  assert.ok(ROOM_JS.includes('/pause') && ROOM_JS.includes('data-mission-pause'));
+});

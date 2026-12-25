@@ -104,7 +104,7 @@
           <div class="today-grid">
             <!-- left: what needs you, what Rover is working toward -->
             <div class="today-col">
-              <div class="card">
+              <div class="card needs-you" id="needsYouCard">
                 <div class="card-head"><h2>Needs you</h2></div>
                 <p class="meta" id="attentionStatus">nothing needs you right now</p>
                 <ul class="attention-list" id="attention"></ul>
@@ -290,7 +290,7 @@
             <label for="grantTool">Tool</label><input id="grantTool" class="input" placeholder="local_folder_defensive_scan">
             <label for="grantResources">Resources</label><input id="grantResources" class="input" placeholder="paths, scopes">
             <label for="grantUses">Uses</label><input id="grantUses" class="input" type="number" min="1" value="1">
-            <label for="grantTtl">Valid for (s)</label><input id="grantTtl" class="input" type="number" min="60" value="3600">
+            <label for="grantTtl">Valid for (minutes)</label><input id="grantTtl" class="input" type="number" min="1" value="60">
           </div>
           <div class="btn-row"><button id="grantCreate" class="btn primary" type="button">Create grant</button></div>
           <div class="feed" id="grantOut"><div class="note">grant result appears here</div></div>
@@ -919,7 +919,7 @@
     // Thin helpers over the shared client: every control maps to a real
     // backend route — the page never simulates success and never owns truth.
     function resolveBundle(payload={}) { return window.RoverNexus?.api('/permissions/bundles/resolve',{method:'POST',body:JSON.stringify(payload)}); }
-    function approveRetry(id) { return window.RoverNexus?.api('/permissions/pending/resolve',{method:'POST',body:JSON.stringify({id:id,decision:'approve',retry:true})}); }
+    function approveRetry(id) { return window.RoverNexus?.api('/permissions/pending/resolve',{method:'POST',body:JSON.stringify({id:id,decision:'approve',ttl_minutes:30,max_uses:1,retry:true})}); }
     function refreshMissions() { return window.RoverNexus?.api('/missions'); }
     function runPreflight(payload={}) { return window.RoverNexus?.api('/safety/preflight',{method:'POST',body:JSON.stringify(payload)}); }
     function createPreflightApprovals(payload={}) { return window.RoverNexus?.api('/safety/preflight/approvals',{method:'POST',body:JSON.stringify(payload)}); }

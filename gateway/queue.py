@@ -37,6 +37,7 @@ import threading
 import time
 import uuid
 from collections import deque
+from datetime import datetime, timedelta, timezone
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -220,6 +221,7 @@ class Job(_ContractJob):
             "created_at": self.created_ts,
             "started_at": self.started_at,
             "finished_at": self.finished_at,
+            "next_run_at": self.next_run_at,
             "error": self.error,
             "dedupe_key": self.dedupe_key,
             "created": self.created,
@@ -541,6 +543,7 @@ class JobQueue:
         job.status = STATUS_RUNNING
         job.attempts += 1  # attempts == times executed (1-based)
         job.started_at = time.time()
+        job.next_run_at = None
         ctx = JobContext(job, self.bus, self)
         self.bus.publish(
             job.run_id,
@@ -591,6 +594,8 @@ class JobQueue:
             if retriable:
                 self.stats_counts["retried"] += 1
                 delay = min(30.0, self.retry_backoff**job.attempts)
+                # When the retry is due: the jobs table uses it for the wait reason.
+                job.next_run_at = (datetime.now(timezone.utc) + timedelta(seconds=delay)).isoformat()
                 self.bus.publish(
                     job.run_id, "job_retry", {"job_id": job.id, "error": str(e)[:400], "attempt": job.attempts, "in": delay}
                 )
@@ -619,6 +624,7 @@ class JobQueue:
     def _finalize(self, job: Job, status: str, result: dict[str, Any] | None = None, error: str = "") -> None:
         job.status = status
         job.finished_at = time.time()
+        job.next_run_at = None
         if result is not None:
             job.result = result
         if error:

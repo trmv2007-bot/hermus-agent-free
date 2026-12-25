@@ -1758,7 +1758,7 @@
       return fetch("/permissions/pending/resolve", {
         method: "POST",
         headers: headers({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ id: request.id, decision: decision, retry: decision === "approve" })
+        body: JSON.stringify({ id: request.id, decision: decision, ttl_minutes: decision === "approve" ? 30 : null, max_uses: decision === "approve" ? 1 : null, retry: decision === "approve" })
       }).then(function (r) { return r.json(); }).then(function (body) {
         card.dataset.resolved = "true";
         var line = document.createElement("p");
