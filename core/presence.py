@@ -115,6 +115,27 @@ def _id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:12]}"
 
 
+def _other_active_run(exclude_run_id: str = "") -> str:
+    """Return the id of another queued/running run on the shared RunBus.
+
+    Used when one turn finishes while a second is still going: the finished
+    turn must not write "idle" over the other run's work. Best-effort only -
+    presence must never fail because the bus is unavailable.
+    """
+    try:
+        from .run_events import run_bus
+
+        own = str(exclude_run_id or "")
+        for row in run_bus.runs():
+            status = str(row.get("status") or "").lower()
+            rid = str(row.get("run_id") or row.get("id") or "")
+            if status in {"queued", "running"} and rid and rid != own:
+                return rid
+    except Exception:
+        pass
+    return ""
+
+
 class PresenceManager:
     """Thread-safe, atomically persisted identity/presence/goal state."""
 
@@ -126,6 +147,9 @@ class PresenceManager:
     #: is that the room must stay responsive while it works: a bus event used to
     #: rewrite this whole file on the publisher's thread, once per event.
     COALESCE_SECONDS = 0.25
+    #: touch() is called once per streamed token. Persist at most this often
+    #: while the visible detail is unchanged; last_seen still moves in memory.
+    TOUCH_SAVE_SECONDS = 2.0
 
     def __init__(self, state_path: str | os.PathLike[str] | None = None):
         raw = state_path or getattr(config, "presence_state_path", "data/presence.json")
@@ -138,6 +162,7 @@ class PresenceManager:
         self._dirty = False
         self._flush_thread: threading.Thread | None = None
         self._closed = False
+        self._last_touch_save = 0.0
         self._load()
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -487,12 +512,24 @@ class PresenceManager:
     def touch(self, *, detail: str | None = None, user_id: str | None = None) -> dict[str, Any]:
         with self._lock:
             state = self._data["presence"]
+            before = (state.get("detail"), state.get("user_id"))
             if user_id is not None:
                 state["user_id"] = _safe_text(user_id, 80) or None
             state["last_seen"] = _now()
             if detail is not None:
                 state["detail"] = _safe_text(detail, 240)
-            self._save_locked()
+            changed = (state.get("detail"), state.get("user_id")) != before
+            now = time.monotonic()
+            # Streaming calls this once per token. The old code rewrote the
+            # whole atomically-replaced JSON every time despite the comment in
+            # agent.py promising otherwise. Write when the visible detail
+            # changes, or at most every TOUCH_SAVE_SECONDS; otherwise leave the
+            # state marked dirty so the next real save or flush carries it.
+            if changed or (now - self._last_touch_save) >= self.TOUCH_SAVE_SECONDS:
+                self._save_locked()
+                self._last_touch_save = now
+            else:
+                self._dirty = True
             return _clone(state)
 
     def begin_turn(self, goal: str, *, session_id: str = "", run_id: str = "", user_id: str = "") -> dict[str, Any]:
@@ -559,19 +596,35 @@ class PresenceManager:
             kind = "approval_waiting"
         else:
             detail = "ready" if success else "ready · last run failed"
-            state = self.set_state(
-                "idle",
-                detail=detail,
-                session_id=session_id or None,
-                run_id="",
-                user_id=user_id or None,
-                # "" clears active_goal (the turn is over); None would mean
-                # "keep the old value" and left "focusing on <old goal>"
-                # next to an idle "ready" line forever.
-                goal="",
-                last_result=response,
-                last_error=error if not success else None,
-            )
+            # Another run may still be active when this turn finishes. Writing
+            # "idle" then latched idle until an unrelated event arrived (the
+            # kernel's RunBus sink only corrects busy states, never idle).
+            survivor = _other_active_run(run_id)
+            if survivor:
+                state = self.set_state(
+                    "working",
+                    detail="another task is still active",
+                    session_id=session_id or None,
+                    run_id=survivor,
+                    user_id=user_id or None,
+                    goal="",
+                    last_result=response,
+                    last_error=error if not success else None,
+                )
+            else:
+                state = self.set_state(
+                    "idle",
+                    detail=detail,
+                    session_id=session_id or None,
+                    run_id="",
+                    user_id=user_id or None,
+                    # "" clears active_goal (the turn is over); None would mean
+                    # "keep the old value" and left "focusing on <old goal>"
+                    # next to an idle "ready" line forever.
+                    goal="",
+                    last_result=response,
+                    last_error=error if not success else None,
+                )
             kind = "turn_completed" if success else "turn_failed"
         summary = _safe_text(response or error or "No response generated", 360)
         self.record_moment(

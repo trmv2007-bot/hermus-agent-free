@@ -67,9 +67,23 @@
     row.innerHTML=`<i class="${kind}"></i><span>${esc(text)}</span><b class="count" aria-label="repeated"></b><time>${stamp()}</time>`;
     host.prepend(row); while(host.children.length>7)host.lastElementChild.remove();
   }
+  /* A status chip's colour must follow its words: "ATTENTION" and
+     "DISCONNECTED" used to keep the green "ok" tag forever. */
+  function stateTone(label) {
+    const L = String(label || '').trim().toUpperCase();
+    if (/(ATTENTION|DISCONNECT|ERROR|FAIL|OFFLINE|DENIED|BLOCK|STOP)/.test(L)) return 'bad';
+    if (/(READY|IDLE|DONE|COMPLETE|SUCCESS)/.test(L)) return 'ok';
+    return 'warn';
+  }
   function setState(label, detail='') {
     const stateEl=$('#coreState'); const detailEl=$('#coreDetail');
-    if(stateEl) stateEl.textContent=label;
+    if(stateEl) {
+      stateEl.textContent=label;
+      if (stateEl.classList && stateEl.classList.remove) {
+        stateEl.classList.remove('ok', 'warn', 'bad', 'err');
+        stateEl.classList.add(stateTone(label));
+      }
+    }
     if(detailEl) detailEl.textContent=detail;
     document.body.dataset.state=label.toLowerCase().replace(/\s+/g,'-');
     // The hero chip's second line ("Idle. The queue is clear.") is owned by
@@ -722,7 +736,7 @@
   // Command palette: PALETTE_ITEMS, Ctrl K focus, Ctrl P palette, e.key.toLowerCase()==='p'.
   window.RoverNexus = { api, sendCommand, contextualAction, actions, state,
     // Exposed for the Node test harness; not part of the page contract.
-    __test: { addMessage, transcriptLoad, transcriptRestore, renderPalette, paletteMove, paletteRunActive, messageEl, attentionKey, attentionDismissed, dismissAttention, handleRunEvent, connectRun, approvalCard, settleApprovalCard, resumeActiveRun, addEvent, setState, badgeTitle, healthFacts, renderCapabilities } };
+    __test: { addMessage, transcriptLoad, transcriptRestore, renderPalette, paletteMove, paletteRunActive, messageEl, attentionKey, attentionDismissed, dismissAttention, handleRunEvent, connectRun, approvalCard, settleApprovalCard, resumeActiveRun, addEvent, setState, stateTone, badgeTitle, healthFacts, renderCapabilities } };
 
   const MODEL_ROLES = new Set(['default','reasoning','vision','coding','background','doctor','voice']);
   const modelState = { catalog:null, selected:null, health:null, inFlight:false, probed:false };
@@ -878,7 +892,17 @@
    * new problem (different text) always resurfaces. */
   const ATTENTION_DISMISS_KEY='cato_attention_dismissed_v1';
   function attentionKey(item){
-    return String((item&&item.title)||'')+'|'+String((item&&item.detail)||'');
+    const ids=item&&Array.isArray(item.ids)&&item.ids.length ? '|'+item.ids.join(',') : '';
+    return String((item&&item.title)||'')+'|'+String((item&&item.detail)||'')+ids;
+  }
+  /* Where the primary button of an attention item should land. Unknown
+   * sources keep the old Diagnostics jump. */
+  function attentionAction(item){
+    const target=String((item&&item.target)||'systems');
+    if(target==='approvals') return {target:'approvals', label:'Review'};
+    if(target==='safety') return {target:'safety', label:'Open safety'};
+    if(target==='missions') return {target:'missions', label:'Open goals'};
+    return {target:'systems', label:'Diagnose'};
   }
   function attentionDismissed(){
     try{ const raw=JSON.parse(localStorage.getItem(ATTENTION_DISMISS_KEY)||'[]'); return Array.isArray(raw)?raw.slice(-50):[]; }catch{ return []; }
@@ -931,10 +955,6 @@
 
     const active=Number(summary.active_runs || 0);
     const attentionCount=Number(summary.attention_count || 0);
-    const health=$('#healthValue');
-    if(health) health.textContent = active
-      ? (active + (active===1 ? ' active task' : ' active tasks'))
-      : (attentionCount ? (attentionCount + (attentionCount===1 ? ' attention item' : ' attention items')) : 'READY');
 
     const host=$('#attention');
     if(host){
@@ -950,9 +970,15 @@
         ? rows.map(item=>{
             const sev=String(item.severity||'').toLowerCase();
             const cls=sev==='critical' ? 'bad' : (sev==='high'||sev==='medium' ? 'warn' : '');
-            return '<div class="attention-item '+cls+'" data-attention-key="'+esc(attentionKey(item))+'"><i></i><span><strong>'+esc(item.title||'Attention')+'</strong><small>'+esc(item.detail||'')+'</small>'
-              +'<span class="att-actions"><button type="button" class="btn ghost" data-goto="systems">Diagnose</button>'
-              +'<button type="button" class="btn ghost" data-attention-dismiss="'+esc(attentionKey(item))+'">Dismiss</button></span></span></div>';
+            const act=attentionAction(item);
+            const source=String(item.source||'');
+            // Approvals and the emergency stop cannot be dismissed: hiding
+            // them would leave a real decision invisible until it expires.
+            const canDismiss=source!=='permissions' && source!=='safety';
+            return '<li class="attention-item '+cls+'" data-attention-key="'+esc(attentionKey(item))+'"><i></i><span><strong>'+esc(item.title||'Attention')+'</strong><small>'+esc(item.detail||'')+'</small>'
+              +'<span class="att-actions"><button type="button" class="btn ghost" data-goto="'+esc(act.target)+'">'+esc(act.label)+'</button>'
+              +(canDismiss ? '<button type="button" class="btn ghost" data-attention-dismiss="'+esc(attentionKey(item))+'">Dismiss</button>' : '')
+              +'</span></span></li>';
           }).join('')
         : (state.lastHealthHealthy===false
           ? degradedHealthAttention()
@@ -973,6 +999,12 @@
     const status=$('#attentionStatus');
     const visibleAttention=host ? host.querySelectorAll('.attention-item').length : attentionCount;
     if(status) status.textContent=visibleAttention ? (visibleAttention===1 ? '1 item needs you' : visibleAttention+' items need you') : 'Nothing needs you right now';
+    // One count everywhere: the status line, the Diagnostics health value and
+    // the card lead are all driven by the items actually shown.
+    const health=$('#healthValue');
+    if(health) health.textContent = active
+      ? (active + (active===1 ? ' active task' : ' active tasks'))
+      : (visibleAttention ? (visibleAttention + (visibleAttention===1 ? ' attention item' : ' attention items')) : 'READY');
 
     const recent=(kernel.events && kernel.events.recent) || [];
     recent.slice(-4).forEach(ev=>{

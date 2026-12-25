@@ -929,6 +929,21 @@ class ToolRegistry:
                         "approval_required": True,
                         "hint": "Approve the pending request; it will run the exact action that was shown.",
                     }
+                if bool(decision.get("approval_request")) or safety_info.get("zone") == "yellow":
+                    # A card was created for this exact call (or the yellow zone
+                    # always needs scoped approval). Letting the call run too
+                    # would orphan the card and make a later Approve execute the
+                    # same action a second time.
+                    return {
+                        "ok": False,
+                        "error": f"Permission requires confirmation (ASK) for tool '{name}'",
+                        "error_message": plain,
+                        "plain": plain,
+                        "error_code": "APPROVAL_REQUIRED",
+                        "permission": decision,
+                        "approval_required": True,
+                        "hint": "Approve the pending request; it will run the exact action that was shown.",
+                    }
                 if getattr(config, "ask_policy", "allow") == "allow":
                     # audited but allowed (backward-compatible default)
                     return None
@@ -940,8 +955,17 @@ class ToolRegistry:
                     "permission": decision,
                     "hint": f"Enable with: rover perms set {name} allow  (or set ROVER_ASK_POLICY=allow)",
                 }
-        except Exception:
-            pass
+        except Exception as exc:
+            # A gate that cannot answer refuses. Falling through here used to
+            # run the tool unchecked, so a disk or config error disabled every
+            # permission rule at once.
+            return {
+                "ok": False,
+                "error": f"Permission check failed for tool '{name}'",
+                "error_message": f"Permission check failed: {exc}",
+                "error_code": "PERMISSION_CHECK_FAILED",
+                "hint": "Nothing ran. Check config/logs and try again.",
+            }
         return None
 
     def _check_acknowledgement(self, name: str, args: dict) -> tuple[dict | None, dict | None]:

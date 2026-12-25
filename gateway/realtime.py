@@ -29,7 +29,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -109,6 +109,16 @@ async def _stream_run(
                 break
     finally:
         unsubscribe()
+
+
+def _after_from_request(request: Request | None, after: int = 0) -> int:
+    """Resume cursor: the larger of ?after= and the browser's Last-Event-ID."""
+    cursor = int(after or 0)
+    if request is not None:
+        header = str(request.headers.get("last-event-id") or "").strip()
+        if header.isdigit():
+            cursor = max(cursor, int(header))
+    return cursor
 
 
 def _ts() -> str:
@@ -246,6 +256,7 @@ async def job_events(job_id: str, request: Request, follow: bool = True, after: 
     run_id = st.get("run_id") or job_id
     if not follow:
         return {"job_id": job_id, "run_id": run_id, "events": run_bus.history(run_id, after=after)}
+    after = _after_from_request(request, after)
     return StreamingResponse(
         _stream_run(run_bus, run_id, after=after, request=request),
         media_type="text/event-stream",
@@ -255,7 +266,15 @@ async def job_events(job_id: str, request: Request, follow: bool = True, after: 
 
 @router.get("/stream/run/{run_id}")
 async def stream_run(run_id: str, request: Request, after: int = 0):
-    """SSE for any run id (queue jobs, direct /command runs, delegations)."""
+    """SSE for any run id (queue jobs, direct /command runs, delegations).
+
+    An unknown run id answers 404 instead of subscribing: subscribing to a run
+    the bus has never seen used to start a phantom "running" run that made
+    presence claim another task was active for half an hour.
+    """
+    if run_bus.get(run_id) is None:
+        raise HTTPException(status_code=404, detail={"error": "unknown run", "run_id": run_id})
+    after = _after_from_request(request, after)
     return StreamingResponse(
         _stream_run(run_bus, run_id, after=after, request=request),
         media_type="text/event-stream",

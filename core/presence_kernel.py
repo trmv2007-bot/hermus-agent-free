@@ -285,17 +285,28 @@ class PresenceKernel:
     def attention(self, *, user_id: str = "default") -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
 
-        def add(item_id: str, severity: str, title: str, detail: str, source: str, actionable: bool = True):
-            rows.append(
-                {
-                    "id": item_id,
-                    "severity": severity,
-                    "title": _text(title, 160),
-                    "detail": _text(detail, 300),
-                    "source": _text(source, 80),
-                    "actionable": bool(actionable),
-                }
-            )
+        def add(
+            item_id: str,
+            severity: str,
+            title: str,
+            detail: str,
+            source: str,
+            actionable: bool = True,
+            target: str = "systems",
+            ids: list[str] | None = None,
+        ):
+            row = {
+                "id": item_id,
+                "severity": severity,
+                "title": _text(title, 160),
+                "detail": _text(detail, 300),
+                "source": _text(source, 80),
+                "actionable": bool(actionable),
+                "target": _text(target, 40),
+            }
+            if ids:
+                row["ids"] = [str(i) for i in ids if i][:20]
+            rows.append(row)
 
         # Safety / approvals come first.
         try:
@@ -308,6 +319,7 @@ class PresenceKernel:
                     "Emergency stop is active",
                     "Computer actions are blocked until the stop is cleared.",
                     "safety",
+                    target="safety",
                 )
         except Exception:
             pass
@@ -315,7 +327,13 @@ class PresenceKernel:
         try:
             from .permissions import permission_manager
 
-            pending = permission_manager.pending() or []
+            # Only unexpired pending requests are waiting on a person; an
+            # expired card cannot be approved and must not claim to need you.
+            pending = [
+                p
+                for p in (permission_manager.approval_pending() or [])
+                if isinstance(p, dict) and str(p.get("status") or "pending") == "pending" and not p.get("expired")
+            ]
             if pending:
                 add(
                     "approvals",
@@ -323,6 +341,8 @@ class PresenceKernel:
                     f"{len(pending)} approval request(s) waiting",
                     "ROVER is waiting for an explicit authorization decision.",
                     "permissions",
+                    target="approvals",
+                    ids=[str(p.get("id") or "") for p in pending if p.get("id")],
                 )
         except Exception:
             pass
@@ -368,6 +388,7 @@ class PresenceKernel:
                     "An ongoing goal is due for a check-in",
                     str(first.get("title") or "Review ongoing work"),
                     "presence",
+                    target="missions",
                 )
         except Exception:
             pass
@@ -382,6 +403,7 @@ class PresenceKernel:
                     f"{len(failed)} executive goal(s) failed",
                     "A persistent goal needs review or replanning.",
                     "executive",
+                    target="missions",
                 )
         except Exception:
             pass

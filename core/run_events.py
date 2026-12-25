@@ -290,7 +290,10 @@ class RunBus:
                 run = self.start(run_id)
             if replay:
                 history = [e for e in list(run.events) if int(e["id"] or 0) > int(after)]
-                for ev in history[-500:]:
+                # A client resuming from a cursor wants everything it missed
+                # (bounded); a fresh reader with no cursor gets the recent tail.
+                tail = 2000 if int(after or 0) > 0 else 500
+                for ev in history[-tail:]:
                     _put_nowait(aq, ev)
             run.subscribers.add(key)
 

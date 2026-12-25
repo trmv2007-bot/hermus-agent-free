@@ -1172,9 +1172,17 @@ def _p_red_lines() -> dict[str, Any]:
 def _p_permissions() -> dict[str, Any]:
     from core.permissions import permission_manager
 
+    def _waiting() -> list[dict[str, Any]]:
+        rows = _as_list(_safe(lambda: permission_manager.approval_pending()))
+        return [
+            p
+            for p in rows
+            if isinstance(p, dict) and str(p.get("status") or "pending") == "pending" and not p.get("expired")
+        ]
+
     return {
-        "pending": _as_list(_safe(lambda: permission_manager.pending())),
-        "log": _as_list(_safe(lambda: permission_manager.log(10))),
+        "pending": _waiting(),
+        "log": _as_list(_safe(lambda: permission_manager.recent(10))),
     }
 
 

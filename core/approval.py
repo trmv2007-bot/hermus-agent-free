@@ -16,6 +16,7 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import json
+import re
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -126,13 +127,22 @@ class ApprovalRequest:
     @classmethod
     def create(cls, tool: str, args: dict[str, Any], safety: dict[str, Any]) -> ApprovalRequest:
         redacted = _redact_args(args)
+        # The primary digest commits to the raw args of the original call (so
+        # the grant still authorises it). A second digest over the redacted
+        # args lets the one approved retry replay what the card showed.
+        summary_args: dict[str, Any] = redacted
+        raw_command = args.get("command") if isinstance(args, dict) else None
+        if tool in ("shell_execute", "shell", "run_backend", "sudo", "sandbox_run") and raw_command:
+            masked = _mask_secrets(str(raw_command))
+            if masked != str(raw_command):
+                summary_args = {**redacted, "command": masked}
         return cls(
             id=f"approval_{uuid.uuid4().hex[:12]}",
             tool=tool,
             args_redacted=redacted,
             safety=dict(safety or {}),
             title=f"Approve {tool}",
-            summary=_summarize(tool, redacted),
+            summary=_summarize(tool, summary_args),
             suggested_resources=_suggest_resources(args),
             suggested_purpose=_suggest_purpose(args, safety),
             args_digest=args_digest(args),
@@ -213,6 +223,10 @@ class ApprovalGrant:
     purpose: str = ""
     decision: str = "allow"
     args_digest: str = ""
+    # Fingerprint of the redacted args shown on the card: an approved retry
+    # replays args_redacted, so it matches this even though the primary digest
+    # committed to the raw args of the original call.
+    args_digest_redacted: str = ""
     expires_at: str | None = None
     max_uses: int | None = None
     uses: int = 0
@@ -232,6 +246,7 @@ class ApprovalGrant:
         resources: list[str] | None = None,
         purpose: str = "",
         args_digest: str = "",
+        args_digest_redacted: str = "",
         ttl_minutes: int | None = None,
         max_uses: int | None = None,
         created_by: str = "user",
@@ -249,6 +264,7 @@ class ApprovalGrant:
             resources=list(resources or []),
             purpose=purpose or "",
             args_digest=args_digest or "",
+            args_digest_redacted=args_digest_redacted or "",
             expires_at=expires_at,
             max_uses=max_uses,
             created_by=created_by or "user",
@@ -267,6 +283,7 @@ class ApprovalGrant:
             purpose=str(data.get("purpose") or ""),
             decision=str(data.get("decision") or "allow"),
             args_digest=str(data.get("args_digest") or ""),
+            args_digest_redacted=str(data.get("args_digest_redacted") or ""),
             expires_at=data.get("expires_at"),
             max_uses=data.get("max_uses"),
             uses=int(data.get("uses", 0)),
@@ -305,7 +322,9 @@ class ApprovalGrant:
         if self.tool not in ("*", tool_name) and not fnmatch.fnmatch(tool_name, self.tool):
             return False, "tool mismatch"
         if self.args_digest and args_digest(args) != self.args_digest:
-            return False, "arguments differ from the approved action"
+            # An approved retry replays the redacted args the card showed.
+            if not (self.args_digest_redacted and args_digest(args) == self.args_digest_redacted):
+                return False, "arguments differ from the approved action"
         safety_lines = {int(x) for x in safety.get("red_lines", [])}
         if self.red_lines and not safety_lines.issubset(set(self.red_lines)):
             return False, "red-line mismatch"
@@ -585,6 +604,7 @@ class ApprovalStore:
             grant_ttl = ttl_minutes
             grant_max: int | None = 1 if max_uses is None else max_uses
             grant_digest = target.args_digest
+            grant_redacted_digest = args_digest(target.args_redacted) if grant_digest else ""
             if mode == "once":
                 grant_ttl = 30 if ttl_minutes in (None, "", 0) else ttl_minutes
                 grant_max = 1
@@ -592,10 +612,12 @@ class ApprovalStore:
                 grant_ttl = 60
                 grant_max = None
                 grant_digest = ""
+                grant_redacted_digest = ""
             elif mode == "always":
                 grant_ttl = None
                 grant_max = None
                 grant_digest = ""
+                grant_redacted_digest = ""
             grant = ApprovalGrant.create(
                 title=f"Grant for {target.tool} via {target.id}",
                 tool=target.tool,
@@ -604,6 +626,7 @@ class ApprovalStore:
                 resources=resources if resources is not None else target.suggested_resources,
                 purpose=purpose or target.suggested_purpose,
                 args_digest=grant_digest,
+                args_digest_redacted=grant_redacted_digest,
                 ttl_minutes=grant_ttl,
                 max_uses=grant_max,
                 notes=notes or f"Created from pending approval {target.id}",
@@ -727,6 +750,24 @@ class ApprovalStore:
             )
         except Exception:
             pass
+        # Mirror onto the dashboard bus so the Room rail and Control Room hear
+        # about approvals as they happen instead of going stale until some
+        # unrelated event arrives.
+        try:
+            from .dashboard_events import dashboard_event_bus
+
+            request = data.get("request") if isinstance(data.get("request"), dict) else {}
+            dashboard_event_bus.publish(
+                command,
+                {
+                    "id": str(data.get("id") or data.get("target") or ""),
+                    "status": str(status or ""),
+                    "tool": str(data.get("tool") or request.get("tool") or ""),
+                    "decision": str(data.get("decision") or ""),
+                },
+            )
+        except Exception:
+            pass
 
 
 def _redact_args(args: dict[str, Any]) -> dict[str, Any]:
@@ -749,6 +790,19 @@ def _redact_args(args: dict[str, Any]) -> dict[str, Any]:
     return redacted
 
 
+_SECRET_TOKEN_RE = re.compile(r"(?i)\b(?:sk-|ghp_|github_pat_|akia)[A-Za-z0-9_\-]{4,}\b")
+_SECRET_HEADER_RE = re.compile(
+    r"(?i)\b(x-api-key|api[_-]?key|authorization|token|password|passwd|secret)\b(\s*[:=]\s*)(['\"]?)([^\s'\"]+)"
+)
+
+
+def _mask_secrets(text: str) -> str:
+    """Hide credential values inside free text (e.g. a shell command) while
+    keeping the rest of the command readable on the approval card."""
+    masked = _SECRET_TOKEN_RE.sub("<redacted>", str(text or ""))
+    return _SECRET_HEADER_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)}<redacted>", masked)
+
+
 def args_digest(args: dict[str, Any]) -> str:
     """Stable fingerprint of one tool call's arguments.
 
@@ -766,19 +820,59 @@ def _summarize(tool: str, args: dict[str, Any]) -> str:
     The person-facing card shows this, so an approval is a decision about a
     concrete action rather than a tool name.
     """
-    if tool == "file_write":
-        content = str((args or {}).get("content") or "")
-        shown = content if len(content) <= 120 else content[:117] + "..."
-        return f'Write "{shown}" to {args.get("path") or "a file"}'
+    args = args or {}
+
+    def brief(value: Any, limit: int = 160) -> str:
+        text = value if isinstance(value, str) else ", ".join(str(x) for x in value) if isinstance(value, (list, tuple)) else str(value)
+        text = text.strip()
+        return text if len(text) <= limit else text[: limit - 3] + "..."
+
+    if tool in ("file_write", "write_file", "overwrite_file"):
+        path = args.get("path") or args.get("file") or "a file"
+        content = str(args.get("content") or "")
+        if content:
+            return f'Write "{brief(content, 120)}" to {path}'
+        return f"Write to {path}"
     if tool == "append_file":
-        content = str((args or {}).get("content") or "")
-        shown = content if len(content) <= 120 else content[:117] + "..."
+        content = str(args.get("content") or "")
+        shown = brief(content, 120)
         return f'Append "{shown}" to {args.get("path") or "a file"}'
-    if tool in ("shell_execute", "shell"):
-        command = str((args or {}).get("command") or "")
-        return f"Run: {command}" if command else "Run a command"
+    if tool == "delete_file":
+        path = args.get("path") or args.get("file")
+        return f"Delete {path}" if path else "Delete a file"
+    if tool == "move_file":
+        src = args.get("path") or args.get("source") or args.get("file")
+        dst = args.get("destination") or args.get("dest") or args.get("target")
+        if src and dst:
+            return f"Move {src} to {dst}"
+        return f"Move {src}" if src else "Move a file"
+    if tool in ("shell_execute", "shell", "run_backend", "sudo", "sandbox_run"):
+        command = str(args.get("command") or args.get("code") or "")
+        return f"Run: {brief(command, 200)}" if command else "Run a command"
+    if tool == "http_request":
+        method = str(args.get("method") or "GET").upper()
+        url = brief(args.get("url") or args.get("endpoint") or "", 200)
+        return f"{method} {url}".strip() if url else f"Send an HTTP {method} request"
+    if tool == "web_crawl":
+        urls = args.get("urls") or args.get("url") or ""
+        return f"Crawl {brief(urls, 200)}" if urls else "Crawl a website"
+    if tool == "web_session":
+        action = str(args.get("action") or "list")
+        where = args.get("url") or args.get("domains") or args.get("name") or ""
+        return f"Web session: {action} {brief(where, 160)}".strip()
+    if tool == "install_package":
+        pkg = args.get("package") or args.get("packages") or args.get("name") or args.get("spec")
+        return f"Install {brief(pkg, 160)}" if pkg else "Install a package"
+    if tool in ("network_scan", "port_scan"):
+        target = args.get("target") or args.get("host") or args.get("hosts") or ""
+        return f"Scan {brief(target, 160)}" if target else "Run a network scan"
     if tool != "computer_action":
-        return ""
+        # Unknown or other tools still get a concrete line instead of a bare name.
+        for key in ("url", "path", "target", "command", "query", "name", "task", "action"):
+            value = args.get(key)
+            if value:
+                return f"{tool.replace('_', ' ')}: {brief(value, 140)}"
+        return tool.replace("_", " ")
     action = str(args.get("action") or "")
     inner = args.get("args") if isinstance(args.get("args"), dict) else {}
     if action == "type":
@@ -811,7 +905,10 @@ def _suggest_resources(args: dict[str, Any]) -> list[str]:
     out: list[str] = []
     for value in _path_values(args):
         text = str(value)
-        for token in ("~/Downloads", "~/Documents", "~/", "/home/", "192.168.", "10.", "172.16."):
+        # Path/directory scopes only. Loose network prefixes like "10." or
+        # "192.168." used to be emitted as resources, and a substring grant on
+        # those matched almost any later call of the same tool.
+        for token in ("~/Downloads", "~/Documents", "~/", "/home/"):
             if token in text and token not in out:
                 out.append(token)
     return out
@@ -847,17 +944,35 @@ def _flatten_args(args: dict[str, Any]) -> str:
 
 
 def _args_match_resources(args: dict[str, Any], resources: list[str]) -> bool:
-    text = _flatten_args(args).replace("\\", "/")
-    lowered = text.lower()
+    """True when one argument value points inside an approved resource scope.
+
+    Matching is anchored to the resource itself: a directory or URL scope only
+    matches at the start of a path-like token (or of its globbed form), never
+    as a loose substring of the whole command line. Otherwise a grant scoped to
+    "~/Downloads" (or a leftover token like "10.") would authorize any later
+    call that merely contains those characters.
+    """
+    tokens: list[str] = []
+    for value in _path_values(args):
+        text = str(value).replace("\\", "/").strip()
+        if not text:
+            continue
+        tokens.append(text)
+        tokens.extend(part.strip("'\"\x60") for part in text.split() if part.strip("'\"\x60"))
     for raw in resources:
-        pattern = str(raw).replace("\\", "/")
+        pattern = str(raw).strip().replace("\\", "/")
         p_low = pattern.lower()
-        if p_low in lowered:
-            return True
-        # Also try glob matching against path-like argument values.
-        for value in _path_values(args):
-            value_norm = str(value).replace("\\", "/")
-            if fnmatch.fnmatch(value_norm, pattern) or fnmatch.fnmatch(value_norm.lower(), p_low):
+        if not p_low:
+            continue
+        for token in tokens:
+            v_low = token.lower()
+            if fnmatch.fnmatch(token, pattern) or fnmatch.fnmatch(v_low, p_low):
+                return True
+            if not v_low.startswith(p_low):
+                continue
+            if len(v_low) == len(p_low):
+                return True
+            if v_low[len(p_low)] in "/\\?#:=,;":
                 return True
     return False
 

@@ -1458,6 +1458,13 @@
         var d = payload.data || payload;
         doingEvent(work, ev, d);
 
+        if (ev === "approval_resolved") {
+          /* Resolved while the turn was still streaming: the turn carries on,
+             so it must not end labelled "waiting for your approval". */
+          sawApproval = false;
+          live("tool", String(d.tool || "the action") + " " + (String(d.decision || "").toLowerCase() === "approve" ? "approved" : "denied"));
+          return;
+        }
         if (ev === "llm_delta" && d.text) {
           seen = true;
           raw += d.text;
@@ -2204,6 +2211,9 @@
         card.appendChild(line);
         title.textContent = label;
         act.remove();
+        /* The rail's WAITING FOR YOU list would otherwise keep showing this
+           request until some unrelated event happened to refresh it. */
+        if (window.RoverLive && typeof window.RoverLive.refresh === "function") window.RoverLive.refresh();
       }).catch(function (err) {
         var line = document.createElement("p");
         line.textContent = "Could not record that: " + err.message;

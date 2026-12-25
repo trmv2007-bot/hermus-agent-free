@@ -7,7 +7,47 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
-## 2026-12-25 — Answers that do the work, not a plan or a refusal
+## 2026-12-25 - Approvals you can read, a feed that stays live, and a gate that fails closed
+
+* **Yellow actions wait for their card.** Under the default `ask_policy="allow"`
+  a yellow-zone ASK ran the tool *and* showed an approval card; now the ASK
+  returns `APPROVAL_REQUIRED` and only the approved retry runs. A permission
+  check that raises fails closed (`PERMISSION_CHECK_FAILED`) instead of
+  letting the tool through. The global denylist is absolute over the allowlist
+  and per-agent/per-tool overrides.
+* **Approval cards say what will happen.** `_summarize` covers the file, shell,
+  HTTP, crawl, session, install and scan tools, and masks credential-shaped
+  values in shell commands while keeping the URL readable. The request digest
+  still covers the raw call; a second digest over the redacted args lets an
+  approved retry replay exactly what the card showed (and never a different
+  secret). Resource suggestions no longer emit bare IP prefixes, and scope
+  matching is anchored to a path/URL token instead of a loose substring.
+* **Smaller holes closed.** Delegate retry defaults to `dry_run=True`; the
+  benchmark route builds its guard args from normalized values only, so a
+  `preview`/`plan_only` flag in the payload cannot skip the gate; web search
+  never returns placeholder results and never caches a failure.
+* **Needs-you is real.** `PresenceKernel.attention` reports pending approvals
+  (unexpired only, with their request ids), targets approvals/safety/missions/
+  systems, and the Home attention key includes those ids so a new request is
+  not dismissed by an old click. Approval changes are mirrored onto the
+  dashboard bus, so the Room rail hears about them as they happen.
+* **Realtime streams are honest.** `GET /stream/run/{unknown}` answers 404
+  instead of creating a phantom running run; SSE reconnects honour
+  `Last-Event-ID`; replay uses the larger tail only when a cursor is given.
+  Control Room telemetry deduplicates rows by event id, keeps newest-first
+  order across snapshot/live/poll, makes the 5 s poll append unseen events,
+  and reconnects the WebSocket with backoff instead of freezing.
+* **The Room stops saying "waiting" after you answer.** Approving or denying
+  in the Room card refreshes the rail at once, `approval_resolved` mid-stream
+  clears the waiting flag, and approval events read as plain sentences in the
+  activity feed.
+* **Presence instead of a per-token rewrite.** A finishing turn stays
+  `working` with the surviving run id while another run is active;
+  `touch()` persists at most every 2 s while the detail is unchanged; the
+  detail names the tool and `tool_result` no longer replaces it with
+  "thinking". Tests isolate the shared RunBus table per test.
+
+## 2026-12-25 - Answers that do the work, not a plan or a refusal
 
 * **"I can't access your PC" is caught even when worded with "directly" or
   "files on your PC"** (`core/result_first.py`). The result-first nudge now

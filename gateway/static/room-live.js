@@ -263,6 +263,12 @@
     if (t === "browser_action") return { label: "browser", text: clip((d.action || "action") + " " + (d.detail || ""), 90) };
     if (t === "browser_frame" || t === "browser_state") return null;
     if (t.indexOf("avatar_") === 0) return null;
+    if (t.indexOf("permission.approval.") === 0) {
+      var pwhat = d.tool || (d.request && d.request.tool) || "an action";
+      if (t === "permission.approval.requested") return { label: "approval", text: "needs you: " + clip(pwhat, 60) };
+      if (t === "permission.approval.resolved") return { label: "approval", text: clip(pwhat, 40) + " " + clip(d.decision || "resolved", 20) };
+      return { label: "approval", text: clip(pwhat + " " + (d.status || ""), 80) };
+    }
     var first = "";
     for (var k in d) {
       if (typeof d[k] === "string" && d[k]) { first = d[k]; break; }

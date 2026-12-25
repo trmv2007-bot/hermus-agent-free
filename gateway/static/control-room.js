@@ -2290,32 +2290,91 @@ function tmHumanType(t){
   const head = s.slice(0, dot), rest = s.slice(dot + 1).replace(/_/g, " ");
   return TM_QUIET_NAMESPACES.has(head) ? rest : head + " " + rest;
 }
+/* Seen event ids keep the WS snapshot, live frames and the 5 s poll from
+ * stacking the same row three times. Bounded so a long session cannot grow it
+ * without limit; the oldest ids fall out first. */
+const TM_SEEN = new Set();
+const TM_SEEN_MAX = 800;
+function tmSeen(id){
+  if (!id) return false;
+  if (TM_SEEN.has(id)) return true;
+  TM_SEEN.add(id);
+  if (TM_SEEN.size > TM_SEEN_MAX) TM_SEEN.delete(TM_SEEN.values().next().value);
+  return false;
+}
+/* Dashboard-bus events carry their payload under data; older direct shapes
+ * put command/status at the top. Show the one concrete bit, never the blob. */
+function tmDetail(e){
+  if (!e) return "";
+  if (e.command || e.status) return String(e.command || e.status);
+  const d = (e.data && typeof e.data === "object") ? e.data : {};
+  const t = String(e.type || "");
+  if (t.indexOf("permission.") === 0) {
+    const tool = String(d.tool || (d.request && d.request.tool) || "");
+    const status = String(d.decision || d.status || "");
+    return [tool, status].filter(Boolean).join(" ");
+  }
+  if (t.indexOf("job.") === 0) return String(d.status || d.job_id || d.id || "");
+  if (t.indexOf("mission.") === 0) return String(d.state || d.goal || "").slice(0, 80);
+  return "";
+}
+function tmTs(e){
+  const raw = e && (e.ts || e.timestamp);
+  const n = Date.parse(String(raw || ""));
+  return Number.isFinite(n) ? n : 0;
+}
+/* Keep rows newest-first by timestamp, so a backfilled snapshot or poll event
+ * older than the current rows lands below them instead of jumping to the top. */
+function tmPlace(feed, el, ts){
+  if (!ts || !feed.children.length) { feed.prepend(el); return; }
+  const firstTs = Number((feed.children[0].dataset && feed.children[0].dataset.ts) || 0);
+  if (!firstTs || ts >= firstTs) { feed.prepend(el); return; }
+  let ref = null;
+  for (const child of feed.children) {
+    const cts = Number((child.dataset && child.dataset.ts) || 0);
+    if (cts && cts < ts) { ref = child; break; }
+  }
+  if (ref) feed.insertBefore(el, ref); else feed.appendChild(el);
+}
 function tmAppend(e){
   const feed = $("#tmFeed");
-  if (!feed) return;
+  if (!feed || !e || (!e.type && !e.id)) return false;
+  if (tmSeen(String(e.id || ""))) return false;
   const t = (e && e.type) || "";
   const human = tmHumanType(t);
   const f = $("#tmSearch").value.trim().toLowerCase();
-  if (f && !(t.toLowerCase().includes(f) || human.toLowerCase().includes(f))) return;
+  if (f && !(t.toLowerCase().includes(f) || human.toLowerCase().includes(f))) return false;
   const placeholder = feed.querySelector(".note");
   if (placeholder) placeholder.remove();
   const el = document.createElement("div");
   const when = relCell(e.ts || e.timestamp || "");
-  el.innerHTML = `<span class="t">${when}</span> <span class="e">${esc(human || t)}</span> ${esc(e.command || e.status || "")}`;
+  el.innerHTML = `<span class="t">${when}</span> <span class="e">${esc(human || t)}</span> ${esc(tmDetail(e))}`;
   el.title = String(t || "") + (e.ts || e.timestamp ? " · " + String(e.ts || e.timestamp) : "");
-  feed.prepend(el);
+  const ts = tmTs(e);
+  if (ts) el.dataset.ts = String(ts);
+  tmPlace(feed, el, ts);
   while (feed.children.length > 200) feed.removeChild(feed.lastChild);
+  return true;
 }
 async function refreshTelemetry(force){
   try {
     const { j } = await getJSON("/events/recent?limit=50");
     const feed = $("#tmFeed");
+    if (!feed) return;
+    // The endpoint answers newest-first; apply oldest-first so prepending each
+    // row leaves the newest at the top, matching live frames.
+    const events = (j.events || []).slice().reverse();
     if (force || !feed.dataset.ready) {
+      TM_SEEN.clear();
       feed.innerHTML = "";
-      const events = (j.events || []).slice().reverse();
       if (!events.length) feed.innerHTML = '<div class="note">No activity yet - events appear here as Rover works.</div>';
       events.forEach(tmAppend);
       feed.dataset.ready = "1";
+    } else {
+      // The 5 s poll is a real fallback: it appends only events not yet seen,
+      // so a dropped WebSocket no longer freezes the feed and a healthy one
+      // is not duplicated.
+      events.forEach(tmAppend);
     }
   } catch(e){
     const feed = $("#tmFeed");
@@ -2329,17 +2388,40 @@ RETRY_ACTIONS.telemetry = () => refreshTelemetry(true);
 RETRY_ACTIONS.safetyEvents = refreshSafetyEvents;
 RETRY_ACTIONS.safetyReport = refreshSafetyReport;
 
-function openTmStream(){
+let tmRetry = null;
+let tmRetryMs = 2000;
+function connectTmStream(){
   try {
     const wsToken = GW_TOKEN ? "?token=" + encodeURIComponent(GW_TOKEN) : "";
     tmWs = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/dashboard/events" + wsToken);
+    tmWs.onopen = () => { tmRetryMs = 2000; };
     tmWs.onmessage = (ev) => {
-      try { const msg = JSON.parse(ev.data); if (msg && msg.kind === "snapshot") msg.events.forEach(tmAppend); else if (msg && msg.id) tmAppend(msg); } catch(e){}
+      try {
+        const msg = JSON.parse(ev.data);
+        if (!msg) return;
+        if (msg.kind === "snapshot") {
+          // Snapshot is newest-first on the wire; apply oldest-first and let
+          // tmSeen skip everything already on screen.
+          (msg.events || []).slice().reverse().forEach(tmAppend);
+        } else if (msg.kind !== "ping" && (msg.id || msg.type)) tmAppend(msg);
+      } catch(e){}
     };
-  } catch(e){ /* poll fallback below */ }
-  // poll fallback in case the WS is unavailable (e.g. static preview / no token)
+    tmWs.onclose = () => scheduleTmReconnect();
+    tmWs.onerror = () => { try { tmWs.close(); } catch(e){} scheduleTmReconnect(); };
+  } catch(e){ scheduleTmReconnect(); }
+}
+function scheduleTmReconnect(){
+  if (tmRetry) return;
+  tmRetry = setTimeout(() => { tmRetry = null; connectTmStream(); }, tmRetryMs);
+  tmRetryMs = Math.min(30000, tmRetryMs * 2);
+}
+function openTmStream(){
+  connectTmStream();
+  // Poll fallback: runs whether or not the WS is up, and appends unseen rows
+  // via refreshTelemetry(false), so a dropped socket cannot freeze the feed.
   if (window.RoverBus) window.RoverBus.every("telemetry", 5000, () => { try { return refreshTelemetry(false); } catch(e) { return false; } });
 }
+window.RoverTelemetry = { tmAppend, tmDetail, tmHumanType, refreshTelemetry, connectTmStream, seenCount: () => TM_SEEN.size };
 
 // ---------- COMPUTER ----------
 async function refreshComputer(){
@@ -2988,7 +3070,7 @@ $("#learnedProposals")?.addEventListener("click", (e) => {
 });
 $("#runId").addEventListener("keydown", (e) => { if (e.key === "Enter") replayTimeline($("#runId").value.trim()); });
 $("#cmdName").addEventListener("keydown", (e) => { if (e.key === "Enter") postCommand(); });
-$("#tmClear").addEventListener("click", () => { const f = $("#tmFeed"); f.innerHTML = ""; f.dataset.ready = ""; refreshTelemetry(true); });
+$("#tmClear").addEventListener("click", () => { const f = $("#tmFeed"); TM_SEEN.clear(); f.innerHTML = ""; f.dataset.ready = ""; refreshTelemetry(true); });
 $("#compRun").addEventListener("click", compRun);
 $("#compStop").addEventListener("click", compStop);
 $("#emergencyBtn").addEventListener("click", toggleEmergency);

@@ -819,6 +819,11 @@ def test_subsystem_http_endpoints():
         assert c.get("/delegation/status").json()["can_delegate"] is True
         assert "error" in c.get("/delegation/nope").json()
 
+        # Register the run this check reads; the suite isolates the shared
+        # RunBus per test, so it must not depend on a run leaked by another.
+        from core.run_events import run_bus
+
+        run_bus.start("run_subsystem_check", label="subsystem check")
         assert c.get("/runs").json()["runs"]
         rid = c.get("/runs").json()["runs"][-1]["run_id"]
         run_snap = c.get(f"/runs/{rid}").json()

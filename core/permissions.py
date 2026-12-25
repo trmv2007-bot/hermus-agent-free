@@ -443,19 +443,21 @@ class PermissionManager:
             )
             return info
 
-        # global allow/deny lists take precedence
+        # The global denylist is absolute: neither the allowlist nor a
+        # per-agent/per-tool override can re-enable a denied tool.
         if tool_name in self.overrides.get("denylist", []):
             decision = Decision.DENY
-        if tool_name in self.overrides.get("allowlist", []):
-            decision = Decision.ALLOW
-        # per-agent overrides
-        if agent and agent in self.overrides.get("agents", {}):
-            agent_cfg = self.overrides["agents"][agent]
-            if tool_name in agent_cfg:
-                decision = Decision(str(agent_cfg[tool_name]))
-        # per-tool override
-        if tool_name in self.overrides.get("tools", {}):
-            decision = Decision(str(self.overrides["tools"][tool_name]))
+        else:
+            if tool_name in self.overrides.get("allowlist", []):
+                decision = Decision.ALLOW
+            # per-agent overrides
+            if agent and agent in self.overrides.get("agents", {}):
+                agent_cfg = self.overrides["agents"][agent]
+                if tool_name in agent_cfg:
+                    decision = Decision(str(agent_cfg[tool_name]))
+            # per-tool override
+            if tool_name in self.overrides.get("tools", {}):
+                decision = Decision(str(self.overrides["tools"][tool_name]))
 
         safety = info.get("safety") or {}
         approval_match = None

@@ -2096,17 +2096,27 @@ Periodic Nudges:
             data = data or {}
             try:
                 if event_type in {"step_started", "tool_call", "tools_expanded"}:
+                    # Name the tool that is actually running; a bare event name
+                    # ("working · tool call") told the person nothing.
+                    tool = str(data.get("tool") or "").strip()
+                    detail = f"working · {tool}" if tool else f"working · {event_type.replace('_', ' ')}"
                     presence.activity(
                         "working",
-                        detail=f"working · {event_type.replace('_', ' ')}",
+                        detail=detail,
                         session_id=self.session_id,
                         run_id=run_id,
                         user_id=user_id,
                         goal=goal,
                     )
-                elif event_type in {"step_observed", "tool_result", "llm_delta"}:
+                elif event_type == "tool_result":
+                    # The tool just reported: keep its detail visible instead of
+                    # immediately replacing it with "thinking". Only last_seen
+                    # moves, and touch() throttles disk writes.
+                    presence.touch(user_id=user_id)
+                elif event_type in {"step_observed", "llm_delta"}:
                     # Keep the status alive without emitting a disk write for
-                    # every streamed token.
+                    # every streamed token (touch() persists at most every 2 s
+                    # while the visible detail is unchanged).
                     presence.touch(detail="thinking", user_id=user_id)
                 elif event_type == "verification":
                     presence.activity(

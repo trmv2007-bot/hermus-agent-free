@@ -579,7 +579,19 @@ async def computer_benchmark_run(request: Request, payload: dict = None):
     if not dry_run:
         # A real benchmark drives the pointer, so it answers on this machine only.
         require_local_pointer(request)
-        denied = _permission_guard("computer_task", {"task": "computer benchmark", **payload, "action": "benchmark"})
+        # Build the guard args from normalized values only: spreading the raw
+        # payload let a caller add {"preview": true} and skip the approval gate
+        # while dry_run stayed false.
+        guard_args: dict = {
+            "task": "computer benchmark",
+            "action": "benchmark",
+            "dry_run": False,
+            "max_tasks": int(payload.get("max_tasks", 0)),
+            "max_difficulty": int(payload.get("max_difficulty", 3)),
+        }
+        if payload.get("categories"):
+            guard_args["categories"] = payload.get("categories")
+        denied = _permission_guard("computer_task", guard_args)
         if denied is not None:
             return denied
     result = run_benchmark(

@@ -185,6 +185,52 @@ def _isolate_task_control_state():
     yield
 
 
+@pytest.fixture(autouse=True)
+def _isolate_run_bus_state():
+    """Isolate the process-wide RunBus table between tests.
+
+    Several tests start runs on the shared bus and never finish them. Presence
+    now asks the bus whether *another* run is still active when a turn ends, so
+    a leaked run from an earlier test would keep presence at "working" instead
+    of "idle". The product is unchanged; only the in-memory run table is put
+    back the way it was found after each test.
+    """
+    from core.run_events import run_bus
+
+    with run_bus._lock:
+        saved_runs = dict(run_bus._runs)
+        saved_order = list(run_bus._order)
+        run_bus._runs.clear()
+        run_bus._order.clear()
+    try:
+        yield
+    finally:
+        with run_bus._lock:
+            run_bus._runs.clear()
+            run_bus._runs.update(saved_runs)
+            run_bus._order.clear()
+            run_bus._order.extend(saved_order)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_queue_lifecycle_state():
+    """A TestClient exit must not leave the shared queue draining for later tests.
+
+    ``TestClient(gateway.app)`` exit runs ``realtime.shutdown()`` ->
+    ``job_queue.stop()``, which sets ``_draining=True`` on the process-wide
+    singleton. A later test that submits through AgentManager without booting
+    the app then failed with "gateway is shutting down". Snapshot and restore
+    the lifecycle flags around each test.
+    """
+    from gateway.queue import job_queue
+
+    saved = (job_queue._started, job_queue._stopped, job_queue._draining)
+    try:
+        yield
+    finally:
+        job_queue._started, job_queue._stopped, job_queue._draining = saved
+
+
 @pytest.fixture(scope="session")
 def _ledger_tmp_path(tmp_path_factory: pytest.TempPathFactory):
     return tmp_path_factory.mktemp("capability_ledger") / "CAPABILITY_LEDGER.md"

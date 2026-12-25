@@ -24,36 +24,30 @@ except ImportError:
 
 
 def web_search(query: str, max_results: int = 5) -> list[dict]:
-    """Free web search via DuckDuckGo - no API key - Optimized with caching"""
-    # Check cache first - optimize
+    """Free web search via DuckDuckGo - no API key - Optimized with caching.
+
+    Never invents results: when the backend is missing or the search fails this
+    raises RuntimeError so callers report the failure (the web gateway maps it
+    to WEB_SEARCH_FAILED) instead of treating placeholders as real hits.
+    Failures are not cached.
+    """
+    if not DDG_AVAILABLE:
+        raise RuntimeError("duckduckgo-search is not installed (pip install ddgs)")
     cache_key = web_search_cache.make_key(query, max_results)
     cached = web_search_cache.get(cache_key)
     if cached is not None:
         return cached
 
-    if not DDG_AVAILABLE:
-        result = [
-            {
-                "title": f"Mock result for {query}",
-                "href": "https://example.com",
-                "body": f"This is mock search result for {query} - install duckduckgo-search for real free search: pip install duckduckgo-search",
-            }
-        ]
-        web_search_cache.set(cache_key, result)
-        return result
-
     try:
         with DDGS() as ddgs:
             results = list(ddgs.text(query, max_results=max_results))
-            normalized = []
-            for r in results:
-                normalized.append({"title": r.get("title", ""), "href": r.get("href", ""), "body": r.get("body", "")})
-            web_search_cache.set(cache_key, normalized)
-            return normalized
     except Exception as e:
-        result = [{"title": "Search error", "href": "", "body": f"Search failed: {e}. Mock fallback for {query}"}]
-        web_search_cache.set(cache_key, result)
-        return result
+        raise RuntimeError(f"web search failed: {e}") from e
+    normalized = []
+    for item in results:
+        normalized.append({"title": item.get("title", ""), "href": item.get("href", ""), "body": item.get("body", "")})
+    web_search_cache.set(cache_key, normalized)
+    return normalized
 
 
 # Tool definition for LLM
@@ -75,8 +69,11 @@ TOOL_DEFINITION = {
 
 
 def execute(query: str, max_results: int = 5) -> dict:
-    results = web_search(query, max_results)
-    return {"results": results, "count": len(results)}
+    try:
+        results = web_search(query, max_results)
+    except Exception as e:
+        return {"success": False, "results": [], "count": 0, "error": str(e), "error_code": "WEB_SEARCH_FAILED"}
+    return {"success": True, "results": results, "count": len(results)}
 
 
 TOOLS = [TOOL_DEFINITION]

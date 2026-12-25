@@ -112,7 +112,7 @@ def start_approved_computer_task(args: dict[str, Any] | None) -> dict[str, Any]:
     if action == "delegate":
         if not task:
             return _invalid("task is required")
-        dry_run = bool(args.get("dry_run", False))
+        dry_run = bool(args.get("dry_run", True))
 
         def _delegate() -> None:
             try:
