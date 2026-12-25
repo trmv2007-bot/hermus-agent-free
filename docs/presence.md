@@ -130,7 +130,36 @@ the answer's own point is drawn. A point made outside a turn keeps its short TTL
 * `ROVER_PRESENCE_POINTER=0` unhooks it entirely.
 * `ROVER_PRESENCE_LEAD_MS=350` makes the controller wait up to that long before
   acting, so the arrow visibly lands *before* the click. Default `0`: the overlay
-  never delays a real action.
+  never delays a real action unless a cursor walk below needs it.
+
+### Rover's own cursor while it drives the desktop
+
+When ROVER clicks, types or scrolls on your PC, **the floating character is the
+cursor you see acting** - not your own arrow jumping around.
+
+- Before the action lands the character leaves its dock and travels to the spot
+  (`take`, ~120-260 ms), pins itself there for as long as the real input runs
+  (`hold`), and walks home once the action has reported back and a short 650 ms
+  dwell has passed. Fast sequences (click, type, key) reuse the same cursor
+  instead of making a round trip for each one.
+- **Your real pointer is put back** where you left it after a click, scroll or
+  `click_target`, but only if it is still sitting on the target (within 64 px).
+  If you moved it yourself, your move wins. Typing never touches the pointer.
+- **The shell shows itself.** If the Electron runtime is already installed and
+  the floating character is not up, the first located action starts it
+  (`presence_app.shell.ensure_shell`, retried at most every 45 s). It never
+  downloads or installs anything.
+- **No watcher, no wait.** With no renderer connected the cursor state is still
+  written to the bridge but the seam does not sleep for a walk nobody can see.
+  When the overlay is live, the reach costs its travel time so the character is
+  seen landing before the click; `ROVER_PRESENCE_LEAD_MS` can ask for more.
+- The real clicks, keys and scrolls still go through the controller's existing
+  input backends unchanged - this is presentation, not a different input path.
+- `ROVER_PRESENCE_AUTOSTART=0` stops the seam from starting the shell.
+- `ROVER_PRESENCE_RESTORE_POINTER=0` leaves the native pointer where the backend
+  put it.
+- `click_target` on a UIA element also carries the element's centre to the
+  seam, so the cursor travels to the control before it is invoked.
 
 ## Pointing at what it is talking about
 
@@ -162,7 +191,11 @@ app, because it never reads the screen — doing that honestly needs a screensho
 plus vision (or the accessibility tree of the target app), which is a separate
 slice.
 
-## The pointer takeover: the avatar as the cursor
+## The pointer takeover: the avatar as the cursor (explicit CLI/API)
+
+While computer use *displays* Rover's cursor through the overlay (above), the
+takeover below is the separate, explicit `rover presence cursor` /
+`/api/presence/takeover` path that drives the real OS pointer itself.
 
 `rover presence cursor click X Y` · `rover presence cursor drag X1 Y1 X2 Y2` ·
 `POST /api/presence/takeover {"action": "click", "x": 640, "y": 300}`

@@ -7,6 +7,36 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-25 — Rover's own cursor while it drives your PC
+
+* **The floating character is the cursor you see acting.** Before a computer-use
+  action lands, `core/presence_pointer.py` sends Rover's cursor from its dock to
+  the spot (a `take` leg), holds it there while the real click/key/scroll runs
+  (`hold`), then walks home after a short dwell once the action reports back.
+  Fast sequences reuse the same cursor. Real input still goes through the
+  controller's existing backends unchanged.
+* **Your own pointer is put back.** After a click, scroll or `click_target` the
+  native pointer is restored to where you left it, but only if it is still on
+  the target - if you moved it, your move wins. Typing never touches it.
+  `ROVER_PRESENCE_RESTORE_POINTER=0` turns this off.
+* **The overlay shows itself.** `presence_app.shell.ensure_shell` starts the
+  already-installed Electron shell the first time an action is located, at most
+  once per 45 s; it never installs anything. `ROVER_PRESENCE_AUTOSTART=0`
+  disables it, and tests never spawn a shell.
+* **No watcher, no wait.** Travel is only slept through when a renderer is
+  connected, so unattended runs pay nothing; when the overlay is live the reach
+  (~120-260 ms) makes the character land before the click.
+* `click_target` on a UIA element now hands the element's centre to the seam so
+  the cursor travels to the control before it is invoked.
+* New tests: `tests/test_presence_cursor_pointer.py` (20 cases).
+
+## 2026-12-24 — Room history survives a restart; Rover gets its own browser
+
+* Room conversations are persisted and replayed on reload, so a restart no
+  longer empties the Room.
+* Rover's browser tools use a separate browser profile from the person's, so
+  automating a page never clicks around in the user's own tabs.
+
 ## 2026-12-23 — Completion pass: backup, doctor fixes, plain-English UI
 
 * **Missions no longer claim Rover's own runtime files as deliverables.**

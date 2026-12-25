@@ -952,7 +952,16 @@ class ComputerActionController:
                     record["journal"] = "aborted"
                 return record
             entry = self._journal_begin("click_target", args, gate=gate)
-            _presence_announce("click_target", args)
+            # Give the presence seam the located point too, so ROVER's own
+            # cursor visibly travels to the control before it is invoked.
+            sight_args = dict(args)
+            try:
+                sight_args["x"] = float(element.get("cx", detection.get("x")))
+                sight_args["y"] = float(element.get("cy", detection.get("y")))
+            except (TypeError, ValueError):
+                sight_args.pop("x", None)
+                sight_args.pop("y", None)
+            _presence_announce("click_target", sight_args)
             try:
                 invoked = uia_elements.invoke_element(table, int(element["n"]))
             except Exception as exc:  # noqa: BLE001

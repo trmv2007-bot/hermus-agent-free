@@ -26,6 +26,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -250,6 +251,58 @@ def launch_shell(url: str, token: str | None = None, extra_env: dict[str, str] |
     return {"ok": True, "pid": proc.pid, "url": url}
 
 
+_ensure_lock = threading.Lock()
+_last_ensure_attempt = 0.0
+#: A failed launch (or a shell that died immediately) is retried at most this often.
+ENSURE_RETRY_SECONDS = 45.0
+
+
+def shell_running() -> bool:
+    """True when the shell this install launched is still alive."""
+    return pid_alive(read_pid(SHELL_PID_FILE))
+
+
+def ensure_shell(
+    base_url: str | None = None, token: str | None = None, *, retry_seconds: float = ENSURE_RETRY_SECONDS
+) -> dict[str, Any]:
+    """Bring the floating character on screen if its runtime is already installed.
+
+    Called from the computer-use seam when ROVER is about to drive the desktop:
+    an invisible cursor is the same as no cursor, so the overlay must be up for
+    the person to see whose hand is on the mouse. Never installs anything (an
+    absent Electron runtime is reported, not downloaded) and never raises. A
+    launch that fails or dies is retried at most once per ``retry_seconds`` so
+    ordinary actions never pay a spawn loop.
+    """
+    global _last_ensure_attempt
+    try:
+        if shell_running():
+            return {"ok": True, "already": True, "pid": read_pid(SHELL_PID_FILE)}
+        electron = electron_binary()
+        if electron is None:
+            return {"ok": False, "already": False, "error": shell_status().reason or "Electron runtime not installed"}
+        with _ensure_lock:
+            if shell_running():
+                return {"ok": True, "already": True, "pid": read_pid(SHELL_PID_FILE)}
+            now = time.monotonic()
+            if _last_ensure_attempt and now - _last_ensure_attempt < max(0.0, retry_seconds):
+                return {"ok": False, "already": False, "error": "shell launch cooldown"}
+            _last_ensure_attempt = now
+        if base_url is None:
+            base_url = f"http://127.0.0.1:{config.gateway_port}"
+        if token is None:
+            token = config.gateway_api_token or os.getenv("ROVER_GATEWAY_TOKEN")
+        from presence_app.client import page_url
+
+        launched = launch_shell(page_url(base_url, token), token=token)
+        if not launched.get("ok"):
+            return {"ok": False, "already": False, "error": launched.get("error") or "could not launch shell"}
+        return {"ok": True, "already": False, "pid": launched.get("pid"), "url": launched.get("url")}
+    except Exception as exc:  # noqa: BLE001 - a cosmetic helper may never break an action
+        logger.debug(f"[presence] ensure_shell failed: {exc}")
+        return {"ok": False, "already": False, "error": str(exc)[:160]}
+
+
 def stop_shell() -> dict[str, Any]:
     """Stop the shell this CLI started. Never touches any other process."""
     pid = read_pid(SHELL_PID_FILE)
@@ -321,6 +374,7 @@ __all__ = [
     "SHELL_DIR",
     "ShellStatus",
     "clear_pid",
+    "ensure_shell",
     "electron_binary",
     "install_runtime",
     "launch_shell",
@@ -328,6 +382,7 @@ __all__ = [
     "pid_alive",
     "read_pid",
     "runtime_dir",
+    "shell_running",
     "shell_status",
     "spawn_gateway",
     "stop_gateway",
