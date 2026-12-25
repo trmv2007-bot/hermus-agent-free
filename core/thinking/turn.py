@@ -250,6 +250,17 @@ class TurnMind:
                 problems=[f"{type(exc).__name__}: {exc}"],
             )
 
+        # Lessons loop: an unverified first attempt distils what failed before
+        # the repair turn runs, so the repair turn's prompt block already warns
+        # about the exact mistake (a path that does not exist, a failed probe).
+        if attempt == 0 and self.receipt.repair_required:
+            try:
+                from ..reasoning.lessons import lessons_store
+
+                lessons_store.distill_unverified(self.receipt, self.text, tool_results)
+            except Exception:
+                pass
+
         if attempt > 0 and self.receipt.verdict in ("not_applicable", "refused"):
             # A repair was owed and the retry still changed nothing. The answer
             # may be honest ("I cannot"), but the request is unmet — say so.
@@ -361,8 +372,15 @@ class TurnMind:
 
 
 def evidence_line(receipt: Receipt) -> str:
-    """A one-line citation for a verified turn: what was checked, and where."""
-    if not receipt.verified or not receipt.evidence:
+    """A one-line citation for a verified turn: what was checked, and where.
+
+    Cites a substantiated probe only. A read-only turn can be verified by one
+    good command while other exploratory guesses failed; the failed probe is
+    listed in the receipt's problems, never held up as the proof.
+    """
+    if not receipt.verified:
         return ""
-    first = receipt.evidence[0]
-    return f"\n\nVerified: {first.detail}"
+    good = [e for e in receipt.evidence if e.substantiated]
+    if not good:
+        return ""
+    return f"\n\nVerified: {good[0].detail}"

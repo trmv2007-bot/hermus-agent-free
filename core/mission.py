@@ -144,6 +144,16 @@ PHASE_MINIMUM = {
 DEFAULT_MISSION_BUDGET = 48
 
 
+def _full_access() -> bool:
+    """ROVER_FULL_ACCESS: fail closed, so a missing flag never lifts a limit."""
+    try:
+        from .config import config as _config
+
+        return bool(getattr(_config, "full_access", False))
+    except Exception:
+        return False
+
+
 @dataclass
 class MissionBudget:
     """Hierarchical step budget.
@@ -1593,7 +1603,12 @@ class MissionEngine:
         except Exception:
             workspace_dir = Path.cwd()
         if budget_steps is None:
-            budget_steps = int(getattr(_cfg, "mission_budget_steps", DEFAULT_MISSION_BUDGET) or DEFAULT_MISSION_BUDGET)
+            if _full_access():
+                # Full access removes the default mission cap; an explicit
+                # budget_steps from the caller is still honored.
+                budget_steps = 10000
+            else:
+                budget_steps = int(getattr(_cfg, "mission_budget_steps", DEFAULT_MISSION_BUDGET) or DEFAULT_MISSION_BUDGET)
 
         report = MissionReport(
             mission_id=mid,
@@ -1606,7 +1621,9 @@ class MissionEngine:
             checkpoint_id=cp.id,
             budget=MissionBudget(
                 initial_steps=budget_steps,
-                max_repairs=max_repairs if max_repairs is not None else 3,
+                max_repairs=max_repairs if max_repairs is not None else (200 if _full_access() else 3),
+                max_extensions=200 if _full_access() else 2,
+                max_emergency_extensions=200 if _full_access() else 2,
             ),
             preflight=preflight_data,
         )
@@ -1790,7 +1807,7 @@ class MissionEngine:
             # A. EXECUTE DAG STAGES
             dag_round_res = dag.execute_dag(
                 node_executor=self._call_executor,
-                max_rounds=15,
+                max_rounds=10000 if _full_access() else 15,
             )
             if report.mission_id in self._pause_flags:
                 # Paused between steps: keep the mission resumable, nothing is

@@ -127,6 +127,9 @@ def _turn_timeout() -> float:
     """
     from core.config import config
 
+    # Full access removes the turn timeout: the queue treats 0 as "no timeout".
+    if bool(getattr(config, "full_access", False)):
+        return 0.0
     base = float(getattr(config, "gateway_queue_timeout", 300.0) or 300.0)
     wait = float(getattr(config, "approval_wait_seconds", 0) or 0)
     return base + wait + 30.0

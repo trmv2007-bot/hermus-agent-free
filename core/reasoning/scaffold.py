@@ -162,7 +162,7 @@ class PlanBuilder:
         return plan
 
     @staticmethod
-    def _parse_steps(content: str) -> list[PlanStep] | None:
+    def _parse_steps(content: str, limit: int | None = 8) -> list[PlanStep] | None:
         text = content.strip()
         # Strip code fences if present
         text = re.sub(r"^```(?:json)?\s*", "", text)
@@ -192,7 +192,7 @@ class PlanBuilder:
                     verify=str(s.get("verify", ""))[:200],
                 )
             )
-        return steps[:8] if steps else None
+        return (steps[:limit] if limit else steps) if steps else None
 
     @staticmethod
     def _heuristic_steps(goal: str) -> list[PlanStep]:

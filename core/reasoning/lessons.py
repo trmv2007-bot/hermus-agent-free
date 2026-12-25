@@ -11,6 +11,7 @@ Relevance: keyword-overlap scoring (zero tokens), recency tie-break.
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from contextlib import contextmanager
@@ -167,6 +168,7 @@ class LessonsStore:
         keywords: str = "",
         source: str = "",
         dedupe: bool = True,
+        signature: str = "",
     ) -> dict[str, Any]:
         """Add a lesson. dedupe=True skips near-identical lessons added recently."""
         lesson = (lesson or "").strip()
@@ -174,6 +176,12 @@ class LessonsStore:
             return {"success": False, "error": "lesson too short"}
         if not keywords:
             keywords = " ".join(self._tokens(lesson)[:12])
+        if signature:
+            token = f"sig:{signature}"
+            if dedupe and self._has_signature(token):
+                return {"success": False, "error": "duplicate lesson signature", "duplicate": True}
+            if token not in keywords.split():
+                keywords = (keywords + " " + token).strip()
         if dedupe and self._exists_recent(lesson, category):
             return {"success": False, "error": "duplicate recent lesson", "duplicate": True}
         with self._db() as conn:
@@ -198,6 +206,17 @@ class LessonsStore:
         except Exception:
             pass
         return False
+
+    def _has_signature(self, token: str) -> bool:
+        try:
+            with self._db() as conn:
+                row = conn.execute(
+                    "SELECT 1 FROM lessons WHERE keywords LIKE ? LIMIT 1",
+                    (f"%{token}%",),
+                ).fetchone()
+            return bool(row)
+        except Exception:
+            return False
 
     @staticmethod
     def _normalize(text: str) -> str:
@@ -315,18 +334,132 @@ class LessonsStore:
             source="agent_chat",
         )
 
-    def distill_tool_failure(self, tool_name: str, error_text: str) -> dict[str, Any] | None:
+    @staticmethod
+    def _signature(*parts: str) -> str:
+        import hashlib
+
+        raw = "|".join(re.sub(r"\s+", " ", str(p or "").lower()).strip() for p in parts)
+        return hashlib.sha1(raw.encode("utf-8", "ignore")).hexdigest()[:12]
+
+    @staticmethod
+    def _error_hint(text: str) -> str:
+        low = (text or "").lower()
+        if any(
+            w in low
+            for w in (
+                "no such file",
+                "not found",
+                "does not exist",
+                "cannot find",
+                "could not find",
+                "path not found",
+                "no such process",
+            )
+        ):
+            return "resolve the real path or location from the system (registry/config/search) instead of guessing a default"
+        if any(w in low for w in ("access is denied", "permission denied", "access denied", "not allowed", "unauthorized", "forbidden")):
+            return "use the permitted route or the right tool for that target"
+        if any(w in low for w in ("timed out", "timeout", "deadline")):
+            return "retry with a simpler or shorter call"
+        if "unknown tool" in low or "not registered" in low:
+            return "use a registered tool name from the tool list"
+        if any(w in low for w in ("json", "parse", "argument", "invalid", "schema", "unexpected keyword")):
+            return "send arguments that match the tool schema exactly"
+        if any(w in low for w in ("returncode': 1", "exit 1", "exit code 1", "failed", "error")):
+            return "read the error text and adapt the arguments before retrying"
+        return "read the error and change the approach before retrying"
+
+    @staticmethod
+    def _short_args(args: Any) -> str:
+        if not args:
+            return ""
+        try:
+            if isinstance(args, dict):
+                return ", ".join(f"{k}={str(v)[:60]}" for k, v in args.items())[:180]
+            return str(args)[:160]
+        except Exception:
+            return ""
+
+    def distill_tool_failure(
+        self, tool_name: str, error_text: str, args: Any = None, task: str = ""
+    ) -> dict[str, Any] | None:
+        """Record a failed tool call as a lesson findable from the task text.
+
+        The old lesson was one generic sentence for every failure and its
+        keywords never overlapped a task, so relevance() never surfaced it and
+        the agent repeated the mistake. Now the lesson carries the failing
+        arguments, an error-class hint, the task's own words as keywords and a
+        signature, so the same failure for the same task is stored once.
+        """
         if not error_text:
             return None
-        err = error_text.strip()[:140]
+        err = str(error_text).strip()[:160]
+        hint = self._error_hint(err)
+        arg_text = self._short_args(args)
+        task_snip = re.sub(r"\s+", " ", str(task or "")).strip()[:100]
+        where = f" for {task_snip!r}" if task_snip else ""
+        called = f" with {arg_text}" if arg_text else ""
+        lesson = f"Tool {tool_name}{called} failed{where}: {err}. Lesson: {hint}; verify the target exists before acting."
+        keywords = " ".join(self._tokens(f"{task} {tool_name} {hint}")[:14])
+        tokens = (keywords + " " + tool_name + " failed " + " ".join(self._tokens(err)[:4])).strip()
+        sig = self._signature("tool_failure", tool_name, hint, " ".join(self._tokens(task)[:4]))
         return self.add(
-            lesson=(
-                f"Tool {tool_name} failed: {err}. Prefer a fallback path (web_read / browser_navigate / retry with simpler args)."
-            ),
+            lesson=lesson,
             category="tool_failure",
-            keywords=f"{tool_name} failed error fallback retry",
+            keywords=tokens,
             source="agent_chat",
+            signature=sig,
         )
+
+    def distill_unverified(self, receipt: Any, task: str, tool_results: Any = None) -> list[dict[str, Any]]:
+        """Turn an unverified turn's failures into lessons before the repair turn.
+
+        Called at the end of the first attempt so the repair turn's system prompt
+        already contains the lesson it needs. Failed tool calls become
+        tool-failure lessons (at most two); a turn that claimed work with no
+        failed call behind it gets one 'no proof' lesson.
+        """
+        out: list[dict[str, Any]] = []
+        task_snip = re.sub(r"\s+", " ", str(task or "")).strip()[:100]
+        for entry in tool_results or []:
+            if len(out) >= 2:
+                break
+            if not isinstance(entry, dict):
+                continue
+            result = entry.get("result")
+            if not isinstance(result, dict):
+                continue
+            blob = ""
+            if "error" in result:
+                blob = str(result.get("error") or "")
+            elif result.get("success") is False or result.get("returncode") not in (None, 0):
+                blob = str(result.get("stderr") or json.dumps(result, default=str)[:160])
+            if not blob.strip():
+                continue
+            res = self.distill_tool_failure(
+                str(entry.get("tool") or "tool"), blob[:160], args=entry.get("args"), task=task
+            )
+            if res and res.get("success"):
+                out.append(res)
+        if not out:
+            problems = list(getattr(receipt, "problems", []) or [])
+            why = (problems[0] if problems else getattr(receipt, "claim", "no evidence"))[:140]
+            lesson = (
+                f"When asked {task_snip!r}, the turn finished without proof: {why}. "
+                "Lesson: run the tool and verify the outcome before answering; never narrate steps as if they were results."
+            )
+            keywords = " ".join(self._tokens(f"{task} unverified evidence proof")[:14])
+            sig = self._signature("unverified", why, " ".join(self._tokens(task)[:4]))
+            res = self.add(
+                lesson=lesson,
+                category="tool_failure",
+                keywords=keywords or "unverified evidence proof",
+                source="agent_chat",
+                signature=sig,
+            )
+            if res and res.get("success"):
+                out.append(res)
+        return out
 
     def distill_reflection(self, reflection: dict[str, Any]) -> list[dict[str, Any]]:
         """Self-improvement reflection mistakes -> lessons."""

@@ -1,4 +1,4 @@
-"""Full-access (OS agent) mode: ROVER_FULL_ACCESS gives Rover the owner's own permissions.
+﻿"""Full-access (OS agent) mode: ROVER_FULL_ACCESS gives Rover the owner's own permissions.
 
 Flag off (the default) keeps every existing gate byte-identical; flag on removes
 approval cards, yellow approvals, undo-inventory refusals, the preview gate,
@@ -692,3 +692,140 @@ def test_tool_runner_whitelist_opens_in_full_access(monkeypatch):
     allowed = asyncio.run(_run())
     assert allowed == "done" and calls == ["shell_execute"]
 
+
+
+# ------------------------------------------- step limits lifted (results, not steps)
+
+
+def test_governor_has_no_step_budget_in_full_access(monkeypatch):
+    from core.reasoning.governor import governor
+
+    _enable(monkeypatch, False)
+    capped = governor.step_budget("write a file", mode="agent")
+    assert isinstance(capped, int) and capped >= 1
+    assert governor.step_budget("hi", mode="chat") != None  # noqa: E711
+
+    _enable(monkeypatch, True)
+    assert governor.step_budget("write a file", mode="agent") is None
+    assert governor.step_budget("hi", mode="chat") is None
+
+
+def test_turn_timeouts_are_removed_in_full_access(monkeypatch):
+    from gateway.realtime import _turn_timeout
+
+    _enable(monkeypatch, False)
+    assert _turn_timeout() > 0
+    _enable(monkeypatch, True)
+    assert _turn_timeout() == 0.0
+
+
+def test_mission_budget_and_repair_caps_are_lifted_in_full_access(tmp_path, monkeypatch):
+    from core.mission import MissionEngine
+
+    _enable(monkeypatch, True)
+    engine = MissionEngine(
+        executor=lambda node, ctx: {"success": True, "output": "ok"},
+        storage_dir=tmp_path / "missions",
+    )
+    report = engine.start_mission("do the thing")
+    assert report.budget.initial_steps == 10000
+    assert report.budget.max_repairs == 200
+    assert report.budget.max_extensions == 200
+    assert report.budget.max_emergency_extensions == 200
+
+    explicit = engine.start_mission("do the thing", budget_steps=3, max_repairs=0)
+    assert explicit.budget.initial_steps == 3
+    assert explicit.budget.max_repairs == 0
+
+
+def test_council_has_no_deadline_in_full_access(monkeypatch):
+    import math
+
+    from core.counsel.council import CouncilSession
+
+    _enable(monkeypatch, False)
+    bounded = CouncilSession("do it", model="mock/mock", difficulty=3, max_members=3, max_rounds=1, execute=False)
+    assert bounded.deadline is not None
+    assert math.isfinite(bounded.timeout_seconds)
+
+    _enable(monkeypatch, True)
+    unbounded = CouncilSession("do it", model="mock/mock", difficulty=3, max_members=3, max_rounds=1, execute=False)
+    assert unbounded.deadline is None
+    assert math.isinf(unbounded.timeout_seconds)
+
+
+def test_plan_parsing_keeps_every_step_in_full_access():
+    import json
+
+    from core.reasoning.scaffold import PlanBuilder
+
+    payload = json.dumps({"steps": [{"goal": f"step {i}", "action": "investigate"} for i in range(12)]})
+    assert len(PlanBuilder._parse_steps(payload)) == 8
+    assert len(PlanBuilder._parse_steps(payload, limit=None)) == 12
+    assert len(PlanBuilder._parse_steps(payload, limit=4)) == 4
+
+
+def test_result_nudge_is_gated_on_full_access_and_ignores_how_to_asks(monkeypatch):
+    from types import SimpleNamespace
+
+    from core.agent import RoverAgent
+
+    schema = [
+        {
+            "type": "function",
+            "function": {
+                "name": "shell_execute",
+                "description": "run a shell command",
+                "parameters": {"type": "object", "properties": {"command": {"type": "string"}}},
+            },
+        }
+    ]
+    task = "list my installed games on this pc"
+
+    class _Scripted:
+        provider = "fake"
+
+        def __init__(self, contents):
+            self.contents = list(contents)
+            self.seen_tools = []
+
+        def chat(self, messages, tools=None):
+            self.seen_tools.append(tools)
+            return SimpleNamespace(content=self.contents.pop(0), tool_calls=[], usage={})
+
+    # Full access on: a plan-only reply is sent back to the tools, then the real
+    # result is what the person receives.
+    _enable(monkeypatch, True)
+    monkeypatch.setattr(config, "max_tool_steps", 2, raising=False)
+    agent = RoverAgent(model="mock/mock", mode="agent")
+    agent.tools = schema
+    agent._turn_selected_tools = None
+    agent.llm = _Scripted(["PROPOSAL: 1. Use ls to check Steam\n2. Check Epic", "Apex Legends is installed in Steam."])
+    events = []
+    result = agent.chat(task, on_event=lambda t, d: events.append((t, d)))
+    assert result["response"] == "Apex Legends is installed in Steam."
+    assert any(t == "result_nudge" for t, _ in events)
+    # The loop ran past max_tool_steps=2 because full access has no step cap.
+    assert result.get("steps", 0) >= 2
+
+    # Full access off: no nudge, the reply stands as-is.
+    _enable(monkeypatch, False)
+    agent2 = RoverAgent(model="mock/mock", mode="agent")
+    agent2.tools = schema
+    agent2._turn_selected_tools = None
+    agent2.llm = _Scripted(["PROPOSAL: 1. Use ls to check Steam\n2. Check Epic"])
+    events2 = []
+    result2 = agent2.chat(task, on_event=lambda t, d: events2.append((t, d)))
+    assert "PROPOSAL" in result2["response"]
+    assert not any(t == "result_nudge" for t, _ in events2)
+
+    # An explicit how-to question may be answered with steps even in full access.
+    _enable(monkeypatch, True)
+    agent3 = RoverAgent(model="mock/mock", mode="agent")
+    agent3.tools = schema
+    agent3._turn_selected_tools = None
+    agent3.llm = _Scripted(["1. Open Steam\n2. Open your Library and click Install"])
+    events3 = []
+    result3 = agent3.chat("how do I install a game on this pc?", on_event=lambda t, d: events3.append((t, d)))
+    assert result3["response"].startswith("1. Open Steam")
+    assert not any(t == "result_nudge" for t, _ in events3)

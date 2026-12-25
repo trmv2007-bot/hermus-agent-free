@@ -764,10 +764,21 @@ Project: {self.project}
         except Exception as exc:
             record_issue("dashboard", "state_prompt", exc, retryable=False, fallback="turn continues without dashboard state")
 
+        _full = bool(getattr(config, "full_access", False))
+        _step_note = (
+            "unlimited steps — keep going while tools can still make progress"
+            if _full
+            else f"max {self.max_steps} steps"
+        )
+        _access_rule = (
+            "- You run directly on this PC with full access: never say you cannot access the computer, its files or its folders — use tools to look.\n"
+            if _full
+            else ""
+        )
         return f"""You are Rover - a self-improving AI agent that grows with the user.
 
 You have:
-- Multi-step tool use (ReAct): you may call tools across multiple rounds until the task is done (max {self.max_steps} steps)
+- Multi-step tool use (ReAct): you may call tools across multiple rounds until the task is done ({_step_note})
 - Persistent memory (SQLite FTS5) + semantic/hybrid search (embeddings)
 - Typed long-term memory (episodic/semantic/procedural/project) via memory2_recall / memory2_remember
 - Auto-created skills (skill_list / skill_use with task context)
@@ -796,7 +807,8 @@ Periodic Nudges:
 - Use tools when needed; do not hallucinate facts you can look up
 - After tools return, continue reasoning; call more tools if needed
 - When finished, respond with a clear final answer and NO further tool calls
-- file_write needs a file path, not a folder; when the person names a folder, append a filename such as note.txt
+- Give results, not steps: when asked to do or check something, use tools and report what you actually found or did. Only give step-by-step instructions when the person explicitly asks how to do it.
+{_access_rule}- file_write needs a file path, not a folder; when the person names a folder, append a filename such as note.txt
 - Prefer skill_use for known workflows; memory_search/hybrid for past context
 - Prefer research_deep for multi-source questions needing citations
 - Prefer embeddings_ingest + embeddings_search for document Q&A
@@ -1316,13 +1328,15 @@ Periodic Nudges:
         all_tool_results: list[dict] = []
         steps = 0
         final_content = ""
+        self._result_nudges = 0
         pending_approval = None
         pending_acknowledgement = None
         last_usage = {}
         self._turn_refusal = None
 
         # ---- Multi-step ReAct loop ----
-        while steps < budget_steps:
+        # budget_steps is None under ROVER_FULL_ACCESS: unlimited steps.
+        while budget_steps is None or steps < budget_steps:
             if cancel.cancelled:
                 emit("run_cancelled", {"step": steps})
                 raise CancelledRun("agent run cancelled")
@@ -1343,12 +1357,15 @@ Periodic Nudges:
                 task_tracker.update_agent(
                     self.agent_tracker_id,
                     status="running",
-                    progress=f"Step {steps}/{budget_steps}",
+                    progress=(f"Step {steps}" if budget_steps is None else f"Step {steps}/{budget_steps}"),
                 )
             except Exception:
                 pass
 
-            emit("step_started", {"step": steps, "of": budget_steps})
+            emit(
+                "step_started",
+                {"step": steps, "unlimited": True} if budget_steps is None else {"step": steps, "of": budget_steps},
+            )
             # Only pass tools while we still have budget for another tool round
             use_tools = self._tools_for_turn(user_message, emit)
             try:
@@ -1377,7 +1394,7 @@ Periodic Nudges:
                 # arrived while the model was generating: the user's newest
                 # instruction takes precedence over a stale answer.
                 late_steers = _drain_steers()
-                if late_steers and steps < budget_steps:
+                if late_steers and (budget_steps is None or steps < budget_steps):
                     steer_block = (
                         "MID-RUN STEERING — the user added the following constraint(s) "
                         "while you were working. Treat them as the newest instruction "
@@ -1397,6 +1414,24 @@ Periodic Nudges:
                         },
                     )
                     continue
+                # Result-first: under full access a plan or "I can't access your
+                # PC" is not an answer — send the model back to its tools (at
+                # most twice per turn, and never when the person asked how to).
+                if self._result_nudges < 2 and bool(getattr(config, "full_access", False)):
+                    try:
+                        from .result_first import results_nudge
+
+                        nudge = results_nudge(response.content or "", user_message, has_tools=bool(use_tools))
+                    except Exception:
+                        nudge = None
+                    if nudge:
+                        self._result_nudges += 1
+                        messages.append({"role": "assistant", "content": response.content or ""})
+                        messages.append({"role": "user", "content": nudge})
+                        self.trajectory.append({"role": "assistant", "content": response.content or "", "tool_calls": []})
+                        self.trajectory.append({"role": "user", "content": nudge, "tool_calls": []})
+                        emit("result_nudge", {"step": steps, "reason": nudge[:120]})
+                        continue
                 final_content = self._answer_or_failure(response)
                 break
 
@@ -1521,7 +1556,7 @@ Periodic Nudges:
                     if "error" in rtext[:300].lower() or "failed" in rtext[:300].lower():
                         from .reasoning.lessons import lessons_store
 
-                        lessons_store.distill_tool_failure(tool_name, rtext[:150])
+                        lessons_store.distill_tool_failure(tool_name, rtext[:160], args=tool_args, task=user_message)
                 except Exception:
                     pass
                 obs = self._format_tool_result(tool_name, result)

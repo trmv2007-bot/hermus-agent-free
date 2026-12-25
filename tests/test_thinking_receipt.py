@@ -1,4 +1,4 @@
-"""The receipt: a turn that changed something has to prove it, or say it could not."""
+﻿"""The receipt: a turn that changed something has to prove it, or say it could not."""
 
 from __future__ import annotations
 
@@ -225,3 +225,73 @@ def test_refuses_requires_the_first_person():
     assert refuses("I am unable to delete that folder.") is True
     assert refuses("You cannot delete a directory.") is False
     assert refuses("The tool is not able to remove a tree.") is False
+
+
+def test_a_read_only_question_is_verified_by_one_good_probe_even_if_another_failed():
+    good = {
+        "tool": "shell_execute",
+        "args": {"command": "dir"},
+        "result": {"command": "dir", "stdout": "Apex.exe", "stderr": "", "returncode": 0, "success": True},
+    }
+    bad = {
+        "tool": "shell_execute",
+        "args": {"command": "ls /c/Program Files/Epic"},
+        "result": {
+            "command": "ls /c/Program Files/Epic",
+            "stdout": "",
+            "stderr": "No such file",
+            "returncode": 1,
+            "success": False,
+        },
+    }
+    receipt = build_receipt("what games do I have installed on this pc", [good, bad], "You have Apex installed.")
+    assert receipt.verified is True
+    assert receipt.verdict == "verified"
+    assert any("exit 1" in p for p in receipt.problems)
+
+
+def test_a_repair_prompt_never_convenes_a_council():
+    from core.reasoning.governor import governor
+    from core.thinking.receipt import REPAIR_PREFIX, is_repair_prompt
+
+    receipt = build_receipt("write hello", [], "I created out.txt")
+    prompt = repair_instruction(receipt, "write hello into out.txt")
+    assert prompt.startswith(REPAIR_PREFIX)
+    assert is_repair_prompt(prompt) is True
+    assert is_repair_prompt("Research the best free password manager and outline a migration plan.") is False
+    assert governor.should_use_council(prompt, mode="agent") is False
+
+
+def test_a_failed_shell_result_keeps_the_command_it_tried():
+    bad = {
+        "tool": "shell_execute",
+        "args": {"command": "dir /b C:\\Nope"},
+        "result": {"error": "exit code 1", "error_code": "TOOL_ERROR", "status": "error"},
+    }
+    ev = collect_evidence([bad])
+    assert ev and ev[0].kind == "command"
+    assert ev[0].substantiated is False
+    assert "dir /b C:\\Nope" in ev[0].detail
+    assert "exit code 1" in ev[0].detail
+
+
+def test_the_verified_line_cites_a_substantiated_probe_not_a_failed_guess():
+    from core.thinking.turn import evidence_line
+
+    good = {
+        "tool": "shell_execute",
+        "args": {"command": "dir"},
+        "result": {"command": "dir", "stdout": "Apex.exe", "stderr": "", "returncode": 0, "success": True},
+    }
+    bad = {
+        "tool": "shell_execute",
+        "args": {"command": "dir /b C:\\Nope"},
+        "result": {"error": "exit code 1", "error_code": "TOOL_ERROR", "status": "error"},
+    }
+    receipt = build_receipt("list my games on this pc", [bad, good], "You have Apex.")
+    assert receipt.verified is True
+    line = evidence_line(receipt)
+    assert "$ dir -> exit 0" in line
+    assert "Nope" not in line
+    # summary_line agrees
+    assert "$ dir -> exit 0" in receipt.summary_line()

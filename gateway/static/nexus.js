@@ -410,7 +410,7 @@
     if(type==='run_started' || type==='job_started' || type==='agent_started'){
       status='WORKING'; detail='starting execution'; progress='Run connected';
     } else if(type==='step_started'){
-      status='WORKING'; detail='executing plan'; progress=total ? `Step ${step} / ${total}` : `Step ${step||'?'}`;
+      status='WORKING'; detail='executing plan'; progress=(data.unlimited||!total) ? `Step ${step||'?'}` : `Step ${step} / ${total}`;
     } else if(type==='llm_delta' || type==='llm_finished'){
       status='THINKING'; detail='reasoning through the current step'; progress=progress || 'Model active';
     } else if(type==='tool_call'){

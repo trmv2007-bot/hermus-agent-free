@@ -17,6 +17,15 @@ import re
 
 from ..config import config
 
+
+def _full_access() -> bool:
+    """ROVER_FULL_ACCESS: fail closed, so a missing flag never lifts a limit."""
+    try:
+        return bool(getattr(config, "full_access", False))
+    except Exception:
+        return False
+
+
 # Keywords that push a task up the difficulty scale
 _STRONG_HARD = (
     "research",
@@ -145,6 +154,15 @@ class Governor:
         """Should we convene the Council for this task?"""
         if not config.counsel_enabled:
             return False
+        # A repair turn is a corrective prompt, not a new task. Convening a
+        # fresh council on it produced a plan the person never asked for.
+        try:
+            from ..thinking.receipt import is_repair_prompt
+
+            if is_repair_prompt(text):
+                return False
+        except Exception:
+            pass
         if mode and str(mode).lower() in ("chat", "multi-chat"):
             return False  # chat modes stay fast; multi-chat uses fleet instead
         diff = self.classify_difficulty(text)
@@ -186,10 +204,12 @@ class Governor:
     _STEP_SHARES = {1: 0.0625, 2: 0.125, 3: 0.25, 4: 0.5, 5: 1.0}
     _MIN_STEPS = {1: 2, 2: 2, 3: 4, 4: 6, 5: 8}
 
-    def step_budget(self, text: str, mode: str = "agent") -> int:
+    def step_budget(self, text: str, mode: str = "agent") -> int | None:
         """Per-task max tool steps: easy tasks stay cheap, hard tasks get room.
 
-        Two escape hatches lift the caps without editing this file:
+        Under ROVER_FULL_ACCESS there is no step cap at all: returns None, which
+        the agent loop reads as unlimited. Otherwise two escape hatches lift the
+        caps without editing this file:
         ``ROVER_CHAT_MAX_STEPS`` raises the chat/multi-chat ceiling (default 2),
         and ``ROVER_STEP_BUDGET_FULL=1`` grants the full ``max_tool_steps``
         budget regardless of classified difficulty. Both still clamp to the
@@ -197,6 +217,8 @@ class Governor:
         the ``while steps < budget_steps`` loop in the agent never run at all,
         silently disabling tool use instead of lifting a limit.
         """
+        if _full_access():
+            return None
         budget = max(1, int(getattr(config, "max_tool_steps", 8)))
         if mode and str(mode).lower() in ("chat", "multi-chat"):
             chat_cap = int(getattr(config, "chat_max_steps", 2))

@@ -240,3 +240,61 @@ def test_watchdog_events_drive_sentinel(tmp_path):
     acts = [d["action"] for d in s.decisions if d["type"].startswith("watchdog.")]
     assert acts == ["enqueue", "alert"]
     assert calls["enq"] == 2 and calls["alert"] == 1
+
+
+# ------------------------------------------------- 4. mistakes become lessons
+
+
+def test_a_failed_tool_call_becomes_a_lesson_for_the_same_task(tmp_path):
+    import core.reasoning.lessons as lessons_mod
+
+    store = lessons_mod.LessonsStore(db_path=str(tmp_path / "lessons.db"))
+    task = "In my pc bruh, what games do I have installed? Check Steam and Epic folders on this PC."
+    err = '{"error": "ls: cannot access /c/Program Files/Epic Games: No such file or directory"}'
+    args = {"command": "ls '/c/Program Files/Epic Games'"}
+    res = store.distill_tool_failure("shell_execute", err, args=args, task=task)
+    assert res and res.get("success"), res
+    hits = store.relevant(task)
+    assert hits and any("shell_execute" in h["lesson"] for h in hits)
+    assert "resolve the real path" in hits[0]["lesson"]
+    assert "ls '/c/Program Files/Epic Games'" in hits[0]["lesson"]
+    # the same mistake for the same task is stored once
+    again = store.distill_tool_failure("shell_execute", err, args=args, task=task)
+    assert again.get("duplicate") is True
+
+
+def test_an_unverified_turn_distils_its_failure_before_the_repair_turn(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    import core.reasoning.lessons as lessons_mod
+    from core.config import config
+    from core.thinking.turn import TurnMind
+
+    monkeypatch.setattr(config, "full_access", False, raising=False)
+    store = lessons_mod.LessonsStore(db_path=str(tmp_path / "lessons.db"))
+    monkeypatch.setattr(lessons_mod, "lessons_store", store)
+
+    agent = SimpleNamespace(plan_override=None, session_id="s-lesson")
+    mind = TurnMind(agent, "write hello to out.txt", mode="agent", session_id="s-lesson", enabled=False, with_plan=False)
+    result = {
+        "response": "Done, I created out.txt.",
+        "tool_results": [
+            {
+                "tool": "shell_execute",
+                "args": {"command": "echo hello > out.txt"},
+                "result": {
+                    "command": "echo hello > out.txt",
+                    "stderr": "access is denied",
+                    "returncode": 1,
+                    "success": False,
+                },
+            }
+        ],
+        "steps": 1,
+    }
+    receipt = mind.finish(result)
+    assert receipt.verified is False
+    assert receipt.repair_required is True
+    lessons = store.recent()
+    assert lessons, "an unverified first attempt must record a lesson before repair"
+    assert store.relevant("write hello to out.txt")

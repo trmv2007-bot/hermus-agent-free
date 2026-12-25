@@ -586,3 +586,68 @@ still fill in once the probes finish.
   unverified receipt triggered the repair turn, which routed to the council
   and came back as a plan, not a game list. Access is proven; the weak answer
   is the pooled model's path guessing, not a permission gate.
+
+- 2026-12-25 Results, not steps; learn from mistakes; full-access step limits lifted.
+  The games question from the previous entry came back as a `PROPOSAL: 1. Use ls ...`
+  because the unverified receipt triggered a repair turn, and that repair prompt
+  auto-convened the council whose synthesizer echoed its own plan. Fixed at the
+  root:
+  - **Results, not steps.** New `core/result_first.py` (`asks_for_how`,
+    `claims_no_access`, `looks_like_plan_only`, `results_nudge`): deterministic,
+    zero tokens. The agent system prompt now says to report what it actually
+    found/did and give steps only when the person asks how; under full access it
+    also says Rover runs on this PC and must never claim it cannot access it.
+    The agent loop nudges a plan-only or "no access" final answer back to its
+    tools (max 2 per turn, gated on `full_access`, emits `result_nudge`), never
+    on an explicit how-to ask. Council `synthesize()` now sends execution
+    results only (no plan text — that was the echo source) and rejects a
+    plan-only synthesiser reply unless `asks_for_how(goal)`; fallback
+    `_evidence_answer()` builds the answer from step evidence. `repair_instruction`
+    rewritten to demand the result, check real state, and never claim no access.
+    Repair prompts never convene a council (`is_repair_prompt` /
+    `REPAIR_PREFIX`, checked in `Governor.should_use_council`).
+  - **Learn from mistakes.** `LessonsStore.distill_tool_failure` now takes the
+    failing call's args and task, adds an error-class hint ("resolve the real
+    path", "timeout -> shorter command", ...), indexes task keywords, and
+    dedupes on a signature hash (`sig:<hash>`). New `distill_unverified` runs in
+    `TurnMind.finish` on an unverified first attempt, so the lesson exists
+    before the repair prompt is built. Callers pass args+task (agent loop,
+    council execution).
+  - **Step caps gone under `ROVER_FULL_ACCESS`.** `Governor.step_budget`
+    returns `None` (loop condition is `while budget_steps is None or ...`),
+    chat cap gone; `_turn_timeout()` returns 0.0 and the inline `POST /command`
+    skips `asyncio.wait_for`; council: `timeout_seconds=inf` / `deadline=None`
+    (queue's `as_completed(timeout=None)`), `max_replans=1000`,
+    `tool_rounds_cap=1000`, no 8-step truncation; repair loop repeats while
+    unverified and making progress (`FULL_ACCESS_REPAIR_ATTEMPTS=8`; normal
+    mode stays 1); mission defaults 10000 steps, 200 repairs/extensions, DAG
+    `max_rounds=10000`. Explicit caller budgets are still honoured. Flag off is
+    byte-identical.
+  - **Receipt honesty.** A read-only request (`wants_change=False`) with at
+    least one substantiated command/web/file fact is `verified` even when other
+    exploratory probes failed (problems still listed). Question subjects
+    ("what games do I have installed") are no longer mistaken for change claims
+    (`_CLAIM_RE` lookbehinds). `evidence_line` / `summary_line` cite a
+    substantiated probe only, and `_command_evidence` falls back to the call's
+    args command when an error result omits it (it used to print "$  -> exit ?").
+  - **Verified:** focused pytest 198 passed (`test_result_first.py`,
+    `test_thinking_receipt.py`, `test_learning_loop.py`, `test_full_access.py`
+    incl. new governor/timeout/council/mission/plan-parse/nudge tests,
+    `test_turn_bounds.py`, `test_approval_timeout_margin.py`, `test_deepthink.py`,
+    `test_thinking_turn.py`, `test_counsel_system.py`,
+    `test_counsel_free_gate.py`, `test_universal_runtime.py`, `test_config.py`,
+    `test_thinking_routing.py`); after the evidence-line fix, 152 passed in the
+    receipt/full-access/result-first/learning/council subset. JS `node --test`
+    192 passed. Browser room tests unchecked (no bundled Chromium locally).
+  - **Live** (gateway restarted, session `live-fullaccess-fix3`, `run_7aa846a4`):
+    POST `/stream/command` on the same games question ran 33 steps / 32
+    `shell_execute` calls (well past the old caps), receipt
+    `verified: true` ("verified 16 commands"), no council session, and the answer
+    was the result: Steam install at `D:\Program Files\steam` with no games in
+    `steamapps\common`, Epic only launcher components in
+    `C:\Program Files (x86)\Epic Games`, therefore no games in the standard
+    library folders. `data/memory.db` gained lessons #44-46 carrying the exact
+    command, the task keywords and the error hint (e.g. "resolve the real
+    path", "retry with a shorter command"). Post-run flaw fixed: the appended
+    "Verified:" line had cited a failed probe (empty command) — now cites the
+    first substantiated probe.

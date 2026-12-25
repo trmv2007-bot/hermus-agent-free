@@ -10,7 +10,7 @@ Lifecycle (bounded and audited):
                       structured Plan saved to data/counsel/plans/
   6. execute()      — plan steps run with real tools; failures trigger a bounded
                       mini-reconvene (Chair + Critic) to replan
-  7. synthesize()   — Synthesizer merges plan + evidence into the final answer
+  7. synthesize()   — Synthesizer answers the task from the execution results (not the plan)
   8. review()       — transcript saved; Meta-Counsel (meta.py) proposes self-upgrades
 
 Everything degrades gracefully: any member/model failure falls back to text, and
@@ -46,6 +46,14 @@ COUNCIL_DIR = "data/counsel"
 DEBATE_ROLES = ("chair", "researcher", "researcher2", "critic", "synthesizer")
 
 
+def _full_access() -> bool:
+    """ROVER_FULL_ACCESS: fail closed, so a missing flag never lifts a limit."""
+    try:
+        return bool(getattr(config, "full_access", False))
+    except Exception:
+        return False
+
+
 class CouncilSession:
     def __init__(
         self,
@@ -75,10 +83,16 @@ class CouncilSession:
         # The budget that makes a council a bounded part of a turn. Every model
         # call has its own socket timeout, but members × rounds × fallback rungs
         # multiply into hours, and a turn the person is waiting on must end.
-        self.timeout_seconds = float(
-            timeout_seconds if timeout_seconds is not None else getattr(config, "counsel_timeout", 240.0)
-        )
-        self.deadline = time.monotonic() + self.timeout_seconds
+        if _full_access() and timeout_seconds is None:
+            # Full access removes the council's wall-clock cap: deadline None is
+            # read as unbudgeted by _remaining() (a per-call hang guard stays).
+            self.timeout_seconds = float("inf")
+            self.deadline = None
+        else:
+            self.timeout_seconds = float(
+                timeout_seconds if timeout_seconds is not None else getattr(config, "counsel_timeout", 240.0)
+            )
+            self.deadline = time.monotonic() + self.timeout_seconds
         self.timed_out = False
         self.doc = constitution.load()
         self.members: list[CounselMember] = []
@@ -423,8 +437,9 @@ class CouncilSession:
 
         ex = ThreadPoolExecutor(max_workers=max(2, len(self.debaters)))
         futures = {ex.submit(draft, m): m for m in self.debaters}
+        remaining = self._remaining()
         try:
-            for f in as_completed(futures, timeout=self._remaining()):
+            for f in as_completed(futures, timeout=None if remaining == float("inf") else remaining):
                 r = f.result()
                 self.proposal_texts[r["member"]] = r["content"]
                 self._add_turn(
@@ -584,7 +599,7 @@ class CouncilSession:
                 resp = self._call(chair, messages)
                 from ..reasoning.scaffold import PlanBuilder
 
-                steps = PlanBuilder._parse_steps(resp.content or "")
+                steps = PlanBuilder._parse_steps(resp.content or "", limit=None if _full_access() else 8)
                 if steps:
                     plan = Plan(
                         goal=self.goal, steps=steps, strategy="council", difficulty=self.difficulty, session_id=self.session_id
@@ -643,6 +658,11 @@ class CouncilSession:
         reconvene_threshold = int(self.rules.get("reconvene_on_failures", 2))
         max_replans = int(self.rules.get("max_replans", 2))
         tool_rounds_cap = int(self.budget_doc.get("execution_tool_rounds_per_step", 3))
+        if _full_access():
+            # Full access keeps executing: many replans and many tool rounds per
+            # step instead of the small constitution defaults.
+            max_replans = 1000
+            tool_rounds_cap = 1000
 
         cut_short = False
         for idx, step in enumerate(self.plan.steps):
@@ -719,7 +739,9 @@ class CouncilSession:
                         if "error" in text[:300].lower() or "failed" in text[:300].lower():
                             from ..reasoning.lessons import lessons_store
 
-                            lessons_store.distill_tool_failure(tname, text[:150])
+                            lessons_store.distill_tool_failure(
+                                tname, text[:160], args=targs, task=f"{self.goal} {step.goal}"
+                            )
                     except Exception:
                         pass
                     observations.append(f"tool {tname} -> {text}")
@@ -772,10 +794,11 @@ class CouncilSession:
                 )
                 from ..reasoning.scaffold import PlanBuilder
 
-                steps = PlanBuilder._parse_steps(resp.content or "")
+                steps = PlanBuilder._parse_steps(resp.content or "", limit=None if _full_access() else 8)
                 if steps:
                     new_steps = list(self.plan.steps[:from_step]) + steps
-                    self.plan.steps = new_steps[:8]
+                    # Full access keeps every revised step; normal mode stays bounded.
+                    self.plan.steps = new_steps if _full_access() else new_steps[:8]
                     self._add_turn(member.name, f"REPLAN: {json.dumps([s.to_dict() for s in steps])[:600]}", round_num=96)
                     logger.info(f"[⚖️ Counsel] Replanned by {member.name}: {len(steps)} new steps")
                     return
@@ -783,6 +806,38 @@ class CouncilSession:
                 logger.error(f"[⚖️ Counsel] mini-reconvene failed ({e})")
 
     # ---------------------------------------------------------------- final answer
+
+    def _answer_is_plan_only(self, text: str) -> bool:
+        """A plan/proposal is not an answer unless the person asked *how*."""
+        try:
+            from ..result_first import asks_for_how, looks_like_plan_only
+
+            return looks_like_plan_only(text) and not asks_for_how(self.goal)
+        except Exception:
+            return False
+
+    def _evidence_answer(self) -> str:
+        """A results-only answer built from what the executed steps actually returned."""
+        done = [r for r in self.step_results if r.get("status") == "done" and r.get("evidence")]
+        failed = [r for r in self.step_results if r.get("status") != "done"]
+        lines: list[str] = []
+        if done:
+            lines.append("What I found:")
+            for r in done:
+                for item in (r.get("evidence") or [])[:2]:
+                    lines.append(f"- {str(item)[:300]}")
+            if failed:
+                lines.append("Could not determine: " + "; ".join(str(r.get("goal") or "")[:120] for r in failed[:3]))
+        else:
+            detail = ""
+            if failed:
+                last = ": ".join(
+                    f"{str(r.get('goal') or '')[:100]} ({str((r.get('evidence') or ['no evidence'])[-1])[:140]})"
+                    for r in failed[:3]
+                )
+                detail = " What failed: " + last
+            lines.append("I could not obtain a verified result for this yet." + detail)
+        return "\n".join(lines).strip()
 
     def synthesize(self):
         synth = next((m for m in self.members if m.role == "synthesizer"), self.members[0] if self.members else None)
@@ -793,25 +848,49 @@ class CouncilSession:
             )
             or "(no execution)"
         )
+        try:
+            from ..result_first import asks_for_how
+
+            how_to = asks_for_how(self.goal)
+        except Exception:
+            how_to = False
+        if how_to:
+            answer_mode = (
+                "Answer with the explanation/steps the person asked for, grounded in the execution results. "
+                "Be complete and clear, no filler."
+            )
+        else:
+            answer_mode = (
+                "Answer the person's task with what was actually found or done — concrete findings, paths, "
+                "names, numbers from the execution results. Do NOT return a plan, a proposal, or a list of "
+                "steps to try: the person asked for the result, not instructions. If evidence is missing, "
+                "say what could not be determined and why; never invent. Be complete and clear, no filler."
+            )
         if synth and not self._out_of_time():
+            # Results only: including the plan here is what made the synthesizer
+            # echo "PROPOSAL: 1. Use ls ..." back as the final answer.
             messages = [
                 {
                     "role": "system",
-                    "content": synth.persona
-                    + "\nProduce the final answer to the user's task from the council's plan and evidence. Be complete and clear, no filler.",
+                    "content": synth.persona + "\n" + answer_mode,
                 },
                 {
                     "role": "user",
-                    "content": f"Task: {self.goal}\n\nPlan:\n{plan_text}\n\nExecution results:\n{results_text[:2500]}\n\nFinal answer:",
+                    "content": f"Task: {self.goal}\n\nExecution results (the only facts you may cite):\n{results_text[:4000]}\n\nFinal answer:",
                 },
             ]
             try:
                 resp = self._turn(synth, messages, f"Task: {self.goal}\n\nProduce the final answer.")
-                self.final_answer = (resp.content or "").strip()
+                candidate = (resp.content or "").strip()
+                if candidate and not self._answer_is_plan_only(candidate):
+                    self.final_answer = candidate
             except Exception as e:
                 self.errors.append(str(e))
         if not self.final_answer:
-            self.final_answer = f"Council plan:\n{plan_text}\n\nExecution:\n{results_text}"
+            if how_to:
+                self.final_answer = f"Council plan:\n{plan_text}\n\nExecution:\n{results_text}"
+            else:
+                self.final_answer = self._evidence_answer()
         # Preserve minority dissents / critical objections if raised during deliberations
         objections = [
             t["content"].strip()

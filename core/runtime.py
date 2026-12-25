@@ -891,14 +891,23 @@ def execute(
         if mind is not None:
             from .thinking.turn import evidence_line
 
+            from .thinking.receipt import max_repair_attempts
+
             receipt = mind.finish(result)
-            if mind.should_repair() and _repair_enabled():
-                # Exactly one repair attempt. An under-routed local turn retries
-                # on the free hosted tier when one is configured; otherwise the
-                # same model gets one chance to produce evidence.
-                mind.escalate_for_repair()
-                first_results = list(result.get("tool_results") or [])
-                first_steps = int(result.get("steps") or 0)
+            repair_limit = max_repair_attempts() if _repair_enabled() else 0
+            attempt = 0
+            prev_problems = tuple(receipt.problems)
+            last_tool_count = len(result.get("tool_results") or [])
+            # One repair in normal mode. Under full access the loop repeats while
+            # the receipt is still unverified AND the retry made progress (new
+            # tool results or changed problems); the first stall ends it so a
+            # broken model is never looped on forever.
+            while mind.should_repair() and attempt < repair_limit:
+                attempt += 1
+                if attempt == 1:
+                    # An under-routed local turn retries on the free hosted tier
+                    # when one is configured; otherwise the same model retries.
+                    mind.escalate_for_repair()
                 repair = chat_runner(
                     resolved_agent,
                     mind.repair_prompt(),
@@ -907,13 +916,19 @@ def execute(
                     should_cancel=should_cancel,
                     steer_source=steer_source,
                 )
-                if isinstance(repair, dict) and str(repair.get("response") or "").strip():
-                    repair["tool_results"] = first_results + list(repair.get("tool_results") or [])
-                    repair["steps"] = first_steps + int(repair.get("steps") or 0)
-                    repair.setdefault("run_kind", "chat")
-                    repair["repaired"] = True
-                    result = repair
-                receipt = mind.finish(result, attempt=1)
+                if not (isinstance(repair, dict) and str(repair.get("response") or "").strip()):
+                    break
+                repair["tool_results"] = list(result.get("tool_results") or []) + list(repair.get("tool_results") or [])
+                repair["steps"] = int(result.get("steps") or 0) + int(repair.get("steps") or 0)
+                repair.setdefault("run_kind", "chat")
+                repair["repaired"] = True
+                result = repair
+                receipt = mind.finish(result, attempt=attempt)
+                progressed = len(repair["tool_results"]) > last_tool_count or tuple(receipt.problems) != prev_problems
+                last_tool_count = len(repair["tool_results"])
+                prev_problems = tuple(receipt.problems)
+                if not progressed or attempt >= repair_limit:
+                    break
             # A refusal is the answer, not an unmet task: no "Not verified"
             # footnote on top of a sentence the person can act on.
             suffix = "" if receipt.verdict == "blocked" else (evidence_line(receipt) or mind.unverified_line())

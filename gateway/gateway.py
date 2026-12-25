@@ -1401,8 +1401,13 @@ async def command_endpoint(request: Request):
         # on the turn forever, so a slow or wedged model call left the POST (and
         # the dashboard behind it) hanging with no answer and no error.
         turn_timeout = float(getattr(config, "gateway_queue_timeout", 300.0) or 300.0)
+        if bool(getattr(config, "full_access", False)):
+            turn_timeout = 0.0  # full access: no turn timeout on the inline path either
         try:
-            result = await asyncio.wait_for(asyncio.to_thread(_run), timeout=turn_timeout)
+            if turn_timeout > 0:
+                result = await asyncio.wait_for(asyncio.to_thread(_run), timeout=turn_timeout)
+            else:
+                result = await asyncio.to_thread(_run)
         except (asyncio.TimeoutError, TimeoutError):
             # Cancelling the await does not stop the thread. Raise the run's
             # cooperative cancel flag first, so the agent loop unwinds at its

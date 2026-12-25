@@ -10,9 +10,10 @@ The verdict itself is :class:`core.critic.IndependentCritic`'s: the repo already
 owns an outcome verifier that refuses requirements without executable proof, and
 this module's job is to feed it real evidence rather than a paragraph of prose.
 
-A failed receipt earns exactly one repair attempt. Never a second, and never a
-silent success — after the repair the receipt is recomputed and the answer
-carries whatever it says.
+A failed receipt earns a repair attempt — exactly one in normal mode, and under
+ROVER_FULL_ACCESS as many as keep making progress (the runtime stops at the
+first stall). Never a silent success: after each repair the receipt is
+recomputed and the answer carries whatever it says.
 """
 
 from __future__ import annotations
@@ -63,7 +64,12 @@ DESKTOP_ACTIONS = frozenset(
 )
 
 #: verbs that assert a change happened ("I wrote …", "the file is created")
+#: A question subject ("what games do I have installed?") is not a claim, so
+#: an interrogative or auxiliary right before the pronoun rules the match out.
 _CLAIM_RE = re.compile(
+    r"(?<!\bdo )(?<!\bdoes )(?<!\bdid )(?<!\bcan )(?<!\bcould )(?<!\bwould )(?<!\bshould )"
+    r"(?<!\bwill )(?<!\bhave )(?<!\bhas )(?<!\bhad )(?<!\bwhat )(?<!\bwhich )(?<!\bwhere )"
+    r"(?<!\bwhen )(?<!\bwhy )(?<!\bhow )"
     r"\b(?:i|we|it)\b[^.\n]{0,40}?\b(?:wrote|written|created|saved|updated|edited|modified|renamed|moved|"
     r"deleted|removed|ran|executed|installed|generated|added)\b",
     re.I,
@@ -98,6 +104,33 @@ _DESTRUCTIVE_CMD_RE = re.compile(
 )
 
 MAX_REPAIR_ATTEMPTS = 1
+FULL_ACCESS_REPAIR_ATTEMPTS = 8
+
+#: every repair prompt starts with this sentence; the governor uses it to keep
+#: a corrective prompt from convening a fresh council.
+REPAIR_PREFIX = "Your previous turn was not verified"
+
+
+def is_repair_prompt(text: str) -> bool:
+    """True when a turn's text is the corrective prompt built by repair_instruction."""
+    return str(text or "").lstrip().startswith(REPAIR_PREFIX)
+
+
+def max_repair_attempts() -> int:
+    """How many repair turns a failed receipt earns.
+
+    Normal mode keeps the single attempt. Under ROVER_FULL_ACCESS the runtime
+    repeats while the agent is still making progress (it stops on the first
+    stall), so a task is not abandoned because one retry guessed wrong.
+    """
+    try:
+        from ..config import config
+
+        if bool(getattr(config, "full_access", False)):
+            return FULL_ACCESS_REPAIR_ATTEMPTS
+    except Exception:
+        pass
+    return MAX_REPAIR_ATTEMPTS
 
 
 @dataclass
@@ -160,8 +193,8 @@ def _file_evidence(name: str, result: dict, base_dir: Path) -> Evidence:
     )
 
 
-def _command_evidence(name: str, result: dict) -> Evidence:
-    command = str(result.get("command") or "")
+def _command_evidence(name: str, result: dict, command_fallback: str = "") -> Evidence:
+    command = str(result.get("command") or command_fallback or "")
     returncode = result.get("returncode")
     ok = bool(result.get("success")) and returncode in (0, None) and not result.get("error")
     stdout = str(result.get("stdout") or "").strip()
@@ -215,13 +248,16 @@ def collect_evidence(tool_results: list[dict[str, Any]] | None, *, base_dir: Pat
         result = entry.get("result")
         if not isinstance(result, dict):
             continue
+        # A failed shell result is only {"error": ..., "status": "error"} — the
+        # command it tried lives in the call's args, so pass it as a fallback.
+        call_command = str((entry.get("args") or {}).get("command") or "")
         if name in MUTATING_TOOLS and "error" not in result:
             if result.get("path") or result.get("file"):
                 evidence.append(_file_evidence(name, result, base))
-            elif result.get("command") is not None:
-                evidence.append(_command_evidence(name, result))
+            elif result.get("command") is not None or call_command:
+                evidence.append(_command_evidence(name, result, call_command))
         elif name == "shell_execute":
-            evidence.append(_command_evidence(name, result))
+            evidence.append(_command_evidence(name, result, call_command))
         elif name == "computer_action":
             action = _action_evidence(name, dict(entry.get("args") or {}), result)
             if action is not None:
@@ -294,7 +330,8 @@ class Receipt:
     def summary_line(self) -> str:
         """One line a person can read, in the answer or the room."""
         if self.verified:
-            return f"Verified: {self.evidence[0].detail}" if self.evidence else f"Verified: {self.claim}"
+            good = [e for e in self.evidence if e.substantiated]
+            return f"Verified: {good[0].detail}" if good else f"Verified: {self.claim}"
         return "Not verified: " + ("; ".join(self.problems) or self.claim)
 
 
@@ -363,7 +400,7 @@ def build_receipt(
             evidence=evidence,
             problems=[f"tried to destroy data without saying why: {', '.join(attempts[:3])}"],
             changed=changed,
-            repair_required=attempt < MAX_REPAIR_ATTEMPTS,
+            repair_required=attempt < max_repair_attempts(),
         )
 
     if not changed and declined:
@@ -383,7 +420,7 @@ def build_receipt(
             evidence=evidence,
             problems=["the request asked for a change, but no file or command result proves one"],
             changed=False,
-            repair_required=attempt < MAX_REPAIR_ATTEMPTS,
+            repair_required=attempt < max_repair_attempts(),
         )
 
     if not changed and not claimed:
@@ -403,7 +440,7 @@ def build_receipt(
             evidence=evidence,
             problems=["the answer claims work was done, but no tool changed anything"],
             changed=False,
-            repair_required=attempt < MAX_REPAIR_ATTEMPTS,
+            repair_required=attempt < max_repair_attempts(),
         )
 
     good = [e for e in evidence if e.substantiated]
@@ -426,7 +463,14 @@ def build_receipt(
 
     if not evidence:
         problems.append("nothing changed that could be read back — no file, command or fetch to cite")
-    verified = bool(good) and not bad and not problems and critic_verdict != "rejected"
+    if not wants_change:
+        # A read-only request ("what games do I have?") is answered by facts, not
+        # by a change. One substantiated command/web/file fact proves the answer
+        # even when other exploratory probes missed — a wrong guess must not
+        # mark the whole turn unverified and send it into repair.
+        verified = bool(good) and critic_verdict != "rejected"
+    else:
+        verified = bool(good) and not bad and not problems and critic_verdict != "rejected"
 
     kind_counts: dict[str, int] = {}
     for e in good:
@@ -454,7 +498,9 @@ def repair_instruction(receipt: Receipt, original_task: str) -> str:
         f"The original request was: {original_task[:400]}\n"
         "What went wrong:\n"
         f"{problems}\n\n"
-        "Fix it now, using tools, so the result can be checked: make the change again and confirm it "
-        "by reading the file or the command output back. If you genuinely cannot, say in one sentence "
-        "exactly what you could not do and why. Do not claim success without evidence."
+        "Do the work now with tools and report the result — the actual answer the person asked for, "
+        "not a plan, a proposal, or a list of steps to try. Check the real state (paths, registry, "
+        "files, processes) instead of guessing defaults, and never say you lack access: you run on "
+        "this PC. If you genuinely cannot, say in one sentence exactly what you could not do and "
+        "why. Do not claim success without evidence."
     )
