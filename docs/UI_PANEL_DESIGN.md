@@ -649,5 +649,47 @@ still fill in once the probes finish.
     library folders. `data/memory.db` gained lessons #44-46 carrying the exact
     command, the task keywords and the error hint (e.g. "resolve the real
     path", "retry with a shorter command"). Post-run flaw fixed: the appended
-    "Verified:" line had cited a failed probe (empty command) — now cites the
+    "Verified:" line had cited a failed probe (empty command) - now cites the
     first substantiated probe.
+
+- 2026-12-25 Voice, answer style, timeout guidance and a living starfield (post
+  "Master" answer audit):
+  - **No more "Master".** Root cause was the default `profile="fairy"` preset
+    ("You address the user as 'Master' under your user agreement ... subservient
+    yet contractual") plus the canned voice acks ("On it, Master."). The
+    `fairy` preset is now direct/concise ("never call them 'Master' or another
+    honorific") and `voice_ack_phrases` defaults to plain acks. Both the full and
+    compact system prompts gained an answer-style rule (lead with the concrete
+    result, short, plain "you", no honorific/roleplay, no unsolicited "let me
+    know...") and the full-access prompt a Windows probe rule (registry, app
+    config, `libraryfolders.vdf`, named folders over whole-drive scans; never
+    retry a failed/timed-out command unchanged).
+  - **Self-correcting timeouts.** `tools/shell.py` returns
+    "Timeout after {limit}s - command too broad or hung. Narrow the command or
+    check a targeted source (avoid recursive whole-drive scans), raise the
+    timeout only if it legitimately needs longer, and never retry it unchanged."
+    with `"timeout": limit` in full-access results; the sandbox timeout carries
+    the same guidance; the `shell_execute` tool description now truthfully says
+    host shell in full access, sandbox otherwise, and warns against retrying a
+    timed-out command.
+  - **Night sky alive.** `gateway/static/rover.css`: background starfield drift
+    sped up 90s -> 36s with a larger travel (-48px, -34px), a second twinkling
+    foreground-star layer (`html::after`, `holo-twinkle` 7s + `holo-star-drift`
+    46s) added, and dark-mode sweep tokens raised to 0.06/0.05. `html::after`
+    is included in the `prefers-reduced-motion`, `.calm` and print stops. The
+    Room page (`companion.html`) does not load the canvas core, so CSS was the
+    whole background; no `animation-play-state: paused` rule exists.
+  - **Not lifted / unchanged:** `subagent_spawn` / `delegate_tasks` step
+    payloads are already overridden to unlimited steps under full access by
+    `Governor.step_budget` returning `None`; the 300s `submit_and_wait` wait
+    in `subagents/subagent.py` stays (it reports a still-running job, not a
+    step cap). `core/computer/computer_agent.py`'s per-state 60s wait and
+    `max_replans=3` are not on the normal web chat turn path. `delegation_timeout`
+    is a wait/cancel boundary and stays.
+  - **Verified:** `py_compile` OK on changed modules; focused pytest 60 passed
+    (`test_result_first.py`, `test_full_access.py`, `test_request_budget.py`);
+    `test_control_room_ux.py` + `test_sandbox.py` 30 passed, 9 skipped
+    (posix-only); JS `node --test` 192 passed. CSS braces balanced 834/834,
+    `prefers-reduced-motion` >= 2, `html::after` present in reduced-motion and
+    `.calm` stops. Browser room tests unchecked (no bundled Chromium locally);
+    visual check of the animated sky is pending a live screenshot.

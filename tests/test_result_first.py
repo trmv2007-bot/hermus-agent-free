@@ -144,3 +144,29 @@ def test_council_evidence_fallback_is_results_not_plan():
     assert "Apex" in session.final_answer
     assert "Could not determine" in session.final_answer
     assert "Council plan" not in session.final_answer
+
+
+def test_answer_style_rules_and_persona_drop_the_master_honorific(monkeypatch):
+    from core.agent import RoverAgent
+    from core.config import Config, config
+    from core.profiles import PRESETS
+
+    fairy = PRESETS["fairy"].lower()
+    assert "address the user as 'master'" not in fairy
+    assert "subservient" not in fairy
+    assert "never call them 'master'" in fairy
+    assert "master" not in Config().voice_ack_phrases.lower()
+
+    monkeypatch.setattr(config, "full_access", True, raising=False)
+    monkeypatch.setattr(config, "prompt_compact_mode", "off", raising=False)
+    agent = RoverAgent(model="mock/mock", mode="agent")
+    full = agent._build_system_prompt("list my installed games").lower()
+    assert "never call the person 'master'" in full
+    assert "unsolicited 'let me know" in full
+    assert "libraryfolders.vdf" in full
+    assert "never retry it unchanged" in full
+
+    compact = agent._build_compact_system_prompt("list my installed games").lower()
+    assert "give the result first" in compact
+    assert "never call the user 'master'" in compact
+    assert "never retry it unchanged" in compact

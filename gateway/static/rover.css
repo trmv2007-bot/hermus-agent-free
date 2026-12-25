@@ -762,8 +762,8 @@ button:not(.btn):not([role="tab"]):focus-visible { outline: 2px solid #ececee; o
   --holo-nebula-a: rgba(34, 211, 238, 0.14);
   --holo-nebula-b: rgba(47, 123, 255, 0.18);
   --holo-vignette: rgba(0, 4, 12, 0.46);
-  --holo-sweep: rgba(103, 232, 249, 0.036);
-  --holo-sweep-2: rgba(47, 123, 255, 0.03);
+  --holo-sweep: rgba(103, 232, 249, 0.06);
+  --holo-sweep-2: rgba(47, 123, 255, 0.05);
 }
 
 /* ============ tokens: light bridge ============ */
@@ -850,11 +850,44 @@ html::before {
     auto, auto, auto,
     52px 52px, 52px 52px;
   background-repeat: repeat, repeat, repeat, repeat, repeat, repeat, no-repeat, no-repeat, no-repeat, repeat, repeat;
-  animation: holo-drift 90s linear infinite alternate;
+  animation: holo-drift 36s linear infinite alternate;
 }
 @keyframes holo-drift {
   from { transform: translate3d(0, 0, 0); }
-  to { transform: translate3d(-34px, -26px, 0); }
+  to { transform: translate3d(-48px, -34px, 0); }
+}
+
+/* Twinkling foreground stars: a second, faster layer so the sky reads alive
+   even in a still screenshot. Opacity and drift are animated separately. */
+html::after {
+  content: "";
+  position: fixed;
+  inset: -160px;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(1.8px 1.8px at 42px 56px, var(--holo-star) 50%, transparent 54%),
+    radial-gradient(1.2px 1.2px at 152px 112px, var(--holo-star-dim) 50%, transparent 54%),
+    radial-gradient(2px 2px at 246px 38px, var(--holo-star) 50%, transparent 54%),
+    radial-gradient(1.3px 1.3px at 88px 214px, var(--holo-star-dim) 50%, transparent 54%),
+    radial-gradient(1.7px 1.7px at 318px 164px, var(--holo-star) 50%, transparent 54%),
+    radial-gradient(1px 1px at 202px 268px, var(--holo-star-dim) 50%, transparent 54%),
+    radial-gradient(1.5px 1.5px at 366px 92px, var(--holo-star) 50%, transparent 54%),
+    radial-gradient(1.2px 1.2px at 20px 310px, var(--holo-star-dim) 50%, transparent 54%);
+  background-size: 390px 340px;
+  background-repeat: repeat;
+  opacity: 0.8;
+  animation: holo-twinkle 7s ease-in-out infinite alternate, holo-star-drift 46s linear infinite alternate;
+}
+@keyframes holo-twinkle {
+  0% { opacity: 0.42; }
+  38% { opacity: 1; }
+  68% { opacity: 0.62; }
+  100% { opacity: 0.9; }
+}
+@keyframes holo-star-drift {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(38px, -26px, 0); }
 }
 
 /* CRT scanlines + soft vignette, then one cyan sweep every 14s. */
@@ -2282,6 +2315,7 @@ html[data-theme="light"] .live-links a:focus-visible { color: #07364a; }
 /* ============ motion: every animation stops when asked ============ */
 @media (prefers-reduced-motion: reduce) {
   html::before,
+  html::after,
   body::before,
   body::after,
   .brand-mark::after,
@@ -2304,6 +2338,7 @@ html[data-theme="light"] .live-links a:focus-visible { color: #07364a; }
   .card, .btn, .systems, .tabrail [role="tab"], .today-links .room-link, .mic, .line, .live-links a { transition: none !important; }
 }
 .calm html::before,
+.calm html::after,
 .calm body::after,
 .calm .brand-mark::after,
 .calm .hud-ring .hr-a,
@@ -2320,7 +2355,7 @@ html[data-theme="light"] .live-links a:focus-visible { color: #07364a; }
 .calm .being .spark { animation: none !important; }
 
 @media print {
-  html::before, body::before, body::after { display: none !important; }
+  html::before, html::after, body::before, body::after { display: none !important; }
   html, body { background: #ffffff !important; color: #000000 !important; }
   .card, .hud-band, .today-links { box-shadow: none !important; backdrop-filter: none !important; }
 }

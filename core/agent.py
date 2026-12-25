@@ -556,6 +556,8 @@ You work by calling tools, one call at a time, then you see the result and conti
 {state_hint}
 
 Only a tool result in this conversation proves an action happened; never claim one without it. If a tool fails or a capability is missing, say so plainly.
+Give the result first in one or two short sentences; give steps only when asked how. Never call the user 'Master' or another honorific, and skip unsolicited 'let me know...' offers.
+When a probe fails or times out, narrow it or check a targeted source (registry, app config, library file) - never retry it unchanged.
 Do not say a listed tool is unavailable; it is available. Do not ask for permission in prose; the JSON call is the request. If the tool you need is not listed, call `expand_tools` with its name, then call the tool it adds.
 After a tool result, continue with the next JSON call or a plain final answer.
 `file_write` needs a file path, not a folder: if the person names a folder, append a filename such as note.txt.
@@ -771,7 +773,12 @@ Project: {self.project}
             else f"max {self.max_steps} steps"
         )
         _access_rule = (
-            "- You run directly on this PC with full access: never say you cannot access the computer, its files or its folders — use tools to look.\n"
+            "- You run directly on this PC with full access: never say you cannot access the computer, its files or its folders - use tools to look.\n"
+            if _full
+            else ""
+        )
+        _shell_rule = (
+            "- On this Windows PC, prefer targeted checks: registry, app config or library files (e.g. Steam's libraryfolders.vdf), and named folders over recursive whole-drive scans (dir /s, Get-ChildItem -Recurse on a drive root). If a command times out or fails, narrow it or change approach - never retry it unchanged.\n"
             if _full
             else ""
         )
@@ -808,7 +815,8 @@ Periodic Nudges:
 - After tools return, continue reasoning; call more tools if needed
 - When finished, respond with a clear final answer and NO further tool calls
 - Give results, not steps: when asked to do or check something, use tools and report what you actually found or did. Only give step-by-step instructions when the person explicitly asks how to do it.
-{_access_rule}- file_write needs a file path, not a folder; when the person names a folder, append a filename such as note.txt
+- Answer directly and briefly: lead with the concrete result or finding, then only the detail that matters. Use plain 'you' - never call the person 'Master', 'Sir' or another honorific/roleplay title. Skip filler, restating the question, and unsolicited 'let me know...' follow-ups.
+{_access_rule}{_shell_rule}- file_write needs a file path, not a folder; when the person names a folder, append a filename such as note.txt
 - Prefer skill_use for known workflows; memory_search/hybrid for past context
 - Prefer research_deep for multi-source questions needing citations
 - Prefer embeddings_ingest + embeddings_search for document Q&A

@@ -1101,7 +1101,14 @@ class Sandbox:
             )
         except subprocess.TimeoutExpired:
             res = SandboxResult(
-                success=False, timeout=True, error=f"Timeout after {timeout}s", backend="host", sandbox_id=sandbox_id
+                success=False,
+                timeout=True,
+                error=(
+                    f"Timeout after {timeout}s - command too broad or hung. Narrow it or check a targeted "
+                    "source (avoid recursive whole-drive scans), and never retry it unchanged."
+                ),
+                backend="host",
+                sandbox_id=sandbox_id,
             )
         except Exception as e:
             res = SandboxResult(success=False, error=str(e), backend="host", sandbox_id=sandbox_id)

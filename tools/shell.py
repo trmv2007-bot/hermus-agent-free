@@ -17,6 +17,16 @@ from __future__ import annotations
 from core.config import config
 
 
+_TIMEOUT_HINT = (
+    "Narrow the command or check a targeted source (avoid recursive whole-drive scans), "
+    "raise the timeout only if it legitimately needs longer, and never retry it unchanged."
+)
+
+
+def _timeout_error(limit: int) -> str:
+    return f"Timeout after {limit}s - command too broad or hung. {_TIMEOUT_HINT}"
+
+
 def _full_access() -> bool:
     try:
         return bool(getattr(config, "full_access", False))
@@ -63,7 +73,15 @@ def shell_execute(
                 "sandbox": {"backend": "host", "note": "full access"},
             }
         except subprocess.TimeoutExpired:
-            return {"command": command, "error": f"Timeout after {limit}s", "stdout": "", "stderr": "", "returncode": 1, "success": False}
+            return {
+                "command": command,
+                "error": _timeout_error(limit),
+                "stdout": "",
+                "stderr": "",
+                "returncode": 1,
+                "success": False,
+                "timeout": limit,
+            }
         except Exception as e:
             return {"command": command, "error": str(e)}
 
@@ -93,7 +111,7 @@ def shell_execute(
                 "sandbox": {"backend": "off", "note": "sandboxing disabled by policy"},
             }
         except subprocess.TimeoutExpired:
-            return {"command": command, "error": f"Timeout after {timeout}s", "stdout": "", "stderr": ""}
+            return {"command": command, "error": _timeout_error(int(timeout)), "stdout": "", "stderr": ""}
         except Exception as e:
             return {"command": command, "error": str(e)}
 
@@ -168,9 +186,11 @@ TOOLS = [
         "function": {
             "name": "shell_execute",
             "description": (
-                "Execute a shell command inside an ephemeral sandbox (dropped capabilities, "
-                "read-only root where possible, CPU/memory/pid limits, no network unless "
-                "explicitly allowed) with a timeout. For file ops, git, builds, etc."
+                "Run a shell command on this PC with a timeout. Full-access mode runs on the "
+                "host shell; otherwise commands run inside the sandbox jail (resource limits, "
+                "no network unless allowed). Keep commands narrow and fast: prefer app config, "
+                "registry or library files over recursive whole-drive scans, and never repeat "
+                "a timed-out or failed command unchanged."
             ),
             "parameters": {
                 "type": "object",
@@ -178,7 +198,11 @@ TOOLS = [
                     "command": {"type": "string", "description": "Shell command"},
                     "timeout": {
                         "type": "integer",
-                        "description": "Seconds before the command is stopped (default 10; 120 in full-access mode)",
+                        "description": (
+                            "Seconds before the command is stopped (default 10; 120 in full-access mode). "
+                            "A timeout means the command was too broad or hung: narrow it or check a targeted "
+                            "source instead of retrying it unchanged."
+                        ),
                     },
                     "cwd": {"type": "string", "description": "Working directory (optional)"},
                     "sandbox": {

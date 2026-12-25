@@ -829,3 +829,27 @@ def test_result_nudge_is_gated_on_full_access_and_ignores_how_to_asks(monkeypatc
     result3 = agent3.chat("how do I install a game on this pc?", on_event=lambda t, d: events3.append((t, d)))
     assert result3["response"].startswith("1. Open Steam")
     assert not any(t == "result_nudge" for t, _ in events3)
+
+
+def test_shell_timeout_tells_the_model_to_narrow_and_not_retry(monkeypatch):
+    import subprocess
+
+    from tools import shell as shell_tool
+
+    _enable(monkeypatch, True)
+
+    def _timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd="dir /s", timeout=5)
+
+    monkeypatch.setattr(subprocess, "run", _timeout)
+    result = shell_tool.shell_execute("dir /s C:\\", timeout=5)
+    assert result["success"] is False
+    assert result["timeout"] == 5
+    assert "Timeout after 5s" in result["error"]
+    assert "whole-drive" in result["error"]
+    assert "never retry it unchanged" in result["error"]
+
+    schema = next(item["function"] for item in shell_tool.TOOLS if item["function"]["name"] == "shell_execute")
+    assert "host shell" in schema["description"]
+    timeout_desc = schema["parameters"]["properties"]["timeout"]["description"].lower()
+    assert "narrow" in timeout_desc and "instead of retrying" in timeout_desc

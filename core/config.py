@@ -494,7 +494,7 @@ class Config(BaseSettings):
     voice_ack_mode: AckMode = Field(default="canned", validation_alias="ROVER_VOICE_ACK_MODE")
     # Pipe-separated acknowledgment pool used by the canned mode.
     voice_ack_phrases: str = Field(
-        default="On it, Master.|Processing, Master.|I'll handle that, Master.|Right away, Master.|Working on it now.",
+        default="On it.|Got it.|I'll handle that.|Right away.|Working on it now.",
         validation_alias="ROVER_VOICE_ACK_PHRASES",
     )
     # Synthesize the final answer for speech when the job finishes.
