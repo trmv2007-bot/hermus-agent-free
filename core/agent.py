@@ -498,9 +498,14 @@ class RoverAgent:
 
             held = [schema_name(tool) for tool in (offered or []) if schema_name(tool)]
             model = SelfModel(tools=held or None)
+            full_access = bool(getattr(config, "full_access", False))
             identity = re.sub(
                 r" Permissions they chose: [^.]*\.",
-                " Permissions: calling the tool is how you ask; the card comes after the call.",
+                (
+                    " Permissions: full access - you can read, write and run anything on this PC; no approval card is created."
+                    if full_access
+                    else " Permissions: calling the tool is how you ask; the card comes after the call."
+                ),
                 model.identity(),
             )
             parts = [identity]
@@ -1072,11 +1077,17 @@ Periodic Nudges:
         # The fast answer is used only when it is an answer — a tool request or
         # an "I need access" sentence falls through to the normal turn before a
         # word of it is shown.
-        if stream and getattr(config, "fast_chat_enabled", True):
+        if stream:
             try:
-                from .fast_turn import build_messages, is_simple_conversation, looks_like_tool_request, small_system
+                from .fast_turn import (
+                    build_messages,
+                    fast_turn_allowed,
+                    is_simple_conversation,
+                    looks_like_tool_request,
+                    small_system,
+                )
 
-                if is_simple_conversation(user_message):
+                if fast_turn_allowed() and is_simple_conversation(user_message):
                     fast_messages = build_messages(self.trajectory, user_message, self._fast_name())
                     emit(
                         "fast_turn",

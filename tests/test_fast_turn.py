@@ -42,6 +42,8 @@ def test_work_shaped_messages_keep_the_full_turn():
         "look at https://example.com",
         "run `git status`",
         "remind me to call my sister at six",
+        "what games do I have",
+        "in my pc bruh",
     ):
         assert not is_simple_conversation(text), text
 
@@ -73,9 +75,32 @@ def test_build_messages_carries_the_recent_exchange_and_nothing_machine_shaped()
 def test_an_answer_that_asks_for_a_tool_is_not_an_answer():
     assert looks_like_tool_request('{"tool": "file_read", "arguments": {"path": "x"}}')
     assert looks_like_tool_request("I can't access your files from here.")
+    for text in (
+        "I don't have direct access to your file system or game libraries.",
+        "I still can't browse your folders or see your installed programs directly, bruh.",
+        "If you can point me to your library folders or provide a list of your game directories, I'd be happy to help.",
+        "I don't have access to your computer.",
+        "I'm not able to browse your folders.",
+    ):
+        assert looks_like_tool_request(text), text
     assert looks_like_tool_request("")
     assert not looks_like_tool_request("It is 391.")
     assert not looks_like_tool_request("Hello — good to see you.")
+
+
+def test_full_access_turns_never_take_the_toolless_road(monkeypatch):
+    from core.config import config
+    from core.fast_turn import fast_turn_allowed
+
+    monkeypatch.setattr(config, "fast_chat_enabled", True, raising=False)
+    monkeypatch.setattr(config, "full_access", False, raising=False)
+    assert fast_turn_allowed() is True
+
+    monkeypatch.setattr(config, "full_access", True, raising=False)
+    assert fast_turn_allowed() is False
+
+    monkeypatch.setattr(config, "fast_chat_enabled", False, raising=False)
+    assert fast_turn_allowed() is False
 
 
 def _gzip_response(payload: bytes):

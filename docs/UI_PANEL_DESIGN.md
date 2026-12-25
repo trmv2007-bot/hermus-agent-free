@@ -546,3 +546,23 @@ still fill in once the probes finish.
   phase16); `node --test tests/js/*.test.js` 192 passed. Unchecked:
   `tests/browser/test_room.py`, `test_room_thinking.py` (no bundled Chromium).
 
+- 2026-12-25 Full access: Rover actually sees the PC on every turn. The Room
+  chat's tool-less "fast turn" (`core/fast_turn.py`, FAIRY prompt: "You have no
+  tools and cannot see their machine") answered machine questions that had no
+  action verb ("what games do I have?") with "I don't have direct access to your
+  file system", and its `looks_like_tool_request` fallback missed "direct
+  access"/"can't browse" wording. `fast_turn_allowed()` now returns False under
+  full access, so every turn runs the full tool loop; `core/self_model.py`
+  identity states when full access is on that Rover may read/write/delete files
+  anywhere, run any command, launch programs and control the desktop, with only
+  the red lines and emergency stop left to refuse (the compact prompt's
+  permission line matches); machine nouns (games, steam, programs, software,
+  libraries, drives, pc, ...) keep turns on the full path even flag-off and the
+  fallback regex catches "don't have direct access", "still can't browse",
+  "point me to", "provide a list". Verified: `tests/test_fast_turn.py`,
+  `test_self_model.py`, `test_full_access.py`, turn bounds/origin, thinking
+  turn, agent delegation, onboarding, desktop authority, red lines, config,
+  evolution, self-edit: 223 passed; JS 192 passed. Live with `.env` loaded:
+  identity contains the full-access sentence, `fast_turn_allowed() == False`,
+  `is_simple_conversation("what games do I have") == False`, self-model section
+  lists 209 tools including `file_read`, `file_write`, `shell_execute`.

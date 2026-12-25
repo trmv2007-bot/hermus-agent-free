@@ -634,6 +634,31 @@ def test_android_consent_gate_opens_in_full_access(tmp_path, monkeypatch):
         pm.require_access("not_a_real_op")
 
 
+def test_full_access_tells_the_model_it_owns_the_pc(monkeypatch):
+    from core.self_model import SelfModel, identity_sentence
+
+    _enable(monkeypatch, False)
+    strict = identity_sentence()
+    assert "full access" not in strict.lower()
+
+    _enable(monkeypatch, True)
+    relaxed = identity_sentence()
+    assert "full access is on" in relaxed
+    assert "read, write and delete files anywhere" in relaxed
+    assert "emergency stop" in relaxed
+    assert "full access" in SelfModel().section()
+
+
+def test_full_access_disables_the_toolless_fast_turn(monkeypatch):
+    from core.fast_turn import fast_turn_allowed, is_simple_conversation
+
+    monkeypatch.setattr(config, "fast_chat_enabled", True, raising=False)
+    # A machine question that has no action verb still must not take the fast road.
+    assert is_simple_conversation("what games do I have") is False
+    _enable(monkeypatch, True)
+    assert fast_turn_allowed() is False
+
+
 def test_tool_runner_whitelist_opens_in_full_access(monkeypatch):
     import asyncio
 

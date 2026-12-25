@@ -315,18 +315,34 @@ def identity_sentence() -> str:
     """Who it is, from the record the person actually filled in."""
     name = "Rover"
     profile = ""
+    full_access = False
+    try:
+        from .config import config as _config
+
+        full_access = bool(getattr(_config, "full_access", False))
+    except Exception:  # noqa: BLE001 - a config we cannot read never widens access
+        full_access = False
     try:
         from .onboarding import PROFILES, load
 
         state = load()
         name = str(state.get("name") or name).strip() or name
-        chosen = PROFILES.get(str(state.get("permissions") or "")) or {}
-        sentence = str(chosen.get("sentence") or "").strip().rstrip(".")
-        if sentence:
-            # The onboarding sentence is written about Rover in the third
-            # person ("It asks before…"); read it as a sentence about itself.
-            profile = ("it " + sentence[3:]) if sentence.startswith("It ") else sentence
-            profile = profile[0].lower() + profile[1:] if not sentence.startswith("It ") else profile
+        if full_access:
+            # ROVER_FULL_ACCESS (OS agent) mode: the owner gave Rover their own
+            # permissions on this machine, whatever earlier onboarding choices say.
+            profile = (
+                "full access is on - you can read, write and delete files anywhere on this PC, "
+                "run any command, launch programs and control the desktop without asking; "
+                "only the safety red lines and the emergency stop can refuse"
+            )
+        else:
+            chosen = PROFILES.get(str(state.get("permissions") or "")) or {}
+            sentence = str(chosen.get("sentence") or "").strip().rstrip(".")
+            if sentence:
+                # The onboarding sentence is written about Rover in the third
+                # person ("It asks before…"); read it as a sentence about itself.
+                profile = ("it " + sentence[3:]) if sentence.startswith("It ") else sentence
+                profile = profile[0].lower() + profile[1:] if not sentence.startswith("It ") else profile
     except Exception:  # noqa: BLE001 - identity must never break a turn
         profile = ""
     line = f"You are {name}, a free, local-first companion working on this PC with the person who set you up."

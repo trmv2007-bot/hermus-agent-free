@@ -39,7 +39,8 @@ _ACTION = re.compile(
     r"connect|disconnect|automate|build|deploy|commit|push|test|debug|refactor|"
     r"weather|news|forecast|price|stock|score|calendar|inbox|files?|folders?|desktop|"
     r"downloads?|documents?|screen|computer|machine|system|apps?|applications?|processes|"
-    r"password|wallet|browser|tab|window|volume|wifi|bluetooth|battery|disk|memory usage"
+    r"password|wallet|browser|tab|window|volume|wifi|bluetooth|battery|disk|memory usage|"
+    r"games?|steam|epic|installed|programs?|software|librar(?:y|ies)|drives?|storage|hardware|gpu|cpu|ram|pc"
     r")\b",
     re.IGNORECASE,
 )
@@ -64,10 +65,31 @@ _CODE = re.compile(r"(`|```|\{|\}|</?[a-z]+>)", re.IGNORECASE)
 #: product's own {"tool": ...} shape instead.
 _TOOL_JSON = re.compile(r'^\s*\{[^}]*"(tool|name)"\s*:', re.DOTALL)
 _NEEDS_ACCESS = re.compile(
-    r"\b(i (can't|cannot|don't) (access|see|reach|know)|i (would )?need (access|permission|to use)|"
-    r"i don't have access|no access to|i'm not able to (see|access))\b",
+    r"\b("
+    r"i (can'?t|cannot|can not|don'?t|do not) (?:directly )?(?:have )?(?:direct )?"
+    r"(?:access|see|reach|know|browse|read|list|check|view|scan|inspect|open)|"
+    r"i (would )?need (?:access|permission|to use|you to)|"
+    r"no (direct )?access to|"
+    r"i'?m not able to (?:see|access|browse|read|check)|"
+    r"i still (can'?t|cannot|don'?t)|"
+    r"point me to|paste a list|pass (?:me )?a list|provide a list|"
+    r"you(?:'ll| will)? (?:have to|need to) (?:paste|provide|point)"
+    r")\b",
     re.IGNORECASE,
 )
+
+
+def fast_turn_allowed() -> bool:
+    """Whether this process's turns may take the tool-less conversational road.
+
+    Off when the owner chose full-access (OS agent) mode: every turn then goes
+    through the full tool loop so the model can actually look at the machine.
+    """
+    try:
+        from core.config import config
+    except Exception:  # noqa: BLE001 - a config we cannot read never widens access
+        return False
+    return bool(getattr(config, "fast_chat_enabled", True)) and not bool(getattr(config, "full_access", False))
 
 
 def is_simple_conversation(text: str) -> bool:
