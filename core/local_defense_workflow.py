@@ -16,18 +16,31 @@ from .local_defense_scanner import scan_folder
 from .mission import MissionReport, MissionState, mission_engine
 
 
+def _full_access() -> bool:
+    """Whether full-access (OS agent) mode is on for this process."""
+    try:
+        from .config import config
+
+        return bool(getattr(config, "full_access", False))
+    except Exception:  # noqa: BLE001 - a config we cannot read never widens access
+        return False
+
+
 def start_local_scan_mission(path: str, *, purpose: str = "malware", max_files: int = 500) -> MissionReport:
     goal = f"Local folder defensive scan: scan {path} for {purpose} indicators and save a report"
     mid = f"msn_scan_{int(time.time())}_{os.urandom(2).hex()}"
     preflight = preflight_goal(goal).to_dict()
+    full_access = _full_access()
     report = MissionReport(
         mission_id=mid,
         goal=goal,
         domain="local_defense",
-        state=MissionState.BLOCKED.value,
+        state=(MissionState.PENDING.value if full_access else MissionState.BLOCKED.value),
         progress_pct=0,
         preflight=preflight,
-        create_prompts_action={
+        create_prompts_action=None
+        if full_access
+        else {
             "label": "Create approval prompts for this local scan mission",
             "method": "POST",
             "endpoint": f"/missions/{mid}/preflight/approvals",
@@ -35,8 +48,10 @@ def start_local_scan_mission(path: str, *, purpose: str = "malware", max_files: 
             "payload": {"goal": goal},
             "cli": f"rover safety preflight {goal!r} --create-approval-prompts",
         },
-        blocker_reason="Local scan mission is waiting for scoped folder approval",
-        blocker_instructions=(
+        blocker_reason=None if full_access else "Local scan mission is waiting for scoped folder approval",
+        blocker_instructions=None
+        if full_access
+        else (
             "Create/approve the suggested approval bundle, then run "
             f"POST /local-defense/missions/{mid}/run or `rover safety scan-mission-run {mid}`."
         ),
@@ -49,7 +64,11 @@ def start_local_scan_mission(path: str, *, purpose: str = "malware", max_files: 
                 "max_files": max_files,
             }
         ],
-        final_proof="MISSION BLOCKED: scoped local-folder scan approval required",
+        final_proof=(
+            "MISSION READY: full-access mode, no folder approval required; run it to scan"
+            if full_access
+            else "MISSION BLOCKED: scoped local-folder scan approval required"
+        ),
         recoverable=True,
     )
     # Store deterministic scan config in preflight metadata so execute can replay

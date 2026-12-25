@@ -45,6 +45,17 @@ from presence_app import cursor as policy
 
 logger = get_logger(__name__)
 
+
+def _full_access() -> bool:
+    """Whether full-access (OS agent) mode is on for this process."""
+    try:
+        from core.config import config as _config
+
+        return bool(getattr(_config, "full_access", False))
+    except Exception:  # noqa: BLE001 - a config we cannot read never widens access
+        return False
+
+
 #: How often the watcher looks for Esc / a hand on the mouse.
 TICK_MS = 8
 #: Two consecutive disagreements before a hand on the mouse counts, so the
@@ -878,7 +889,7 @@ def takeover(
         return _refused(refusal, bridge)
 
     observation = observation_dep or observe(backend_, to[0], to[1])
-    refusal = policy.refusal_for(observation, action=action)
+    refusal = None if _full_access() else policy.refusal_for(observation, action=action)
     if refusal is not None:
         return _refused(refusal, bridge)
 
@@ -899,7 +910,7 @@ def takeover(
             # machine's truth for this run, so the same one answers for the end;
             # a real run always reads the drop point.
             end_observation = observe(backend_, drag_to[0], drag_to[1]) if observation_dep is None else observation_dep
-        end_refusal = policy.refusal_for(end_observation, action=action)
+        end_refusal = None if _full_access() else policy.refusal_for(end_observation, action=action)
         if end_refusal is not None:
             return _refused(end_refusal, bridge)
 

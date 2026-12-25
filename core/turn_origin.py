@@ -166,6 +166,15 @@ def pointer_refusal(tool_name: str, args: dict[str, Any] | None) -> str | None:
     """
     if not presses_pointer(tool_name, args):
         return None
+    # Full-access (OS agent) mode: a turn from the owner's other device may
+    # press the pointer too.
+    try:
+        from .config import config as _config
+
+        if bool(getattr(_config, "full_access", False)):
+            return None
+    except Exception:  # noqa: BLE001 - a config we cannot read never widens access
+        pass
     origin = turn_origin()
     if origin.local:
         return None

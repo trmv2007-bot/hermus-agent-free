@@ -399,8 +399,40 @@ class PermissionManager:
         while refusing to open a new card; an approval retry uses it so a
         retried call can never silently ask a second time.
         """
+        from .config import config as _config
+
         info = self.classify(tool_name, args)
         decision = Decision(info["default"])
+
+        # Full-access (OS agent) mode: the owner runs Rover with their own
+        # permissions, so every tool is allowed and no approval card is created.
+        # Emergency stop is the owner's brake and stays live even here.
+        if bool(getattr(_config, "full_access", False)):
+            safety = info.get("safety") or {}
+            approval_match = None
+            emergency = self._emergency_stop_decision(tool_name, info)
+            if emergency is not None:
+                decision = Decision.DENY
+                info["emergency_stop"] = emergency
+            else:
+                decision = Decision.ALLOW
+                info["full_access"] = True
+            info["decision"] = decision.value
+            info["agent"] = agent
+            self.audit(
+                tool_name,
+                decision.value,
+                agent,
+                info["risk"],
+                extra={
+                    "safety": safety,
+                    "approval": None,
+                    "approval_request": None,
+                    "emergency_stop": info.get("emergency_stop"),
+                    "full_access": True,
+                },
+            )
+            return info
 
         # global allow/deny lists take precedence
         if tool_name in self.overrides.get("denylist", []):

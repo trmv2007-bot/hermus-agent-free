@@ -79,6 +79,14 @@ def _validate_public_url(value: str) -> tuple[str | None, str | None]:
         parsed = urlparse(value)
         if parsed.scheme not in {"http", "https"} or not parsed.hostname:
             return None, "Only absolute http:// or https:// URLs are supported"
+        try:
+            from core.config import config as _config
+
+            if bool(getattr(_config, "full_access", False)):
+                # Full-access (OS agent) mode: localhost/LAN targets are allowed.
+                return value, None
+        except Exception:  # noqa: BLE001
+            pass
         for info in socket.getaddrinfo(parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80)):
             ip = ipaddress.ip_address(info[4][0])
             if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:

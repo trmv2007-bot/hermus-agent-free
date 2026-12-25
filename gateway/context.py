@@ -202,7 +202,14 @@ def require_local_pointer(request: Request) -> None:
 
     peer = pointer_peer(request)
     forwarded = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
-    if not _is_loopback(peer) or (forwarded and not _is_loopback(forwarded)):
+    full_access = False
+    try:
+        from core.config import config as _config
+
+        full_access = bool(getattr(_config, "full_access", False))
+    except Exception:  # noqa: BLE001 - a config we cannot read never widens access
+        full_access = False
+    if not full_access and (not _is_loopback(peer) or (forwarded and not _is_loopback(forwarded))):
         raise HTTPException(status_code=403, detail=POINTER_REFUSAL.format(peer=forwarded or peer))
     _check_gateway_auth(request)
 

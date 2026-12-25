@@ -272,6 +272,11 @@ class Config(BaseSettings):
     # How an ASK decision resolves when no interactive prompt is attached.
     # "allow" (default, backward-compatible) | "deny" (strict / fail-safe).
     ask_policy: str = Field(default="allow", validation_alias="ROVER_ASK_POLICY")
+    # Full-access (OS agent) mode: run with the owner's own permissions on this
+    # machine — no approval cards, no red-line refusals, no undo-inventory
+    # refusals, no sandbox jail, no desktop approval gate, and no web
+    # private-address block. Emergency stop stays live as the owner's brake.
+    full_access: EnvFlag = Field(default=False, validation_alias="ROVER_FULL_ACCESS")
     # How long an agent turn waits for a person to answer an approval card
     # before returning the "waiting for approval" answer. A model-chosen
     # multi-step workflow has to survive the approval pause; 0 keeps the old

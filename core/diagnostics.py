@@ -1029,29 +1029,32 @@ def _verify_security() -> dict[str, Any]:
 
         policy = load_safety_policy()
         web_policy = WebSecurityPolicy.from_config(config)
+        full_access = bool(getattr(config, "full_access", False))
         failures: list[str] = []
         if len(policy.rules) < 11:
             failures.append(f"red-line policy has {len(policy.rules)} rules; expected at least 11")
-        if not bool(getattr(config, "permissions_enforce", True)):
+        if not full_access and not bool(getattr(config, "permissions_enforce", True)):
             failures.append("ROVER_PERMISSIONS_ENFORCE is disabled")
-        try:
-            web_policy.check("http://127.0.0.1:9/")
-        except SecurityBlockedError:
-            pass
-        else:
-            failures.append("web security policy did not block loopback/private address")
+        if not full_access:
+            try:
+                web_policy.check("http://127.0.0.1:9/")
+            except SecurityBlockedError:
+                pass
+            else:
+                failures.append("web security policy did not block loopback/private address")
         try:
             web_policy.check("file:///etc/passwd")
         except SecurityBlockedError:
             pass
         else:
             failures.append("web security policy did not block file:// scheme")
-        try:
-            web_policy.check("https://user:pass@example.com/")
-        except SecurityBlockedError:
-            pass
-        else:
-            failures.append("web security policy did not block URL credentials")
+        if not full_access:
+            try:
+                web_policy.check("https://user:pass@example.com/")
+            except SecurityBlockedError:
+                pass
+            else:
+                failures.append("web security policy did not block URL credentials")
         if failures:
             return _subsystem(
                 "Security",
@@ -1059,6 +1062,19 @@ def _verify_security() -> dict[str, Any]:
                 "; ".join(failures),
                 required=True,
                 hint="Restore the existing permission/SSRF/red-line protections before running Rover",
+            )
+        if full_access:
+            return _subsystem(
+                "Security",
+                INSTALLED_VERIFIED,
+                f"full-access (OS agent) mode: red-line policy ({len(policy.rules)} rules) loaded, URL scheme guard verified; "
+                "SSRF/credential-URL/approval guards relaxed by owner opt-in (emergency stop stays live)",
+                required=True,
+                evidence={
+                    "red_line_policy": policy.name,
+                    "private_addresses_allowed": web_policy.allow_private_addresses,
+                    "full_access": True,
+                },
             )
         return _subsystem(
             "Security",

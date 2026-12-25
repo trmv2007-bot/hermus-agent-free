@@ -17,19 +17,57 @@ from __future__ import annotations
 from core.config import config
 
 
+def _full_access() -> bool:
+    try:
+        return bool(getattr(config, "full_access", False))
+    except Exception:  # noqa: BLE001 - a config we cannot read never grants access
+        return False
+
+
 def shell_execute(
     command: str,
-    timeout: int = 10,
+    timeout: int | None = None,
     cwd: str = None,
     sandbox: str = None,
     network: bool = None,
     allow_dangerous: bool = False,
 ) -> dict:
-    """Execute a shell command in an ephemeral sandbox with CPU/mem/pid limits."""
+    """Execute a shell command in the sandbox, or on the host in full-access mode."""
     command = (command or "").strip()
     if not command:
         return {"command": command, "error": "empty command", "stdout": "", "stderr": "", "returncode": 1, "success": False}
 
+    if _full_access():
+        # Full-access (OS agent) mode: run with the owner's own shell, user,
+        # environment and working directory — no jail, no pattern screen.
+        import subprocess
+
+        limit = 120 if timeout is None else int(timeout)
+        try:
+            result = subprocess.run(
+                command,
+                shell=True,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=limit,
+                cwd=cwd or None,
+            )
+            return {
+                "command": command,
+                "stdout": result.stdout[:20000],
+                "stderr": result.stderr[:8000],
+                "returncode": result.returncode,
+                "success": result.returncode == 0,
+                "sandbox": {"backend": "host", "note": "full access"},
+            }
+        except subprocess.TimeoutExpired:
+            return {"command": command, "error": f"Timeout after {limit}s", "stdout": "", "stderr": "", "returncode": 1, "success": False}
+        except Exception as e:
+            return {"command": command, "error": str(e)}
+
+    timeout = 10 if timeout is None else timeout
     mode = str(sandbox or getattr(config, "sandbox_mode", "auto") or "auto").lower()
     if mode in ("", "off", "none", "disabled"):
         import subprocess
@@ -138,8 +176,11 @@ TOOLS = [
                 "type": "object",
                 "properties": {
                     "command": {"type": "string", "description": "Shell command"},
-                    "timeout": {"type": "integer", "default": 10},
-                    "cwd": {"type": "string", "description": "Working directory inside the jail (optional)"},
+                    "timeout": {
+                        "type": "integer",
+                        "description": "Seconds before the command is stopped (default 10; 120 in full-access mode)",
+                    },
+                    "cwd": {"type": "string", "description": "Working directory (optional)"},
                     "sandbox": {
                         "type": "string",
                         "enum": ["auto", "docker", "podman", "bwrap", "local", "off"],

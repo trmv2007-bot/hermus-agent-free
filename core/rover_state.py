@@ -368,6 +368,14 @@ def state_refusal() -> dict[str, Any] | None:
     """The tool-shaped refusal for a non-local turn, or ``None`` for this machine."""
     from .turn_origin import turn_origin
 
+    try:
+        from .config import config as _config
+
+        if bool(getattr(_config, "full_access", False)):
+            return None
+    except Exception:  # noqa: BLE001 - a config we cannot read never widens access
+        pass
+
     origin = turn_origin()
     if origin.local:
         return None

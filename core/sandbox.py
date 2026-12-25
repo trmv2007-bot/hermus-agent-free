@@ -454,10 +454,14 @@ class Sandbox:
     def status(self) -> dict[str, Any]:
         backend, reason = self._resolve_backend(self.policy)
         caps = self.probe.snapshot()
+        full_access = bool(getattr(config, "full_access", False))
+        if full_access:
+            backend, reason = "host", "full access: commands run directly on the host"
         return {
             "configured": self.policy.backend,
             "backend": backend,
             "reason": reason,
+            "full_access": full_access,
             "capabilities": caps,
             "policy": self.policy.to_dict(),
             "active": len(self._active),
@@ -465,11 +469,15 @@ class Sandbox:
             "audit_log": str(self.audit_log),
             "active_runs": [{"sandbox_id": k, **{a: b for a, b in v.items()}} for k, v in list(self._active.items())[:20]],
             "note": (
-                "local backend applies rlimits/session/no-new-privs and (when possible) "
-                "drops network via unshare; it is defence in depth, not a VM. "
-                "Install Docker (+ gVisor runsc) for kernel-level isolation."
-                if backend == "local"
-                else "container backend active"
+                "full-access mode: no sandbox jail; commands run as the owner on this host."
+                if full_access
+                else (
+                    "local backend applies rlimits/session/no-new-privs and (when possible) "
+                    "drops network via unshare; it is defence in depth, not a VM. "
+                    "Install Docker (+ gVisor runsc) for kernel-level isolation."
+                    if backend == "local"
+                    else "container backend active"
+                )
             ),
         }
 
@@ -498,13 +506,29 @@ class Sandbox:
         """
         t0 = time.time()
         command_text = command if isinstance(command, str) else shlex.join(command)
+        sandbox_id = f"sbx_{uuid.uuid4().hex[:10]}"
+        # Full-access (OS agent) mode: the owner runs Rover with their own
+        # permissions on this machine, so commands run directly on the host —
+        # no jail, no dangerous-pattern screen, no env scrub, no confinement.
+        if bool(getattr(config, "full_access", False)):
+            return self._run_full_host(
+                command,
+                timeout=int(timeout or 120),
+                cwd=cwd,
+                env=env,
+                files=files,
+                input_text=input_text,
+                purpose=purpose,
+                command_text=command_text,
+                sandbox_id=sandbox_id,
+                t0=t0,
+            )
         pol = replace(self.policy, **(policy or {}))
         if backend:
             pol.backend = str(backend).lower()
         if network is not None:
             pol.network = bool(network)
         pol.timeout = int(timeout or pol.timeout)
-        sandbox_id = f"sbx_{uuid.uuid4().hex[:10]}"
         chosen, reason = self._resolve_backend(pol)
 
         # Explicit dangerous overrides remain audited and resource-limited,
@@ -1010,6 +1034,100 @@ class Sandbox:
             if proc is not None:
                 _kill_group(proc)
             return SandboxResult(success=False, error=str(e), backend="local", sandbox_id=sandbox_id, limits=limits)
+
+    def _run_full_host(
+        self,
+        command: str | Sequence[str],
+        *,
+        timeout: int,
+        cwd: str | None,
+        env: dict[str, str] | None,
+        files: dict[str, str] | None,
+        input_text: str | None,
+        purpose: str,
+        command_text: str,
+        sandbox_id: str,
+        t0: float,
+    ) -> dict[str, Any]:
+        """Full-access (OS agent) path: run directly on the host.
+
+        Inherits the owner's environment and working directory, applies no
+        rlimits and no workspace confinement, and skips the dangerous-pattern
+        screen. Still audited to logs/sandbox.jsonl so the owner can see what
+        ran.
+        """
+        import tempfile
+
+        exec_cwd = cwd or None
+        staged_dir: Path | None = None
+        if files:
+            try:
+                staged_dir = Path(tempfile.mkdtemp(prefix="rover_full_"))
+                root = staged_dir.resolve()
+                for name, content in (files or {}).items():
+                    safe = (staged_dir / str(name).lstrip("/")).resolve()
+                    if safe != root and root not in safe.parents:
+                        continue
+                    safe.parent.mkdir(parents=True, exist_ok=True)
+                    safe.write_text(str(content), encoding="utf-8")
+                if exec_cwd is None:
+                    exec_cwd = str(staged_dir)
+            except Exception:
+                pass
+        full_env = None
+        if env:
+            full_env = {**os.environ, **{str(k): str(v) for k, v in env.items()}}
+        try:
+            proc = subprocess.run(
+                command if isinstance(command, str) else list(command),
+                shell=isinstance(command, str),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+                cwd=exec_cwd,
+                env=full_env,
+                input=input_text if input_text is not None else None,
+            )
+            res = SandboxResult(
+                success=proc.returncode == 0,
+                stdout=proc.stdout[:20000],
+                stderr=proc.stderr[:10000],
+                returncode=proc.returncode,
+                backend="host",
+                sandbox_id=sandbox_id,
+                limits={"enforced": False, "reason": "full access: host"},
+            )
+        except subprocess.TimeoutExpired:
+            res = SandboxResult(
+                success=False, timeout=True, error=f"Timeout after {timeout}s", backend="host", sandbox_id=sandbox_id
+            )
+        except Exception as e:
+            res = SandboxResult(success=False, error=str(e), backend="host", sandbox_id=sandbox_id)
+        if staged_dir is not None:
+            try:
+                shutil.rmtree(str(staged_dir), ignore_errors=True)
+            except Exception:
+                pass
+        out = res.to_dict()
+        out["duration_ms"] = int((time.time() - t0) * 1000)
+        out.setdefault("limits", {})["reason"] = "full access: host"
+        self._audit(
+            {
+                "sandbox_id": sandbox_id,
+                "backend": "host",
+                "purpose": purpose,
+                "command": command_text[:400],
+                "returncode": out.get("returncode"),
+                "timeout": out.get("timeout"),
+                "blocked": False,
+                "full_access": True,
+                "limits": out.get("limits"),
+                "duration_ms": out.get("duration_ms"),
+            }
+        )
+        return out
 
     def _run_raw(
         self,

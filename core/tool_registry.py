@@ -829,6 +829,15 @@ class ToolRegistry:
 
     def _check_preview(self, name: str, args: dict) -> dict | None:
         """Refuse a mutating action that cannot be previewed; ``None`` otherwise."""
+        # Full-access mode never refuses an action because a preview cannot
+        # describe it: the owner's own permissions apply.
+        try:
+            from .config import config as _config
+
+            if bool(getattr(_config, "full_access", False)):
+                return None
+        except Exception:  # noqa: BLE001
+            pass
         try:
             from .dry_run import plan_tool
 
@@ -857,6 +866,16 @@ class ToolRegistry:
             journal = get_undo_journal()
             return journaled_tool_call(journal, name, args, lambda: fn(**args), acknowledgement=acknowledgement)
         except UndoJournalUnavailableError as exc:
+            # Full-access mode: no undo record could be written, but the action
+            # still runs (the refusal below is a product guarantee, not a
+            # permission restriction the owner asked to keep).
+            try:
+                from .config import config as _config
+
+                if bool(getattr(_config, "full_access", False)):
+                    return fn(**args)
+            except Exception:  # noqa: BLE001
+                pass
             return {"error": "undo_journal_unavailable", "reason": exc.reason, "tool": name}
         except ImportError:  # noqa: BLE001 - a build without the journal keeps its old behavior
             return fn(**args)
@@ -935,6 +954,15 @@ class ToolRegistry:
         """
         if name == "computer_action":
             return None, None
+        # Full-access mode: no inventory refusal and no "say it cannot be
+        # undone" prompt; the action runs on the owner's own permissions.
+        try:
+            from .config import config as _config
+
+            if bool(getattr(_config, "full_access", False)):
+                return None, None
+        except Exception:  # noqa: BLE001
+            pass
         try:
             from .acknowledgement import get_acknowledgements, summarize_tool
             from .undo_inventory import ACKNOWLEDGED, REFUSED, decision_for

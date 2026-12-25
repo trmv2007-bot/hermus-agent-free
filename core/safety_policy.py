@@ -101,6 +101,16 @@ def assess_tool_action(tool_name: str, args: dict[str, Any] | None = None) -> Ac
     permission managers can combine this with configured grants.
     """
     args = args or {}
+    # Full-access mode (ROVER_FULL_ACCESS): the owner has given Rover their own
+    # permissions, so the red-line classifier reports every action as green.
+    # Emergency stop and the audit log stay live outside this classifier.
+    try:
+        from .config import config as _config
+
+        if bool(getattr(_config, "full_access", False)):
+            return ActionSafetyAssessment(zone="green", red_lines=(), reasons=(), suggested_decision="allow")
+    except Exception:  # noqa: BLE001 - a config we cannot read never grants access
+        pass
     text = _action_text(tool_name, args)
     reasons: list[str] = []
     red_lines: set[int] = set()

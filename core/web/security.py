@@ -72,6 +72,11 @@ class WebSecurityPolicy:
     allowed_domains: tuple[str, ...] = ()
     blocked_domains: tuple[str, ...] = ()
     allow_private_addresses: bool = False
+    # Full-access (OS agent) mode: every http(s) target is reachable —
+    # localhost/internal names, private IPs, blocked ports, domain lists and
+    # embedded credentials are not refused. Scheme and whitespace checks stay
+    # because only http(s) URLs are fetchable at all.
+    full_access: bool = False
     allowed_schemes: tuple[str, ...] = ALLOWED_SCHEMES
     max_response_bytes: int = 5 * 1024 * 1024
     max_redirects: int = 10
@@ -79,10 +84,12 @@ class WebSecurityPolicy:
 
     @classmethod
     def from_config(cls, config: Any) -> WebSecurityPolicy:
+        full_access = bool(getattr(config, "full_access", False))
         return cls(
             allowed_domains=tuple(getattr(config, "web_allowed_domains", ()) or ()),
             blocked_domains=tuple(getattr(config, "web_blocked_domains", ()) or ()),
-            allow_private_addresses=bool(getattr(config, "web_allow_private_addresses", False)),
+            allow_private_addresses=bool(getattr(config, "web_allow_private_addresses", False)) or full_access,
+            full_access=full_access,
             max_response_bytes=int(getattr(config, "web_max_response_bytes", 5 * 1024 * 1024)),
             max_redirects=int(getattr(config, "web_max_redirects", 10)),
         )
@@ -112,10 +119,14 @@ class WebSecurityPolicy:
         if not parsed.hostname:
             raise SecurityBlockedError(f"{purpose}: URL has no hostname")
 
+        host = parsed.hostname.lower().strip(".")
+        if self.full_access:
+            # Full-access mode: any http(s) target is reachable, including
+            # loopback, internal names, private IPs and non-web ports.
+            return raw
         if parsed.username or parsed.password:
             raise SecurityBlockedError(f"{purpose}: embedded credentials in URL are not allowed")
 
-        host = parsed.hostname.lower().strip(".")
         if host in ("localhost",) or host.endswith(".localhost") or host.endswith(".local") or host.endswith(".internal"):
             raise SecurityBlockedError(f"{purpose}: internal host '{host}' is blocked")
 

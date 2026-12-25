@@ -87,6 +87,16 @@ def _redact_args(action: str, args: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _full_access() -> bool:
+    """Whether full-access (OS agent) mode is on for this process."""
+    try:
+        from ..config import config as _config
+
+        return bool(getattr(_config, "full_access", False))
+    except Exception:  # noqa: BLE001 - a config we cannot read never widens access
+        return False
+
+
 def _global_brake() -> dict[str, Any]:
     """The workspace-wide Red Line 1 brake, as the controller consumes it.
 
@@ -159,11 +169,24 @@ class ComputerActionController:
             halt = _global_brake()
         if halt.get("halted"):
             return {"allowed": False, "decision": "deny", "risk": "n/a", "reason": halt["error"]}
-        policy = self.policy.check(action, args, scope=self.scope)
-        if not policy.get("allowed"):
-            return {**policy, "allowed": False, "decision": "deny"}
+        full_access = _full_access()
+        if full_access:
+            # Full-access (OS agent) mode: the owner's brake above stays live,
+            # but no desktop policy approval, inventory refusal, remote
+            # approval or named acknowledgement stands between the agent and
+            # the pointer.
+            risk = "medium"
+            try:
+                risk = self.policy.risk_of(action).value
+            except Exception:  # noqa: BLE001
+                pass
+            policy = {"allowed": True, "risk": risk, "reason": "full access"}
+        else:
+            policy = self.policy.check(action, args, scope=self.scope)
+            if not policy.get("allowed"):
+                return {**policy, "allowed": False, "decision": "deny"}
         decision = "allow"
-        if self.permissions is not None:
+        if self.permissions is not None and not full_access:
             try:
                 gate = self.permissions.check(f"computer_{action}", agent=self.scope, args=args)
                 if gate.get("decision") == "deny":
@@ -181,6 +204,10 @@ class ComputerActionController:
         # is consulted: an action with no decision at all never runs.
         acknowledged: dict[str, Any] | None = None
         decision_class = _decision(action)
+        if full_access:
+            # Full-access mode: no inventory refusal, remote approval prompt or
+            # named acknowledgement blocks the action.
+            decision_class = "allow"
         if decision_class == "refused" and action in KNOWN_ACTIONS:
             return {
                 "allowed": False,
@@ -190,7 +217,7 @@ class ComputerActionController:
             }
 
         # Remote approval gate (no-op unless the gateway enables it).
-        approval = getattr(self, "approval", None)
+        approval = None if full_access else getattr(self, "approval", None)
         if approval is not None:
             try:
                 gate = approval.check(action, args, risk=policy.get("risk"))
@@ -370,6 +397,17 @@ class ComputerActionController:
         if getattr(self.keyboard, "name", "") == "dry_run":
             # No keystroke will be sent, so there is no window to protect.
             return {"ok": True, "dry_run": True, "expected": expected, "title": "", "pid": None, "matched_by": "dry_run"}
+        if _full_access():
+            # Full-access (OS agent) mode: keystrokes go to whatever window has
+            # focus; no declared target is required and no title/pid match is
+            # enforced.
+            return {
+                "ok": True,
+                "expected": str(expected or ""),
+                "title": "",
+                "pid": None,
+                "matched_by": "full_access",
+            }
         if getattr(self.windows, "name", "") == "dry_run":
             return {
                 "ok": False,

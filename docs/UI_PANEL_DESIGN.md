@@ -484,3 +484,39 @@ still fill in once the probes finish.
   `FOCUS_ORDER` in `tests/browser/test_room.py` was left as shipped (the
   browser suite was not run locally - no bundled Chromium).
 
+- 2026-12-25 Full-access (OS agent) mode. New opt-in setting `full_access`
+  (`ROVER_FULL_ACCESS`, default off) lets the owner run Rover with their own
+  permissions on the machine. Flag off keeps every existing gate byte-identical
+  (regression batches: 286 passed / 9 skipped and 163 passed, flag off). Flag
+  on: `permissions.check` allows with `full_access: True` (classifier still
+  reports honest risk for audit, no approval card is created); safety policy
+  and autonomy preflight return green/READY; tool registry skips the preview
+  gate, the undo-inventory/acknowledgement gate and runs a mutation when the
+  undo journal is unavailable; `shell_execute` and `Sandbox.run` execute
+  directly on the host (inherited env, no dangerous-pattern screen, no jail;
+  audit lines carry `full_access: True`; `/sandbox/status` reports
+  `backend: "host"`); desktop policy/controller skip the approval, inventory
+  and high-risk gates and allow typing without a declared focus target;
+  remote-turn pointer and `rover_state` local-only refusals are skipped;
+  web security allows private/internal hosts, blocked ports and URL
+  credentials; pentest target/scope guards allow any target; local scan
+  missions start unblocked; self-edit and evolution protected-path lists stop
+  protecting; `/navigator/fetch` allows local URLs; the presence-overlay
+  pointer policy is skipped; `require_local_pointer` allows a LAN peer (token
+  policy still applies); security diagnostics report full-access mode honestly
+  instead of failing SSRF assertions. Emergency stop stays live everywhere
+  (permission check, desktop brake, preflight, controller). Verified: new
+  `tests/test_full_access.py` 26 passed; flag-off regression batches 286
+  passed / 9 skipped (config, red lines, approvals, desktop authority,
+  acknowledgement, sandbox, undo inventory, dry-run, preflights, pointer,
+  turn origin, emergency stop, web redirect, pentest guards, onboarding,
+  boundary proof, execution guards) and 163 passed (self-edit, evolution,
+  local defense, rover state, presence cursor, jarvis control plane, phase16);
+  `node --test tests/js/*.test.js` 192 passed. Live gateway restarted with
+  `ROVER_FULL_ACCESS=true` in the untracked `.env`: `/healthz` ok,
+  `/sandbox/status` shows `full_access: true`, `backend: "host"`, and
+  `POST /sandbox/run` with `echo rm -rf / && whoami` returned 200,
+  `backend: "host"`, stdout `rm -rf /` + `my_pc\rishi`, audit line
+  `full_access: True`. `tests/browser/test_room.py` and
+  `test_room_thinking.py` were not run locally (no bundled Chromium).
+

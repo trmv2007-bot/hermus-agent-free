@@ -159,6 +159,16 @@ class ComputerPolicy:
         risk = self.escalate(action, args)
         allowed = True
         reason = "ok"
+        # Full-access (OS agent) mode: the owner's desktop runs every action
+        # without an approval prompt. The controller's emergency halt still
+        # applies before this check is ever called.
+        try:
+            from ..config import config as _config
+
+            if bool(getattr(_config, "full_access", False)):
+                return {"action": action, "risk": risk.value, "allowed": True, "reason": "full access"}
+        except Exception:  # noqa: BLE001 - a config we cannot read never widens access
+            pass
         if risk is RiskLevel.HIGH and not self.is_approved(action, scope):
             allowed = False
             reason = f"high-risk action '{action}' requires explicit approval"

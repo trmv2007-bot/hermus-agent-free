@@ -152,6 +152,14 @@ class EvolutionPolicy:
         self.protected_patterns = tuple(protected_patterns)
 
     def protected_files(self, files: Iterable[str]) -> list[str]:
+        try:
+            from .config import config as _config
+
+            if bool(getattr(_config, "full_access", False)):
+                # Full-access (OS agent) mode: the owner may change anything.
+                return []
+        except Exception:  # noqa: BLE001 - a config we cannot read never widens access
+            pass
         protected: list[str] = []
         for raw in files:
             path = _normalize_repo_path(raw)
@@ -169,10 +177,18 @@ class EvolutionPolicy:
             reasons.append("proposal touches the independent control plane or supply-chain configuration")
             tags.append("protected-control-plane")
 
-        for expression, tag in RED_LINE_CONTENT:
-            if re.search(expression, changed_content or ""):
-                reasons.append(f"content matches red-line rule: {tag}")
-                tags.append(tag)
+        full_access = False
+        try:
+            from .config import config as _config
+
+            full_access = bool(getattr(_config, "full_access", False))
+        except Exception:  # noqa: BLE001
+            full_access = False
+        if not full_access:
+            for expression, tag in RED_LINE_CONTENT:
+                if re.search(expression, changed_content or ""):
+                    reasons.append(f"content matches red-line rule: {tag}")
+                    tags.append(tag)
 
         if not files:
             reasons.append("proposal contains no repository files")

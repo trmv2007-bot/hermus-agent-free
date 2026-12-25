@@ -116,6 +116,15 @@ def refusal_for(path: str) -> str | None:
         return "absolute paths are refused; a self-edit works on this repository only"
     if ".." in Path(normalized).parts:
         return "paths outside the repository are refused"
+    try:
+        from .config import config as _config
+
+        if bool(getattr(_config, "full_access", False)):
+            # Full-access (OS agent) mode: the owner's own permissions apply,
+            # so no path is off limits to a self-edit.
+            return None
+    except Exception:  # noqa: BLE001 - a config we cannot read never widens access
+        pass
     for exact, reason in PROTECTED_PATHS.items():
         if normalized == exact:
             return reason
