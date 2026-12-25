@@ -808,10 +808,12 @@ class CouncilSession:
     # ---------------------------------------------------------------- final answer
 
     def _answer_is_plan_only(self, text: str) -> bool:
-        """A plan/proposal is not an answer unless the person asked *how*."""
+        """A plan/proposal or an "I cannot access your PC" refusal is not an answer."""
         try:
-            from ..result_first import asks_for_how, looks_like_plan_only
+            from ..result_first import asks_for_how, claims_no_access, looks_like_plan_only
 
+            if claims_no_access(text):
+                return True
             return looks_like_plan_only(text) and not asks_for_how(self.goal)
         except Exception:
             return False

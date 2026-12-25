@@ -118,13 +118,22 @@ def looks_like_tool_request(answer: str) -> bool:
     return False
 
 
-def small_system(name: str = "") -> str:
+def _identity(persona: str = "") -> str:
+    """The chosen profile's persona if there is one; FAIRY otherwise."""
+    body = " ".join(str(persona or "").split())[:480]
+    if body:
+        return body
+    return "You are FAIRY, the calm companion inside Rover, a local-first desktop companion."
+
+
+def small_system(name: str = "", persona: str = "") -> str:
     """The whole prompt a conversational turn gets: identity, register, limits."""
     who = "The person you are talking with is " + name.strip() + ". " if str(name or "").strip() else ""
     return (
-        "You are FAIRY, the calm companion inside Rover, a local-first desktop companion. "
+        _identity(persona)
+        + " "
         + who
-        + "Answer in the person's own register, briefly — one or two sentences unless they ask for more. "
+        + "Answer in the person's own register, briefly - one or two sentences unless they ask for more. "
         "You have no tools and cannot see their machine on this turn: answer from what you know, "
         "and if the answer truly needs something you cannot see, say what you would need instead of guessing."
     )
@@ -144,8 +153,8 @@ def recent_turns(trajectory: list[dict[str, Any]], limit: int = 6, max_chars: in
     return out[-limit:]
 
 
-def build_messages(trajectory: list[dict[str, Any]], text: str, name: str = "") -> list[dict[str, str]]:
-    messages = [{"role": "system", "content": small_system(name)}]
+def build_messages(trajectory: list[dict[str, Any]], text: str, name: str = "", persona: str = "") -> list[dict[str, str]]:
+    messages = [{"role": "system", "content": small_system(name, persona)}]
     messages.extend(recent_turns(trajectory))
     messages.append({"role": "user", "content": str(text or "").strip()})
     return messages

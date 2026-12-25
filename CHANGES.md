@@ -7,6 +7,21 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-25 — Answers that do the work, not a plan or a refusal
+
+* **"I can't access your PC" is caught even when worded with "directly" or
+  "files on your PC"** (`core/result_first.py`). The result-first nudge now
+  fires on a refusal before the how-to exemption, so a how-to question gets
+  steps grounded on the real machine instead of a blanket refusal.
+* **Numbered intentions are not results.** Plan-only detection only accepts a
+  result marker outside the numbered step lines, so "1. Check Steam 2. Check
+  Epic" is still a plan.
+* **The council synthesizer** also rejects a "cannot access" refusal and falls
+  back to the execution evidence.
+* **The selected profile's persona now reaches every prompt**: the compact
+  prompt (constrained tiers) and the short fast-turn prompt carry the profile
+  text instead of the hardcoded FAIRY identity.
+
 ## 2026-12-25 — Rover's own cursor while it drives your PC
 
 * **The floating character is the cursor you see acting.** Before a computer-use

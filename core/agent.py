@@ -548,7 +548,11 @@ class RoverAgent:
                 about_hint = "About the person (written by them): " + about_now + "\n"
         except Exception:  # noqa: BLE001 - a turn without the note is better than no turn
             about_hint = ""
-        return f"""{self_model}
+        persona_block = ""
+        persona = " ".join(self._profile_persona().split())[:480]
+        if persona:
+            persona_block = f"\nPersona ({self.profile}):\n{persona}\n"
+        return f"""{self_model}{persona_block}
 
 You work by calling tools, one call at a time, then you see the result and continue. Today is {today}.
 {about_hint}
@@ -1002,6 +1006,17 @@ Periodic Nudges:
         except Exception:  # noqa: BLE001 - a name is a nicety, never a dependency
             return ""
 
+    def _profile_persona(self) -> str:
+        """The selected profile's persona text, or empty when none is selected."""
+        if not self.profile:
+            return ""
+        try:
+            from .profiles import profile_manager
+
+            return str(profile_manager.system_prompt(self.profile) or "").strip()
+        except Exception:  # noqa: BLE001 - a persona is never worth a broken turn
+            return ""
+
     def _finish_fast_turn(self, user_message: str, text: str, resp: Any, emit) -> dict[str, Any]:
         """Close a short conversational turn the way the full loop would.
 
@@ -1115,13 +1130,16 @@ Periodic Nudges:
                 )
 
                 if fast_turn_allowed() and is_simple_conversation(user_message):
-                    fast_messages = build_messages(self.trajectory, user_message, self._fast_name())
+                    fast_name = self._fast_name()
+                    fast_persona = self._profile_persona()
+                    fast_messages = build_messages(self.trajectory, user_message, fast_name, fast_persona)
                     emit(
                         "fast_turn",
                         {
                             "prompt_chars": sum(len(m["content"]) for m in fast_messages),
                             "turns": len(fast_messages) - 2,
-                            "system_chars": len(small_system(self._fast_name())),
+                            "system_chars": len(small_system(fast_name, fast_persona)),
+                            "persona": bool(fast_persona),
                         },
                     )
                     emit("step_started", {"step": 1, "of": 1})

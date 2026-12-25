@@ -24,10 +24,11 @@ _HOW_RE = re.compile(
 )
 
 _NO_ACCESS_RE = re.compile(
-    r"\b(?:i\s+(?:do\s+not|don't|dont)\s+have\s+access\s+to|"
-    r"i\s+(?:cannot|can't|can not|am\s+unable\s+to|am\s+not\s+able\s+to)\s+"
-    r"(?:access|see|browse|read|check|inspect|reach|look\s+(?:at|through))\s+(?:your|the)\s+"
-    r"(?:pc|computer|machine|device|files?|folders?|directories|system|disk|drive))",
+    r"\b(?:i\s+(?:do\s+not|don't|dont)\s+have\s+(?:direct\s+)?access\s+to|"
+    r"i\s+(?:cannot|can't|can not|am\s+unable\s+to|am\s+not\s+able\s+to)\s+(?:directly\s+)?"
+    r"(?:access|see|browse|read|check|inspect|reach|look\s+(?:at|through)))\s+"
+    r"(?:(?:your|the)\s+(?:pc|computer|machine|device|files?|folders?|directories|system|disk|drive)\b|"
+    r"(?:the\s+)?[a-z][a-z _-]{0,24}?\s+on\s+(?:your|the)\s+(?:pc|computer|machine|device|system)\b)",
     re.I,
 )
 
@@ -71,7 +72,10 @@ def looks_like_plan_only(text: str) -> bool:
         return False
     lines = [ln.strip() for ln in body.splitlines() if ln.strip()]
     step_lines = sum(1 for ln in lines if _STEP_LINE_RE.match(ln))
-    has_result = bool(_RESULT_MARK_RE.search(body))
+    # A result only counts outside the numbered step lines: "1. Check whether
+    # there are games in Steam" is still a step, not a finding.
+    plain = "\n".join(ln for ln in lines if not _STEP_LINE_RE.match(ln))
+    has_result = bool(_RESULT_MARK_RE.search(plain))
     if _PLAN_HEAD_RE.match(lines[0]) and not has_result:
         return True
     return step_lines >= 2 and not has_result
@@ -80,18 +84,21 @@ def looks_like_plan_only(text: str) -> bool:
 def results_nudge(answer: str, task: str, *, has_tools: bool = True) -> str | None:
     """Follow-up instruction when a final answer dodged the request.
 
-    Returns None when the person asked how to do it (steps are the answer), or
-    when the answer already reports a result. Otherwise returns the user-turn
-    message that sends the agent back to its tools.
+    Returns None when the person asked how to do it (steps are the answer) and
+    the answer is not refusing the PC, or when the answer already reports a
+    result. Otherwise returns the user-turn message that sends the agent back
+    to its tools. A "I cannot access your PC" refusal is nudged even for a
+    how-to ask: the model runs on that PC and steps grounded in the real
+    machine are better than a blanket refusal.
     """
-    if asks_for_how(task):
-        return None
     if claims_no_access(answer):
         return (
-            "You run directly on this PC with full access — never say you cannot access it. "
+            "You run directly on this PC with full access - never say you cannot access it. "
             "Open the real folders/files with tools now and report what you actually find. "
             "Request: " + str(task or "")[:300]
         )
+    if asks_for_how(task):
+        return None
     if has_tools and looks_like_plan_only(answer):
         return (
             "That was a plan, not a result. The person asked you to do it, not describe steps. "
