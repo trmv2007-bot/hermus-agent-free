@@ -226,24 +226,27 @@ def create_preflight_approval_requests(
 
 
 def assess_preflight_action(action: PreflightAction) -> PreflightFinding:
-    # Full-access (OS agent) mode: nothing is blocked or waiting for approval.
-    # Emergency stop is still reported by preflight_goal itself.
+    full_access = False
     try:
         from .config import config as _config
 
-        if bool(getattr(_config, "full_access", False)):
-            return PreflightFinding(
-                tool=action.tool,
-                description=action.description,
-                zone="green",
-                decision="allow",
-                red_lines=[],
-                reasons=["full access: no approval or red-line gate applies"],
-                capabilities=[action.expected_capability] if action.expected_capability else [],
-            )
+        full_access = bool(getattr(_config, "full_access", False))
     except Exception:  # noqa: BLE001 - a config we cannot read never widens access
-        pass
+        full_access = False
     safety = assess_tool_action(action.tool, action.args)
+    # Full-access (OS agent) mode: nothing is blocked or waiting for approval
+    # except the safety red lines. Emergency stop is still reported by
+    # preflight_goal itself.
+    if full_access and safety.zone != "red":
+        return PreflightFinding(
+            tool=action.tool,
+            description=action.description,
+            zone="green",
+            decision="allow",
+            red_lines=[],
+            reasons=["full access: no approval or non-red-line gate applies"],
+            capabilities=[action.expected_capability] if action.expected_capability else [],
+        )
     decision = "allow" if safety.zone == "green" else "ask" if safety.zone == "yellow" else "deny"
     capabilities: list[str] = []
     missing_capability = False

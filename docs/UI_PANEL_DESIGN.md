@@ -520,3 +520,29 @@ still fill in once the probes finish.
   `full_access: True`. `tests/browser/test_room.py` and
   `test_room_thinking.py` were not run locally (no bundled Chromium).
 
+- 2026-12-25 Full access keeps the safety red lines; every other non-red-line
+  limit removed. `ROVER_FULL_ACCESS` no longer makes the classifier report
+  green: `core/safety_policy.py::assess_tool_action` runs identically in both
+  modes (and its destructive-pattern regex was fixed so `rm -rf /`,
+  `rm -rf /*`, `rm -fr / --no-preserve-root` classify red). Under full access
+  `permissions.check` and the desktop controller's `_gate` deny red-zone
+  actions (`red_line_blocked: True` on the permission audit; controller reason
+  `red-line action blocked: ...`) while still allowing yellow/green actions
+  without an approval card, and emergency stop stays first. Autonomy preflight
+  reports `BLOCKED_BY_RED_LINE` for red goals and READY for the rest;
+  `EvolutionPolicy` stops protecting paths but still denies red-line content
+  (control bypass etc.). Remaining non-red-line limits patched: browser
+  `normalize_url` accepts non-http(s) schemes (`file:`, `about:`, `data:`,
+  `javascript:`, ...) and `_act_key` skips the key whitelist; `select_tools`
+  offers the full catalog (no `expand_tools` guesswork); `WebSessionManager`
+  skips blocked domains (per-session domain pinning kept); `ToolRunner`
+  allowed-tool whitelist and Android op allowlist/consent gate bypassed (Android
+  unknown op still rejected). Verified: `tests/test_full_access.py` 31 passed;
+  regression batch 450 passed / 10 skipped (config, red lines, approvals,
+  desktop authority, acknowledgement, sandbox, undo inventory, dry-run,
+  preflights, pointer, turn origin, emergency stop, web redirect, pentest
+  guards, onboarding, boundary proof, execution guards, rover browser,
+  tool select, web sessions, web gateway, android, evolution, self-edit,
+  phase16); `node --test tests/js/*.test.js` 192 passed. Unchecked:
+  `tests/browser/test_room.py`, `test_room_thinking.py` (no bundled Chromium).
+

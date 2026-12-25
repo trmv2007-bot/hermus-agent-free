@@ -480,7 +480,15 @@ class ToolRunner(SpecializedAgent):
         from core.tools.gateway import get_tool_gateway
 
         if tool_name not in self._allowed_tools:
-            return f"Error: Tool {tool_name} not allowed"
+            full_access = False
+            try:
+                from core.config import config as _config
+
+                full_access = bool(getattr(_config, "full_access", False))
+            except Exception:  # noqa: BLE001
+                full_access = False
+            if not full_access:
+                return f"Error: Tool {tool_name} not allowed"
 
         result = await asyncio.to_thread(
             get_tool_gateway().execute,

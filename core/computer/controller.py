@@ -181,6 +181,24 @@ class ComputerActionController:
             except Exception:  # noqa: BLE001
                 pass
             policy = {"allowed": True, "risk": risk, "reason": "full access"}
+            try:
+                from ..safety_policy import assess_tool_action
+
+                safety = assess_tool_action("computer_action", {"action": action, **dict(args or {})})
+                if safety.zone == "red":
+                    return {
+                        "allowed": False,
+                        "decision": "deny",
+                        "risk": policy["risk"],
+                        "reason": "red-line action blocked: " + "; ".join(safety.reasons),
+                    }
+            except Exception:  # noqa: BLE001 - a classifier we cannot read must not widen access
+                return {
+                    "allowed": False,
+                    "decision": "deny",
+                    "risk": policy["risk"],
+                    "reason": "red-line classifier unavailable; treating control as blocked",
+                }
         else:
             policy = self.policy.check(action, args, scope=self.scope)
             if not policy.get("allowed"):

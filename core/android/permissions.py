@@ -135,7 +135,23 @@ class AndroidPermissionManager:
     def require_access(self, op: str) -> str:
         """Authorize ``op``; returns the op class or raises PermissionDenied."""
         cls = self.op_class(op)
-        if cls is None or not self.is_allowed(op):
+        if cls is None:
+            raise PermissionDenied(
+                f"op '{op}' is not in the allowed-ops allowlist ({sorted(self._allowed_ops)})",
+                op=op,
+            )
+        full_access = False
+        try:
+            from core.config import config as _config
+
+            full_access = bool(getattr(_config, "full_access", False))
+        except Exception:  # noqa: BLE001
+            full_access = False
+        if full_access:
+            # Full-access (OS agent) mode: the owner's own permissions cover the
+            # phone bridge too, so allowlist and consent prompts are bypassed.
+            return cls
+        if not self.is_allowed(op):
             raise PermissionDenied(
                 f"op '{op}' is not in the allowed-ops allowlist ({sorted(self._allowed_ops)})",
                 op=op,

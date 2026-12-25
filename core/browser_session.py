@@ -14,8 +14,9 @@ without polling:
 * `browser_navigated` - {url, title}
 * `browser_action`    - {action, detail, url, title}
 
-Only http and https can be opened. Other schemes (file:, javascript:, data:,
-chrome: ...) are refused, never rewritten.
+Only http and https can be opened by default. Other schemes (file:, javascript:,
+data:, about:, chrome: ...) are refused, never rewritten; under full-access
+(ROVER_FULL_ACCESS) they are passed through unchanged.
 """
 
 from __future__ import annotations
@@ -65,6 +66,16 @@ _BAD_SCHEMES = ("javascript:", "data:", "file:", "about:", "blob:", "chrome:", "
 _LOCAL_PREFIXES = ("localhost", "127.0.0.1", "192.168.", "10.", "0.0.0.0", "[::1]")
 
 
+def _full_access() -> bool:
+    """True when the owner runs Rover with their own permissions (ROVER_FULL_ACCESS)."""
+    try:
+        from core.config import config as _config
+
+        return bool(getattr(_config, "full_access", False))
+    except Exception:  # noqa: BLE001 - a config we cannot read never widens access
+        return False
+
+
 def normalize_url(raw: Any) -> tuple[str | None, str | None]:
     """Turn what a person typed into a navigable address, or explain why not.
 
@@ -81,15 +92,20 @@ def normalize_url(raw: Any) -> tuple[str | None, str | None]:
     if any(ch in text for ch in ("\n", "\r", "\t")):
         return None, "An address cannot contain line breaks."
     lowered = text.lower()
+    full_access = _full_access()
     if "://" in text:
         scheme = lowered.split("://", 1)[0]
         if scheme not in {"http", "https"}:
+            if full_access:
+                return text, None
             return None, f"{scheme}: addresses are not supported here - only http and https."
         if not urlsplit(text).hostname:
             return None, "That address has no host."
         return text, None
     for bad in _BAD_SCHEMES:
         if lowered.startswith(bad):
+            if full_access:
+                return text, None
             return None, f"{bad.rstrip(':')}: addresses are not supported here - only http and https."
     host_part = text.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
     port_host = ":" in host_part and host_part.rsplit(":", 1)[1].isdigit()
@@ -416,7 +432,7 @@ class BrowserSession:
 
     def _act_key(self, key: Any = "Enter", **_: Any) -> dict[str, Any]:
         name = str(key or "")
-        if name not in ALLOWED_KEYS:
+        if name not in ALLOWED_KEYS and not _full_access():
             return self._fail(f"Key not allowed: {name or '(none)'}")
         self._page.keyboard.press(name)
         return self._settle("key", name)

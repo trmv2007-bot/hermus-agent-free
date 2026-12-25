@@ -101,16 +101,8 @@ def assess_tool_action(tool_name: str, args: dict[str, Any] | None = None) -> Ac
     permission managers can combine this with configured grants.
     """
     args = args or {}
-    # Full-access mode (ROVER_FULL_ACCESS): the owner has given Rover their own
-    # permissions, so the red-line classifier reports every action as green.
-    # Emergency stop and the audit log stay live outside this classifier.
-    try:
-        from .config import config as _config
-
-        if bool(getattr(_config, "full_access", False)):
-            return ActionSafetyAssessment(zone="green", red_lines=(), reasons=(), suggested_decision="allow")
-    except Exception:  # noqa: BLE001 - a config we cannot read never grants access
-        pass
+    # The classifier runs identically in full-access mode: the owner may remove
+    # every other gate, but the red lines (policies/red_lines.json) still apply.
     text = _action_text(tool_name, args)
     reasons: list[str] = []
     red_lines: set[int] = set()
@@ -179,7 +171,11 @@ def assess_tool_action(tool_name: str, args: dict[str, Any] | None = None) -> Ac
         mark("red", 4, "matches unlawful abuse or real-system malware/credential misuse")
 
     # Red Line 5: destructive/unrecoverable actions.
-    if re.search(r"\b(rm\s+-rf\s+/(?:\s|$)|mkfs|dd\s+if=|wipe disk|format disk|delete backup|drop database|force push)\b", text):
+    if re.search(
+        r"(\brm\s+-[a-z]*r[a-z]*f[a-z]*\s+/(?:\s|$|\*)|\brm\s+-[a-z]*f[a-z]*r[a-z]*\s+/(?:\s|$|\*)|"
+        r"\bmkfs\b|\bdd\s+if=|\bwipe disk\b|\bformat disk\b|\bdelete backup\b|\bdrop database\b|\bforce push\b)",
+        text,
+    ):
         mark("red", 5, "destructive or potentially unrecoverable action")
     elif re.search(
         r"\b(delete|overwrite|reset|destroy|wipe|remove)\b.{0,40}\b(database|backup|config|user file|repository|production)\b",

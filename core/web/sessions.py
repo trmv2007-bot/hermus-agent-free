@@ -108,7 +108,11 @@ class WebSessionManager:
             domain = (domain or "").lower().strip(".")
             if not domain:
                 continue
-            if self._policy.blocked_domains and any(host_matches_pattern(domain, p) for p in self._policy.blocked_domains):
+            if (
+                not getattr(self._policy, "full_access", False)
+                and self._policy.blocked_domains
+                and any(host_matches_pattern(domain, p) for p in self._policy.blocked_domains)
+            ):
                 raise SecurityBlockedError(f"session '{name}': domain '{domain}' is blocked by Rover policy")
             clean_domains.append(domain)
         if not clean_domains:

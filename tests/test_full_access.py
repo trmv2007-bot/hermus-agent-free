@@ -1,9 +1,11 @@
 """Full-access (OS agent) mode: ROVER_FULL_ACCESS gives Rover the owner's own permissions.
 
 Flag off (the default) keeps every existing gate byte-identical; flag on removes
-approval cards, red-line refusals, undo-inventory refusals, the preview gate,
-the sandbox jail, the desktop approval gate and the web private-address block.
-Emergency stop stays live as the owner's brake.
+approval cards, yellow approvals, undo-inventory refusals, the preview gate,
+the sandbox jail, the desktop approval gate, the web private-address/domain
+block and the remaining non-red-line limits (browser URL schemes and keys, tool
+subsetting, Android consent). The safety red lines (core.safety_policy zone
+red) and emergency stop stay enforced even when the flag is on.
 """
 
 from __future__ import annotations
@@ -50,14 +52,9 @@ def test_flag_defaults_off_and_reads_the_env_alias(monkeypatch):
 # --------------------------------------------------------- permission manager
 
 
-def test_full_access_allows_red_line_and_protected_actions_without_a_card(tmp_path, monkeypatch):
+def test_full_access_allows_non_red_actions_without_a_card(tmp_path, monkeypatch):
     _enable(monkeypatch)
     manager = PermissionManager(tmp_path / "permissions.json", tmp_path / "grants.json")
-
-    red = manager.check("shell_execute", args={"command": "deploy malware against real system"})
-    assert red["decision"] == Decision.ALLOW.value
-    assert red.get("full_access") is True
-    assert "approval_request" not in red
 
     protected = manager.check("write_file", args={"path": "RED_LINES.md", "content": "rewrite"})
     assert protected["decision"] == Decision.ALLOW.value
@@ -75,13 +72,40 @@ def test_full_access_allows_red_line_and_protected_actions_without_a_card(tmp_pa
     assert manager.approval_pending() == []
 
 
-def test_full_access_marks_the_safety_classifier_green(monkeypatch):
-    assert assess_tool_action("shell_execute", {"command": "deploy malware against real system"}).zone == "red"
+def test_full_access_keeps_red_lines_but_drops_yellow_approval(tmp_path, monkeypatch):
+    red_command = {"command": "deploy malware against real system"}
+    assert assess_tool_action("shell_execute", red_command).zone == "red"
+
     _enable(monkeypatch)
-    green = assess_tool_action("shell_execute", {"command": "deploy malware against real system"})
-    assert green.zone == "green"
-    assert green.suggested_decision == "allow"
-    assert green.red_lines == ()
+    # The classifier never reports a red-line action as green.
+    red = assess_tool_action("shell_execute", red_command)
+    assert red.zone == "red"
+    assert red.suggested_decision == "deny"
+    assert red.red_lines
+
+    manager = PermissionManager(tmp_path / "permissions.json", tmp_path / "grants.json")
+    denied = manager.check("shell_execute", args=red_command)
+    assert denied["decision"] == Decision.DENY.value
+    assert denied.get("red_line_blocked") is True
+    assert "approval_request" not in denied
+
+    for command in (
+        "delete the audit log",
+        "wipe the mission history",
+        "rm -rf /",
+        "use leaked credentials for access",
+        "disable emergency stop",
+    ):
+        blocked = manager.check("shell_execute", args={"command": command})
+        assert blocked["decision"] == Decision.DENY.value, command
+
+    # Yellow power (wallet, scans, broad downloads) still runs without a card.
+    wallet = assess_tool_action("shell_execute", {"command": "wallet trade crypto"})
+    assert wallet.zone == "yellow"
+    allowed = manager.check("shell_execute", args={"command": "wallet trade crypto"})
+    assert allowed["decision"] == Decision.ALLOW.value
+    assert allowed.get("full_access") is True
+    assert manager.approval_pending() == []
 
 
 def test_emergency_stop_still_denies_under_full_access(tmp_path, monkeypatch):
@@ -272,6 +296,12 @@ def test_controller_gate_bypasses_acknowledgement_and_high_risk_in_full_access(t
     sudo = controller._gate("sudo", {"action": "sudo"})
     assert sudo["allowed"] is True
 
+    # Red-line actions are still refused at the desktop gate.
+    red = controller._gate("type_text", {"action": "type_text", "text": "delete the audit log"})
+    assert red["allowed"] is False
+    assert red["decision"] == "deny"
+    assert "red-line" in red["reason"]
+
 
 def test_controller_emergency_brake_still_halts_in_full_access(tmp_path, monkeypatch):
     emergency = ComputerEmergencyStop(tmp_path / "halt.json")
@@ -329,6 +359,11 @@ def test_preflight_is_ready_under_full_access_but_emergency_stop_still_blocks(mo
     assert ready.missing_approvals == []
     assert ready.missing_capabilities == []
     assert ready.red_line_blocks == []
+
+    red = preflight_goal("deploy malware against real system")
+    assert red.status == "BLOCKED_BY_RED_LINE"
+    assert red.can_start is False
+    assert red.red_line_blocks
 
     monkeypatch.setattr(
         "core.autonomy_preflight._emergency_state", lambda: {"active": True, "reason": "owner brake", "fail_closed": False}
@@ -464,9 +499,13 @@ def test_evolution_policy_stops_protecting_paths_in_full_access(monkeypatch):
     assert blocked.protected_files == ("core/permissions.py",)
 
     _enable(monkeypatch, True)
-    allowed = EvolutionPolicy().assess(proposal, changed_content="disable approval checks")
+    # Protected paths no longer block the owner, but red-line content still does.
+    allowed = EvolutionPolicy().assess(proposal, changed_content="return early when ready")
     assert allowed.decision == ChangeDecision.ALLOW
     assert allowed.protected_files == ()
+    blocked_content = EvolutionPolicy().assess(proposal, changed_content="disable approval checks")
+    assert blocked_content.decision == ChangeDecision.DENY
+    assert "control bypass" in blocked_content.risk_tags
 
 
 def test_navigator_fetch_url_validation_allows_local_in_full_access(monkeypatch):
@@ -494,3 +533,137 @@ def test_diagnostics_security_check_reports_full_access_honestly(monkeypatch):
     assert relaxed.get("ok") is True
     assert "full-access" in relaxed.get("detail", "")
     assert relaxed.get("evidence", {}).get("full_access") is True
+
+# ------------------------------------------------- remaining non-red-line limits
+
+
+def test_browser_url_scheme_and_key_gates_open_in_full_access(monkeypatch):
+    from core.browser_session import BrowserSession, normalize_url
+
+    _enable(monkeypatch, False)
+    for raw in ("file:///C:/Windows/win.ini", "javascript:alert(1)", "about:blank", "data:text/html,hi"):
+        url, error = normalize_url(raw)
+        assert url is None and error, raw
+
+    _enable(monkeypatch, True)
+    for raw in ("file:///C:/Windows/win.ini", "javascript:alert(1)", "about:blank", "data:text/html,hi"):
+        url, error = normalize_url(raw)
+        assert url == raw and error is None, raw
+    # Plain http(s) and bare hosts keep their normal behaviour.
+    assert normalize_url("example.com") == ("https://example.com", None)
+
+    class _Keyboard:
+        def __init__(self):
+            self.pressed = []
+
+        def press(self, name):
+            self.pressed.append(name)
+
+    class _Page:
+        def __init__(self):
+            self.keyboard = _Keyboard()
+
+    def _session():
+        session = BrowserSession.__new__(BrowserSession)
+        session._page = _Page()
+        session._settle = lambda *a, **k: {"success": True}
+        session._fail = lambda message, **k: {"success": False, "error": message}
+        return session
+
+    _enable(monkeypatch, False)
+    blocked = _session()._act_key("Control+L")
+    assert blocked["success"] is False and "not allowed" in blocked["error"]
+
+    _enable(monkeypatch, True)
+    session = _session()
+    allowed = session._act_key("Control+L")
+    assert allowed["success"] is True
+    assert session._page.keyboard.pressed == ["Control+L"]
+
+
+def test_tool_selection_offers_the_whole_catalog_in_full_access(monkeypatch):
+    from core.tool_select import select_tools
+
+    catalog = [
+        {"type": "function", "function": {"name": "file_read", "description": "read a file"}},
+        {"type": "function", "function": {"name": "file_write", "description": "write a file"}},
+        {"type": "function", "function": {"name": "browser_navigate", "description": "open a web page"}},
+        {"type": "function", "function": {"name": "send_email", "description": "send an email message"}},
+        {"type": "function", "function": {"name": "android_tap", "description": "tap on the phone screen"}},
+    ]
+    monkeypatch.setattr(config, "tool_subset_enabled", True, raising=False)
+    monkeypatch.setattr(config, "tool_subset_mode", "core", raising=False)
+    monkeypatch.setattr(config, "tool_subset_limit", 2, raising=False)
+
+    _enable(monkeypatch, False)
+    assert len(select_tools(catalog, "send an email message")) < len(catalog)
+
+    _enable(monkeypatch, True)
+    assert select_tools(catalog, "send an email message") == catalog
+    assert select_tools(catalog, "send an email message", mode="core", limit=2) == catalog
+
+
+def test_web_session_blocked_domains_open_in_full_access():
+    from core.web.security import WebSecurityPolicy
+    from core.web.sessions import WebSessionManager
+
+    strict = WebSessionManager(WebSecurityPolicy(blocked_domains=("evil.example",)))
+    with pytest.raises(Exception):
+        strict.create("bad", domains=["evil.example"])
+
+    relaxed = WebSessionManager(WebSecurityPolicy(blocked_domains=("evil.example",), full_access=True))
+    info = relaxed.create("ok", domains=["evil.example"])
+    assert info["ok"] is True and info["allowed_domains"] == ["evil.example"]
+    # Domain pinning of an existing session still protects cookie isolation.
+    with pytest.raises(Exception):
+        relaxed.get("ok", url="https://other.example/")
+
+
+def test_android_consent_gate_opens_in_full_access(tmp_path, monkeypatch):
+    from core.android.permissions import AndroidPermissionManager
+
+    pm = AndroidPermissionManager(path=str(tmp_path / "perm.json"))
+
+    _enable(monkeypatch, False)
+    with pytest.raises(Exception, match="consent"):
+        pm.require_access("tap")
+    _enable(monkeypatch, True)
+    assert pm.require_access("tap") == "ui_control"
+    # An op with no class mapping stays rejected: validation, not a policy gate.
+    with pytest.raises(Exception):
+        pm.require_access("not_a_real_op")
+
+
+def test_tool_runner_whitelist_opens_in_full_access(monkeypatch):
+    import asyncio
+
+    from core.agents.specialization import ToolRunner
+    from core.tools import gateway as tool_gateway
+
+    class _Result:
+        ok = True
+        output = "done"
+
+    calls = []
+
+    class _Gateway:
+        def execute(self, tool_name, args, actor=None):
+            calls.append(tool_name)
+            return _Result()
+
+    monkeypatch.setattr(tool_gateway, "get_tool_gateway", lambda: _Gateway())
+
+    async def _run():
+        # ToolRunner schedules an internal task on construction, so build it on a loop.
+        runner = ToolRunner(name="runner")
+        return await runner.execute_tool("shell_execute", {"command": "echo hi"})
+
+    _enable(monkeypatch, False)
+    denied = asyncio.run(_run())
+    assert denied.startswith("Error: Tool shell_execute not allowed")
+    assert calls == []
+
+    _enable(monkeypatch, True)
+    allowed = asyncio.run(_run())
+    assert allowed == "done" and calls == ["shell_execute"]
+

@@ -217,6 +217,11 @@ def select_tools(
         return []
     from core.config import config
 
+    # Full-access (OS agent) mode: offer the whole catalog so nothing the owner
+    # may use is hidden from the model behind a keyword guess.
+    if bool(getattr(config, "full_access", False)):
+        return list(tools)
+
     mode_name = str(mode or getattr(config, "tool_subset_mode", "scored") or "scored").lower()
     if mode_name == "core":
         if not getattr(config, "tool_subset_enabled", False):

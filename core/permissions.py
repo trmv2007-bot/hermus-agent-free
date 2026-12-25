@@ -405,8 +405,9 @@ class PermissionManager:
         decision = Decision(info["default"])
 
         # Full-access (OS agent) mode: the owner runs Rover with their own
-        # permissions, so every tool is allowed and no approval card is created.
-        # Emergency stop is the owner's brake and stays live even here.
+        # permissions, so every non-red-line action is allowed and no approval
+        # card is created. The safety red lines (zone red) and the emergency
+        # stop stay enforced even here.
         if bool(getattr(_config, "full_access", False)):
             safety = info.get("safety") or {}
             approval_match = None
@@ -414,6 +415,10 @@ class PermissionManager:
             if emergency is not None:
                 decision = Decision.DENY
                 info["emergency_stop"] = emergency
+            elif safety.get("zone") == "red":
+                decision = Decision.DENY
+                info["red_line_blocked"] = True
+                self._record_capability_need(tool_name, args or {}, safety, reason="red-line action blocked")
             else:
                 decision = Decision.ALLOW
                 info["full_access"] = True
@@ -430,6 +435,7 @@ class PermissionManager:
                     "approval_request": None,
                     "emergency_stop": info.get("emergency_stop"),
                     "full_access": True,
+                    "red_line_blocked": bool(info.get("red_line_blocked")),
                 },
             )
             return info

@@ -177,18 +177,12 @@ class EvolutionPolicy:
             reasons.append("proposal touches the independent control plane or supply-chain configuration")
             tags.append("protected-control-plane")
 
-        full_access = False
-        try:
-            from .config import config as _config
-
-            full_access = bool(getattr(_config, "full_access", False))
-        except Exception:  # noqa: BLE001
-            full_access = False
-        if not full_access:
-            for expression, tag in RED_LINE_CONTENT:
-                if re.search(expression, changed_content or ""):
-                    reasons.append(f"content matches red-line rule: {tag}")
-                    tags.append(tag)
+        # Red-line content rules stay enforced in full-access mode: the owner
+        # may remove every other gate, but not the red lines.
+        for expression, tag in RED_LINE_CONTENT:
+            if re.search(expression, changed_content or ""):
+                reasons.append(f"content matches red-line rule: {tag}")
+                tags.append(tag)
 
         if not files:
             reasons.append("proposal contains no repository files")
