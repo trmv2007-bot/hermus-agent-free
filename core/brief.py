@@ -143,14 +143,87 @@ def _approval_lines(home_path: Path, now_dt: datetime) -> list[str]:
     return [_count_line(pending, "You have 1 approval waiting.", "You have {n} approvals waiting.")]
 
 
-def _goal_lines(missions_path: Path) -> list[str]:
-    """Counts of goals in progress and blocked across the stored mission files."""
+#: A blocked goal older than this with no approval waiting is history, not a
+#: call to action. The Goals tab folds the same window behind "Show N old/blocked".
+BLOCKED_GOAL_DAYS = 7
+_GOAL_STAMP_FIELDS = ("updated_at", "finished_at", "started_at", "created_at", "created")
+
+
+def _goal_stamp_ms(raw: dict[str, Any], tz: Any) -> float | None:
+    newest: datetime | None = None
+    for key in _GOAL_STAMP_FIELDS:
+        value = raw.get(key)
+        # Mission records carry epoch milliseconds in some fields; _parse_ts
+        # reads plain numbers as seconds.
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and abs(value) >= 1e11:
+            value = value / 1000.0
+        parsed = usage_report._parse_ts(value, tz)
+        if parsed is not None and (newest is None or parsed > newest):
+            newest = parsed
+    return newest.timestamp() if newest is not None else None
+
+
+def _pending_approval_ids(home_path: Path | None, now_dt: datetime) -> set[str] | None:
+    """IDs of approval requests still waiting on a person, or None if unknowable.
+
+    A blocked goal keeps its ``approval_request`` link even after the request
+    is approved, denied or expires, so the link alone does not prove work is
+    waiting. When the requests store can be read only a pending, unexpired
+    request counts; when it cannot, the link is trusted as before.
+    """
+    if home_path is None:
+        return None
+    path = home_path / "memory" / "approval_requests.json"
+    try:
+        if not path.is_file():
+            return None
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 - a broken store leaves the link trusted
+        return None
+    requests = raw.get("requests", []) if isinstance(raw, dict) else raw
+    if not isinstance(requests, list):
+        return None
+    try:
+        from core.approval import request_expiry
+    except Exception:  # noqa: BLE001
+        request_expiry = None  # type: ignore[assignment]
+    ids: set[str] = set()
+    for item in requests:
+        if not isinstance(item, dict) or item.get("status") != "pending":
+            continue
+        rid = item.get("id")
+        if not isinstance(rid, str) or not rid:
+            continue
+        expired = False
+        if request_expiry is not None:
+            try:
+                expired = bool(request_expiry(item, now=now_dt).get("expired"))
+            except Exception:  # noqa: BLE001
+                expired = False
+        if not expired:
+            ids.add(rid)
+    return ids
+
+
+def _goal_lines(missions_path: Path, now_dt: datetime, home_path: Path | None = None) -> list[str]:
+    """Counts of goals in progress and blocked that still want a person.
+
+    Only blocked goals touched in the last ``BLOCKED_GOAL_DAYS`` days, waiting
+    on a pending unexpired approval request, or with no readable timestamp
+    count as blocked - an unknown age is not the same as stale. Long-since
+    blocked history stays out of the brief so it never leads with a number
+    nobody can act on.
+    """
     try:
         if not missions_path.is_dir():
             return []
         files = list(missions_path.glob("*.json"))
     except OSError:
         return []
+    tz = now_dt.tzinfo or usage_report._local_tz()
+    now_s = now_dt.timestamp()
+    window_s = BLOCKED_GOAL_DAYS * 24 * 60 * 60
+    pending_ids = _pending_approval_ids(home_path, now_dt)
     active = blocked = 0
     for path in files:
         raw = _read_json(path)
@@ -158,7 +231,15 @@ def _goal_lines(missions_path: Path) -> list[str]:
             continue
         state = str(raw.get("state") or "").strip().lower()
         if state == "blocked":
-            blocked += 1
+            approval = raw.get("approval_request")
+            aid = approval.get("id") if isinstance(approval, dict) else approval
+            waiting = bool(aid) and (pending_ids is None or str(aid) in pending_ids)
+            if waiting:
+                blocked += 1
+                continue
+            stamp = _goal_stamp_ms(raw, tz)
+            if stamp is None or (now_s - stamp) <= window_s:
+                blocked += 1
         elif state in _ACTIVE_GOAL_STATES:
             active += 1
     lines: list[str] = []
@@ -291,7 +372,7 @@ def build_brief(
 
     tasks = _safe(_task_lines, data_path)
     approvals = _safe(_approval_lines, home_path, now_dt)
-    goals = _safe(_goal_lines, missions_path)
+    goals = _safe(_goal_lines, missions_path, now_dt, home_path)
     aware = _awareness_lines(awareness, kind=kind, data_path=data_path, now_dt=now_dt, day_start=day_start)
     battery = [line for line in aware if line.startswith("Battery is at ")]
     pc = [line for line in aware if not line.startswith("Battery is at ")]

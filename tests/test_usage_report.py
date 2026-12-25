@@ -244,9 +244,10 @@ def test_report_counts_turns_models_ratings_tools_approvals_errors_storage(seede
     assert "old_tool" not in {t["tool"] for t in tools}
 
     approvals = report["approvals"]
-    assert approvals["pending"] == 2 and approvals["approved"] == 1 and approvals["denied"] == 1 and approvals["total"] == 4
-    assert approvals["oldest_age_hours"] == 24.5
-    assert approvals["oldest_created_at"].startswith("2026-12-23T11:30:00")
+    assert approvals["pending"] == 1 and approvals["expired"] == 1, "the 24.5h-old card is past the 24h TTL and no longer waiting"
+    assert approvals["approved"] == 1 and approvals["denied"] == 1 and approvals["total"] == 4
+    assert approvals["oldest_age_hours"] == 1.5, "age is measured over cards that can still be approved"
+    assert approvals["oldest_created_at"].startswith("2026-12-24T10:30:00")
     assert approvals["present"] is True
 
     assert report["errors"] == [
@@ -298,7 +299,8 @@ def test_missing_files_degrade_to_empty_rows_and_create_nothing(tmp_path):
     assert report["models"] == [] and report["capture"]["usage_rows"] == 0
     assert report["ratings"] == {"up": 0, "down": 0, "by_tag": {}, "by_day": {}}
     assert report["top_tools"] == []
-    assert report["approvals"]["pending"] == 0 and report["approvals"]["oldest_age_hours"] is None
+    assert report["approvals"]["pending"] == 0 and report["approvals"]["expired"] == 0
+    assert report["approvals"]["oldest_age_hours"] is None
     assert report["approvals"]["present"] is False
     assert report["errors"] == []
     assert all(row["present"] is False and row["bytes"] == 0 and row["human"] == "0 B" for row in report["storage"])

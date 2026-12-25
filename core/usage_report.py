@@ -411,6 +411,7 @@ def _tools_section(permissions_path: Path, cutoff: datetime, end: datetime, tz: 
 def _approvals_section(requests_path: Path, now: datetime) -> dict[str, Any]:
     out: dict[str, Any] = {
         "pending": 0,
+        "expired": 0,
         "oldest_age_hours": None,
         "oldest_created_at": None,
         "approved": 0,
@@ -429,6 +430,10 @@ def _approvals_section(requests_path: Path, now: datetime) -> dict[str, Any]:
         return out
     out["present"] = True
     tz = now.tzinfo or _local_tz()
+    try:
+        from core.approval import request_expiry
+    except Exception:  # noqa: BLE001 - a missing approval module leaves cards actionable
+        request_expiry = None  # type: ignore[assignment]
     oldest: datetime | None = None
     for item in requests:
         if not isinstance(item, dict):
@@ -440,6 +445,17 @@ def _approvals_section(requests_path: Path, now: datetime) -> dict[str, Any]:
         elif status == "denied":
             out["denied"] += 1
         elif status == "pending":
+            # A card past its TTL can no longer be approved: report it as
+            # expired instead of claiming it is still waiting for a person.
+            expired = False
+            if request_expiry is not None:
+                try:
+                    expired = bool(request_expiry(item, now=now).get("expired"))
+                except Exception:  # noqa: BLE001
+                    expired = False
+            if expired:
+                out["expired"] += 1
+                continue
             out["pending"] += 1
             created = _parse_ts(item.get("created_at"), tz)
             if created is not None and (oldest is None or created < oldest):
@@ -592,6 +608,7 @@ def build_report(
     except Exception:
         approvals = {
             "pending": 0,
+            "expired": 0,
             "oldest_age_hours": None,
             "oldest_created_at": None,
             "approved": 0,

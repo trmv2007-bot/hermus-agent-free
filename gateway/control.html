@@ -256,6 +256,7 @@
           <div class="card-head">
             <h2>Pending</h2>
             <div class="card-actions">
+              <button class="btn ghost" id="pendingShowExpired" type="button" aria-expanded="false" aria-controls="pendingApprovals" hidden>Show expired</button>
               <button class="btn primary" id="bundleApproveAll" type="button" disabled title="Nothing is waiting">Approve all</button>
               <button class="btn danger" id="bundleDenyAll" type="button" disabled title="Nothing is waiting">Deny all</button>
             </div>
@@ -272,6 +273,7 @@
               <tbody><tr><td colspan="8" class="note">loading…</td></tr></tbody>
             </table>
           </div>
+          <p class="meta" id="grantSummary"></p>
           <div class="table-wrap" role="region" aria-label="Scoped approval grants">
             <table id="approvalGrants">
               <thead><tr><th>grant</th><th>tool</th><th>red lines</th><th>resources</th><th>purpose</th><th>uses</th><th>expires</th><th>actions</th></tr></thead>
@@ -301,9 +303,17 @@
         <div class="page-head">
           <h2>Safety</h2>
           <p class="meta">The guardrails. Suspicious or risky actions stop here for your say-so.</p>
+          <nav class="page-jump" aria-label="Safety sections">
+            <button class="btn ghost" type="button" data-jump="safetyCoreCard">Summary</button>
+            <button class="btn ghost" type="button" data-jump="redLineCard">Red lines</button>
+            <button class="btn ghost" type="button" data-jump="undoJournal">Undo history</button>
+            <button class="btn ghost" type="button" data-jump="safetyEventsCard">Timeline</button>
+            <button class="btn ghost" type="button" data-jump="safetyReportCard">Reports</button>
+            <button class="btn ghost" type="button" data-jump="voiceCard">Voice</button>
+          </nav>
         </div>
 
-        <div class="card safety-core">
+        <div class="card safety-core" id="safetyCoreCard">
           <div class="card-head"><h2>Safety core</h2><span class="pill" id="safetyCore">safety core: —</span></div>
           <div class="kpi-row">
             <div class="kpi"><div class="v" id="pendingCount">0</div><div class="l">pending</div></div>
@@ -313,10 +323,15 @@
             <button id="emergencyBtn" class="btn danger" type="button">Emergency stop</button>
             <span class="tag" id="emergencyState">armed</span>
           </div>
+          <p class="meta" id="safetyReason">Safety state appears here.</p>
+          <div class="btn-row">
+            <button class="btn ghost" type="button" data-safety-go="approvals">Review approvals</button>
+            <button class="btn ghost" type="button" data-safety-go="missions">Open Goals</button>
+          </div>
           <p class="meta" id="safetySummary">safety summary appears here</p>
         </div>
 
-        <div class="card">
+        <div class="card" id="redLineCard">
           <div class="card-head">
             <h2>Red-line policy</h2>
             <div class="card-actions"><span class="tag">read live from /red-lines/policy</span></div>
@@ -347,7 +362,7 @@
           <p class="meta" id="undoStatus"></p>
         </div>
 
-        <div class="card">
+        <div class="card" id="safetyEventsCard">
           <div class="card-head">
             <h2>Safety Event Timeline</h2>
             <div class="card-actions"><button id="safetyEventsRefresh" class="btn ghost" type="button">Refresh</button></div>
@@ -355,7 +370,7 @@
           <div class="feed" id="safetyEvents"><div class="note">loading safety events…</div></div>
         </div>
 
-        <div class="card">
+        <div class="card" id="safetyReportCard">
           <div class="card-head"><h2>Reports &amp; prompts</h2></div>
           <div class="btn-row">
             <button id="safetyReportBtn" class="btn ghost" type="button">Generate safety report</button>
@@ -364,7 +379,7 @@
           <pre class="report" id="safetyReport">no report generated yet</pre>
         </div>
 
-        <div class="card">
+        <div class="card" id="voiceCard">
           <div class="card-head"><h2>Hands-free voice</h2></div>
           <div class="kpi-row">
             <div class="kpi"><span class="tag" id="voiceState">idle</span><div class="l">state</div></div>
@@ -448,6 +463,15 @@
         <div class="page-head">
           <h2>Memory</h2>
           <p class="meta">What Rover remembers about you, and what it has learned from work it finished.</p>
+          <nav class="page-jump" aria-label="Memory sections">
+            <button class="btn ghost" type="button" data-jump="memoryAboutCard">About you</button>
+            <button class="btn ghost" type="button" data-jump="memorySummaryCard">Pinned and recent</button>
+            <button class="btn ghost" type="button" data-jump="memoryGraphCard">Memory map</button>
+            <button class="btn ghost" type="button" data-jump="memoryNowCard">Memory now</button>
+            <button class="btn ghost" type="button" data-jump="memoryRecallCard">Recall</button>
+            <button class="btn ghost" type="button" data-jump="memorySkillCard">Skills</button>
+            <button class="btn ghost" type="button" data-jump="memoryLearnCard">How Rover learns</button>
+          </nav>
         </div>
         <div class="card" id="memoryAboutCard">
           <div class="card-head">
@@ -489,7 +513,7 @@
             <div class="memgraph-detail" id="memoryGraphDetail" hidden></div>
           </div>
         </div>
-        <div class="card">
+        <div class="card" id="memoryNowCard">
           <div class="card-head">
             <h2>Memory now</h2>
             <div class="card-actions"><button id="memoryStatsRefresh" class="btn ghost" type="button">Refresh</button></div>
@@ -497,7 +521,7 @@
           <div class="kpi-row" id="memoryKpis"><div class="kpi"><div class="v">…</div><div class="l">loading</div></div></div>
           <p class="meta" id="memoryIndexNote">recall index status appears here</p>
         </div>
-        <div class="card">
+        <div class="card" id="memoryRecallCard">
           <div class="card-head"><h2>Recall</h2></div>
           <div class="replay-row">
             <input id="memoryRecallQuery" class="input" placeholder="Search what Rover remembers — e.g. “downloads scan result”" aria-label="Memory recall query">
@@ -505,12 +529,12 @@
           </div>
           <div class="feed" id="memoryRecallOut"><div class="note">Type a query and press Recall — the matching memories appear here.</div></div>
         </div>
-        <div class="card">
+        <div class="card" id="memorySkillCard">
           <div class="card-head"><h2>Skill memory</h2></div>
           <p class="meta">Skills learned from real runs. A skill is only recorded when a real run proved it works; nothing is invented.</p>
           <ul class="cap-list" id="skillList"><li class="note">loading skills…</li></ul>
         </div>
-        <div class="card">
+        <div class="card" id="memoryLearnCard">
           <div class="card-head"><h2>How Rover learns</h2></div>
           <p class="meta">Rover learns from what worked, what failed and what was checked. A skill must prove itself before it is kept.</p>
         </div>

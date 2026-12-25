@@ -240,6 +240,72 @@ def test_singular_wording_for_one_of_each(home):
     ], "today had no turns, no finished tasks and no notes, so only open items remain"
 
 
+def test_stale_blocked_goals_and_expired_approvals_do_not_lead_the_brief(home):
+    from core.brief import build_brief
+
+    data, root = home["data"], home["home"]
+    _seed_approvals(root, [])
+    _write(root / "memory" / "approval_requests.json", {"requests": [
+        # 47.5h old: past the 24h TTL, so it cannot be approved any more.
+        {"id": "approval_old", "status": "pending", "created_at": _at(8, day=22).isoformat()},
+        {"id": "approval_fresh", "status": "pending", "created_at": _at(6, 30).isoformat()},
+    ]})
+    folder = root / "missions"
+    folder.mkdir(parents=True, exist_ok=True)
+    _write(folder / "msn_stale.json", {"mission_id": "msn_stale", "state": "blocked", "started_at": _at(8, day=10).isoformat()})
+    _write(folder / "msn_fresh.json", {"mission_id": "msn_fresh", "state": "blocked", "started_at": _at(8, day=23).isoformat()})
+    _write(folder / "msn_waiting.json", {
+        "mission_id": "msn_waiting", "state": "blocked", "started_at": _at(8, day=1).isoformat(),
+        "approval_request": {"id": "approval_fresh"},
+    })
+
+    out = build_brief(now=_at(7, 30))
+    assert out["lines"] == [
+        "You have 1 approval waiting.",
+        "2 goals are blocked.",
+    ], "expired approvals and cold blocked history stay out; a waiting approval keeps its goal actionable"
+
+
+def test_blocked_goal_with_no_readable_timestamp_stays_actionable(home):
+    from core.brief import build_brief
+
+    _seed_goals(home["home"], ["blocked"])
+    out = build_brief(now=_at(7, 30))
+    assert out["lines"] == ["1 goal is blocked."], "unknown age is not the same as stale"
+
+
+def test_blocked_goal_whose_approval_is_no_longer_pending_folds_when_old(home):
+    from core.brief import build_brief
+
+    root = home["home"]
+    _write(root / "memory" / "approval_requests.json", {"requests": [
+        {"id": "approval_denied", "status": "denied", "created_at": _at(8, day=22).isoformat()},
+        {"id": "approval_expired", "status": "pending", "created_at": _at(8, day=22).isoformat()},
+    ]})
+    folder = root / "missions"
+    folder.mkdir(parents=True, exist_ok=True)
+    for mid, rid in (("msn_denied", "approval_denied"), ("msn_expired", "approval_expired"), ("msn_gone", "approval_gone")):
+        _write(folder / f"{mid}.json", {
+            "mission_id": mid, "state": "blocked", "started_at": _at(8, day=10).isoformat(),
+            "approval_request": {"id": rid},
+        })
+    out = build_brief(now=_at(7, 30))
+    assert out["lines"] == ["Nothing new since yesterday."], "a closed, expired or missing approval link no longer keeps an old blocked goal in the brief"
+
+
+def test_blocked_goal_with_epoch_millisecond_stamp_is_read_as_a_date(home):
+    from core.brief import build_brief
+
+    folder = home["home"] / "missions"
+    folder.mkdir(parents=True, exist_ok=True)
+    _write(folder / "msn_ms.json", {
+        "mission_id": "msn_ms", "state": "blocked",
+        "created": int(_at(8, day=10).timestamp() * 1000),
+    })
+    out = build_brief(now=_at(7, 30))
+    assert out["lines"] == ["Nothing new since yesterday."], "epoch milliseconds are a readable old date, not an unknown age"
+
+
 def test_long_task_titles_stay_on_one_capped_line(home):
     from core.brief import MAX_LINES, build_brief
 

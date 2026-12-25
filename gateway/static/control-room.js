@@ -227,15 +227,43 @@ document.addEventListener("click", (ev) => {
 });
 function updateSafetyCore(){
   const brake = $("#emergencyState")?.textContent || "brake: —";
-  const pending = $("#pendingCount")?.textContent || "approvals: —";
-  const blocked = $("#blockedMissionCount")?.textContent || "blocked goals: —";
+  const pendingEl = $("#pendingCount");
+  const blockedEl = $("#blockedMissionCount");
+  const pending = pendingEl?.textContent || "approvals: —";
+  const blocked = blockedEl?.textContent || "blocked goals: —";
   const activeBrake = brake.includes("ACTIVE");
-  const pendingN = parseInt((pending.match(/\d+/)||["0"])[0],10) || 0;
-  const blockedN = parseInt((blocked.match(/\d+/)||["0"])[0],10) || 0;
-  const label = activeBrake ? "safety core: BRAKE" : (pendingN || blockedN ? "safety core: needs review" : "safety core: clear");
-  setPill("#safetyCore", label, activeBrake ? "err" : (pendingN || blockedN ? "warn" : "ok"));
+  // A fetch that failed leaves "approvals: ?" / "blocked goals: ?" - an
+  // unknown count must read as unknown, never as a calm zero.
+  const pendingUnknown = pending.includes("?");
+  const blockedUnknown = blocked.includes("?");
+  const pendingN = pendingUnknown ? 0 : (parseInt((pending.match(/\d+/)||["0"])[0],10) || 0);
+  const blockedN = blockedUnknown ? 0 : (parseInt((blocked.match(/\d+/)||["0"])[0],10) || 0);
+  /* The Goals tab stamps how many blocked goals are actually actionable
+   * (recent, waiting on an approval, or of unknown age); old blocked history
+   * stays counted on the pill but must not keep the core at "needs review". */
+  const rawActionable = blockedEl && blockedEl.dataset ? blockedEl.dataset.actionable : "";
+  const hasActionable = rawActionable != null && rawActionable !== "";
+  const actionableBlocked = blockedUnknown ? 0 : (hasActionable ? (parseInt(rawActionable, 10) || 0) : blockedN);
+  const staleBlocked = Math.max(0, blockedN - actionableBlocked);
+  const needsReview = activeBrake || pendingUnknown || blockedUnknown || pendingN > 0 || actionableBlocked > 0;
+  const label = activeBrake ? "safety core: BRAKE" : (needsReview ? "safety core: needs review" : "safety core: clear");
+  setPill("#safetyCore", label, activeBrake ? "err" : (needsReview ? "warn" : "ok"));
+  const reason = $("#safetyReason");
+  if (reason) {
+    const parts = [];
+    if (activeBrake) parts.push("Emergency brake is active — work stays stopped until you release it.");
+    if (pendingUnknown) parts.push("Approval counts are unavailable right now — refresh to check.");
+    else if (pendingN) parts.push(pendingN + " approval" + (pendingN === 1 ? "" : "s") + " waiting for your yes.");
+    if (blockedUnknown) parts.push("Goal counts are unavailable right now — refresh to check.");
+    else {
+      if (actionableBlocked) parts.push(actionableBlocked + " goal" + (actionableBlocked === 1 ? "" : "s") + " blocked in the last " + RECENT_DAYS + " days or waiting on an approval.");
+      if (staleBlocked) parts.push(staleBlocked + " older blocked goal" + (staleBlocked === 1 ? "" : "s") + " archived — nothing to do unless you want to review them.");
+    }
+    if (!parts.length) parts.push("Nothing needs review right now.");
+    reason.textContent = parts.join(" ");
+  }
   const core = $("#jarvisSafetyCore");
-  if (core) core.innerHTML = kpi(activeBrake ? "ACTIVE" : "clear", "emergency brake") + kpi(String(pendingN), "pending approvals") + kpi(String(blockedN), "blocked goals") + kpi("visible", "capabilities");
+  if (core) core.innerHTML = kpi(activeBrake ? "ACTIVE" : "clear", "emergency brake") + kpi(pendingUnknown ? "?" : String(pendingN), "pending approvals") + kpi(blockedUnknown ? "?" : String(actionableBlocked), "blocked goals needing review") + kpi("visible", "capabilities");
 }
 
 /* kpi(v,l) — one stat chip */
@@ -1793,14 +1821,23 @@ async function refreshMissions(){
     const { j } = await getJSON("/missions");
     const rows = j.missions || [];
     const filter = $("#missionStateFilter")?.value || "all";
+    const nowMs = Date.now();
+    const isStaleBlock = (m) => String(m.state).toLowerCase() === "blocked" && !missionIsActive(m)
+      && !rowIsCurrent(m, () => false, nowMs, RECENT_WINDOW_MS);
     const blockedN = rows.filter((m) => String(m.state).toLowerCase() === "blocked" || m.approval_request).length;
-    setPill("#blockedMissionCount", "blocked goals: " + blockedN, blockedN ? "warn" : "ok");
+    const actionableBlockedN = rows.filter((m) => (String(m.state).toLowerCase() === "blocked" || m.approval_request) && !isStaleBlock(m)).length;
+    setPill("#blockedMissionCount", "blocked goals: " + blockedN, blockedN ? (actionableBlockedN ? "warn" : "") : "ok");
+    const blockedPill = $("#blockedMissionCount");
+    if (blockedPill && blockedPill.dataset) {
+      blockedPill.dataset.actionable = String(actionableBlockedN);
+      blockedPill.title = actionableBlockedN + " need review · " + Math.max(0, blockedN - actionableBlockedN) + " older archived";
+    }
     updateSafetyCore();
     // "all" is the default view: active rows plus anything touched in the last
     // RECENT_DAYS days. Picking a named state is an explicit request for that
     // bucket, so it bypasses the recency gate.
     const view = filter === "all"
-      ? partitionCurrent(rows, missionIsActive, Date.now(), RECENT_WINDOW_MS)
+      ? partitionCurrent(rows, missionIsActive, nowMs, RECENT_WINDOW_MS)
       : { current: rows, old: [] };
     const showOld = filter === "all" && SHOW_OLD_MISSIONS;
     const shown = filter === "all"
@@ -1851,7 +1888,10 @@ async function refreshMissions(){
     body.querySelectorAll("button[data-mission-prompts]").forEach((b) => b.addEventListener("click", () => createMissionPrompts(b.dataset.missionPrompts)));
     body.querySelectorAll("button[data-mission-resume]").forEach((b) => b.addEventListener("click", () => resumeMission(b.dataset.missionResume)));
     body.querySelectorAll("button[data-goto-tab]").forEach((b) => b.addEventListener("click", () => { if (window.selectTab) selectTab(b.dataset.gotoTab); }));
-  } catch(e){ setPill("#blockedMissionCount", "blocked goals: ?", "warn"); updateSafetyCore();
+  } catch(e){ setPill("#blockedMissionCount", "blocked goals: ?", "warn");
+    const blockedPill = $("#blockedMissionCount");
+    if (blockedPill && blockedPill.dataset) { blockedPill.dataset.actionable = ""; blockedPill.title = "goal counts unavailable"; }
+    updateSafetyCore();
     body.innerHTML = stateRowHtml({ error: e.envelope || { message: e.message } }, 5,
       { label: "goals", onRetryId: "missions" });
   }
@@ -2367,6 +2407,21 @@ async function refreshSafetyReport(){
   } catch(e){ feed.innerHTML = stateHtml({ error: e.envelope || { message: e.message } },
     { label: "safety report", onRetryId: "safetyReport" }); }
 }
+let SHOW_EXPIRED_APPROVALS = false;
+/* Expired rows are already in the table (hidden), so the toggle flips them in
+ * place instead of waiting on a round-trip; a background refresh then brings
+ * the list up to date. */
+function applyExpiredApprovalVisibility(){
+  const body = $("#pendingApprovals tbody");
+  const expired = body && body.querySelectorAll ? body.querySelectorAll("tr.row-expired") : [];
+  expired.forEach((tr) => { tr.hidden = !SHOW_EXPIRED_APPROVALS; });
+  const btn = $("#pendingShowExpired");
+  if (btn) {
+    btn.hidden = !expired.length;
+    btn.textContent = SHOW_EXPIRED_APPROVALS ? "Hide expired" : "Show " + expired.length + " expired";
+    btn.setAttribute("aria-expanded", SHOW_EXPIRED_APPROVALS ? "true" : "false");
+  }
+}
 function approvalIsExpired(p){
   if (!p) return false;
   if (p.expired) return true;
@@ -2428,8 +2483,9 @@ async function refreshSafety(){
     updateSafetyCore();
     body.innerHTML = rows.map((p) => {
       const expired = approvalIsExpired(p);
+      const hideExpired = expired && !SHOW_EXPIRED_APPROVALS;
       const wait = `<span class="${expired ? "tag" : ""}">${esc(approvalWaitLabel(p))}</span>`;
-      return `<tr>
+      return `<tr${expired ? ' class="row-expired"' : ""}${hideExpired ? " hidden" : ""}>
       <td><code>${esc(p.id)}</code></td><td>${esc(p.tool)}</td><td>${esc((p.safety?.red_lines||[]).join(","))}</td>
       <td>${esc((p.suggested_resources||[]).join(", "))}</td><td>${esc(p.suggested_purpose || "")}</td><td>${esc(p.created_at || "")}</td>
       <td>${wait}</td>
@@ -2439,6 +2495,7 @@ async function refreshSafety(){
       <button class="ghost" data-pending-act="deny" data-pending-id="${esc(p.id)}">deny</button>`}</td>
     </tr>`;
     }).join("") || '<tr><td colspan="8" class="hint">no pending approvals</td></tr>';
+    applyExpiredApprovalVisibility();
     body.querySelectorAll("button[data-pending-id]").forEach((b) => b.addEventListener("click", () => resolvePending(b.dataset.pendingId, b.dataset.pendingAct)));
     const feed = $("#approvals");
     if (feed) {
@@ -2452,14 +2509,24 @@ async function refreshSafety(){
     const { j: grants } = await getJSON("/permissions/approvals");
     const rows = grants.approvals || [];
     const body = $("#approvalGrants tbody");
+    const forever = (g) => !g.expires_at && g.max_uses == null;
+    const foreverN = rows.filter(forever).length;
+    const grantSummary = $("#grantSummary");
+    if (grantSummary) {
+      grantSummary.textContent = !rows.length ? ""
+        : foreverN ? (rows.length === 1
+          ? "1 of 1 active grant never expires and has no use limit — revoke it if you no longer need it."
+          : foreverN + " of " + rows.length + " active grants never expire and have no use limit — revoke any you no longer need.")
+          : "";
+    }
     body.innerHTML = rows.map((g) => `<tr>
       <td><code>${esc(g.id)}</code></td><td>${esc(g.tool)}</td><td>${esc((g.red_lines||[]).join(","))}</td>
       <td>${esc((g.resources||[]).join(", "))}</td><td>${esc(g.purpose || "")}</td>
-      <td>${esc(g.uses)}/${esc(g.max_uses ?? "∞")}</td><td>${esc(g.expires_at || "never")}</td>
+      <td>${esc(g.uses)}/${esc(g.max_uses ?? "∞")}</td><td>${esc(g.expires_at || "never")}${forever(g) ? ' <span class="tag warn" title="No expiry and no use limit until revoked">never-expiring</span>' : ""}</td>
       <td><button class="ghost" data-revoke="${esc(g.id)}">revoke</button></td>
     </tr>`).join("") || '<tr><td colspan="8" class="hint">no active scoped grants</td></tr>';
     body.querySelectorAll("button[data-revoke]").forEach((b) => b.addEventListener("click", () => revokeGrant(b.dataset.revoke)));
-  } catch(e){ $("#approvalGrants tbody").innerHTML = `<tr><td colspan="8" class="hint">approvals unavailable: ${esc(e.message)}</td></tr>`; }
+  } catch(e){ const gs = $("#grantSummary"); if (gs) gs.textContent = ""; $("#approvalGrants tbody").innerHTML = `<tr><td colspan="8" class="hint">approvals unavailable: ${esc(e.message)}</td></tr>`; }
   try {
     const { j: ledger } = await getJSON("/capabilities/ledger");
     $("#capLedger").innerHTML = mdLite(ledger.markdown || "");
@@ -2795,6 +2862,33 @@ $("#missionPlanBlocked").addEventListener("click", () => startMission(true));
 $("#missionStateFilter").addEventListener("change", refreshMissions);
 $("#missionShowOld")?.addEventListener("click", () => { SHOW_OLD_MISSIONS = !SHOW_OLD_MISSIONS; refreshMissions(); });
 $("#jobsShowOld")?.addEventListener("click", () => { SHOW_OLD_JOBS = !SHOW_OLD_JOBS; refreshJobs(); });
+/* Long panels open on their summary: jump chips scroll one card into view, and
+ * the Safety core buttons land on the exact list that needs a person. */
+document.querySelectorAll("[data-jump]").forEach((btn) => btn.addEventListener("click", () => {
+  const id = btn.getAttribute("data-jump");
+  const target = id && document.getElementById ? document.getElementById(id) : null;
+  if (!target || typeof target.scrollIntoView !== "function") return;
+  let smooth = true;
+  try { smooth = !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); } catch (e) {}
+  try { target.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" }); } catch (e) { target.scrollIntoView(); }
+}));
+document.querySelectorAll("[data-safety-go]").forEach((btn) => btn.addEventListener("click", () => {
+  const tab = btn.getAttribute("data-safety-go");
+  if (!tab) return;
+  // Pick the blocked filter before selecting Goals so its own refresh lands on
+  // the filtered list in a single fetch.
+  if (tab === "missions") {
+    const filter = $("#missionStateFilter");
+    if (filter) filter.value = "blocked";
+  }
+  if (typeof selectTab === "function") selectTab(tab);
+  else if (window.selectTab) window.selectTab(tab);
+}));
+$("#pendingShowExpired")?.addEventListener("click", () => {
+  SHOW_EXPIRED_APPROVALS = !SHOW_EXPIRED_APPROVALS;
+  applyExpiredApprovalVisibility();
+  refreshSafety();
+});
 $("#missionBulkResume").addEventListener("click", bulkResumeMissions);
 $("#missionReportClose")?.addEventListener("click", closeMissionReport);
 $("#learnedRefresh")?.addEventListener("click", refreshLearned);

@@ -853,3 +853,30 @@ button:not(.btn):not([role="tab"]):focus-visible { outline: 2px solid #ececee; o
 .learned-item .learned-actions { margin-top: 6px; }
 .learned-more { padding-top: 8px; border-top: 1px solid var(--line); }
 
+
+/* ============ long panels: section jumps + capped scrollers ============ */
+/* Safety and Memory open on their summary: the chip row jumps to a card and
+   the inner tables/feeds scroll in place so the page never becomes a 3000px
+   column. Row-level dimming marks expired approvals (folded behind their own
+   toggle) without hiding them from the table's source. */
+.page-jump { display: flex; flex-wrap: wrap; gap: 6px; margin: -8px 0 16px; }
+.page-jump .btn { padding: 4px 10px; font-size: 12px; }
+#tab-safety .table-wrap, #tab-memory .table-wrap {
+  max-height: 420px;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+#tab-safety .feed, #tab-memory .feed { max-height: 320px; overflow-y: auto; }
+tr.row-expired td { opacity: 0.6; }
+tr[hidden] { display: none; }
+@media (max-width: 720px) {
+  .page-jump { margin-top: -4px; }
+  .page-jump .btn { min-height: 34px; }
+}
+
+/* Jump chips land the card heading below sticky chrome (topbar, plus the
+   horizontal tab strip on narrow screens) instead of under it. */
+#tab-safety .card[id], #tab-memory .card[id] { scroll-margin-top: calc(var(--topbar-h, 56px) + 14px); }
+@media (max-width: 1080px) {
+  #tab-safety .card[id], #tab-memory .card[id] { scroll-margin-top: calc(var(--topbar-h, 56px) + 66px); }
+}

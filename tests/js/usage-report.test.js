@@ -90,6 +90,12 @@ test('the renderer prints plain sentences and hairline tables, never markup from
   assert.ok(!CSS.includes('text-transform: uppercase;\n  color: var(--muted);\n  font-family: var(--mono)'));
 });
 
+test('expired approvals are named instead of silently dropped', () => {
+  assert.ok(JS.includes('const expired = Number(approvals.expired) || 0;'));
+  assert.ok(JS.includes('can no longer be approved.'));
+  assert.ok(JS.includes('plural(expired, "request")'));
+});
+
 test('report styles are plain paper hairlines, scoped to the report only', () => {
   for (const selector of [
     '.usage-report {',

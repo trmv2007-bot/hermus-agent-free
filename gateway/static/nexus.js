@@ -772,11 +772,16 @@
     }
 
     if(pill) pill.textContent='Model · ' + (select.value==='auto' ? 'Auto' : select.value);
-    /* Home keeps one plain model line; the full Models card sits in Diagnostics. */
+    /* Home keeps one plain model line; the full Models card sits in Diagnostics.
+     * Until the first catalog answer (or while the first probe runs) the line
+     * says it is checking instead of claiming no model is reachable. */
     if(homeModel){
       const chosen=models.find(row=>row.ref===select.value);
+      /* A populated catalog with nothing in this role is really empty; only a
+       * cold/unprobed catalog (no cached count yet) is still "checking". */
+      const checking=!modelState.probed && !(Number((modelState.catalog && modelState.catalog.count) || 0) > 0);
       homeModel.textContent = select.value==='auto'
-        ? (models.length ? 'Auto, best available' : 'none reachable')
+        ? (models.length ? 'Auto, best available' : (checking ? 'Checking models…' : 'none reachable'))
         : (chosen ? modelLabel(chosen)+(chosen.reachable===false ? ' (offline)' : '') : select.value);
     }
   }
@@ -819,6 +824,8 @@
         if(meta) meta.textContent='Scanning model providers…';
         const fleet=$('#modelFleet');
         if(fleet) fleet.innerHTML='<div class="empty-event">Looking for models from your configured providers…</div>';
+        const homeModel=$('#homeModel');
+        if(homeModel) homeModel.textContent='Checking models…';
         refreshModels(true);
       }
     }

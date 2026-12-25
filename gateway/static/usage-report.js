@@ -264,6 +264,7 @@
   function approvalsBlock(report) {
     const approvals = report.approvals || {};
     const pending = Number(approvals.pending) || 0;
+    const expired = Number(approvals.expired) || 0;
     const total = Number(approvals.total) || 0;
     const nodes = [];
     if (!total) {
@@ -278,6 +279,7 @@
     } else {
       nodes.push(el("p", "usage-line", "Nothing waiting."));
     }
+    if (expired) nodes.push(el("p", "usage-sub", num(expired) + " expired " + plural(expired, "request") + " can no longer be approved."));
     nodes.push(el("p", "usage-sub", "So far: " + num(approvals.approved) + " approved, " + num(approvals.denied) + " denied."));
     return block("Waiting for you", nodes);
   }

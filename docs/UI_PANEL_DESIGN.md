@@ -208,28 +208,54 @@ Rules:
 | Mic self-test | `/static/mic-selftest.html` | developer diagnostic, not linked from the main UI |
 | Room systems sheet | `companion.html#systems` | title + Close fixed, only body scrolls |
 
-## 6. Open gaps (live evidence, 2026-12-25)
+## 6. Gaps found 2026-12-25 and their resolution
 
-1. **Expired approvals stay loud.** `Waiting for you` lists 8 expired
-   `computer_task` approval rows dated 2026-12-23; the Room brief says "8
-   approvals waiting" while `Pending` says "no requests waiting". Should
-   count only pending/unexpired asks; expired rows dimmed or folded.
-2. **Blanket grants read as noise.** 9 `capability_activate` grants with
-   0/inf uses, purpose "activate all cloned Anything skills", show as normal
-   active grants. Should be summarised or flagged as never-expiring.
-3. **"blocked goals: 272" without a path.** Safety core and the brief lead
-   with 272 blocked goals; Goals already folds 344 old/blocked behind a
-   button. Safety should say what they are and link to the filtered list.
-4. **Transient "Model: none reachable" on Home.** Before the catalog resolves
-   the Home card claims no model; after discovery it reads "Model: Auto, best
-   available". Should show a loading state ("Checking models...") until the
-   first catalog response, never a false empty claim.
-5. **Two panels are very tall.** Safety 3447px (one 1544px card) and Memory
-   2163px. Add anchor chips / collapsible sections (Red lines, Undo history,
-   Timeline; Memory map, Recall, How it learns) so each panel opens with the
-   summary above the fold.
-6. **Safety core "needs review" is unexplained.** State it in one line with
-   the reason and a button to the item that needs review.
+All six were fixed and verified by execution (live gateway + headless Edge);
+the original finding is kept so the reasoning stays readable.
+
+1. **Expired approvals stay loud — fixed.** `core/usage_report.py` counts
+   expired pending asks in a new `approvals.expired` key and leaves them out
+   of `pending` and the oldest-age figure; `core/brief.py` therefore stops
+   leading with them. `Waiting for you` renders expired rows dimmed
+   (`tr.row-expired`) and folded behind a `Show N expired` button
+   (`#pendingShowExpired`, `aria-expanded`); the toggle flips the already
+   rendered rows in place so it reacts even while the page is still loading,
+   then refreshes in the background. Live: `approvals: 0 · 8 expired`,
+   usage report `pending 0 / expired 8`, brief has no approval line.
+2. **Blanket grants read as noise — fixed.** `#grantSummary` states how many
+   active grants never expire and have no use limit; each such row carries a
+   `never-expiring` tag. Live: "9 of 9 active grants never expire and have no
+   use limit — revoke any you no longer need."
+3. **"blocked goals: 272" without a path — fixed.** `_goal_lines` in
+   `core/brief.py` only counts blocked goals as actionable when they are
+   recent (7 days), wait on a still-pending unexpired approval request, or
+   have no readable timestamp; the brief no longer leads with the stale
+   backlog. The Goals tab keeps the raw total on the pill but stores the
+   actionable count in `dataset.actionable`; Safety shows "blocked goals
+   needing review" and its `Open Goals` button jumps to the `blocked`
+   filter (one fetch). Failed counts read as `?` / "needs review", never a
+   calm zero. Live: 272 blocked, 0 actionable; Safety reads
+   `safety core: clear`.
+4. **Transient "Model: none reachable" on Home — fixed.** The Home model
+   line now reads "Checking models…" until the first catalog answer. Live
+   boot log: `checking… → Checking models… → Auto, best available`.
+5. **Two panels are very tall - fixed by navigation + caps.** Safety and
+   Memory page-heads carry jump chips (6 and 7) that scroll to each card
+   with a scroll margin so sticky chrome (topbar, mobile tab strip) never
+   covers the heading; Safety/Memory inner scrollers cap at 420px (tables)
+   and 320px (feeds); the Safety core also links straight to approvals /
+   filtered goals. The panels themselves still run ~2100px on the live data
+   because they hold many cards; further collapsing was deferred.
+6. **Safety core "needs review" is unexplained — fixed.** `#safetyReason`
+   spells out brake / approvals waiting / recent blocked / older archived
+   goals, or "Nothing needs review right now."; buttons `Review approvals`
+   and `Open Goals` (blocked filter) sit in the Safety core card.
+
+**Known residual (found during the live audit):** on a cold page load the
+model catalog probe and engine status can hold the browser's few
+connections for ~8s, so background refreshes queue behind them. The new
+expired toggle and jump chips respond without waiting on that; other panels
+still fill in once the probes finish.
 
 ## 7. Verification
 
@@ -242,3 +268,12 @@ Rules:
   in `nexus.js` or `companion.js`.
 - No live endpoint was mutated during the audit; no files outside this repo
   were changed.
+- 2026-12-25 post-fix audit (headless Edge 1440x960 and 390x844, live
+  gateway): all 11 tabs render real data, 0 console errors / failed requests,
+  0 horizontal overflow on desktop and mobile; companions page 1 `<input`;
+  pins intact (11 tabs, 2 `tabindex="0"`, 8 regions, 8 tables, 4 stylesheets,
+  31 inputs). Tests: 169 JS tests pass; `tests -q --ignore=tests/eval
+  --ignore=tests/browser` plus approval/brief/usage contract suites pass.
+  The usage report detail lives behind the `Full weekly report` disclosure;
+  opened, its `Waiting for you` block reads "Nothing waiting." followed by
+  "8 expired requests can no longer be approved."
