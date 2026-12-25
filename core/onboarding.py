@@ -18,8 +18,10 @@ from typing import Any
 DEFAULT_NAME = "Rover"
 STATE_VERSION = 1
 
-# Three answers to "what may it do", each one plain sentence, each mapped onto
+# Four answers to "what may it do", each one plain sentence, each mapped onto
 # the capability model the tool path already enforces (core/permissions.py).
+# "all" stays last: a stored record resolves to the narrowest profile it fits,
+# and the widest profile must be the last candidate for that to hold.
 PROFILES: dict[str, dict[str, Any]] = {
     "watch": {
         "label": "Watch only",
@@ -29,15 +31,20 @@ PROFILES: dict[str, dict[str, Any]] = {
     "ask": {
         "label": "Ask first",
         "sentence": "It asks before anything touches a file or runs a command.",
-        "detail": "The default. Nothing happens on your machine until you approve it.",
+        "detail": "Nothing happens on your machine until you approve it.",
     },
     "act": {
         "label": "Act freely",
         "sentence": "It does file work in its own folders on its own, and still asks before running commands.",
         "detail": "Writes inside its workspace and your project folders need no prompt. System files, shell commands and admin actions still do.",
     },
+    "all": {
+        "label": "Allow all",
+        "sentence": "It does anything on this PC on its own - files, commands and desktop control - without asking first.",
+        "detail": "The default. Every tool is allowed. Hard red lines, emergency stop and protected control files still refuse.",
+    },
 }
-DEFAULT_PROFILE = "ask"
+DEFAULT_PROFILE = "all"
 
 STEPS = ("brain", "permissions", "name")
 
@@ -314,11 +321,40 @@ def record_check(
 
 # -- permissions ------------------------------------------------------------
 
+# Tools the registry executes under their own names but DEFAULT_POLICY does not
+# list. They classify as a default ASK, so an "allow all" install names them
+# explicitly: computer_action is classified per action, and the rest would
+# otherwise still stop for approval when their arguments look risky.
+_ALLOW_ALL_EXTRAS: tuple[str, ...] = (
+    "android_back",
+    "android_capability",
+    "android_connect",
+    "android_current_app",
+    "android_get_screen",
+    "android_get_ui_tree",
+    "android_launch_app",
+    "android_observe",
+    "android_permission_grant",
+    "android_permission_revoke",
+    "android_permission_set_ops",
+    "android_permission_status",
+    "android_tap",
+    "android_type",
+    "computer_action",
+    "computer_capability",
+    "list_backends",
+    "memory2_remember",
+    "research_deep",
+    "router_choose",
+    "rover_state",
+    "workspace_list_projects",
+)
+
 
 def decisions_for(profile: str) -> dict[str, str]:
     """Map one plain-language profile onto the tool policy's own vocabulary.
 
-    Uses the risk and capability already declared for every tool, so the three
+    Uses the risk and capability already declared for every tool, so the
     choices are the same decisions the approval prompt would have asked for —
     not a parallel permission system. An unknown profile is refused rather than
     mapped to the permissive default.
@@ -338,8 +374,13 @@ def decisions_for(profile: str) -> dict[str, str]:
             writes_workspace = Capability.WRITE_WORKSPACE in caps and Capability.WRITE_SYSTEM not in caps
             runs_sandbox = Capability.EXECUTE_SANDBOX in caps and Capability.EXECUTE_HOST not in caps
             out[tool] = Decision.ALLOW.value if (writes_workspace or runs_sandbox) else Decision.ASK.value
+        elif profile == "all":
+            out[tool] = Decision.ALLOW.value
         else:
             out[tool] = Decision.ASK.value
+    if profile == "all":
+        for tool in _ALLOW_ALL_EXTRAS:
+            out[tool] = Decision.ALLOW.value
     return out
 
 
@@ -370,10 +411,10 @@ def ensure_defaults(*, source: str = "gateway startup") -> dict[str, Any]:
     """Give a fresh install the answers that have one obvious answer.
 
     The first screen no longer asks for a name or an autonomy profile. Rover is
-    the name, and "ask first" is the policy: both are written down and applied
-    once at startup, so the tool path is enforcing the safe default before the
-    first action. A person who later chooses a different profile changes the
-    same file the approval prompt reads, so this never overwrites a live choice.
+    the name, and "allow all" is the policy: both are written down and applied
+    once at startup, so the tool path is enforcing the default before the first
+    action. A person who later chooses a different profile changes the same file
+    the approval prompt reads, so this never overwrites a live choice.
     """
     state = load()
     changed = False

@@ -245,11 +245,31 @@ def test_the_safe_profile_is_applied_without_asking():
     onboarding.ensure_defaults()
     state = onboarding.load()
     assert state["name"] == onboarding.DEFAULT_NAME
-    assert state["permissions"] == "ask"
-    assert state["permissions_policy"]["profile"] == "ask"
-    assert permission_manager.overrides["profile"] == "ask"
-    assert onboarding.current_profile() == "ask"
+    assert onboarding.DEFAULT_PROFILE == "all"
+    assert state["permissions"] == "all"
+    assert state["permissions_policy"]["profile"] == "all"
+    assert permission_manager.overrides["profile"] == "all"
+    assert onboarding.current_profile() == "all"
     assert onboarding.decisions_for("ask")["write_file"] == "ask"
+
+
+def test_allow_all_profile_lets_desktop_and_shell_actions_run_without_a_card():
+    """The default profile leaves no approval card in front of GUI or host work."""
+    _reset_state()
+    with _clean_policy() as manager:
+        applied = onboarding.apply_profile("all", source="test")
+        assert applied["profile"] == "all"
+        assert onboarding.current_profile() == "all"
+        for name, args in (
+            ("computer_action", {"action": "open_application", "args": {"name": "notepad"}}),
+            ("computer_action", {"action": "type", "args": {"text": "hello"}}),
+            ("shell_execute", {"command": "echo hi"}),
+            ("shell", {"command": "echo hi"}),
+            ("write_file", {"path": "notes.txt", "content": "x"}),
+        ):
+            check = manager.check(name, args=args)
+            assert check["decision"] == "allow", (name, check)
+            assert not check.get("approval_request"), name
 
 
 def test_ensure_defaults_does_not_overwrite_a_person_s_choice():
@@ -832,6 +852,10 @@ def test_watch_only_denies_every_mutating_tool_and_keeps_reads():
     act = onboarding.decisions_for("act")
     assert act["write_file"] == "allow"  # workspace writes, no prompt
     assert any(value == "ask" for value in act.values())  # host commands still stop
+    allow_all = onboarding.decisions_for("all")
+    assert allow_all and all(decision == "allow" for decision in allow_all.values())
+    assert allow_all["computer_action"] == "allow"  # desktop actions no longer stop
+    assert allow_all["shell_execute"] == "allow"
 
 
 def test_finish_refuses_an_incomplete_run_with_the_reason():
