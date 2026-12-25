@@ -1646,6 +1646,23 @@ function latestStampMs(row){
   }
   return best;
 }
+/* IDs of approval requests still pending and unexpired, as last reported by
+ * /permissions/pending. A blocked goal keeps its approval_request link after
+ * the request is approved, denied or expires, so the link alone does not
+ * prove anyone is waiting - same rule as core/brief.py. null means the store
+ * could not be read and the link is trusted as before. */
+let PENDING_APPROVAL_IDS = null;
+let PENDING_APPROVAL_AT = 0;
+async function loadPendingApprovalIds(){
+  if (PENDING_APPROVAL_IDS && (Date.now() - PENDING_APPROVAL_AT) < 15000) return PENDING_APPROVAL_IDS;
+  try {
+    const { j } = await getJSON("/permissions/pending");
+    const rows = (j && j.pending) || [];
+    PENDING_APPROVAL_IDS = new Set(rows.filter((p) => !approvalIsExpired(p)).map((p) => String(p.id)));
+    PENDING_APPROVAL_AT = Date.now();
+  } catch (e) { return PENDING_APPROVAL_IDS; }
+  return PENDING_APPROVAL_IDS;
+}
 function missionIsActive(m){
   const s = String((m && m.state) || "").toLowerCase();
   if (MISSION_ACTIVE_STATES.has(s)) return true;
@@ -1822,7 +1839,13 @@ async function refreshMissions(){
     const rows = j.missions || [];
     const filter = $("#missionStateFilter")?.value || "all";
     const nowMs = Date.now();
-    const isStaleBlock = (m) => String(m.state).toLowerCase() === "blocked" && !missionIsActive(m)
+    const pendingIds = await loadPendingApprovalIds();
+    const approvalWaiting = (m) => {
+      const ap = m && m.approval_request;
+      const aid = ap && (typeof ap === "object" ? ap.id : ap);
+      return !!(aid && (pendingIds === null || pendingIds.has(String(aid))));
+    };
+    const isStaleBlock = (m) => String(m.state).toLowerCase() === "blocked" && !approvalWaiting(m)
       && !rowIsCurrent(m, () => false, nowMs, RECENT_WINDOW_MS);
     const blockedN = rows.filter((m) => String(m.state).toLowerCase() === "blocked" || m.approval_request).length;
     const actionableBlockedN = rows.filter((m) => (String(m.state).toLowerCase() === "blocked" || m.approval_request) && !isStaleBlock(m)).length;
@@ -2478,6 +2501,8 @@ async function refreshSafety(){
     const rows = pending.pending || [];
     const waiting = rows.filter((p) => !approvalIsExpired(p));
     const expiredRows = rows.filter((p) => approvalIsExpired(p));
+    PENDING_APPROVAL_IDS = new Set(waiting.map((p) => String(p.id)));
+    PENDING_APPROVAL_AT = Date.now();
     const body = $("#pendingApprovals tbody");
     setPill("#pendingCount", "approvals: " + waiting.length + (expiredRows.length ? " · " + expiredRows.length + " expired" : ""), waiting.length ? "warn" : (expiredRows.length ? "" : "ok"));
     updateSafetyCore();

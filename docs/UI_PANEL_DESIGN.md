@@ -231,11 +231,13 @@ the original finding is kept so the reasoning stays readable.
    recent (7 days), wait on a still-pending unexpired approval request, or
    have no readable timestamp; the brief no longer leads with the stale
    backlog. The Goals tab keeps the raw total on the pill but stores the
-   actionable count in `dataset.actionable`; Safety shows "blocked goals
-   needing review" and its `Open Goals` button jumps to the `blocked`
-   filter (one fetch). Failed counts read as `?` / "needs review", never a
-   calm zero. Live: 272 blocked, 0 actionable; Safety reads
-   `safety core: clear`.
+   actionable count in `dataset.actionable`, applying the same rule: it
+   checks `/permissions/pending` (cached briefly) so a blocked goal whose
+   approval was denied, expired or is missing no longer counts as waiting;
+   Safety shows "blocked goals needing review" and its `Open Goals` button
+   jumps to the `blocked` filter (one fetch). Failed counts read as `?` /
+   "needs review", never a calm zero. Live: 272 blocked, 0 actionable;
+   Safety reads `safety core: clear`.
 4. **Transient "Model: none reachable" on Home — fixed.** The Home model
    line now reads "Checking models…" until the first catalog answer. Live
    boot log: `checking… → Checking models… → Auto, best available`.
@@ -249,7 +251,10 @@ the original finding is kept so the reasoning stays readable.
 6. **Safety core "needs review" is unexplained — fixed.** `#safetyReason`
    spells out brake / approvals waiting / recent blocked / older archived
    goals, or "Nothing needs review right now."; buttons `Review approvals`
-   and `Open Goals` (blocked filter) sit in the Safety core card.
+   and `Open Goals` (blocked filter) sit in the Safety core card. The card's
+   `#jarvisSafetyCore` KPI strip now exists (brake / pending approvals /
+   blocked goals needing review / capabilities), with the raw count pills
+   kept below it.
 
 **Known residual (found during the live audit):** on a cold page load the
 model catalog probe and engine status can hold the browser's few
@@ -272,7 +277,7 @@ still fill in once the probes finish.
   gateway): all 11 tabs render real data, 0 console errors / failed requests,
   0 horizontal overflow on desktop and mobile; companions page 1 `<input`;
   pins intact (11 tabs, 2 `tabindex="0"`, 8 regions, 8 tables, 4 stylesheets,
-  31 inputs). Tests: 169 JS tests pass; `tests -q --ignore=tests/eval
+  31 inputs). Tests: 170 JS tests pass; `tests -q --ignore=tests/eval
   --ignore=tests/browser` plus approval/brief/usage contract suites pass.
   The usage report detail lives behind the `Full weekly report` disclosure;
   opened, its `Waiting for you` block reads "Nothing waiting." followed by

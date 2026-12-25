@@ -880,3 +880,6 @@ tr[hidden] { display: none; }
 @media (max-width: 1080px) {
   #tab-safety .card[id], #tab-memory .card[id] { scroll-margin-top: calc(var(--topbar-h, 56px) + 66px); }
 }
+
+/* Safety core: real KPI strip above the two raw count pills. */
+.core-pills { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; }

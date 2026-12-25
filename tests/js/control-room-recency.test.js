@@ -242,6 +242,25 @@ test('Goals: choosing a named state is explicit and bypasses the recency gate', 
   assert.ok(!body.includes('msn_active'));
 });
 
+test('Goals: an old blocked goal only needs review while its approval is still pending and unexpired', async () => {
+  const { ctx, el } = boot({
+    '/permissions/pending': { pending: [
+      { id: 'ap_live', expired: false, expires_at: new Date(NOW + DAY).toISOString() },
+      { id: 'ap_expired', expired: true, expires_at: new Date(NOW - DAY).toISOString() },
+    ] },
+    '/missions': { missions: [
+      { mission_id: 'msn_waiting', state: 'blocked', started_at: daysAgo(40), approval_request: { id: 'ap_live' } },
+      { mission_id: 'msn_denied', state: 'blocked', started_at: daysAgo(40), approval_request: { id: 'ap_denied' } },
+      { mission_id: 'msn_expired', state: 'blocked', started_at: daysAgo(40), approval_request: { id: 'ap_expired' } },
+    ] },
+  });
+  await settle();
+  await ctx.refreshMissions();
+  assert.equal(el('#blockedMissionCount').textContent, 'blocked goals: 3');
+  assert.equal(el('#blockedMissionCount').dataset.actionable, '1',
+    'denied and expired approval links no longer keep an old blocked goal actionable, same rule as the brief');
+});
+
 // ---------------------------------------------------------------------------
 // Running now tab: real refreshJobs()
 // ---------------------------------------------------------------------------
