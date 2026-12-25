@@ -1954,6 +1954,144 @@ html[data-theme="light"] .sheet, html[data-theme="light"] #systems, html[data-th
 .voice-get, .backup-restore { font-family: var(--mono); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent-ink); background: var(--holo-chip); border: 1px solid var(--accent-line); border-radius: 3px; }
 .voice-get:hover, .backup-restore:hover { border-color: var(--accent); color: #eafcff; }
 
+/* ============ the room: live rail - what Rover is doing right now ============ */
+/* Sits beside the stage on a desktop (>= 1081px): NOW, WAITING FOR YOU, GOALS,
+   ACTIVITY and the shared ROVER browser. On narrower screens it stacks under
+   the dock. Filled by room-live.js; the markup is the quiet idle state. */
+.live-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 14px 18px;
+  border-left: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(7, 20, 38, 0.9), rgba(4, 12, 24, 0.78));
+  backdrop-filter: blur(16px) saturate(1.3);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+html[data-theme="light"] .live-rail {
+  background: linear-gradient(180deg, rgba(246, 251, 255, 0.94), rgba(226, 240, 252, 0.86));
+}
+.live-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--holo-chip);
+}
+.live-card[hidden] { display: none; }
+.live-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.live-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.live-count {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.live-pill {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: transparent;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.live-pill[data-state="working"] { color: var(--accent-ink); border-color: var(--accent-line); background: var(--accent-soft); box-shadow: 0 0 14px -6px var(--accent); }
+.live-pill[data-state="waiting"] { color: var(--warn); border-color: var(--warn-line); background: var(--warn-soft); }
+.live-pill[data-state="open"] { color: var(--accent-ink); border-color: var(--accent-line); }
+.live-pill[data-state="linked"] { color: var(--good); border-color: var(--good-line); background: var(--good-soft); }
+.live-pill[data-state="offline"] { color: var(--dim); border-color: var(--line); }
+.live-line { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink); word-break: break-word; }
+.live-facts, .live-list, .live-feed { list-style: none; margin: 0; padding: 0; }
+.live-facts { display: flex; flex-direction: column; gap: 4px; }
+.live-facts li { position: relative; padding-left: 12px; font-size: 11.5px; line-height: 1.45; color: var(--ink-2); word-break: break-word; }
+.live-facts li::before { content: ""; position: absolute; left: 2px; top: 0.55em; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); opacity: 0.7; }
+.live-list { display: flex; flex-direction: column; gap: 6px; }
+.live-row { display: flex; flex-direction: column; gap: 2px; padding: 2px 0 2px 9px; border-left: 2px solid var(--line-strong); min-width: 0; }
+.live-row[data-state="blocked"], .live-row[data-state="failed"] { border-left-color: var(--warn); }
+.live-row[data-state="completed"] { border-left-color: var(--good); }
+.live-row-main { font-size: 12px; line-height: 1.4; color: var(--ink); word-break: break-word; }
+.live-row-sub { font-size: 10.5px; line-height: 1.4; color: var(--muted); word-break: break-word; }
+.live-empty { margin: 0; font-size: 11.5px; color: var(--dim); }
+.live-empty[hidden] { display: none; }
+.live-feed { display: flex; flex-direction: column; gap: 5px; max-height: 220px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.live-feed-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 6px; align-items: baseline; font-size: 11px; line-height: 1.4; }
+.live-feed-time { color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.live-feed-tag { color: var(--accent); letter-spacing: 0.06em; white-space: nowrap; }
+.live-feed-text { color: var(--ink-2); word-break: break-word; }
+.live-browse-frame { border: 1px solid var(--line); border-radius: 3px; overflow: hidden; background: rgba(3, 10, 20, 0.4); }
+html[data-theme="light"] .live-browse-frame { background: rgba(255, 255, 255, 0.6); }
+.live-browse-frame iframe { display: block; width: 100%; height: 300px; border: 0; }
+.live-links { display: flex; flex-wrap: wrap; gap: 6px; }
+.live-links a {
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--holo-chip);
+  color: var(--accent-ink);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-decoration: none;
+  transition: color 0.16s var(--ease), border-color 0.16s var(--ease);
+}
+.live-links a:hover { color: var(--accent-strong); border-color: var(--accent-line); }
+.live-links a:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(--accent); color: var(--accent-strong); }
+html[data-theme="light"] .live-links a:hover { color: #07364a; }
+html[data-theme="light"] .live-links a:focus-visible { color: #07364a; }
+
+/* Desktop: the rail is its own column beside the stage. Every child of the
+   room grid gets an explicit cell, including the survey line the script
+   inserts before the dock, so the rail never pushes the dock down a row. */
+@media (min-width: 1081px) {
+  body.room {
+    grid-template-columns: minmax(0, 1fr) 372px;
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
+  }
+  body.room > .room-top { grid-column: 1; grid-row: 1; }
+  body.room > .offline-banner { grid-column: 1; grid-row: 2; }
+  body.room > .room-notice { grid-column: 1; grid-row: 3; }
+  body.room > .stage { grid-column: 1; grid-row: 4; }
+  body.room > .survey { grid-column: 1; grid-row: 5; }
+  body.room > .dock { grid-column: 1; grid-row: 6; }
+  body.room > .live-rail {
+    grid-column: 2;
+    grid-row: 1 / span 6;
+    position: sticky;
+    top: 0;
+    align-self: start;
+    height: 100vh;
+    height: 100dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+}
+
 /* ============ responsive ============ */
 @media (max-width: 1080px) {
   .shell { flex-direction: column; align-items: stretch; }
@@ -2034,6 +2172,8 @@ html[data-theme="light"] .sheet, html[data-theme="light"] #systems, html[data-th
   body[data-busy="false"][data-said="true"] .being,
   body[data-busy="true"] .being { width: 96px; height: 96px; }
   .sheet { width: 100vw; }
+  .live-rail { border-left: 0; border-top: 1px solid var(--line); padding: 12px 12px 18px; }
+  .live-browse-frame iframe { height: 260px; }
 }
 @media (max-width: 480px) {
   .topbar .brand-copy { display: none; }
@@ -2062,7 +2202,7 @@ html[data-theme="light"] .sheet, html[data-theme="light"] #systems, html[data-th
   .being .spark {
     animation: none !important;
   }
-  .card, .btn, .systems, .tabrail [role="tab"], .today-links .room-link, .mic, .line { transition: none !important; }
+  .card, .btn, .systems, .tabrail [role="tab"], .today-links .room-link, .mic, .line, .live-links a { transition: none !important; }
 }
 .calm html::before,
 .calm body::after,

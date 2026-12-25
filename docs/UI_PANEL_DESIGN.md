@@ -408,3 +408,34 @@ still fill in once the probes finish.
   4/5, voice live, home migration outcomes, usage report). Browser pytest was
   not run locally (no Chromium); `tests/browser/test_room.py` `FOCUS_ORDER`
   updated for the theme toggle. No live endpoint was mutated.
+
+- 2026-12-25 Room live rail, shared Rover browser and Always allow. Room
+  (`/companion`) gains a right-hand live rail (desktop >=1081px: 372px sticky
+  column, stage/dock keep 1fr; phone: stacked under the dock) with NOW (pill +
+  one-line doing + queue/computer/browser facts), WAITING FOR YOU (hidden at
+  zero), GOALS (open count + newest rows from `GET /missions/summary?limit=4`,
+  slim rows, 1.2 KB, 0.08 s), ACTIVITY (event feed from
+  `GET /events/recent` + WS `/dashboard/events`, dedup by id, capped at 30
+  rows) and BROWSER (state pill, line and the embedded `/browse?embed=1`
+  iframe, tabindex -1 so the tab walk is not trapped; height posted by the
+  child, clamped 96-560 px). `/browse` is one shared `BrowserSession`
+  (`core/browser_session.py`, daemon thread + queue, lazy Playwright, Edge
+  then Chrome) used by both the page and the agent's `tools/browser.py`;
+  routes `GET /browser/status|frame`, `POST /browser/open|action|close`
+  behind the normal gateway gate. Back/Forward follow the session's own
+  history: no-op at the ends (never about:blank), and the recorded neighbour
+  is opened directly if the browser lands elsewhere. Approval card gains
+  `Always allow` (`grant_mode: "always"`, no ttl/max; red lines and the red
+  zone are still refused by `core/approval.py`; revocable in the Control
+  room). Verified: `node --test tests/js/*.test.js` 181 pass (incl. new
+  `live-rail.test.js`); new `tests/test_rover_browser.py` 32 pass; isolated
+  pytest subset 126 passed. Live headless Edge run on the gateway (1440x960
+  and 390x844): 0 console errors, 0 failed requests, no horizontal overflow;
+  rail 372x960 sticky, phone rail below the dock with 32 px links; theme
+  toggle light/dark; `/browse` opens example.com (blob frame 1280x800),
+  controls settle enabled, Back at the first page is a no-op, close returns
+  to start and `/browser/status` reports open false; Room shows CLOSED ->
+  OPEN "Example Domain" and back to CLOSED; tab walk tail `go ->
+  openBrowserLink -> liveApprovalsLink -> liveGoalsLink -> skipToInput`.
+  `tests/browser/test_room.py` itself was not run (no bundled Chromium);
+  its `FOCUS_ORDER` was updated by hand. No live endpoint was mutated.

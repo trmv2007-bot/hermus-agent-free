@@ -730,7 +730,12 @@ class TestKeyboardFirst:
     #: panel button - then the microphone (which sits to the left of the input
     #: line on screen, so it comes before it), then the input and Send. Nothing
     #: in the room sets tabindex, so this is the DOM order exactly.
-    FOCUS_ORDER = ["skipToInput", "themeToggle", "controlRoomLink", "systemsBtn", "mic", "say", "go"]
+    #: The live rail's three links follow the dock (open the browser, the
+    #: approvals, the missions). Its embedded browser iframe is a view, not a
+    #: stop: it is the one element marked tabindex="-1" on purpose, because
+    #: Tab walking into a second page inside the room would trap the walk.
+    FOCUS_ORDER = ["skipToInput", "themeToggle", "controlRoomLink", "systemsBtn", "mic", "say", "go",
+                   "openBrowserLink", "liveApprovalsLink", "liveGoalsLink"]
 
     def test_tab_order_follows_the_screen(self, browser, gateway):
         """Tab from the top of the page; the walk is exactly ``FOCUS_ORDER``.

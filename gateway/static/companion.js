@@ -72,6 +72,17 @@
     return h;
   }
 
+  /* The live rail (room-live.js) hears what happens inside a turn here: the
+     room's own SSE stream is not on the dashboard event bus. Guarded, because
+     the rail is an optional view (and is not loaded in the JS test sandboxes). */
+  function live(type, text) {
+    try {
+      if (window.RoverLive && typeof window.RoverLive.note === "function") {
+        window.RoverLive.note(type, String(text == null ? "" : text));
+      }
+    } catch (e) { /* a failure in the rail never touches the turn */ }
+  }
+
   function mood(next) { $("#being").setAttribute("data-mood", next); }
 
   /* A reasoning model streams its scratchpad as tokens. The room shows the
@@ -987,6 +998,7 @@
     routingNow = null;
     degradedNow = null;
     setBusy(true);
+    live("turn_start", text);
     under("");
     player.reset();
     speak.spoken = 0;
@@ -1000,6 +1012,7 @@
        one word. */
     if (firstContact) {
       firstLook(made.row, reply);
+      live("turn_end", "answered from what is available here");
       return;
     }
 
@@ -1016,6 +1029,7 @@
       setBusy(false);
       mood("error");
       under("no model — nothing was sent", "bad");
+      live("turn_end", "no model reachable");
       $("#say").focus();
       return;
     }
@@ -1075,6 +1089,7 @@
             answer(reply, plain(d.text));
             speak.stream(raw);
             speak.remainder(d.text);
+            live("answer", String(d.text).slice(0, 80));
           }
           if (d.degraded && d.degraded.active) degradedNow = d.degraded;
           return;
@@ -1082,21 +1097,26 @@
         if (ev === "approval_required") {
           sawApproval = true;
           reply.dataset.streaming = "false";
-          approvalCard(reply, d.approval_request || d.request || {});
+          var ask = d.approval_request || d.request || {};
+          live("approval", ask.title || "waiting for you");
+          approvalCard(reply, ask);
           return;
         }
         if (ev === "tool_call") {
           /* With a plan on screen the rail is the progress: a raw tool name in
              the one line under the input would be the second voice. */
+          live("tool", String(d.tool || "using a tool"));
           under(plan.live && plan.steps.length ? "" : "working · " + String(d.tool || "using a tool"), "");
           return;
         }
         if (ev === "plan_ready") {
+          live("plan", (d.steps || []).length + " steps");
           drawPlan(d.steps || [], true);
           return;
         }
         if (ev === "plan_step") {
           var at = Number(d.step || 0) - 1;
+          live("step", String(d.step || "") + " " + String(d.status || ""));
           if (plan.steps.length && at >= 0 && at < plan.steps.length) {
             plan.steps[at].status = String(d.status || plan.steps[at].status);
             paintPlan();
@@ -1108,6 +1128,7 @@
           return;
         }
         if (ev === "receipt") {
+          live("receipt", String(d.verdict || d.status || "checked"));
           settleReceipt(reply.parentNode, d);
           return;
         }
@@ -1168,6 +1189,7 @@
       if (controller.signal.aborted) return;
       reply.dataset.streaming = "false";
       setBusy(false);
+      live("turn_end", sawApproval ? "waiting for your approval" : (failed ? "stopped with an error" : "turn finished"));
       if ((!reply.textContent || reply.dataset.ack === "true") && !sawApproval) {
         answer(reply, "Nothing came back.", "quiet");
       }
@@ -1183,6 +1205,7 @@
       loadSurvey();
     }).catch(function () {
       setBusy(false);
+      live("turn_end", "turn failed");
     });
   }
 
@@ -1202,6 +1225,7 @@
     }
     under("stopped");
     setBusy(false);
+    live("turn_end", "stopped");
     $("#say").focus();
   }
 
@@ -1742,23 +1766,39 @@
     yes.type = "button";
     yes.className = "btn primary";
     yes.textContent = "Approve";
+    /* The owner's own relief valve: this tool, in scope, until revoked in the
+       Control room. Red lines and red-zone actions are still refused by the
+       gateway - a grant can never approve those. */
+    var always = document.createElement("button");
+    always.type = "button";
+    always.className = "btn ghost";
+    always.textContent = "Always allow";
+    always.title = "Approve this tool for any action in scope until you revoke it in the Control room";
     var no = document.createElement("button");
     no.type = "button";
     no.className = "btn ghost";
     no.textContent = "Deny";
     act.appendChild(yes);
+    act.appendChild(always);
     act.appendChild(no);
     card.appendChild(act);
     reply.parentNode.appendChild(card);
     toBottom(true);
 
-    function settle(decision, label) {
+    function settle(decision, label, alwaysOn) {
       yes.disabled = true;
+      always.disabled = true;
       no.disabled = true;
+      var payload = { id: request.id, decision: decision, ttl_minutes: decision === "approve" ? 30 : null, max_uses: decision === "approve" ? 1 : null, retry: decision === "approve" };
+      if (decision === "approve" && alwaysOn) {
+        payload.grant_mode = "always";
+        payload.ttl_minutes = null;
+        payload.max_uses = null;
+      }
       return fetch("/permissions/pending/resolve", {
         method: "POST",
         headers: headers({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ id: request.id, decision: decision, ttl_minutes: decision === "approve" ? 30 : null, max_uses: decision === "approve" ? 1 : null, retry: decision === "approve" })
+        body: JSON.stringify(payload)
       }).then(function (r) { return r.json(); }).then(function (body) {
         card.dataset.resolved = "true";
         var line = document.createElement("p");
@@ -1766,7 +1806,9 @@
         if (decision === "approve") {
           var outcome = retried && (retried.result && (retried.result.output || retried.result.message))
             || (body && body.success ? "allowed" : (body && body.error) || "allowed");
-          line.textContent = "Approved. " + String(outcome).slice(0, 400);
+          line.textContent = alwaysOn
+            ? "Always allowed for " + String(request.tool || "this tool") + " until you revoke it in the Control room. " + String(outcome).slice(0, 360)
+            : "Approved. " + String(outcome).slice(0, 400);
         } else {
           line.textContent = "Denied. Nothing was changed.";
         }
@@ -1778,12 +1820,14 @@
         line.textContent = "Could not record that: " + err.message;
         card.appendChild(line);
         yes.disabled = false;
+        always.disabled = false;
         no.disabled = false;
       });
     }
 
-    yes.addEventListener("click", function () { settle("approve", "Approved"); });
-    no.addEventListener("click", function () { settle("deny", "Denied"); });
+    yes.addEventListener("click", function () { settle("approve", "Approved", false); });
+    always.addEventListener("click", function () { settle("approve", "Always allowed", true); });
+    no.addEventListener("click", function () { settle("deny", "Denied", false); });
     if (document.body.getAttribute("data-busy") !== "true") yes.focus({ preventScroll: false });
   }
 

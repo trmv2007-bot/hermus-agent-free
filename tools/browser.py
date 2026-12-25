@@ -1,124 +1,44 @@
-"""Browser Automation Playwright Free - No API key, free"""
+"""Browser Automation (Playwright, no API key) - backed by the shared session.
 
-from pathlib import Path
+Every call goes to ``core.browser_session.get_browser_session()``, the same
+headless page the /browse page and the Room's live panel show. That keeps one
+browser per process instead of one per caller, and makes the agent's browsing
+visible in real time.
+"""
 
-# Playwright optional - free, no API key
-PLAYWRIGHT_AVAILABLE = False
-try:
-    from playwright.sync_api import sync_playwright
+from __future__ import annotations
 
-    PLAYWRIGHT_AVAILABLE = True
-except ImportError:
-    PLAYWRIGHT_AVAILABLE = False
-
-# Global browser context for reuse
-_browser = None
-_playwright = None
-_page = None
-
-
-def _ensure_browser():
-    global _browser, _playwright, _page
-    if not PLAYWRIGHT_AVAILABLE:
-        return None, "Playwright not installed. Install free: pip install playwright && playwright install chromium"
-
-    if _browser is None:
-        try:
-            _playwright = sync_playwright().start()
-            _browser = _playwright.chromium.launch(headless=True)
-            context = _browser.new_context()
-            _page = context.new_page()
-        except Exception as e:
-            return None, f"Failed to launch browser: {e}. Try: playwright install chromium"
-
-    return _page, None
+from core.browser_session import PLAYWRIGHT_AVAILABLE, get_browser_session
 
 
 def browser_navigate(url: str) -> dict:
     """Navigate to URL - free"""
-    page, err = _ensure_browser()
-    if err:
-        return {"success": False, "error": err}
-    try:
-        page.goto(url, wait_until="domcontentloaded", timeout=30000)
-        return {"success": True, "url": url, "title": page.title(), "content_length": len(page.content())}
-    except Exception as e:
-        return {"success": False, "error": str(e)}
+    return get_browser_session().navigate(url)
 
 
 def browser_click(selector: str) -> dict:
     """Click element by selector - free"""
-    page, err = _ensure_browser()
-    if err:
-        return {"success": False, "error": err}
-    try:
-        page.click(selector, timeout=10000)
-        return {"success": True, "selector": selector}
-    except Exception as e:
-        return {"success": False, "error": str(e)}
+    return get_browser_session().click(selector)
 
 
 def browser_type(selector: str, text: str) -> dict:
     """Type text into element - free"""
-    page, err = _ensure_browser()
-    if err:
-        return {"success": False, "error": err}
-    try:
-        page.fill(selector, text, timeout=10000)
-        return {"success": True, "selector": selector, "text": text[:100]}
-    except Exception as e:
-        return {"success": False, "error": str(e)}
+    return get_browser_session().fill(selector, text)
 
 
 def browser_screenshot(path: str = "screenshot.png", full_page: bool = False) -> dict:
-    """Screenshot - free"""
-    page, err = _ensure_browser()
-    if err:
-        return {"success": False, "error": err}
-    try:
-        p = Path(path)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        page.screenshot(path=str(p), full_page=full_page)
-        return {"success": True, "path": str(p), "full_page": full_page}
-    except Exception as e:
-        return {"success": False, "error": str(e)}
+    """Screenshot the page to a PNG file - free"""
+    return get_browser_session().screenshot(path, full_page=full_page)
 
 
 def browser_extract(selector: str = "body") -> dict:
     """Extract text/HTML from selector - free"""
-    page, err = _ensure_browser()
-    if err:
-        return {"success": False, "error": err}
-    try:
-        # Try text
-        try:
-            text = page.inner_text(selector, timeout=5000)
-        except Exception:
-            text = page.text_content(selector, timeout=5000) or ""
-        html = ""
-        try:
-            html = page.inner_html(selector, timeout=5000)[:10000]
-        except Exception:
-            pass
-        return {"success": True, "selector": selector, "text": text[:10000], "html": html[:10000]}
-    except Exception as e:
-        return {"success": False, "error": str(e)}
+    return get_browser_session().extract(selector)
 
 
 def browser_close() -> dict:
-    """Close browser - free"""
-    global _browser, _playwright, _page
-    try:
-        if _browser:
-            _browser.close()
-        if _playwright:
-            _playwright.stop()
-        _browser = None
-        _playwright = None
-        _page = None
-        return {"success": True, "message": "Browser closed"}
-    except Exception as e:
-        return {"success": False, "error": str(e)}
+    """Close the browser - free"""
+    return get_browser_session().close()
 
 
 # Tool definitions for free LLM

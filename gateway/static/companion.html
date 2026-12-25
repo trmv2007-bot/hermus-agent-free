@@ -149,6 +149,67 @@
   <p class="under" id="under" role="status"></p>
 </footer>
 
+<!-- ================= Live rail: what Rover is doing right now =================
+     Sits after the dock in document order so the room's keyboard walk is still
+     skip -> theme -> control room -> diagnostics -> mic -> say -> send, and the
+     three links below follow it. The embedded browser iframe is tabindex="-1":
+     it is a view, not a stop in the walk (tests/browser/test_room.py holds it).
+     Everything here is filled by room-live.js from the gateway; the markup is
+     the empty, quiet state. -->
+<aside class="live-rail" id="liveRail" aria-label="What Rover is doing now">
+  <section class="live-card live-now" aria-labelledby="liveNowTitle">
+    <div class="live-head">
+      <h2 class="live-title" id="liveNowTitle">Now</h2>
+      <span class="live-pill" id="liveState" data-state="idle">idle</span>
+    </div>
+    <p class="live-line" id="liveDoing" role="status">Nothing running. Ask below and it shows up here.</p>
+    <ul class="live-facts" id="liveFacts" aria-label="At a glance"></ul>
+  </section>
+
+  <section class="live-card live-wait" id="liveWait" aria-labelledby="liveWaitTitle" hidden>
+    <div class="live-head">
+      <h2 class="live-title" id="liveWaitTitle">Waiting for you</h2>
+      <span class="live-count" id="liveWaitCount">0</span>
+    </div>
+    <ul class="live-list" id="liveWaitList" aria-label="Approvals waiting for you"></ul>
+  </section>
+
+  <section class="live-card live-goals" aria-labelledby="liveGoalsTitle">
+    <div class="live-head">
+      <h2 class="live-title" id="liveGoalsTitle">Goals</h2>
+      <span class="live-count" id="liveGoalCount">0</span>
+    </div>
+    <ul class="live-list" id="liveGoalList" aria-label="Missions"></ul>
+    <p class="live-empty" id="liveGoalEmpty">No missions yet.</p>
+  </section>
+
+  <section class="live-card live-activity" aria-labelledby="liveActivityTitle">
+    <div class="live-head">
+      <h2 class="live-title" id="liveActivityTitle">Activity</h2>
+      <span class="live-pill live-dot" id="liveLink" data-state="offline">offline</span>
+    </div>
+    <ol class="live-feed" id="liveFeed" aria-label="Recent activity"></ol>
+    <p class="live-empty" id="liveFeedEmpty">Nothing yet.</p>
+  </section>
+
+  <section class="live-card live-browser" aria-labelledby="liveBrowserTitle">
+    <div class="live-head">
+      <h2 class="live-title" id="liveBrowserTitle">Browser</h2>
+      <span class="live-pill" id="liveBrowserState" data-state="closed">closed</span>
+    </div>
+    <p class="live-line" id="liveBrowserLine">Rover has not opened a page.</p>
+    <div class="live-browse-frame">
+      <iframe id="liveBrowseFrame" src="/browse?embed=1" title="Rover's live browser" tabindex="-1" loading="lazy"></iframe>
+    </div>
+  </section>
+
+  <nav class="live-links" aria-label="Live panels">
+    <a id="openBrowserLink" href="/browse">Open browser</a>
+    <a id="liveApprovalsLink" href="/control?tab=approvals">Approvals</a>
+    <a id="liveGoalsLink" href="/control?tab=missions">Missions</a>
+  </nav>
+</aside>
+
 <!-- ================= Diagnostics: a right-side panel that slides in =================
      The header (title + Close) and footer stay put; only .sheet-body scrolls,
      so Close never scrolls out of reach. Close, Esc or a click on the dimmed
@@ -230,5 +291,6 @@
 </div>
 
 <script src="/static/companion.js" defer></script>
+<script src="/static/room-live.js" defer></script>
 </body>
 </html>

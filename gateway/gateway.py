@@ -750,6 +750,7 @@ from gateway.routes_personal_space import router as _personal_space_router  # no
 from gateway.routes_presence import router as _presence_router  # noqa: E402
 from gateway.routes_presence_overlay import router as _presence_overlay_router  # noqa: E402
 from gateway.routes_backup import router as _backup_router  # noqa: E402
+from gateway.routes_browser import router as _browser_router  # noqa: E402
 from gateway.routes_brief import router as _brief_router  # noqa: E402
 from gateway.routes_capture import router as _capture_router  # noqa: E402
 from gateway.routes_feedback import router as _feedback_router  # noqa: E402
@@ -790,6 +791,7 @@ app.include_router(_dashboard_router, dependencies=_gate_control)
 app.include_router(_computer_router, dependencies=_gate_control)
 app.include_router(_computer_ws_router)
 app.include_router(_backup_router, dependencies=_gate_control)
+app.include_router(_browser_router, dependencies=_gate_control)
 app.include_router(_feedback_router, dependencies=_gate_control)
 app.include_router(_capture_router, dependencies=_gate_control)
 app.include_router(_learned_router, dependencies=_gate_control)
@@ -968,6 +970,12 @@ async def control_room():
     )
 
 
+@app.get("/browse", response_class=HTMLResponse)
+async def browse_page():
+    """Rover's own browser: the shared headless page, live. Same origin as the Room."""
+    return _serve_control_asset("browse.html", "text/html; charset=utf-8")
+
+
 def _serve_control_asset(name: str, media_type: str) -> Response:
     """Read one control-room asset from ``gateway/static``.
 
@@ -1081,6 +1089,24 @@ async def hud_css():
 async def hud_js():
     """Fairy Core runtime: boot ceremony, avatar moods, ticker (no backend calls)."""
     return _serve_control_asset("hud.js", "application/javascript; charset=utf-8")
+
+
+@app.get("/static/room-live.js")
+async def room_live_js():
+    """Room live rail: what Rover is doing right now, approvals, goals, activity, browser."""
+    return _serve_control_asset("room-live.js", "application/javascript; charset=utf-8")
+
+
+@app.get("/static/browse.js")
+async def browse_js():
+    """Rover browser page script (markup lives in browse.html)."""
+    return _serve_control_asset("browse.js", "application/javascript; charset=utf-8")
+
+
+@app.get("/static/browse.css")
+async def browse_css():
+    """Rover browser page stylesheet."""
+    return _serve_control_asset("browse.css", "text/css; charset=utf-8")
 
 
 @app.get("/static/assets/{asset_name}")

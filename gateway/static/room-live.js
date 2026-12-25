@@ -1,0 +1,475 @@
+/* Room live rail: what Rover is doing right now, what waits for you, goals,
+   recent activity and its browser - updated live from the dashboard WS
+   (/dashboard/events) plus coalesced read-only refreshes after events. The
+   browser frame itself lives in the embedded /browse?embed=1 iframe, which
+   drives itself over the same socket. No setInterval: the only timer is the
+   reconnect delay after the socket closes. */
+(function () {
+  "use strict";
+
+  var token = "";
+  try {
+    token = new URLSearchParams(location.search).get("token") || localStorage.getItem("cato_gateway_token") || "";
+  } catch (e) { /* private mode */ }
+
+  var MAX_FEED = 30;
+  var data = {
+    jobs: [], queue: null, pending: [], goals: null, computer: null, browser: null,
+    feed: [], seen: {}, seenCount: 0, turn: { active: false, doing: "" }
+  };
+  var refreshing = false;
+  var dirty = false;
+  var linked = false;
+
+  function $(id) { return document.getElementById(id); }
+  function nowIso() { return new Date().toISOString(); }
+  function clip(value, n) {
+    return String(value == null ? "" : value).replace(/\s+/g, " ").trim().slice(0, n || 80);
+  }
+  function headers(extra) {
+    var h = {};
+    var k;
+    if (extra) for (k in extra) if (Object.prototype.hasOwnProperty.call(extra, k)) h[k] = extra[k];
+    if (token) h["X-Rover-Token"] = token;
+    return h;
+  }
+  function getJSON(url) {
+    return fetch(url, { headers: headers(), cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; });
+  }
+  function clear(node) { while (node && node.firstChild) node.removeChild(node.firstChild); }
+  function span(cls, text) {
+    var el = document.createElement("span");
+    el.className = cls;
+    el.textContent = String(text == null ? "" : text);
+    return el;
+  }
+  function timeOf(ts) {
+    var d = ts ? new Date(ts) : new Date();
+    if (isNaN(d.getTime())) return "";
+    function pad(n) { return (n < 10 ? "0" : "") + n; }
+    return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+  }
+
+  /* ------------------------------------------------------------- reading */
+
+  function activeJobs() {
+    return (data.jobs || []).filter(function (j) {
+      return j && (j.status === "running" || j.status === "queued" || j.status === "pending");
+    });
+  }
+  function livePending() {
+    return (data.pending || []).filter(function (p) {
+      return p && p.status === "pending" && !p.expired;
+    });
+  }
+  function computerBusy() {
+    var comp = data.computer || {};
+    var task = comp.current_task;
+    if (!comp.active || !task) return null;
+    var st = String(task.status || task.task_state || "").toLowerCase();
+    if (st === "success" || st === "failed" || st === "cancelled" || st === "completed" || st === "error") return null;
+    return task;
+  }
+
+  /* ------------------------------------------------------------ painting */
+
+  function paintNow() {
+    var pill = $("liveState");
+    var doing = $("liveDoing");
+    var facts = $("liveFacts");
+    if (!pill || !doing || !facts) return;
+    var jobs = activeJobs();
+    var waiting = livePending().length;
+    var comp = data.computer || {};
+    var task = computerBusy();
+    var br = data.browser || {};
+    var turn = data.turn || { active: false, doing: "" };
+
+    var line = "";
+    if (turn.active && turn.doing) line = turn.doing;
+    else if (jobs.length) {
+      var running = jobs.filter(function (j) { return j.status === "running"; })[0] || jobs[0];
+      line = "working on " + String(running.kind || "a job") + " (" + String(running.status || "queued") + ")";
+    } else if (task) line = "using the computer: " + clip(task.task || "a task", 70);
+    else if (br.open && br.busy) line = "browsing: " + clip(br.title || br.url || "a page", 70);
+    else if (br.open) line = "browser open: " + clip(br.title || br.url || "a page", 70);
+    else if (waiting) line = "waiting for your approval";
+    else line = "Nothing running. Ask below and it shows up here.";
+
+    var busy = (turn.active && !!turn.doing) || jobs.length > 0 || !!task || (!!br.open && !!br.busy);
+    var state = busy ? "working" : (waiting ? "waiting" : "idle");
+    pill.setAttribute("data-state", state);
+    pill.textContent = state;
+    doing.textContent = line;
+
+    var list = [];
+    if (jobs.length) {
+      var kinds = [];
+      jobs.forEach(function (j) {
+        var k = clip(j.kind || "job", 24);
+        if (kinds.indexOf(k) < 0) kinds.push(k);
+      });
+      list.push(jobs.length + " active job" + (jobs.length === 1 ? "" : "s") + " - " + kinds.slice(0, 3).join(", "));
+    }
+    if (task) list.push("Computer: " + clip(task.task || "a task", 50) + " (" + Math.round(Number(task.progress || 0)) + "%)");
+    else if (comp.halted) list.push("Computer: halted");
+    if (br.open) list.push("Browser: " + clip(br.title || br.url || "a page", 60) + (br.busy ? " (working)" : ""));
+    if (waiting) list.push(waiting + " approval" + (waiting === 1 ? "" : "s") + " waiting for you");
+    if (!list.length) list.push("Queue idle - computer free - browser closed");
+    clear(facts);
+    list.forEach(function (text) {
+      var li = document.createElement("li");
+      li.textContent = text;
+      facts.appendChild(li);
+    });
+  }
+
+  function approvalRow(p) {
+    var args = p.args_redacted && typeof p.args_redacted === "object" ? p.args_redacted : {};
+    var bits = [];
+    Object.keys(args).slice(0, 3).forEach(function (k) {
+      var v = args[k];
+      if (v === null || v === "" || typeof v === "object") return;
+      bits.push(k + ": " + clip(v, 40));
+    });
+    return {
+      main: String(p.title || ("Approve " + (p.tool || "an action"))),
+      sub: bits.join(" - ").slice(0, 90) || String(p.tool || "")
+    };
+  }
+
+  function paintWait() {
+    var card = $("liveWait");
+    var count = $("liveWaitCount");
+    var listEl = $("liveWaitList");
+    if (!card || !count || !listEl) return;
+    var pending = livePending();
+    card.hidden = pending.length === 0;
+    count.textContent = String(pending.length);
+    clear(listEl);
+    pending.slice(0, 4).forEach(function (p) {
+      var row = approvalRow(p);
+      var li = document.createElement("li");
+      li.className = "live-row";
+      li.appendChild(span("live-row-main", row.main));
+      if (row.sub) li.appendChild(span("live-row-sub", row.sub));
+      listEl.appendChild(li);
+    });
+  }
+
+  function paintGoals() {
+    var count = $("liveGoalCount");
+    var listEl = $("liveGoalList");
+    var empty = $("liveGoalEmpty");
+    if (!count || !listEl || !empty) return;
+    var goals = data.goals || {};
+    var missions = Array.isArray(goals.missions) ? goals.missions : [];
+    var open = Number(goals.active || 0);
+    count.textContent = open > 0 ? open + " open" : (missions.length ? "none open" : "0");
+    clear(listEl);
+    missions.slice(0, 4).forEach(function (m) {
+      var li = document.createElement("li");
+      li.className = "live-row";
+      var state = String(m.state || "");
+      li.appendChild(span("live-row-main", clip(m.goal || m.mission_id || "mission", 80)));
+      var sub = state + (Number(m.progress_pct) ? " - " + Math.round(Number(m.progress_pct)) + "%" : "");
+      if (m.blocker_reason) sub += " - " + clip(m.blocker_reason, 50);
+      li.appendChild(span("live-row-sub", sub));
+      li.setAttribute("data-state", state);
+      listEl.appendChild(li);
+    });
+    empty.hidden = missions.length > 0;
+  }
+
+  function paintFeed() {
+    var listEl = $("liveFeed");
+    var empty = $("liveFeedEmpty");
+    if (!listEl || !empty) return;
+    clear(listEl);
+    data.feed.slice(0, MAX_FEED).forEach(function (item) {
+      var li = document.createElement("li");
+      li.className = "live-feed-row";
+      li.appendChild(span("live-feed-time", timeOf(item.ts)));
+      li.appendChild(span("live-feed-tag", item.label || "event"));
+      li.appendChild(span("live-feed-text", item.text || ""));
+      listEl.appendChild(li);
+    });
+    empty.hidden = data.feed.length > 0;
+  }
+
+  function paintBrowser() {
+    var pill = $("liveBrowserState");
+    var line = $("liveBrowserLine");
+    if (!pill || !line) return;
+    var br = data.browser || {};
+    var state = br.open ? (br.busy ? "working" : "open") : "closed";
+    pill.setAttribute("data-state", state);
+    pill.textContent = state;
+    if (br.open) {
+      var title = clip(br.title || "", 60);
+      var url = clip(br.url || "", 60);
+      line.textContent = title && url && title !== url ? title + " - " + url : (title || url || "A page is open");
+    } else {
+      line.textContent = br.available === false ? "Playwright is not installed on this machine." : "Rover has not opened a page.";
+    }
+  }
+
+  function paintLink() {
+    var pill = $("liveLink");
+    if (!pill) return;
+    pill.setAttribute("data-state", linked ? "linked" : "offline");
+    pill.textContent = linked ? "live" : "offline";
+  }
+
+  function paint() {
+    paintNow();
+    paintWait();
+    paintGoals();
+    paintBrowser();
+    paintLink();
+  }
+
+  /* ------------------------------------------------------------ activity */
+
+  function describeEvent(ev) {
+    var d = ev.data || {};
+    var t = String(ev.type || "");
+    if (t === "harness.call_prepared") {
+      return { label: "model", text: clip(d.model || "call", 40) + (d.session_id ? " - " + clip(d.session_id, 30) : "") };
+    }
+    if (t === "session_started") return { label: "turn", text: "started" + (d.session_id ? " - " + clip(d.session_id, 30) : "") };
+    if (t === "agent_response") return { label: "answer", text: clip(d.text || d.response || "", 90) || "ready" };
+    if (t === "session_finished") return { label: "turn", text: "finished" };
+    if (t === "session_failed") return { label: "turn", text: "failed" + (d.error ? ": " + clip(d.error, 70) : "") };
+    if (t === "speech_ready") return { label: "voice", text: "reply ready" };
+    if (t === "user_transcript") return { label: "you", text: clip(d.text || "", 90) };
+    if (t === "browser_navigated") return { label: "browser", text: "opened " + clip(d.url || d.title || "", 90) };
+    if (t === "browser_action") return { label: "browser", text: clip((d.action || "action") + " " + (d.detail || ""), 90) };
+    if (t === "browser_frame" || t === "browser_state") return null;
+    if (t.indexOf("avatar_") === 0) return null;
+    var first = "";
+    for (var k in d) {
+      if (typeof d[k] === "string" && d[k]) { first = d[k]; break; }
+    }
+    var head = t.indexOf("_") > 0 ? t.split("_")[0] : t;
+    return { label: clip(head, 12), text: clip(first, 80) || clip(t, 60) };
+  }
+
+  function pruneSeen() {
+    var keep = {};
+    var n = 0;
+    data.feed.forEach(function (item) {
+      if (item && item.id) { keep[item.id] = 1; n += 1; }
+    });
+    data.seen = keep;
+    data.seenCount = n;
+  }
+
+  function pushFeed(item) {
+    if (!item) return;
+    data.feed.unshift(item);
+    if (data.feed.length > MAX_FEED) data.feed.length = MAX_FEED;
+  }
+
+  function handleBrowserEvent(ev) {
+    var d = ev.data || {};
+    if (ev.type === "browser_state" && d && typeof d === "object" && !Array.isArray(d)) {
+      data.browser = Object.assign({}, data.browser || {}, d);
+      paintBrowser();
+    } else if (ev.type === "browser_frame") {
+      if (d.closed) {
+        data.browser = Object.assign({}, data.browser || {}, { open: false, url: "", title: "", busy: false, can_back: false, can_forward: false });
+        paintBrowser();
+      } else if (d.url) {
+        var prev = data.browser || {};
+        data.browser = Object.assign({}, prev, { open: true, url: d.url, title: typeof d.title === "string" ? d.title : prev.title });
+        paintBrowser();
+      }
+    } else if (ev.type === "browser_navigated") {
+      if (d.url) {
+        data.browser = Object.assign({}, data.browser || {}, { open: true, url: d.url, title: d.title || "" });
+        paintBrowser();
+      }
+    }
+  }
+
+  function addEvent(ev) {
+    if (!ev || !ev.type) return;
+    var type = String(ev.type);
+    var id = String(ev.id || "");
+    if (id) {
+      if (data.seen[id]) return;
+      data.seen[id] = 1;
+      data.seenCount += 1;
+      if (data.seenCount > 500) pruneSeen();
+    }
+    if (type.indexOf("browser_") === 0) handleBrowserEvent(ev);
+    var item = describeEvent(ev);
+    if (item) {
+      item.ts = ev.ts || "";
+      item.id = id;
+      pushFeed(item);
+      paintFeed();
+    }
+    if (type.indexOf("browser_") !== 0 && type.indexOf("avatar_") !== 0 && type !== "speech_ready") {
+      refresh();
+    } else if (type === "browser_state" || type === "browser_frame") {
+      /* the NOW card mentions the browser too, but the event already updated it */
+      paintNow();
+    }
+  }
+
+  /* ------------------------------------------------------------- refresh */
+
+  function refresh() {
+    if (refreshing) { dirty = true; return; }
+    refreshing = true;
+    Promise.all([
+      getJSON("/jobs"),
+      getJSON("/permissions/pending"),
+      getJSON("/missions/summary?limit=4"),
+      getJSON("/computer/status"),
+      getJSON("/browser/status")
+    ]).then(function (res) {
+      var jobs = res[0], pending = res[1], goals = res[2], computer = res[3], browser = res[4];
+      if (jobs && Array.isArray(jobs.jobs)) { data.jobs = jobs.jobs; data.queue = jobs.queue || data.queue; }
+      if (pending && Array.isArray(pending.pending)) data.pending = pending.pending;
+      if (goals && Array.isArray(goals.missions)) data.goals = goals;
+      if (computer && typeof computer === "object" && !Array.isArray(computer)) data.computer = computer;
+      if (browser && typeof browser === "object" && !Array.isArray(browser)) data.browser = Object.assign({}, data.browser || {}, browser);
+      paint();
+    }).then(function () {
+      refreshing = false;
+      if (dirty) { dirty = false; refresh(); }
+    });
+  }
+
+  function loadActivity() {
+    return getJSON("/events/recent?limit=40").then(function (body) {
+      var events = body && Array.isArray(body.events) ? body.events : [];
+      events.slice().reverse().forEach(addEvent);
+    });
+  }
+
+  /* ---------------------------------------------------------------- notes */
+
+  /* Called by companion.js for things that happen inside a turn (the stream
+     there is the Room's own, not the dashboard bus). Guarded by the caller. */
+  function note(type, text) {
+    var value = clip(text, 90);
+    var kind = String(type || "note");
+    if (kind === "turn_start") {
+      data.turn = { active: true, doing: "thinking" };
+      pushFeed({ ts: nowIso(), label: "you", text: value });
+      paintFeed();
+    } else if (kind === "tool") {
+      data.turn.active = true;
+      data.turn.doing = "using " + (value || "a tool");
+      pushFeed({ ts: nowIso(), label: "tool", text: value || "a tool" });
+      paintFeed();
+    } else if (kind === "plan") {
+      data.turn.active = true;
+      data.turn.doing = "planning - " + (value || "a plan");
+      pushFeed({ ts: nowIso(), label: "plan", text: value || "a plan" });
+      paintFeed();
+    } else if (kind === "step") {
+      data.turn.active = true;
+      data.turn.doing = "step " + value;
+    } else if (kind === "approval") {
+      data.turn = { active: false, doing: "" };
+      pushFeed({ ts: nowIso(), label: "approval", text: value || "waiting for you" });
+      paintFeed();
+      refresh();
+    } else if (kind === "answer") {
+      data.turn.active = true;
+      data.turn.doing = "writing the answer";
+    } else if (kind === "turn_end") {
+      data.turn = { active: false, doing: "" };
+      pushFeed({ ts: nowIso(), label: "turn", text: value || "finished" });
+      paintFeed();
+      refresh();
+    } else if (value) {
+      pushFeed({ ts: nowIso(), label: clip(kind, 12), text: value });
+      paintFeed();
+    }
+    paintNow();
+  }
+
+  /* ----------------------------------------------------------------- WS */
+
+  var ws = null;
+  var wsUrl = "";
+  var wsRetry = null;
+  function wsTarget() {
+    var proto = location.protocol === "https:" ? "wss:" : "ws:";
+    return proto + "//" + location.host + "/dashboard/events" + (token ? "?token=" + encodeURIComponent(token) : "");
+  }
+  function scheduleReconnect() {
+    if (wsRetry) return;
+    wsRetry = setTimeout(function () {
+      wsRetry = null;
+      connect();
+    }, 2500);
+  }
+  function connect() {
+    if (!("WebSocket" in window)) return;
+    var target = wsTarget();
+    if (ws && (ws.readyState === 0 || ws.readyState === 1) && wsUrl === target) return;
+    try { ws = new WebSocket(target); } catch (e) { scheduleReconnect(); return; }
+    wsUrl = target;
+    ws.onopen = function () {
+      linked = true;
+      paintLink();
+      refresh();
+    };
+    ws.onmessage = function (ev) {
+      var msg;
+      try { msg = JSON.parse(ev.data); } catch (e) { return; }
+      if (!msg || typeof msg !== "object") return;
+      if (msg.kind === "snapshot" && Array.isArray(msg.events)) {
+        msg.events.slice().reverse().forEach(addEvent);
+        return;
+      }
+      if (msg.kind === "ping") return;
+      if (msg.type) addEvent(msg);
+    };
+    ws.onclose = function () {
+      ws = null;
+      linked = false;
+      paintLink();
+      scheduleReconnect();
+    };
+    ws.onerror = function () { /* onclose follows */ };
+  }
+
+  /* --------------------------------------------- embedded browser height */
+
+  function wireFrame() {
+    window.addEventListener("message", function (e) {
+      if (e.origin !== location.origin) return;
+      var d = e.data;
+      if (!d || d.type !== "rover-browse-height") return;
+      var frame = $("liveBrowseFrame");
+      if (!frame) return;
+      var h = Number(d.height) || 0;
+      if (h > 0) frame.style.height = Math.max(96, Math.min(560, Math.ceil(h))) + "px";
+    });
+  }
+
+  function boot() {
+    if (!$("liveRail")) return;
+    wireFrame();
+    paint();
+    paintFeed();
+    refresh();
+    loadActivity();
+    connect();
+  }
+
+  window.RoverLive = { note: note, refresh: refresh };
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
+})();

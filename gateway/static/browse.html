@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#000000">
+  <script>try{var th=localStorage.getItem("rover-theme");if(th!=="light"&&th!=="dark")th=window.matchMedia&&matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";document.documentElement.dataset.theme=th;}catch(e){}</script>
+  <title>Browse - ROVER</title>
+  <link rel="icon" type="image/svg+xml" href="/static/assets/favicon.svg">
+  <link rel="stylesheet" href="/static/nexus.css">
+  <link rel="stylesheet" href="/static/rover.css">
+  <link rel="stylesheet" href="/static/browse.css">
+</head>
+<body class="browse">
+
+<header class="bx-top">
+  <span class="bx-brand">Rover browser</span>
+  <span class="bx-status" id="bxStatus" role="status">Starting</span>
+  <span class="bx-spacer"></span>
+  <a class="bx-link" id="bxRoomLink" href="/companion">Room</a>
+  <a class="bx-link" href="/control">Control room</a>
+</header>
+
+<form class="bx-addr" id="bxAddr" autocomplete="off" novalidate>
+  <button class="bx-btn bx-ico" id="bxBack" type="button" aria-label="Back" title="Back" disabled>&#8592;</button>
+  <button class="bx-btn bx-ico" id="bxFwd" type="button" aria-label="Forward" title="Forward" disabled>&#8594;</button>
+  <button class="bx-btn bx-ico" id="bxReload" type="button" aria-label="Reload" title="Reload" disabled>&#8635;</button>
+  <label class="bx-sr" for="bxUrl">Address or search</label>
+  <input id="bxUrl" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Search or type an address">
+  <button class="bx-btn bx-go" id="bxGo" type="submit">Go</button>
+</form>
+
+<p class="bx-msg" id="bxMsg" role="status" hidden></p>
+
+<main class="bx-main">
+  <section class="bx-start" id="bxStart">
+    <h1>Rover&rsquo;s browser</h1>
+    <p>This is the same headless page Rover uses when it browses for you. Type an address above, or just ask Rover in the Room &mdash; whatever it opens shows up here, live.</p>
+  </section>
+  <div class="bx-view" id="bxView" hidden>
+    <img class="bx-frame" id="bxFrame" alt="Live view of the page Rover has open" draggable="false" tabindex="-1">
+  </div>
+  <section class="bx-read" id="bxRead" hidden aria-labelledby="bxReadTitle">
+    <div class="bx-read-head">
+      <h2 id="bxReadTitle">Page text</h2>
+      <button class="bx-btn" id="bxReadClose" type="button">Close</button>
+    </div>
+    <pre class="bx-read-body" id="bxReadBody"></pre>
+  </section>
+</main>
+
+<footer class="bx-tools" id="bxTools">
+  <form class="bx-type" id="bxType" autocomplete="off">
+    <label class="bx-sr" for="bxTyping">Type into the focused field on the page</label>
+    <input id="bxTyping" type="text" autocomplete="off" spellcheck="false" placeholder="Type into the focused field, then Enter" disabled>
+    <button class="bx-btn" id="bxTypeBtn" type="submit" disabled>Type &amp; Enter</button>
+  </form>
+  <div class="bx-row">
+    <button class="bx-btn" id="bxScrollUp" type="button" disabled>Scroll up</button>
+    <button class="bx-btn" id="bxScrollDown" type="button" disabled>Scroll down</button>
+    <button class="bx-btn" id="bxReadBtn" type="button" disabled>Read page</button>
+    <span class="bx-spacer"></span>
+    <button class="bx-btn bx-danger" id="bxClose" type="button" disabled>Close browser</button>
+  </div>
+</footer>
+
+<script src="/static/browse.js" defer></script>
+</body>
+</html>

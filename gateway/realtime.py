@@ -993,6 +993,64 @@ async def mission_list_api():
     return {"missions": [m.to_dict() for m in missions]}
 
 
+#: Mission states that still want something: running, waiting or blocked.
+_MISSION_OPEN_STATES = frozenset(
+    {
+        "pending",
+        "requirements",
+        "planning",
+        "executing",
+        "observing",
+        "verifying",
+        "diagnosing",
+        "repairing",
+        "continuing",
+        "blocked",
+        "paused",
+    }
+)
+
+
+@router.get("/missions/summary")
+async def mission_summary_api(limit: int = 8):
+    """Slim mission list for live panels (the Room rail): states and one-line goals only.
+
+    ``GET /missions`` returns full reports (about 2 MB on an install with a few
+    hundred missions) and a panel that refreshes on events must not pull that.
+    Newest first, plus state counts.
+    """
+    from core.mission import mission_engine
+
+    def _build() -> dict[str, Any]:
+        counts: dict[str, int] = {}
+        rows: list[dict[str, Any]] = []
+        for report in mission_engine.list_missions():
+            d = report.to_dict()
+            state = str(d.get("state") or "")
+            counts[state] = counts.get(state, 0) + 1
+            rows.append(
+                {
+                    "mission_id": str(d.get("mission_id") or ""),
+                    "goal": str(d.get("goal") or "")[:160],
+                    "state": state,
+                    "progress_pct": d.get("progress_pct") or 0,
+                    "started_at": d.get("started_at") or "",
+                    "finished_at": d.get("finished_at") or "",
+                    "blocker_reason": str(d.get("blocker_reason") or "")[:160],
+                    "resumable": bool(d.get("resumable")),
+                }
+            )
+        keep = max(1, min(int(limit), 40))
+        return {
+            "missions": rows[:keep],
+            "counts": counts,
+            "active": sum(n for state, n in counts.items() if state in _MISSION_OPEN_STATES),
+            "total": len(rows),
+        }
+
+    return await asyncio.to_thread(_build)
+
+
 @router.get("/missions/{mission_id}")
 async def mission_get_api(mission_id: str):
     from core.mission import mission_engine
