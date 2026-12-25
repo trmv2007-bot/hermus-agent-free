@@ -2064,6 +2064,105 @@ html[data-theme="light"] .live-browse-frame { background: rgba(255, 255, 255, 0.
 html[data-theme="light"] .live-links a:hover { color: #07364a; }
 html[data-theme="light"] .live-links a:focus-visible { color: #07364a; }
 
+/* inside a chat exchange: the live line and what Rover did this turn */
+.doing {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--accent-line);
+  border-radius: 3px;
+  background: var(--holo-chip);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.doing[hidden] { display: none; }
+.doing-now {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  min-width: 0;
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  color: var(--accent-ink);
+  overflow-wrap: anywhere;
+}
+.doing-now[hidden] { display: none; }
+.doing-now[data-state="waiting"] { color: var(--warn); }
+.doing-now[data-state="failed"] { color: var(--bad); }
+.doing-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.doing-now[data-state="waiting"] .doing-dot { background: var(--warn); }
+.doing-now[data-state="failed"] .doing-dot { background: var(--bad); }
+.doing-now[data-state="done"] .doing-dot { background: var(--good); }
+.doing-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.doing-list:empty { display: none; }
+.doing-item {
+  position: relative;
+  padding-left: 15px;
+  min-width: 0;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.doing-item::before {
+  content: "\2022";
+  position: absolute;
+  left: 2px;
+  top: 0;
+  color: var(--accent);
+}
+.doing-item[data-state="done"]::before { content: "\2713"; color: var(--good); }
+.doing-item[data-state="failed"]::before { content: "\2717"; color: var(--bad); }
+.doing-item[data-state="waiting"]::before { content: "!"; color: var(--warn); }
+.doing-item[data-state="planned"] { color: var(--muted); }
+.doing-item[data-state="planned"]::before { content: "\25CB"; color: var(--dim); }
+.doing-item[data-state="skipped"] { color: var(--dim); }
+.doing-item[data-state="skipped"]::before { content: "\2013"; color: var(--dim); }
+.doing-item[data-state="info"]::before { content: "\2022"; color: var(--muted); }
+/* the thread-level line for work outside a chat turn: background jobs, the
+   computer, the shared browser, an approval waiting for you */
+.thread-now {
+  order: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--accent);
+  border-radius: 3px;
+  background: var(--glass);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.thread-now[hidden] { display: none; }
+.thread-now[data-state="waiting"] { border-left-color: var(--warn); }
+.thread-now[data-state="waiting"] .doing-dot { background: var(--warn); }
+
 /* Desktop: the rail is its own column beside the stage. Every child of the
    room grid gets an explicit cell, including the survey line the script
    inserts before the dock, so the rail never pushes the dock down a row. */

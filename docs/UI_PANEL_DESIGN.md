@@ -439,3 +439,48 @@ still fill in once the probes finish.
   openBrowserLink -> liveApprovalsLink -> liveGoalsLink -> skipToInput`.
   `tests/browser/test_room.py` itself was not run (no bundled Chromium);
   its `FOCUS_ORDER` was updated by hand. No live endpoint was mutated.
+
+- 2026-12-25 Room chat shows what Rover is doing. Each exchange in
+  `/companion` now carries a hidden `.doing` block between the ask and the
+  reply, filled live from the same SSE stream: a one-line live status
+  (`.doing-now`, "thinking" / "using <tool>" / "step 2 of 3 - <goal>" /
+  "writing the answer" / "waiting for your approval") and a plain list of
+  what happened (plan steps ticked with the same honest words as the goal
+  panel, each tool call with up to two short argument hints and its outcome
+  and time, approvals and go-ahead waits, "more tools", run errors). A plain
+  one-step answer folds the block away when the turn ends; a waiting
+  approval keeps its line; a stopped or failed turn hides the live line and
+  keeps the list. While no turn is running, a thread-level `.thread-now`
+  line (first in the DOM, ordered last visually) says when Rover is working
+  in the background (jobs, computer task, busy browser, waiting approval),
+  fed by a new `RoverLive.onNow` hook in `room-live.js` (the timer,
+  export literal and text-only rule are unchanged). The block is
+  textContent only - no buttons, no focusables, no new `setInterval`, no
+  new `#thread` children, no `.plan-step` / `.receipt` / `.card-inline`
+  classes. CSS uses the existing tokens (`--good/--bad/--warn/--muted/--dim`),
+  so light theme follows. Verified: `node --test tests/js/*.test.js` 192
+  pass (new `chat-activity.test.js`, 11 tests); isolated pytest subset
+  (rover browser, first-run onboarding, home essentials, approval choices,
+  gateway loopback auth, phase13 multimodal, JS client) 126 passed;
+  `node --check` on both JS files. Live headless Edge run on the running
+  gateway (1440x960 and 390x844, fake SSE stream injected via a `fetch`
+  override, read-only on the gateway): 0 console errors, 0 exceptions, 0
+  failed requests, no horizontal overflow on desktop or phone. Observed in
+  the room: a turn with a plan and two tools went thinking -> "step 1 of 2 -
+  write notes.md" -> "using write_file" -> "done - 840 ms" -> "step 2 of 2 -
+  check it" -> "checking the result" -> "writing the answer" -> done (block
+  kept, `data-state="done"`, 1 verified receipt, 0 new cards); a plain turn
+  hid the block again; an approval turn showed the waiting row and kept
+  "waiting for your approval" after the stream closed; `.thread-now`
+  appeared with a fake background job, was hidden when the job cleared and
+  while a turn was active, and sat visually below the newest exchange; at
+  390 px the block fits the thread width. Light theme checked too:
+  `themeToggle` flips to light, the block keeps dark ink on the light card
+  (live line rgb(11, 79, 102), rows rgb(29, 58, 85)) and the same step/tool
+  rows, 0 console errors, no overflow. No raw status words in the page
+  text. The tab walk on a warm gateway can include the pre-existing
+  scrollable `#liveFeed` (rail list, `overflow-y: auto`) between `go` and
+  `openBrowserLink`; the new markup adds no focusable element, and
+  `FOCUS_ORDER` in `tests/browser/test_room.py` was left as shipped (the
+  browser suite was not run locally - no bundled Chromium).
+

@@ -20,6 +20,7 @@
   var refreshing = false;
   var dirty = false;
   var linked = false;
+  var nowListener = null;
 
   function $(id) { return document.getElementById(id); }
   function nowIso() { return new Date().toISOString(); }
@@ -124,6 +125,19 @@
       li.textContent = text;
       facts.appendChild(li);
     });
+
+    /* The Room chat (companion.js) mirrors the line and the background
+       facts inside the thread. Optional listener; a failure there never
+       touches the rail. */
+    if (nowListener) {
+      try {
+        nowListener({
+          state: state, line: line, busy: busy, waiting: waiting, jobs: jobs.length,
+          task: !!task, browser: { open: !!br.open, busy: !!br.busy },
+          turn: { active: !!turn.active, doing: String(turn.doing || "") }
+        });
+      } catch (e) { /* a chat listener never breaks the rail */ }
+    }
   }
 
   function approvalRow(p) {
@@ -468,7 +482,14 @@
     connect();
   }
 
+  /* Called once by the Room chat to hear what the rail heard: the same
+     information, for the line inside the thread. */
+  function onNow(fn) {
+    nowListener = typeof fn === "function" ? fn : null;
+  }
+
   window.RoverLive = { note: note, refresh: refresh };
+  window.RoverLive.onNow = onNow;
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();

@@ -150,7 +150,14 @@
     var reply = document.createElement("div");
     reply.className = "reply";
     reply.dataset.streaming = "true";
+    /* what Rover is doing on this turn, between your line and the answer:
+       filled by doingBegin/doingEvent, hidden until the turn has something
+       to show and folded away after a plain answer */
+    var doing = document.createElement("div");
+    doing.className = "doing";
+    doing.hidden = true;
     row.appendChild(said);
+    row.appendChild(doing);
     row.appendChild(reply);
     if (validRunId(runId)) {
       row.dataset.runId = runId;
@@ -857,6 +864,367 @@
     $("#plan").hidden = true;
   }
 
+  /* ------------------------------------------------------ what it is doing */
+
+  /* Inside the newest exchange, between your line and the answer: one live
+     line that says what Rover is on right now, and the short list of what it
+     did this turn - the tools it used, the plan steps it finished, how long a
+     call took, what waits for your approval. Plain text only, no controls,
+     never a second exchange. A plain one-step answer with nothing to list
+     folds the block away when the turn ends. */
+
+  var doingCurrent = null;
+
+  function clipWords(value, n) {
+    var s = String(value == null ? "" : value).replace(/\s+/g, " ").trim();
+    return s.length > n ? s.slice(0, Math.max(0, n - 3)) + "..." : s;
+  }
+
+  function doingBegin(row) {
+    var work = { host: null, now: null, words: null, list: null, open: {}, rows: 0, plan: [], planGoals: [], waiting: null, writing: false };
+    doingCurrent = work;
+    if (!row) return work;
+    var host = row.querySelector(".doing");
+    if (!host) {
+      host = document.createElement("div");
+      host.className = "doing";
+      host.hidden = true;
+      var reply = row.querySelector(".reply");
+      if (reply) row.insertBefore(host, reply); else row.appendChild(host);
+    }
+    while (host.firstChild) host.removeChild(host.firstChild);
+    var nowLine = document.createElement("p");
+    nowLine.className = "doing-now";
+    nowLine.setAttribute("role", "status");
+    nowLine.hidden = true;
+    var dot = document.createElement("span");
+    dot.className = "doing-dot";
+    dot.setAttribute("aria-hidden", "true");
+    var words = document.createElement("span");
+    words.className = "doing-words";
+    nowLine.appendChild(dot);
+    nowLine.appendChild(words);
+    var list = document.createElement("ul");
+    list.className = "doing-list";
+    host.appendChild(nowLine);
+    host.appendChild(list);
+    host.hidden = true;
+    work.host = host;
+    work.now = nowLine;
+    work.words = words;
+    work.list = list;
+    return work;
+  }
+
+  /* The one live line: what is happening this second. Passing no text hides
+     it (the turn is over, only the list stays). */
+  function doingPhase(work, state, text) {
+    if (!work || !work.now) return;
+    var line = String(text || "");
+    work.now.hidden = !line;
+    if (!line) return;
+    work.now.setAttribute("data-state", state || "working");
+    work.words.textContent = line;
+    work.host.hidden = false;
+  }
+
+  function doingPaint(item, state, text) {
+    if (!item || !item.li) return;
+    item.state = state || "working";
+    item.text = String(text == null ? "" : text);
+    item.li.setAttribute("data-state", item.state);
+    item.li.textContent = item.text;
+  }
+
+  function doingAdd(work, state, text) {
+    if (!work || !work.list) return null;
+    var li = document.createElement("li");
+    li.className = "doing-item";
+    work.list.appendChild(li);
+    work.rows += 1;
+    work.host.hidden = false;
+    var item = { li: li, state: state || "working", text: "" };
+    doingPaint(item, state, text);
+    return item;
+  }
+
+  function doingTime(ms) {
+    var n = Number(ms);
+    if (!isFinite(n) || n < 0) return "";
+    if (n >= 1000) return (n / 1000).toFixed(1) + "s";
+    return Math.round(n) + " ms";
+  }
+
+  function doingKey(step, tool) {
+    return String(step == null ? 0 : step) + ":" + String(tool || "");
+  }
+
+  function doingArgHint(args) {
+    if (args == null) return "";
+    if (typeof args !== "object") return clipWords(args, 48);
+    var keys = Object.keys(args);
+    var bits = [];
+    for (var i = 0; i < keys.length && bits.length < 2; i++) {
+      var v = args[keys[i]];
+      if (v === null || v === undefined || typeof v === "object") continue;
+      var s = clipWords(v, 44);
+      if (!s) continue;
+      bits.push(keys[i] + ": " + s);
+    }
+    return bits.join(" - ");
+  }
+
+  /* Plan progress in the chat's own words. status is the plan's raw word
+     (done, failed, skipped, active, or still waiting) and live says whether
+     the plan is still running: a step still waiting on a finished plan was
+     not reached. Never prints the raw status word. */
+  var DOING_WORDS = {
+    planned: "planned",
+    working: "in progress",
+    done: "verified",
+    failed: "failed",
+    skipped: "not reached",
+    waiting: "waiting for you",
+    info: ""
+  };
+
+  function doingStepState(status, live) {
+    var s = String(status || "").toLowerCase();
+    if (s === "done") return "done";
+    if (s === "failed") return "failed";
+    if (s === "skipped") return "skipped";
+    if (s === "active" || s === "running" || s === "working") return live ? "working" : "skipped";
+    return live ? "planned" : "skipped";
+  }
+
+  function doingStepText(goal, state) {
+    var word = DOING_WORDS[state] || "";
+    var head = clipWords(goal, 78);
+    return word ? head + " - " + word : head;
+  }
+
+  function doingPlan(work, steps, live) {
+    if (!work) return;
+    work.plan = [];
+    work.planGoals = [];
+    var list = Array.isArray(steps) ? steps : [];
+    for (var i = 0; i < list.length && i < 8; i++) {
+      var step = list[i] || {};
+      var goal = String(step.goal || step.label || step.action || ("step " + (i + 1)));
+      var state = doingStepState(step.status, live);
+      if (live && i === 0 && state === "planned") state = "working";
+      var item = doingAdd(work, state, doingStepText(goal, state));
+      work.plan.push({ item: item, goal: goal });
+      work.planGoals.push(goal);
+    }
+  }
+
+  function doingPlanStep(work, step, status, goal, live) {
+    if (!work || !work.plan.length) return;
+    var at = Number(step || 0) - 1;
+    if (at < 0 || at >= work.plan.length) return;
+    var slot = work.plan[at];
+    if (goal) slot.goal = String(goal);
+    var state = doingStepState(status, live);
+    if (live && state === "planned") state = "working";
+    doingPaint(slot.item, state, doingStepText(slot.goal, state));
+  }
+
+  function doingPlanNow(work) {
+    if (!work || !work.plan.length) return;
+    for (var i = 0; i < work.plan.length; i++) {
+      var s = work.plan[i].item ? work.plan[i].item.state : "";
+      if (s === "working" || s === "planned") {
+        doingPhase(work, "working", "step " + (i + 1) + " of " + work.plan.length + " - " + clipWords(work.plan[i].goal, 60));
+        return;
+      }
+    }
+    doingPhase(work, "working", "checking the result");
+  }
+
+  /* Every event the turn streams passes here once. It only touches the
+     activity block; the answer, plan and receipt keep their own handlers. */
+  function doingEvent(work, ev, d) {
+    if (!work || !work.host || !d) return;
+    if (ev === "llm_delta" || ev === "agent_response") {
+      if (d.text && !work.writing) {
+        work.writing = true;
+        doingPhase(work, "working", "writing the answer");
+      }
+      return;
+    }
+    if (ev === "tool_call") {
+      var tool = String(d.tool || "a tool");
+      var hint = doingArgHint(d.args);
+      var head = "using " + tool + (hint ? " - " + hint : "");
+      var call = doingAdd(work, "working", head);
+      if (call) {
+        call.head = head;
+        work.open[doingKey(d.step, d.tool)] = call;
+      }
+      work.writing = false;
+      doingPhase(work, "working", "using " + tool);
+      return;
+    }
+    if (ev === "tools_expanded") {
+      var added = Array.isArray(d.added) ? d.added.slice(0, 6).join(", ") : "";
+      if (added) doingAdd(work, "info", "more tools: " + clipWords(added, 70));
+      return;
+    }
+    if (ev === "tool_result") {
+      var key = doingKey(d.step, d.tool);
+      var done = work.open[key];
+      if (!done) return;
+      delete work.open[key];
+      var tail = d.approved ? "approved" : (d.acknowledged ? "you said go ahead" : (d.error ? "failed" : "done"));
+      var took = doingTime(d.ms);
+      if (took && !d.approved && !d.acknowledged) tail += " - " + took;
+      doingPaint(done, d.error ? "failed" : "done", (done.head || done.text) + " - " + tail);
+      work.writing = false;
+      if (work.waiting) return;
+      if (work.plan.length) doingPlanNow(work);
+      else doingPhase(work, "working", "thinking");
+      return;
+    }
+    if (ev === "approval_required") {
+      var ask = d.approval_request || d.request || {};
+      work.waiting = doingAdd(work, "waiting", "needs your approval: " + clipWords(ask.title || d.tool || "an action", 70));
+      work.writing = false;
+      doingPhase(work, "waiting", "waiting for your approval");
+      return;
+    }
+    if (ev === "approval_resolved") {
+      var decided = String(d.decision || "").toLowerCase() === "approve";
+      if (work.waiting) {
+        doingPaint(work.waiting, decided ? "done" : "failed", (decided ? "you approved: " : "you denied: ") + String(d.tool || "the action"));
+        work.waiting = null;
+      }
+      doingPhase(work, "working", "thinking");
+      return;
+    }
+    if (ev === "acknowledgement_required") {
+      var ack = d.acknowledgement || {};
+      work.waiting = doingAdd(work, "waiting", "waiting for your go-ahead: " + clipWords(ack.title || d.tool || "an action", 70));
+      work.writing = false;
+      doingPhase(work, "waiting", "waiting for your go-ahead");
+      return;
+    }
+    if (ev === "acknowledgement_resolved") {
+      var agreed = String(d.decision || "").toLowerCase() === "approve";
+      if (work.waiting) {
+        doingPaint(work.waiting, agreed ? "done" : "failed", (agreed ? "you said go ahead: " : "you declined: ") + String(d.tool || "the action"));
+        work.waiting = null;
+      }
+      doingPhase(work, "working", "thinking");
+      return;
+    }
+    if (ev === "plan_ready") {
+      doingPlan(work, d.steps || [], true);
+      work.writing = false;
+      doingPlanNow(work);
+      return;
+    }
+    if (ev === "plan_step") {
+      doingPlanStep(work, d.step, d.status, d.goal || d.action || "", true);
+      work.writing = false;
+      doingPlanNow(work);
+      return;
+    }
+    if (ev === "plan_finished") {
+      var finalSteps = Array.isArray(d.steps) && d.steps.length ? d.steps : work.plan.map(function (s) { return { goal: s.goal, status: s.item ? s.item.state : "" }; });
+      for (var i = 0; i < work.plan.length && i < finalSteps.length; i++) {
+        var f = finalSteps[i] || {};
+        var fs = String(f.status || "").toLowerCase();
+        var mapped = (fs === "verified" || fs === "planned") ? (fs === "verified" ? "done" : "planned") : fs;
+        var st = doingStepState(mapped, false);
+        if (f.goal) work.plan[i].goal = String(f.goal);
+        doingPaint(work.plan[i].item, st, doingStepText(work.plan[i].goal, st));
+      }
+      return;
+    }
+    if (ev === "mission_runtime_started") {
+      var goal = clipWords(d.goal || "", 70);
+      if (goal) doingAdd(work, "info", "goal: " + goal);
+      doingPhase(work, "working", "working on the goal");
+      return;
+    }
+    if (ev === "mission_finished") {
+      var ms = String(d.state || "").toLowerCase();
+      if (ms === "completed" || ms === "done") doingPhase(work, "done", "goal finished");
+      else if (ms === "failed" || ms === "blocked") doingPhase(work, "failed", "the goal did not finish");
+      return;
+    }
+    if (ev === "run_error" && d.error) {
+      doingPhase(work, "failed", "stopped: " + clipWords(d.error, 70));
+      return;
+    }
+  }
+
+  /* The turn is over (or stopped, or waiting on you): the live line goes,
+     the list stays when there is one. A turn with nothing to list leaves no
+     trace in the exchange. */
+  function doingEnd(work, outcome) {
+    if (!work || !work.host) return;
+    var waiting = outcome === "waiting";
+    if (!waiting) doingPhase(work, "", "");
+    if (work.rows > 0) {
+      work.host.hidden = false;
+      work.host.setAttribute("data-state", waiting ? "waiting" : (outcome === "failed" ? "failed" : "done"));
+    } else if (!waiting) {
+      work.host.hidden = true;
+    }
+  }
+
+  /* The thread-level line for work outside a chat turn: background jobs,
+     the computer, the shared browser, an approval waiting for you. Fed by
+     the live rail (room-live.js onNow); sits first in the thread in the DOM
+     so the newest exchange stays last, and last on screen by CSS order. */
+  function paintThreadNow(info) {
+    var thread = document.querySelector("#thread");
+    if (!thread || !info) return;
+    var row = thread.querySelector(".thread-now");
+    var turn = info.turn || {};
+    var br = info.browser || {};
+    var jobs = Number(info.jobs || 0);
+    var waiting = Number(info.waiting || 0);
+    var text = "";
+    if (!turn.active) {
+      if (info.task && info.line) text = name + " is " + String(info.line);
+      else if (jobs && info.line) text = name + " is " + String(info.line);
+      else if (br.open && br.busy && info.line) text = name + " is " + String(info.line);
+      else if (waiting) text = name + " is waiting for your approval";
+    }
+    if (!text) {
+      if (row) row.hidden = true;
+      return;
+    }
+    if (!row) {
+      row = document.createElement("p");
+      row.className = "thread-now";
+      row.setAttribute("role", "status");
+      row.hidden = true;
+      var dot = document.createElement("span");
+      dot.className = "doing-dot";
+      dot.setAttribute("aria-hidden", "true");
+      var words = document.createElement("span");
+      words.className = "thread-now-words";
+      row.appendChild(dot);
+      row.appendChild(words);
+      thread.insertBefore(row, thread.firstChild);
+    }
+    row.setAttribute("data-state", waiting && !jobs && !info.task && !(br.open && br.busy) ? "waiting" : "working");
+    row.lastChild.textContent = text;
+    row.hidden = false;
+  }
+
+  function bindLiveNow() {
+    try {
+      if (window.RoverLive && typeof window.RoverLive.onNow === "function") {
+        window.RoverLive.onNow(paintThreadNow);
+      }
+    } catch (e) { /* the rail is an optional view */ }
+  }
+
   /* the receipt ------------------------------------------------------- */
 
   var CHARS_RE = /(\d+)\s*chars?\b/;
@@ -1020,6 +1388,8 @@
        is in the DOM 3 ms after Enter, the first model token often seconds
        later — an empty bubble for that long is the spinner this replaces.
        The first real token (or agent_response) overwrites it. */
+    var work = doingBegin(made.row);
+    doingPhase(work, "working", "thinking");
     reply.dataset.ack = "true";
     reply.textContent = "On it.";
 
@@ -1028,8 +1398,9 @@
         (modelInfo.fix ? "Fix it with: " + modelInfo.fix : ""), "quiet");
       setBusy(false);
       mood("error");
-      under("no model — nothing was sent", "bad");
+      under("no model - nothing was sent", "bad");
       live("turn_end", "no model reachable");
+      doingEnd(work, "failed");
       $("#say").focus();
       return;
     }
@@ -1072,6 +1443,7 @@
         var payload;
         try { payload = JSON.parse(data); } catch (e) { return; }
         var d = payload.data || payload;
+        doingEvent(work, ev, d);
 
         if (ev === "llm_delta" && d.text) {
           seen = true;
@@ -1190,6 +1562,7 @@
       reply.dataset.streaming = "false";
       setBusy(false);
       live("turn_end", sawApproval ? "waiting for your approval" : (failed ? "stopped with an error" : "turn finished"));
+      doingEnd(work, sawApproval ? "waiting" : (failed ? "failed" : "done"));
       if ((!reply.textContent || reply.dataset.ack === "true") && !sawApproval) {
         answer(reply, "Nothing came back.", "quiet");
       }
@@ -1206,6 +1579,7 @@
     }).catch(function () {
       setBusy(false);
       live("turn_end", "turn failed");
+      doingEnd(work, "failed");
     });
   }
 
@@ -1226,6 +1600,7 @@
     under("stopped");
     setBusy(false);
     live("turn_end", "stopped");
+    doingEnd(doingCurrent, "stopped");
     $("#say").focus();
   }
 
@@ -3223,6 +3598,7 @@
     loadRecentCaptures();
     loadBrief();
     loadSurvey();
+    bindLiveNow();
     var briefDismiss = $("#briefDismiss");
     if (briefDismiss) briefDismiss.addEventListener("click", dismissBrief);
     $("#say").addEventListener("input", syncCapture);
@@ -3390,6 +3766,11 @@
     plain: plain,
     splitNote: splitNote,
     drawPlan: drawPlan,
+    doingBegin: doingBegin,
+    doingPhase: doingPhase,
+    doingEvent: doingEvent,
+    doingEnd: doingEnd,
+    paintThreadNow: paintThreadNow,
     settleReceipt: settleReceipt,
     routingLine: routingLine,
     setRouting: function (decision) { routingNow = decision || null; },
