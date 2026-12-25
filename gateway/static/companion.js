@@ -129,6 +129,12 @@
     document.body.setAttribute("data-said", saidCount() > 0 ? "true" : "false");
   }
 
+  /* Whether the view follows new output. Scrolling up to read older messages
+     turns it off, so streaming text, tool activity and an approval card never
+     pull the thread back down; returning to the bottom (or sending a new
+     line) turns it on again. */
+  var follow = true;
+
   function nearBottom() {
     var stage = $("#stage");
     return stage.scrollHeight - stage.scrollTop - stage.clientHeight < 90;
@@ -137,6 +143,12 @@
   function toBottom(wasPinned) {
     var stage = $("#stage");
     if (wasPinned) stage.scrollTop = stage.scrollHeight;
+  }
+
+  /* After every chunk of output: keep the newest line in view only while the
+     person has not scrolled up. */
+  function keepPinned() {
+    toBottom(follow);
   }
 
   function exchange(saidText, runId) {
@@ -165,6 +177,7 @@
     }
     $("#thread").appendChild(row);
     markSaid();
+    follow = true;
     toBottom(true);
     return { row: row, reply: reply };
   }
@@ -1450,7 +1463,7 @@
           raw += d.text;
           answer(reply, plain(raw));
           speak.stream(raw);
-          toBottom(true);
+          keepPinned();
           return;
         }
         if (ev === "agent_response") {
@@ -1533,6 +1546,7 @@
           var blocks = buf.split("\n\n");
           buf = blocks.pop();
           blocks.forEach(function (b) { if (b.trim()) handle(b); });
+          keepPinned();
           return pump();
         });
       }
@@ -2158,7 +2172,7 @@
     act.appendChild(no);
     card.appendChild(act);
     reply.parentNode.appendChild(card);
-    toBottom(true);
+    keepPinned();
 
     function settle(decision, label, alwaysOn) {
       yes.disabled = true;
@@ -2724,6 +2738,7 @@
         });
         if (lastPlan && lastPlan.length) drawPlan(lastPlan, false);
         markSaid();
+        follow = true;
         toBottom(true);
       })
       .catch(function () { restored = true; hello(); });
@@ -2892,6 +2907,7 @@
       .then(function () {
         setBusy(false);
         mood("idle");
+        follow = true;
         toBottom(true);
         $("#say").focus();
       });
@@ -3593,6 +3609,12 @@
     wireTheme();
     document.body.setAttribute("data-busy", "false");
     document.body.setAttribute("data-said", "false");
+    /* Only the stage scrolls (the dock is pinned on desktop); the moment the
+       person scrolls up, stop following new output until they come back down. */
+    var stage = $("#stage");
+    if (stage && stage.addEventListener) {
+      stage.addEventListener("scroll", function () { follow = nearBottom(); }, { passive: true });
+    }
 
     installCaptureHint();
     loadRecentCaptures();

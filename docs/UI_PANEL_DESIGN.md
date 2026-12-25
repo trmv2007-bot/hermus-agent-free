@@ -693,3 +693,34 @@ still fill in once the probes finish.
     `prefers-reduced-motion` >= 2, `html::after` present in reduced-motion and
     `.calm` stops. Browser room tests unchecked (no bundled Chromium locally);
     visual check of the animated sky is pending a live screenshot.
+
+- 2026-12-25 Room scroll: the chat bar stays put and scrolling up is not undone:
+  - **Dock leaves the screen on scroll-up.** `body.room` only had
+    `min-height: 100dvh` (`companion.css:5-11`), and the desktop grid's
+    `minmax(0, 1fr)` stage row sized to its content, so the whole document
+    grew with the thread and scrolling up pushed `.dock` (the input line) and
+    the survey card below the fold. The desktop rule
+    (`rover.css`, `@media (min-width: 1081px)`) now pins `body.room` to
+    `height: 100vh; height: 100dvh; overflow: hidden;` so the room is exactly
+    one viewport tall and `.stage` (already `overflow-y: auto; min-height: 0`)
+    is the only scroller; survey and dock stay in their auto rows.
+  - **Streaming yanked a reader back down.** Every `llm_delta`, SSE batch and
+    approval card called `toBottom(true)` unconditionally. `companion.js`
+    gained a `follow` flag: an `#stage` scroll listener sets
+    `follow = nearBottom()` (90px threshold) and `keepPinned()` =
+    `toBottom(follow)` is used by `llm_delta`, each stream batch in
+    `pump()` and the approval card. `follow = true; toBottom(true);` remains
+    only in `exchange()` (sending a new line), history restore and first look
+    - pinned as 3 occurrences in `tests/js/room-scroll.test.js`.
+  - **Phones unchanged:** below 1081px the page still scrolls as one column and
+    the live rail stacks under the dock; only the desktop view is locked.
+  - **Verified:** live gateway `/companion` in headless Edge (CDP) at
+    1280x574: `body` height 574 = viewport, document `scrollHeight` 574 (no
+    page scroll, `window.scrollTo(0, 500)` stays at 0), `#stage` scrolls
+    (scrollHeight 1719 vs clientHeight 313 with forced long thread), `.dock`
+    rect 461-574 and survey 374-461 identical at bottom, middle and top scroll
+    positions, zero console errors; screenshot confirms dock + survey visible
+    over a scrolled thread. Phone emulation 390x844 still page-scrolls
+    (body 4613). JS `node --test "tests/js/*.test.js"` 195 passed (3 new in
+    `tests/js/room-scroll.test.js`). Browser pytest suite still unchecked
+    (no bundled Chromium locally).

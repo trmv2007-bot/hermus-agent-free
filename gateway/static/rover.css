@@ -2200,7 +2200,13 @@ html[data-theme="light"] .live-links a:focus-visible { color: #07364a; }
    room grid gets an explicit cell, including the survey line the script
    inserts before the dock, so the rail never pushes the dock down a row. */
 @media (min-width: 1081px) {
+  /* The room is one viewport tall and only the stage scrolls, so the dock
+     (input line) and the survey stay put when the thread scrolls; scrolling
+     up reads older messages instead of pushing the chat bar out of view. */
   body.room {
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
     grid-template-columns: minmax(0, 1fr) 372px;
     grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
   }
