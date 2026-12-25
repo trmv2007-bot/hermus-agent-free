@@ -1,0 +1,12 @@
+Fonts in this folder are self-hosted for Rover's HUD interface.
+
+oxanium-latin-variable.woff2  ->  "Oxanium" (variable weight, Latin subset)
+share-tech-mono-latin-400.woff2  ->  "Share Tech Mono" (regular 400, Latin subset)
+
+Both families are distributed under the SIL Open Font License, Version 1.1.
+License text: https://openfontlicense.org/open-font-license-official-text/
+Sources: https://fontsource.org/fonts/oxanium and https://fontsource.org/fonts/share-tech-mono
+Files fetched from the Fontsource CDN (jsDelivr) unmodified.
+
+The fonts are used as-is for display and readout typography. They are not sold
+on their own and this notice must travel with the files.

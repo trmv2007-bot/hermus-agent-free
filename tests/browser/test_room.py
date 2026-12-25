@@ -730,7 +730,7 @@ class TestKeyboardFirst:
     #: panel button - then the microphone (which sits to the left of the input
     #: line on screen, so it comes before it), then the input and Send. Nothing
     #: in the room sets tabindex, so this is the DOM order exactly.
-    FOCUS_ORDER = ["skipToInput", "controlRoomLink", "systemsBtn", "mic", "say", "go"]
+    FOCUS_ORDER = ["skipToInput", "themeToggle", "controlRoomLink", "systemsBtn", "mic", "say", "go"]
 
     def test_tab_order_follows_the_screen(self, browser, gateway):
         """Tab from the top of the page; the walk is exactly ``FOCUS_ORDER``.

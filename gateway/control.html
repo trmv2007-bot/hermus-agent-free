@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#000000">
+  <script>try{var th=localStorage.getItem("rover-theme");if(th!=="light"&&th!=="dark")th=window.matchMedia&&matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";document.documentElement.dataset.theme=th;}catch(e){}</script>
   <title>Rover</title>
   <link rel="icon" type="image/svg+xml" href="/static/assets/favicon.svg">
   <link rel="stylesheet" href="/static/nexus.css">
@@ -44,6 +45,7 @@
     </button>
 
     <a class="btn ghost" id="roomLink" href="/companion" title="Open the chat room">Room</a>
+    <button class="btn ghost theme-toggle" id="themeToggle" type="button" aria-label="Switch to light theme" title="Switch to light theme"><span id="themeToggleLabel">Light</span></button>
   </header>
 
   <!-- ================= shell ================= -->
@@ -78,15 +80,34 @@
       <section id="tab-overview" class="tab on" role="tabpanel" aria-labelledby="tabbtn-overview">
         <div class="today">
 
-          <header class="today-head">
-            <div>
+          <header class="hud-band">
+            <div class="hud-ring" aria-hidden="true">
+              <svg viewBox="0 0 120 120" focusable="false">
+                <defs>
+                  <radialGradient id="ringCore" cx="42%" cy="38%" r="70%">
+                    <stop offset="0%" stop-color="#ffffff"/>
+                    <stop offset="45%" stop-color="#b6f4ff"/>
+                    <stop offset="100%" stop-color="#22d3ee"/>
+                  </radialGradient>
+                </defs>
+                <circle class="hr-track" cx="60" cy="60" r="54"/>
+                <circle class="hr-arc hr-a" cx="60" cy="60" r="54"/>
+                <circle class="hr-arc hr-b" cx="60" cy="60" r="44"/>
+                <circle class="hr-ticks" cx="60" cy="60" r="34"/>
+                <circle class="hr-core" cx="60" cy="60" r="17" fill="url(#ringCore)"/>
+              </svg>
+            </div>
+            <div class="hud-main">
+              <span class="hud-kicker">ROVER // CONTROL ROOM</span>
               <h1 id="coreName">Rover</h1>
               <p class="today-sub" id="coreSub">Personal companion on this PC.</p>
             </div>
-            <div class="today-status">
-              <span class="tag ok" id="coreState">Waiting</span>
-              <span id="coreNow">-</span>
-              <span class="meta" id="coreDetail">waiting for a command</span>
+            <div class="hud-side">
+              <div class="today-status">
+                <span class="tag ok" id="coreState">Waiting</span>
+                <span id="coreNow">-</span>
+                <span class="meta" id="coreDetail">waiting for a command</span>
+              </div>
             </div>
           </header>
 
@@ -102,27 +123,24 @@
           </p>
 
           <div class="today-grid">
-            <!-- left: what needs you, what Rover is working toward -->
-            <div class="today-col">
-              <div class="card needs-you" id="needsYouCard">
-                <div class="card-head"><h2>Needs you</h2></div>
-                <p class="meta" id="attentionStatus">nothing needs you right now</p>
-                <ul class="attention-list" id="attention"></ul>
-              </div>
-
-              <div class="card">
-                <div class="card-head"><h2>Goal</h2><span class="pulse" id="missionPulse" aria-hidden="true"></span></div>
-                <div class="mission-line"><strong id="missionStatus">IDLE</strong><span class="meta" id="missionDetail">no active goal</span></div>
-                <p class="meta" id="missionProgress">Goal runs stream here as Rover works.</p>
-              </div>
+            <!-- what needs you -->
+            <div class="card needs-you" id="needsYouCard">
+              <div class="card-head"><h2>Needs you</h2></div>
+              <p class="meta" id="attentionStatus">nothing needs you right now</p>
+              <ul class="attention-list" id="attention"></ul>
             </div>
 
-            <!-- right: today's activity -->
-            <div class="today-col">
-              <div class="card">
-                <div class="card-head"><h2>Activity</h2></div>
-                <div class="feed" id="activity"><div class="empty-event">listening.</div></div>
-              </div>
+            <!-- what Rover is working toward -->
+            <div class="card mission-card">
+              <div class="card-head"><h2>Goal</h2><span class="pulse" id="missionPulse" aria-hidden="true"></span></div>
+              <div class="mission-line"><strong id="missionStatus">IDLE</strong><span class="meta" id="missionDetail">no active goal</span></div>
+              <p class="meta" id="missionProgress">Goal runs stream here as Rover works.</p>
+            </div>
+
+            <!-- today's activity -->
+            <div class="card activity-card">
+              <div class="card-head"><h2>Activity</h2></div>
+              <div class="feed" id="activity"><div class="empty-event">listening.</div></div>
             </div>
           </div>
         </div>

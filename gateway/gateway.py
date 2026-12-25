@@ -1091,6 +1091,21 @@ async def control_static_asset(asset_name: str):
     return _serve_control_asset(f"assets/{asset_name}", "image/svg+xml")
 
 
+@app.get("/static/fonts/{font_name}")
+async def control_static_font(font_name: str):
+    """Self-hosted HUD typefaces (Oxanium, Share Tech Mono) — woff2, allow-listed."""
+    if font_name not in {"oxanium-latin-variable.woff2", "share-tech-mono-latin-400.woff2"}:
+        return Response(f"{font_name} not found", status_code=404, media_type="text/plain")
+    path = Path(__file__).parent / "static" / "fonts" / font_name
+    if not path.exists():
+        return Response(f"{font_name} not found", status_code=404, media_type="text/plain")
+    return Response(
+        path.read_bytes(),
+        media_type="font/woff2",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
 @app.get("/cache/stats")
 async def cache_stats():
     """Get cache stats - for optimization dashboard"""

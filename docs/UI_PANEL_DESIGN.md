@@ -40,12 +40,41 @@ Rules:
   markdown renderer builds nodes with `textContent`/`createTextNode` and never
   renders images from reply text.
 
+### 1a. HOLO//BRIDGE template layer (pass 1: Home + Room, 2026-12-25)
+
+A visual-only sheet applied inside `gateway/static/rover.css` (between the
+old reduced-motion block and the phone block) reskins Home and the Room; the
+other 10 tabs inherit only the shared chrome, type and palette until phase 2.
+
+| Role | Token | Value (dark) |
+| --- | --- | --- |
+| Canvas | `--bg` / `--bg-deep` | `#030812` / `#01040a` + fixed starfield, grid, scanlines |
+| Surfaces | `--surface` / `--surface-2` / `--surface-3` | `#071322` / `#0a1a2e` / `#0f2540` |
+| Glass | `--glass` / `--holo-chip` | `rgba(6,18,34,0.72)` / translucent cyan chip |
+| Lines | `--line` / `--line-strong` | `rgba(56,189,248,0.16)` / `0.42` |
+| Ink | `--ink` / `--ink-2` / `--muted` / `--dim` | `#e8f6ff` / `#a9cdea` / `#7ea6c7` / `#5f84a3` |
+| Accent | `--accent` / `--accent-strong` / `--neon` | `#22d3ee` / `#67e8f9` / `#2f7bff` |
+| Type | `--font-display` / `--mono` / `--font` | Oxanium (display), Share Tech Mono (readouts), Inter stack (body) |
+| Shape | `--radius` / `--radius-sm` | 6px / 4px |
+
+- Fonts are self-hosted (`gateway/static/fonts/`, SIL OFL 1.1, see
+  `fonts/LICENSE.txt`) through `@font-face` at the top of `nexus.css` and an
+  allow-listed `GET /static/fonts/{font_name}` route in `gateway.py`.
+- Light theme: `:root[data-theme="light"]` overrides every token
+  (bg `#dcebf7`, accent `#0e7490`, ink `#06182b`); the toggle (`#themeToggle`)
+  sits in the Control Room topbar and first in the Room doors, stores
+  `localStorage["rover-theme"]`, and an inline head script applies the saved
+  or system theme before first paint (no timers).
+- All layer animations (starfield drift, HUD ring, orb arcs, attention pulse)
+  stop under `prefers-reduced-motion` and `.calm`.
+
 ## 2. Shell contract (Control Room, `/control`)
 
 - **Topbar**: wordmark `ROVER` + "personal companion"; connection cluster
   (`aria-live="polite"`): state dot, state label (`Online`), link state
   (`live`), round-trip (`276 ms`); model pill (`Model · Auto`); status badge
-  (`Healthy`); `Palette` (Ctrl+P); `Room`.
+  (`Healthy`); `Palette` (Ctrl+P); `Room`; `Light`/`Dark` theme toggle
+  (in the topbar; label hidden under 760px, wordmark hidden under 480px).
 - **Left tabrail** (`role="tablist"`, 3 labelled groups, roving `tabindex`):
 
   | Group | Tabs (tab id -> label) |
@@ -73,17 +102,18 @@ Rules:
 ### Home — `overview`
 
 - **Job**: glanceable answer to "what is it doing, does it need me, is it safe".
-- **Look**: 3-column card grid. `Rover` card: name, "Personal companion on
-  this PC.", state pill (`READY`/`IDLE`), model line + `Change`, links to Room
-  and Diagnostics. `Needs you` card: one actionable item with `Diagnose` /
-  `Dismiss`, or "Nothing needs you right now / All systems ready". While
-  anything is listed the card is the full-width lead of Home
-  (`.today-grid.needs-lead`, warning left edge, status "1 item needs you");
-  once the last item is dismissed or resolved it returns to its quiet grid
-  cell. `Goal`
-  card: state pill (`WORKING`/`IDLE`), goal title or "no active goal", helper
-  line "Goal runs stream here as Rover works." `Activity`: live event feed,
-  newest first, one line per event with time.
+- **Look (HOLO//BRIDGE pass 1)**: HUD band header (arc-reactor ring, kicker
+  `ROVER // CONTROL ROOM`, name `Rover`, "Personal companion on this PC.",
+  right-aligned status readout `#coreState` / `#coreNow` / `#coreDetail`),
+  then one HUD strip (`Talk to Rover in the Room`, model line + `Change`,
+  `Diagnostics`), then a two-column grid. `Needs you` card: one actionable
+  item with `Diagnose` / `Dismiss`, or "Nothing needs you right now / All
+  systems ready". While anything is listed the card is the full-width lead of
+  Home (`.today-grid.needs-lead`, warning left edge, status "1 item needs
+  you"); once the last item is dismissed or resolved it returns to the left
+  column. `Goal` card: state pill (`WORKING`/`IDLE`), goal title or "no
+  active goal", helper line "Goal runs stream here as Rover works."
+  `Activity`: live event feed, newest first, one line per event with time.
 - **Live today**: 418px; 3 columns; feed shows job and model-catalog events;
   empty states clean. During boot, the model line can read "Model: none
   reachable" before discovery finishes and then switch to "Model: Auto, best
@@ -197,11 +227,15 @@ Rules:
 
 ## 4. Room — `/companion` (person-facing screen)
 
-- **Header**: lowercase `rover`; model badge (name + `cloud`/`local`);
-  `Control room` and `Diagnostics`; offline banner; one-line home notice.
+- **Header**: `ROVER` wordmark with orb mark; model badge (name +
+  `cloud`/`local`); `Light`/`Dark` theme toggle, `Control room` and
+  `Diagnostics` (wraps to a second line under 760px); offline banner; one-line
+  home notice. Keyboard walk: skip link, theme toggle, Control room,
+  Diagnostics, then the dock.
 - **Stage** (one screen, no tabs): optional morning/evening `brief` card
   (one card, Dismiss out of the Tab walk, Esc closes); `setup` card only when
-  no model can answer; the `being` orb (`data-mood` idle/working/...); the
+  no model can answer; the `being` orb (cyan core, two orbiting arcs, two
+  rings, wings and four sparks; `data-mood` idle/working/...); the
   `.turn` area with the thread (`role="log"`) and an optional Plan side card
   whose steps advance only on tool results.
 - **Dock**: mic (`Hold to talk`, truthful disabled state with reason), `>`
@@ -351,3 +385,26 @@ still fill in once the probes finish.
   pass; regression subset (approvals, missions, queue, realtime, control-room
   UX, JS client, dashboard, nexus, CLI) 250 passed / 2 skipped and 239 passed.
   No live endpoint was mutated.
+
+- 2026-12-25 HOLO//BRIDGE pass 1 (Home + Room only; rest of the tabs not yet
+  reskinned). New font route `GET /static/fonts/{name}` allow-lists the two
+  woff2 files (200 `font/woff2`, 14044 + 13500 B; `LICENSE.txt`, other names
+  and path traversal 404); gateway restarted via the scheduled task and
+  `/healthz` 200. Read-only headless Edge on the live gateway at 1440x960 and
+  390x844: both fonts loaded (`document.fonts.check` true), 0 console errors,
+  0 exceptions, 0 failed requests, 0 non-GET requests; `#themeToggle` switches
+  dark <-> light, stores `rover-theme`, survives reload, label/aria flip, and
+  the light Room renders light top bar and dock; Home and Room have no
+  horizontal overflow at 360/390/480/600/768/900/1024/1280/1440 (nothing past
+  the right edge; mobile topbar hides the `Ctrl P` hint and theme label, the
+  Room top bar wraps its doors). Focus order starts skip link -> theme toggle
+  -> Control room -> Diagnostics. Tests: 174 JS tests pass; pytest subsets
+  `test_home_essentials` (stale literal card count replaced with a class
+  regex), `test_mobile_layout`, `test_learned_ui`, `test_nexus_visual_contract`
+  20 passed; 98 passed (control-room UX, bugfixes, approval choices, dashboard
+  approval card, nexus command center/conversation, routines, personal space,
+  scheduler contract, dynamic model selection, command answer loop, quick
+  wins); 153 passed (first-run onboarding, jarvis control plane, human round
+  4/5, voice live, home migration outcomes, usage report). Browser pytest was
+  not run locally (no Chromium); `tests/browser/test_room.py` `FOCUS_ORDER`
+  updated for the theme toggle. No live endpoint was mutated.

@@ -12,6 +12,22 @@
    optional — everything respects prefers-reduced-motion and .calm.
    =========================================================================== */
 
+/* Self-hosted HUD faces (SIL OFL 1.1, see fonts/LICENSE.txt). */
+@font-face {
+  font-family: "Oxanium";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("/static/fonts/oxanium-latin-variable.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Share Tech Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/static/fonts/share-tech-mono-latin-400.woff2") format("woff2");
+}
+
 :root {
   /* HOLO — deep-space void with ice-cyan instrument light. */
   --bg: #040912;

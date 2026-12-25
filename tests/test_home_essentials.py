@@ -37,7 +37,7 @@ def test_hard_pins_are_unchanged():
 
 
 def test_home_is_three_essentials_and_one_quiet_line():
-    assert OVERVIEW.count('class="card"') == 3, "Home is exactly Needs you, Goal and Activity"
+    assert len(re.findall(r'class="card(?:\s[^"]*)?"', OVERVIEW)) == 3, "Home is exactly Needs you, Goal and Activity"
     for heading in ("<h2>Needs you</h2>", "<h2>Goal</h2>", "<h2>Activity</h2>"):
         assert heading in OVERVIEW, heading
     for hook in ("attentionStatus", "attention", "missionPulse", "missionStatus", "missionDetail",

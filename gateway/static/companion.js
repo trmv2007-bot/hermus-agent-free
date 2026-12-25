@@ -3076,6 +3076,43 @@
       .catch(function () { return false; });
   }
 
+  /* ------------------------------------------------------------ the theme toggle */
+  /* The head script picks data-theme before the first paint; this keeps the
+     Room button in sync and remembers the choice for the control room too. */
+  function roomTheme() {
+    var root = document.documentElement;
+    var now = root && root.dataset ? root.dataset.theme : "";
+    if (now === "light" || now === "dark") return now;
+    try {
+      var saved = localStorage.getItem("rover-theme");
+      if (saved === "light" || saved === "dark") return saved;
+    } catch (e) { /* private mode */ }
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  }
+  function paintThemeButton(theme) {
+    var btn = $("#themeToggle");
+    var light = theme === "light";
+    var next = light ? "Switch to dark theme" : "Switch to light theme";
+    if (btn) {
+      btn.setAttribute("aria-label", next);
+      btn.setAttribute("title", next);
+    }
+    var label = $("#themeToggleLabel");
+    if (label) label.textContent = light ? "Dark" : "Light";
+  }
+  function wireTheme() {
+    var btn = $("#themeToggle");
+    paintThemeButton(roomTheme());
+    if (!btn) return;
+    btn.addEventListener("click", function () {
+      var next = roomTheme() === "light" ? "dark" : "light";
+      var root = document.documentElement;
+      if (root && root.dataset) root.dataset.theme = next;
+      try { localStorage.setItem("rover-theme", next); } catch (e) { /* private mode */ }
+      paintThemeButton(next);
+    });
+  }
+
   /* ---------------------------------------------------------------- the brief */
 
   /* One quiet card, on boot only: the morning brief or the evening digest the
@@ -3134,6 +3171,7 @@
   }
 
   window.addEventListener("DOMContentLoaded", function () {
+    wireTheme();
     document.body.setAttribute("data-busy", "false");
     document.body.setAttribute("data-said", "false");
 

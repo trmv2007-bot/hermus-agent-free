@@ -652,6 +652,30 @@
 
   $('#paletteClose')?.addEventListener('click',()=>showPalette(false));
   $('#paletteBtn')?.addEventListener('click',()=>showPalette(true));
+  // Theme: the head script sets data-theme before paint; this keeps the toggle
+  // button in sync and remembers the choice on both pages. No timers.
+  const themeBtn = $('#themeToggle');
+  function currentTheme(){
+    const now = document.documentElement.dataset.theme;
+    if(now === 'light' || now === 'dark') return now;
+    try{ const saved = localStorage.getItem('rover-theme'); if(saved === 'light' || saved === 'dark') return saved; }catch{}
+    return (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+  }
+  function paintTheme(theme){
+    const light = theme === 'light';
+    const next = light ? 'Switch to dark theme' : 'Switch to light theme';
+    if(themeBtn){ themeBtn.setAttribute('aria-label', next); themeBtn.setAttribute('title', next); }
+    const label = $('#themeToggleLabel');
+    if(label) label.textContent = light ? 'Dark' : 'Light';
+  }
+  function setTheme(theme){
+    const next = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try{ localStorage.setItem('rover-theme', next); }catch{}
+    paintTheme(next);
+  }
+  paintTheme(currentTheme());
+  themeBtn?.addEventListener('click',()=>setTheme(currentTheme() === 'light' ? 'dark' : 'light'));
   $('#palette')?.addEventListener('click',e=>{
     const tabItem=e.target.closest('[data-palette-tab]');
     if(tabItem){
