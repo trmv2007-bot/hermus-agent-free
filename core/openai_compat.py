@@ -168,24 +168,62 @@ def _normalize_tools(tools: list[dict] = None) -> list[dict] | None:
     return tools
 
 
+def _decode_argument_objects(raw: Any) -> list[dict]:
+    """Parse a tool call's argument JSON, tolerating several glued objects.
+
+    Some small/pooled models emit two calls' arguments back-to-back in one
+    string (`{"command": "a"}{"command": "b"}`) or a JSON array of objects
+    instead of two separate tool calls. Each object is one call; returns an
+    empty list when the text is not valid JSON so callers keep the old `raw`
+    fallback for genuinely malformed arguments.
+    """
+    if isinstance(raw, dict):
+        return [raw]
+    if isinstance(raw, list) and all(isinstance(item, dict) for item in raw):
+        return list(raw)
+    text = str(raw or "").strip()
+    if not text:
+        return [{}]
+    decoder = json.JSONDecoder()
+    objects: list[dict] = []
+    pos = 0
+    while pos < len(text):
+        while pos < len(text) and text[pos] in " \t\r\n":
+            pos += 1
+        if pos >= len(text):
+            break
+        try:
+            obj, end = decoder.raw_decode(text, pos)
+        except Exception:
+            return []
+        if isinstance(obj, dict):
+            objects.append(obj)
+        elif isinstance(obj, list) and all(isinstance(item, dict) for item in obj):
+            objects.extend(obj)
+        else:
+            return []
+        pos = end
+    return objects
+
+
 def _parse_tool_calls(msg: dict) -> list[dict]:
     tool_calls = []
     raw_tcs = msg.get("tool_calls") or []
     for tc in raw_tcs:
         fn = tc.get("function") or {}
         args = fn.get("arguments", {})
-        if isinstance(args, str):
-            try:
-                args = json.loads(args) if args else {}
-            except Exception:
-                args = {"raw": args}
-        tool_calls.append(
-            {
-                "name": fn.get("name"),
-                "arguments": args if isinstance(args, dict) else {},
-                "id": tc.get("id") or f"call_{uuid.uuid4().hex[:8]}",
-            }
-        )
+        parsed_list = _decode_argument_objects(args) if isinstance(args, (str, list, dict)) else []
+        if not parsed_list:
+            parsed_list = [{"raw": args}]
+        base_id = tc.get("id") or f"call_{uuid.uuid4().hex[:8]}"
+        for n, parsed in enumerate(parsed_list):
+            tool_calls.append(
+                {
+                    "name": fn.get("name"),
+                    "arguments": parsed,
+                    "id": base_id if n == 0 else f"{base_id}_{n}",
+                }
+            )
     return tool_calls
 
 
@@ -698,20 +736,19 @@ def stream_chat_completions(
         tool_calls: list[dict] = []
         for idx in sorted(pending_calls):
             slot = pending_calls[idx]
-            args = slot.get("arguments") or "{}"
-            try:
-                parsed = json.loads(args) if args.strip() else {}
-            except Exception:
-                parsed = {"raw": args}
             if not slot.get("name"):
                 continue
-            tool_calls.append(
-                {
-                    "name": slot["name"],
-                    "arguments": parsed if isinstance(parsed, dict) else {},
-                    "id": slot.get("id") or f"call_{uuid.uuid4().hex[:8]}",
-                }
-            )
+            args = slot.get("arguments") or "{}"
+            parsed_list = _decode_argument_objects(args) or [{"raw": args}]
+            base_id = slot.get("id") or f"call_{uuid.uuid4().hex[:8]}"
+            for n, parsed in enumerate(parsed_list):
+                tool_calls.append(
+                    {
+                        "name": slot["name"],
+                        "arguments": parsed,
+                        "id": base_id if n == 0 else f"{base_id}_{n}",
+                    }
+                )
         content = "".join(content_parts)
         if text_protocol and not tool_calls:
             content, tool_calls = _parse_text_tool_calls(content)

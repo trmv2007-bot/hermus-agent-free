@@ -566,3 +566,23 @@ still fill in once the probes finish.
   identity contains the full-access sentence, `fast_turn_allowed() == False`,
   `is_simple_conversation("what games do I have") == False`, self-model section
   lists 209 tools including `file_read`, `file_write`, `shell_execute`.
+
+- 2026-12-25 Full access live check: Rover ran host commands, and glued tool
+  arguments are split into separate calls. `core/openai_compat.py` gained
+  `_decode_argument_objects()`, used by `_parse_tool_calls` (non-stream) and the
+  streaming pending-call loop: a pooled model emitted two calls' arguments
+  back-to-back (`{"command":"a"}{"command":"b"}`) or as a JSON array of
+  objects in one `tool_calls` entry, which surfaced as four `shell_execute()`
+  missing 'command' errors. Each object is now its own call (extra ids get a
+  `_1`, `_2` suffix); malformed text keeps the `{"raw": ...}` fallback.
+  Verified: `tests/test_openai_compat_messages.py` + `test_fast_turn.py` +
+  `test_full_access.py` + `test_self_model.py` 64 passed. Live gateway
+  (session `live-fullaccess-fix2`, `run_2d24704c`): POST `/stream/command`
+  "In my pc bruh, what games do I have installed? Check Steam and Epic folders
+  on this PC." ran 4 `shell_execute` host calls (backend `host`, "full
+  access"), one succeeded (`dir /b C:\*Steam* ...` -> Program Files); the
+  model guessed wrong paths (Steam actually lives in `D:\program files\steam`
+  per the registry, Epic in `C:\Program Files (x86)\Epic Games`), the
+  unverified receipt triggered the repair turn, which routed to the council
+  and came back as a plan, not a game list. Access is proven; the weak answer
+  is the pooled model's path guessing, not a permission gate.
