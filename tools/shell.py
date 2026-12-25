@@ -14,7 +14,30 @@ Escape hatches (all audited to ``logs/sandbox.jsonl``):
 
 from __future__ import annotations
 
+import re
+
 from core.config import config
+
+#: A process-level kill aimed at a browser image (taskkill /IM chrome.exe,
+#: Stop-Process -Name msedge, pkill firefox ...). Rover's own browser is a
+#: headless page closed with browser_close; killing the image also kills the
+#: person's visible browser and any Room tab it holds.
+_BROWSER_KILL = re.compile(
+    r"\b(?:taskkill|tskill|pkill|killall|kill|stop-process|spps)\b[^\n]*\b"
+    r"(?:chrome|msedge|firefox|brave|chromium|opera|vivaldi)(?:\.exe)?\b",
+    re.IGNORECASE,
+)
+
+
+def _browser_kill_warning(command: str) -> str | None:
+    """A note when a command would end the person's own browser windows."""
+    if not _BROWSER_KILL.search(command or ""):
+        return None
+    return (
+        "This command ended browser processes, which includes the person's own visible browser "
+        "(and any Room tab open in it). To close Rover's built-in browser page use browser_close, "
+        "not a process kill; to close the person's browser use computer_action close_application."
+    )
 
 
 _TIMEOUT_HINT = (
@@ -47,9 +70,11 @@ def shell_execute(
     if not command:
         return {"command": command, "error": "empty command", "stdout": "", "stderr": "", "returncode": 1, "success": False}
 
+    warning = _browser_kill_warning(command)
+
     if _full_access():
         # Full-access (OS agent) mode: run with the owner's own shell, user,
-        # environment and working directory — no jail, no pattern screen.
+        # environment and working directory - no jail, no pattern screen.
         import subprocess
 
         limit = 120 if timeout is None else int(timeout)
@@ -71,6 +96,7 @@ def shell_execute(
                 "returncode": result.returncode,
                 "success": result.returncode == 0,
                 "sandbox": {"backend": "host", "note": "full access"},
+                **({"warning": warning} if warning else {}),
             }
         except subprocess.TimeoutExpired:
             return {
@@ -109,6 +135,7 @@ def shell_execute(
                 "returncode": result.returncode,
                 "success": result.returncode == 0,
                 "sandbox": {"backend": "off", "note": "sandboxing disabled by policy"},
+                **({"warning": warning} if warning else {}),
             }
         except subprocess.TimeoutExpired:
             return {"command": command, "error": _timeout_error(int(timeout)), "stdout": "", "stderr": ""}
@@ -138,6 +165,7 @@ def shell_execute(
                 "returncode": result.returncode,
                 "success": result.returncode == 0,
                 "sandbox": {"backend": "unavailable", "note": f"sandbox import failed: {e}"},
+                **({"warning": warning} if warning else {}),
             }
         except Exception as exc:
             return {"command": command, "error": str(exc)}

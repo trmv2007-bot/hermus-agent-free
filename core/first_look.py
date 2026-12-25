@@ -31,7 +31,7 @@ FAMILY_BLURBS: dict[str, str] = {
     "web": "search the web and read pages",
     "memory": "remember facts and reuse skills",
     "missions": "longer jobs and helper agents",
-    "browser": "drive a real browser",
+    "browser": "read pages in Rover's own hidden browser",
     "desktop": "see the screen and click or type",
     "voice": "hear you and speak answers",
 }

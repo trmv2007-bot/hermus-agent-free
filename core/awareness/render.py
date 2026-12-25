@@ -15,6 +15,14 @@ from typing import Any
 MAX_BLOCK_CHARS = 1200
 WINDOW_NAMES = 6
 
+#: Processes that are the person's own visible browser. Rover's built-in
+#: browser is headless and has no window here, so a browser on screen is never
+#: Rover's page - the awareness block says so, because the model used to read
+#: the person's Chrome window as its own browser and try to close it.
+_BROWSER_PROCESSES = frozenset(
+    {"chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe", "chromium.exe"}
+)
+
 
 def _power_line(power: dict[str, Any]) -> str | None:
     if not power.get("ok"):
@@ -76,6 +84,20 @@ def _window_line(windows: dict[str, Any]) -> str | None:
     return f"Open: {', '.join(shown)}{suffix}"
 
 
+def _shows_browser(focused: Any, windows: Any) -> bool:
+    """Whether the focused window or any open window is a visible browser."""
+    names: list[str] = []
+    focused_value = as_mapping(focused).get("value")
+    if isinstance(focused_value, dict) and focused_value.get("process"):
+        names.append(str(focused_value.get("process")))
+    entries = as_mapping(windows).get("value")
+    if isinstance(entries, list):
+        for entry in entries:
+            if isinstance(entry, dict) and entry.get("process"):
+                names.append(str(entry.get("process")))
+    return any(name.strip().lower() in _BROWSER_PROCESSES for name in names)
+
+
 def as_mapping(value: Any) -> dict[str, Any]:
     """``value`` when it is a mapping, else an empty one.
 
@@ -115,6 +137,11 @@ def render_snapshot(snapshot: dict[str, Any], *, max_chars: int = MAX_BLOCK_CHAR
         line = builder(as_mapping(reading))
         if line:
             lines.append(line)
+
+    if _shows_browser(focused, snapshot.get("windows")):
+        lines.append(
+            "Browsers: the browser window(s) on screen are the person's own visible browser, not Rover's built-in browser_* page (hidden, shown only on /browse)"
+        )
 
     fullscreen = as_mapping(snapshot.get("fullscreen"))
     if fullscreen.get("ok") and fullscreen.get("value"):

@@ -183,10 +183,12 @@ def register_computer_tools(registry) -> None:
         computer_action,
         _tool_def(
             "computer_action",
-            "Operate the live desktop: open_application (for example notepad), "
-            "focus_window, type, press_key, hotkey, click, move_mouse, find_on_screen "
-            "or click_target (locate a named control via the accessibility tree first, "
-            "then click it; vision is only the fallback). "
+            "Operate the person's live, visible desktop (their real windows and apps): "
+            "open_application (for example notepad; open_application('chrome') launches the "
+            "person's normal browser, NOT Rover's built-in hidden browser_* page), "
+            "close_application, focus_window, type, press_key, hotkey, click, move_mouse, "
+            "find_on_screen or click_target (locate a named control via the accessibility "
+            "tree first, then click it; vision is only the fallback). "
             "This is the tool that changes what is visible on screen. Returns "
             "computer_control_unavailable with a reason when real control is unavailable "
             "(pass allow_dry_run=True only for offline audit/testing).",

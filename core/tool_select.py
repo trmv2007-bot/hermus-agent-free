@@ -85,6 +85,8 @@ ROOMY_CORE_TOOLS: frozenset[str] = CORE_TOOLS | frozenset(
         "file_search",
         "web_search",
         "web_read",
+        # Showing a site to the person must not depend on guessing a tool name.
+        "open_in_browser",
         "memory_search",
         "memory_remember",
         "memory_recall",

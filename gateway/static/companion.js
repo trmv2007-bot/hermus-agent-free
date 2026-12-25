@@ -2721,7 +2721,9 @@
         var lastQ = "";
         var lastRun = "";
         var lastPlan = null;
-        turns.slice(-6).forEach(function (t) {
+        /* Every turn the server still keeps (it bounds the list), not just the
+           last few - older messages stay reachable by scrolling the stage. */
+        turns.forEach(function (t) {
           if (t.role === "user") {
             lastQ = t.text || "";
             lastRun = validRunId(t.run_id) ? t.run_id : "";
@@ -2736,6 +2738,13 @@
           lastQ = "";
           lastRun = "";
         });
+        /* A line whose answer never came back (stopped, or still running when
+           the page was reloaded) still shows what was asked, with a quiet note
+           instead of silently dropping the turn. */
+        if (lastQ) {
+          var pending = exchange(lastQ, lastRun);
+          answer(pending.reply, "No answer was recorded for this turn.", "quiet");
+        }
         if (lastPlan && lastPlan.length) drawPlan(lastPlan, false);
         markSaid();
         follow = true;

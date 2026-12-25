@@ -509,6 +509,7 @@ NOT_STATE_CHANGING: dict[str, str] = {
     "rollback_diff": "compares two checkpoints and writes nothing",
     "screen_record_status": "reports whether a capture is running",
     "browser_close": "closes a page this process opened",
+    "open_in_browser": "hands a URL to the person's own browser to display; it changes nothing on this PC or in Rover's state",
     "browser_xss_test": "scans a URL the person names and writes no local state",
     "bug_bounty_workflow": "reads scope and reports; every write it makes goes through a journaled tool",
     "dast_scan": "scans a URL and appends findings through the scanner",

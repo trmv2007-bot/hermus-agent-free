@@ -13,11 +13,17 @@ server rather than from memory in the page.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
+import re
 import threading
 import time
 import uuid
 from collections import deque
 from dataclasses import asdict, dataclass, field
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from .run_events import run_bus
@@ -44,7 +50,7 @@ class ConversationSession:
     session_id: str
     user_id: str = "anonymous"
     platform: str = "api"
-    turns: deque[ConversationTurn] = field(default_factory=lambda: deque(maxlen=30))
+    turns: deque[ConversationTurn] = field(default_factory=lambda: deque(maxlen=200))
     active_run_id: str | None = None
     notifications: deque[dict[str, Any]] = field(default_factory=lambda: deque(maxlen=50))
     interrupted: bool = False
@@ -64,12 +70,29 @@ class ConversationSession:
 
 
 class ConversationManager:
-    """Thread-safe conversational state and run-control facade."""
+    """Thread-safe conversational state and run-control facade.
 
-    def __init__(self, *, max_sessions: int = 200):
+    When ``storage_dir`` is given, every session's turns are written to one
+    JSON file under it (``<session>.json``) and read back lazily the first
+    time that session is asked for again, so a reload or a gateway restart does
+    not wipe the conversation the room replays.
+    """
+
+    def __init__(
+        self,
+        *,
+        max_sessions: int = 200,
+        storage_dir: str | os.PathLike[str] | None = None,
+        turns_per_session: int = 200,
+        journal_path: str | os.PathLike[str] | None = None,
+    ):
         self._sessions: dict[str, ConversationSession] = {}
         self._lock = threading.RLock()
         self._max_sessions = max(20, int(max_sessions))
+        self._storage_dir = Path(storage_dir) if storage_dir else None
+        self._turns_maxlen = max(2, int(turns_per_session))
+        self._journal_path = Path(journal_path) if journal_path else None
+        self._journal_cache: tuple[tuple[str, int, int], dict[str, list[dict[str, Any]]]] | None = None
         #: per-run scratch for the turn's thinking, dropped when the run ends
         self._live: dict[str, dict[str, Any]] = {}
         self._sink_remove = run_bus.add_sink(self._on_run_event)
@@ -84,7 +107,23 @@ class ConversationManager:
                 if len(self._sessions) >= self._max_sessions:
                     oldest = min(self._sessions.values(), key=lambda s: s.updated_at)
                     self._sessions.pop(oldest.session_id, None)
-                session = ConversationSession(session_id=sid, user_id=str(user_id), platform=str(platform))
+                session = self._load_session(sid)
+                if session is None:
+                    # First sight after an upgrade (or a wiped file): the job
+                    # journal still remembers what was asked and answered.
+                    session = self._backfill_session(sid)
+                if session is not None:
+                    if user_id and session.user_id == "anonymous":
+                        session.user_id = str(user_id)
+                    if platform and session.platform in ("", "api"):
+                        session.platform = str(platform)
+                else:
+                    session = ConversationSession(
+                        session_id=sid,
+                        user_id=str(user_id),
+                        platform=str(platform),
+                        turns=deque(maxlen=self._turns_maxlen),
+                    )
                 self._sessions[sid] = session
             else:
                 if user_id and session.user_id == "anonymous":
@@ -94,6 +133,127 @@ class ConversationManager:
             session.updated_at = time.time()
             return session
 
+    # ---------------------------------------------------------- on-disk record
+
+    def _session_file(self, session_id: str) -> Path:
+        raw = str(session_id)
+        safe = re.sub(r"[^A-Za-z0-9_.-]", "_", raw)[:80] or "session"
+        if safe != raw:
+            safe = f"{safe}-{hashlib.sha1(raw.encode('utf-8')).hexdigest()[:10]}"
+        return self._storage_dir / f"{safe}.json"
+
+    def _load_session(self, session_id: str) -> ConversationSession | None:
+        """A session written by an earlier process, or None when absent/unreadable."""
+        if self._storage_dir is None:
+            return None
+        try:
+            path = self._session_file(session_id)
+            if not path.is_file():
+                return None
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(data, dict) or data.get("session_id") != session_id:
+            return None
+        session = ConversationSession(
+            session_id=session_id,
+            user_id=str(data.get("user_id") or "anonymous"),
+            platform=str(data.get("platform") or "api"),
+            turns=deque(maxlen=self._turns_maxlen),
+        )
+        raw_turns = data.get("turns")
+        if isinstance(raw_turns, list):
+            for item in raw_turns[-self._turns_maxlen :]:
+                if not isinstance(item, dict):
+                    continue
+                role = _text(item.get("role"), 24).strip()
+                text = _text(item.get("text"), 4000).strip()
+                if not role or not text:
+                    continue
+                thinking = item.get("thinking") if isinstance(item.get("thinking"), dict) else None
+                try:
+                    ts = float(item.get("ts") or time.time())
+                except (TypeError, ValueError):
+                    ts = time.time()
+                run_id = _text(item.get("run_id"), 80).strip() or None
+                session.turns.append(
+                    ConversationTurn(role, text, ts=ts, run_id=run_id, thinking=thinking or None)
+                )
+        try:
+            session.updated_at = float(data.get("updated_at") or time.time())
+        except (TypeError, ValueError):
+            session.updated_at = time.time()
+        return session
+
+    def _persist(self, session: ConversationSession) -> None:
+        """Write the session's turns beside the other data, lossily never fatally."""
+        directory = self._storage_dir
+        if directory is None:
+            return
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            path = self._session_file(session.session_id)
+            payload = {
+                "session_id": session.session_id,
+                "user_id": session.user_id,
+                "platform": session.platform,
+                "updated_at": session.updated_at,
+                "turns": [turn.to_dict() for turn in session.turns],
+            }
+            tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
+            tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, path)
+        except (OSError, TypeError, ValueError):
+            pass
+
+    def _journal_file(self) -> Path | None:
+        if self._journal_path is not None:
+            return self._journal_path
+        return _default_journal_path()
+
+    def _journal_index(self) -> dict[str, list[dict[str, Any]]]:
+        """Every session the job journal can rebuild, cached until the file changes."""
+        path = self._journal_file()
+        if path is None:
+            return {}
+        try:
+            info = path.stat()
+        except OSError:
+            return {}
+        stamp = (str(path), info.st_mtime_ns, info.st_size)
+        with self._lock:
+            cached = self._journal_cache
+            if cached is not None and cached[0] == stamp:
+                return cached[1]
+        index = _read_journal(path)
+        with self._lock:
+            self._journal_cache = (stamp, index)
+        return index
+
+    def _backfill_session(self, session_id: str) -> ConversationSession | None:
+        """Rebuild a session the job journal still remembers when no file exists yet."""
+        if self._storage_dir is None:
+            return None
+        turns = self._journal_index().get(session_id)
+        if not turns:
+            return None
+        session = ConversationSession(
+            session_id=session_id,
+            turns=deque(maxlen=self._turns_maxlen),
+        )
+        for turn in turns[-self._turns_maxlen :]:
+            session.turns.append(
+                ConversationTurn(
+                    str(turn["role"]),
+                    str(turn["text"])[:4000],
+                    ts=float(turn.get("ts") or 0.0),
+                    run_id=turn.get("run_id") or None,
+                )
+            )
+        session.updated_at = float(turns[-1].get("ts") or time.time())
+        self._persist(session)
+        return session
+
     def add_turn(self, session_id: str, role: str, text: str, *, run_id: str | None = None) -> dict[str, Any]:
         session = self.get_or_create(session_id)
         value = str(text or "").strip()
@@ -102,6 +262,7 @@ class ConversationManager:
         with self._lock:
             session.turns.append(ConversationTurn(str(role), value[:4000], run_id=run_id))
             session.updated_at = time.time()
+            self._persist(session)
         return session.snapshot()
 
     def context(self, session_id: str, *, limit: int = 12) -> list[dict[str, Any]]:
@@ -275,13 +436,16 @@ class ConversationManager:
         if event_type not in {"run_finished", "run_error", "cancel_requested", "steer_applied"}:
             return
         with self._lock:
-            live = self._live.pop(run_id, None)
+            # A stop request is not the end of the run: the answer is still
+            # produced afterwards, so the scratch entry has to survive it.
+            live = self._live.get(run_id)
             sessions = [s for s in self._sessions.values() if s.active_run_id == run_id]
             for session in sessions:
                 if event_type == "run_finished":
                     session.active_run_id = None
-                if event_type in {"run_finished", "run_error", "cancel_requested"}:
+                if event_type in {"run_finished", "run_error"}:
                     self._record_answer(session, run_id, live or {})
+                if event_type in {"run_finished", "run_error", "cancel_requested"}:
                     session.notifications.append(
                         {
                             "run_id": run_id,
@@ -291,14 +455,23 @@ class ConversationManager:
                         }
                     )
                 session.updated_at = time.time()
+            if event_type in {"run_finished", "run_error"}:
+                self._live.pop(run_id, None)
 
     def _record_answer(self, session: ConversationSession, run_id: str, live: dict[str, Any]) -> None:
         """The answer the person heard, with the plan and receipt it carried."""
         if not isinstance(live, dict):
             return
+        recorded = live.get("recorded_sessions")
+        if not isinstance(recorded, set):
+            recorded = set()
+            live["recorded_sessions"] = recorded
+        if session.session_id in recorded:
+            return
         answer = _text(live.get("answer"), 4000).strip()
         if not answer:
             return
+        recorded.add(session.session_id)
         recorded = live.get("thinking") if isinstance(live.get("thinking"), dict) else {}
         thinking = {key: value for key, value in recorded.items() if value}
         session.turns.append(
@@ -309,6 +482,7 @@ class ConversationManager:
                 thinking=thinking or None,
             )
         )
+        self._persist(session)
 
 
 #: the run events that carry a turn's thinking
@@ -330,6 +504,126 @@ def _number(value: Any) -> int:
         return 0
 
 
-conversation_manager = ConversationManager()
+def _read_journal(path: Path) -> dict[str, list[dict[str, Any]]]:
+    """Rebuild each session's turns from the gateway's job journal.
+
+    A ``runtime.turn`` job's ``queued`` line carries the person's line and its
+    session id; its ``agent_response`` line carries what was answered, joined on
+    ``job_id``. Turns come back in time order, and a question with no answer yet
+    is kept so a stopped turn still shows what was asked.
+    """
+    queued: dict[str, dict[str, Any]] = {}
+    answers: dict[str, tuple[float, str]] = {}
+    order: list[str] = []
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    item = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(item, dict):
+                    continue
+                job_id = _text(item.get("job_id"), 80).strip()
+                if not job_id:
+                    continue
+                event = item.get("event")
+                data = item.get("data") if isinstance(item.get("data"), dict) else {}
+                if event == "queued":
+                    if str(item.get("kind") or "") != "runtime.turn" or job_id in queued:
+                        continue
+                    sid = _text(data.get("session_id"), 160).strip()
+                    text = _text(data.get("text"), 4000).strip()
+                    if not sid or not text:
+                        continue
+                    queued[job_id] = {
+                        "session_id": sid,
+                        "text": text,
+                        "ts": _parse_ts(item.get("ts")),
+                        "run_id": _text(item.get("run_id"), 80).strip() or None,
+                        "seq": len(order),
+                    }
+                    order.append(job_id)
+                elif event == "agent_response":
+                    text = _text(data.get("text"), 4000).strip()
+                    if text and job_id not in answers:
+                        answers[job_id] = (_parse_ts(item.get("ts")), text)
+    except OSError:
+        return {}
+    index: dict[str, list[dict[str, Any]]] = {}
+    for job_id in order:
+        entry = queued[job_id]
+        asked = float(entry["ts"])
+        seq = int(entry["seq"])
+        turns = index.setdefault(entry["session_id"], [])
+        turns.append(
+            {
+                "role": "user",
+                "text": entry["text"],
+                "ts": asked,
+                "run_id": entry["run_id"],
+                "_key": (asked, seq * 2),
+            }
+        )
+        answered = answers.get(job_id)
+        if answered is not None:
+            at, text = answered
+            # The journal stamps whole seconds, so an answer and the next
+            # question can share a second. Keep equal seconds and let the
+            # per-question sequence below put the answer before the next ask.
+            at = max(at, asked)
+            turns.append(
+                {
+                    "role": "assistant",
+                    "text": text,
+                    "ts": at,
+                    "run_id": entry["run_id"],
+                    "_key": (at, seq * 2 + 1),
+                }
+            )
+    for turns in index.values():
+        turns.sort(key=lambda turn: turn["_key"])
+        for turn in turns:
+            turn.pop("_key", None)
+    return index
+
+
+def _parse_ts(value: Any) -> float:
+    """An ISO stamp or epoch number as seconds; an unreadable one sorts first."""
+    if isinstance(value, (int, float)):
+        return float(value)
+    text = _text(value, 64).strip()
+    if not text:
+        return 0.0
+    try:
+        return float(datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        return 0.0
+
+
+def _default_journal_path() -> Path | None:
+    """The gateway's durable job journal (``data/jobs/jobs.jsonl``)."""
+    try:
+        from .config import config as _config
+
+        return Path(_config.data_dir) / "jobs" / "jobs.jsonl"
+    except Exception:
+        return None
+
+
+def _default_storage_dir() -> Path | None:
+    """Where the room's conversations live between restarts (``data/conversations``)."""
+    try:
+        from .config import config as _config
+
+        return Path(_config.data_dir) / "conversations"
+    except Exception:
+        return None
+
+
+conversation_manager = ConversationManager(storage_dir=_default_storage_dir())
 
 __all__ = ["ConversationTurn", "ConversationSession", "ConversationManager", "conversation_manager"]

@@ -724,3 +724,68 @@ still fill in once the probes finish.
     (body 4613). JS `node --test "tests/js/*.test.js"` 195 passed (3 new in
     `tests/js/room-scroll.test.js`). Browser pytest suite still unchecked
     (no bundled Chromium locally).
+
+- 2026-12-25 Room history survives restarts, and Rover's two browsers are
+  separated:
+  - **Old Room messages came back.** `ConversationManager` kept turns only in
+    memory and `get_or_create` dropped sessions after 200, so a gateway restart
+    emptied every room; `companion.js restore()` also rendered only the last 6
+    turns. Turns now persist under `data/conversations/<session>.json`
+    (atomic tmp + `os.replace`), each session keeps a 200-turn deque, and an
+    evicted or missing session reloads from disk. When no file exists yet,
+    `_backfill_session` rebuilds the room from `data/jobs/jobs.jsonl`: queued
+    `runtime.turn` rows joined to `agent_response` by job id, merged and
+    ordered by parsed ISO timestamp, unanswered user turns kept, result cached
+    by (path, mtime, size) and persisted. `restore()` renders every turn; a
+    trailing unanswered user turn gets a quiet "No answer was recorded for this
+    turn." note instead of disappearing. `_on_run_event` now records the answer
+    on `run_finished`/`run_error` only, guards with `live["recorded"]`, and no
+    longer drops `_live` on `cancel_requested`/`steer_applied`, so stopped runs
+    keep their answer.
+  - **Built-in browser vs. the person's browser.** Incident `web_local_e2515730`
+    opened the person's Chrome, drove the hidden headless `browser_navigate`
+    page, claimed YouTube was playing, then `taskkill /F /IM chrome.exe /T`
+    killed their Chrome and Room tab. `tools/browser.py` now describes every
+    `browser_*` tool as Rover's built-in hidden headless browser (shown only on
+    /browse and the Room panel, never on the person's screen) and adds
+    `open_in_browser(url)`: normalises the URL (bare text becomes a DuckDuckGo
+    search), refuses non-http(s) unless full access, calls
+    `webbrowser.open(url, new=2)`, and says plainly it is the person's visible
+    browser that Rover cannot read or control. `computer_action` now says it
+    acts on the live visible desktop and that `open_application('chrome')`
+    opens the normal browser, not `browser_*`. Full and compact prompts carry
+    the two-browser rule (use `open_in_browser` unless told "in your browser",
+    close Rover's page with `browser_close`, never taskkill
+    chrome.exe/msedge.exe or `close_application` for its own browsing).
+    `core/awareness/render.py` appends "the browser window(s) on screen are the
+    person's own visible browser, not Rover's built-in browser_* page" whenever
+    chrome/msedge/firefox/brave/opera/vivaldi/chromium is focused or open.
+    `open_in_browser` is NETWORK/ALLOW in `core/permissions.py`, listed in
+    `NOT_STATE_CHANGING`, and kept in `ROOMY_CORE_TOOLS`; `first_look`'s
+    browser blurb no longer says "drive a real browser". `tools/shell.py` adds
+    an advisory `warning` when a shell command runs a process-level kill
+    against a browser image (not a hard block - closing their browser on request
+    is still allowed).
+  - **Verified:** new `tests/test_conversation_persistence.py` (8: reload across
+    managers, eviction reload, out-of-order journal rebuild with noise, same-second
+    answer stays before the next question, file stays authoritative after backfill,
+    stopped run records answer and notifications, steer keeps answer, one run
+    attached to two sessions records the answer in both), `tests/js/room-history.test.js` (4: no
+    `.slice(-6)`, replays 10 exchanges, unanswered trailing quiet note, plan
+    redraw), `tests/test_browser_two_browsers.py` (12: registry/descriptions,
+    computer_action blurb, open_in_browser handoff/refusal/search/fallback,
+    permissions + inventory, ROOMY_CORE_TOOLS, awareness note, full + compact
+    prompts, shell warning). Focused pytest batches 231 passed, 2 skipped;
+    JS `node --test "tests/js/*.test.js"` 199 passed.
+  - **Live:** gateway restarted (healthy pid 12764). `GET
+    /conversation/room_5p4cc2dbsi` returned 75 turns (38 user, 37 assistant),
+    first "ooo" at 2026-12-15 00:14, last unanswered "run security analysis on
+    my pc" at 2026-12-25 21:09; `data/conversations/room_5p4cc2dbsi.json` was
+    written (28,039 bytes, gitignored). Headless Edge loading `/companion` with
+    `cato_room_session=room_5p4cc2dbsi` rendered 37 `.exchange` rows, first
+    "ooo", second "what services r runnings?", last question with the quiet
+    unanswered note, zero JS exceptions; top and bottom screenshots confirm old
+    and recent messages. One assistant turn pairs onto the most recent user
+    turn, so 38 user turns render as 37 exchanges (accepted). `tests/browser/*`
+    was not run (no bundled Chromium locally); the browser prompt rules were
+    unit-tested, not exercised through a live model turn.

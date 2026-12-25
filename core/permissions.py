@@ -69,6 +69,9 @@ DEFAULT_POLICY: dict[str, tuple] = {
     "web_capabilities": (Risk.READ, Decision.ALLOW, [Capability.READ]),
     "browser_navigate": (Risk.NETWORK, Decision.ALLOW, [Capability.NETWORK]),
     "browser_screenshot": (Risk.NETWORK, Decision.ALLOW, [Capability.NETWORK]),
+    # Handing a URL to the person's own default browser: network read only, it
+    # changes nothing on this PC or in Rover's state.
+    "open_in_browser": (Risk.NETWORK, Decision.ALLOW, [Capability.NETWORK]),
     "vision_analyze": (Risk.READ, Decision.ALLOW, [Capability.READ]),
     "local_folder_defensive_scan": (Risk.READ, Decision.ASK, [Capability.READ]),
     "speech_status": (Risk.READ, Decision.ALLOW, [Capability.READ]),
