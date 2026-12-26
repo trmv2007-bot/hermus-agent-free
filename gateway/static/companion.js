@@ -1200,12 +1200,14 @@
     var br = info.browser || {};
     var jobs = Number(info.jobs || 0);
     var waiting = Number(info.waiting || 0);
+    var monitor = !!info.monitor;
     var text = "";
     if (!turn.active) {
       if (info.task && info.line) text = name + " is " + String(info.line);
       else if (jobs && info.line) text = name + " is " + String(info.line);
       else if (br.open && br.busy && info.line) text = name + " is " + String(info.line);
       else if (waiting) text = name + " is waiting for your approval";
+      else if (monitor && info.line) text = name + " is " + String(info.line);
     }
     if (!text) {
       if (row) row.hidden = true;
@@ -1225,7 +1227,8 @@
       row.appendChild(words);
       thread.insertBefore(row, thread.firstChild);
     }
-    row.setAttribute("data-state", waiting && !jobs && !info.task && !(br.open && br.busy) ? "waiting" : "working");
+    var quiet = !jobs && !info.task && !(br.open && br.busy);
+    row.setAttribute("data-state", waiting && quiet ? "waiting" : (monitor && quiet ? "watching" : "working"));
     row.lastChild.textContent = text;
     row.hidden = false;
   }
@@ -1678,6 +1681,7 @@
       },
       next: function () {
         queue.shift();
+        if (!queue.length) liveCall.spokeAt = Date.now();
         if (!queue.length) { mood(busy ? "busy" : "idle"); liveCall.schedule(300); return; }
         this.start();
       },
@@ -1883,7 +1887,10 @@
       for (var i = 0; i < samples.length; i++) level += samples[i] * samples[i];
       level = Math.sqrt(level / samples.length);
       barLevel(level);
-      if (level > 0.012) {
+      /* The tail of Rover's own voice is not the person talking: ignore
+         sound for a moment after playback ended so it cannot answer itself. */
+      var echo = !!(liveCall && liveCall.on && now - liveCall.spokeAt < 600);
+      if (level > 0.012 && !echo) {
         if (!this.speechHeardAt) this.speechHeardAt = now;
         this.lastVoiceAt = now;
       }
@@ -1892,7 +1899,7 @@
         this.pending.push(pcm);
         this.pendingSamples += pcm.length / 2;
         this.totalSamples += pcm.length / 2;
-        if (level > 0.012) this.voicedSamples += pcm.length / 2;
+        if (level > 0.012 && !echo) this.voicedSamples += pcm.length / 2;
       }
       /* Partial cadence: the first request leaves as soon as there is enough
          voiced audio to be words rather than a breath, the rest follow at a
@@ -1953,23 +1960,24 @@
           micState("off");
           if (!body || !body.success) {
             under(body && body.error === "no speech detected" ? "heard nothing — try again" : (body && body.error) || "nothing was heard", "quiet");
-            liveCall.schedule(450);
+            if (!liveCall.markEmpty()) liveCall.schedule(450);
             return;
           }
           var text = String(body.text || self.text || "").trim();
           $("#say").value = "";
-          if (!text) { under("heard nothing", "quiet"); liveCall.schedule(450); return; }
+          if (!text) { under("heard nothing", "quiet"); if (!liveCall.markEmpty()) liveCall.schedule(450); return; }
           under("");
           /* Talking over an answer is an interruption: end the turn first so the
              person's words become the next turn instead of being dropped. */
           if (busy) stop();
+          liveCall.markHeard();
           say(text);
         })
         .catch(function () {
           self.state = "off";
           micState("off");
           under("the transcript did not come back", "bad");
-          liveCall.schedule(600);
+          if (!liveCall.markEmpty()) liveCall.schedule(600);
         });
     },
 
@@ -2012,6 +2020,30 @@
   var liveCall = {
     on: false,
     timer: 0,
+    emptyStreak: 0,
+    spokeAt: 0,
+    MAX_EMPTY: 5,
+
+    /* A real transcript: the call is working, reset the noise counter and
+       remember when Rover last spoke so the microphone ignores the tail. */
+    markHeard: function () {
+      this.emptyStreak = 0;
+      this.spokeAt = Date.now();
+    },
+
+    /* An empty or lost transcript: five in a row ends the call instead of
+       reopening the microphone forever. Returns true when the call ended. */
+    markEmpty: function () {
+      this.emptyStreak += 1;
+      if (this.emptyStreak < this.MAX_EMPTY) return false;
+      if (this.timer) { clearTimeout(this.timer); this.timer = 0; }
+      this.on = false;
+      this.emptyStreak = 0;
+      this.refresh();
+      if (ear.state === "listening" || ear.state === "transcribing") ear.abort();
+      under("live call ended \u2014 nothing was heard for a while", "quiet");
+      return true;
+    },
 
     canTalk: function () {
       return !!(ear.supported() && voice.stt && voice.stt.available);
@@ -2038,8 +2070,13 @@
         this.refresh();
         return;
       }
-      if (busy || ear.state !== "off") return;
+      if (busy || ear.state !== "off") {
+        under(busy ? "live call starts when this answer finishes" : "live call is still finishing the last thing it heard", "quiet");
+        return;
+      }
       this.on = true;
+      this.emptyStreak = 0;
+      this.spokeAt = 0;
       this.refresh();
       under("live call \u2014 talk, then pause; press the phone to end", "");
       this.listen();
@@ -2070,6 +2107,7 @@
       if (this.timer) { clearTimeout(this.timer); this.timer = 0; }
       var was = this.on;
       this.on = false;
+      this.emptyStreak = 0;
       this.refresh();
       if (ear.state === "listening" || ear.state === "transcribing") ear.abort();
       if (was && tell) {

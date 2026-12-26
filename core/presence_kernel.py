@@ -191,12 +191,42 @@ class PresenceKernel:
         event: Any,
     ) -> None:
         combined = " ".join((event_type, status)).lower()
+        event_name = str(event_type or "").lower()
+        command_name = str(getattr(event, "command", "") or "").lower()
+        permission_event = (
+            event_name.startswith("permission") or "permission" in event_name or command_name.startswith("permission")
+        )
+        is_retry = "retry" in command_name or "retry" in event_name
+        decided = any(word in combined for word in ("approved", "granted", "resolved", "denied"))
 
         state: str | None = None
         detail = ""
 
-        if any(word in combined for word in _APPROVAL_WORDS) and not any(
-            word in combined for word in ("approved", "granted", "resolved", "denied")
+        if permission_event and is_retry:
+            # The one approved retry reports its own outcome.
+            if any(word in combined for word in ("error", "failed", "failure")):
+                state, detail = "error", _text(payload.get("error") or payload.get("message") or "the approved action failed")
+            elif any(word in combined for word in _FINISHED_WORDS):
+                state, detail = self._terminal_state()
+            elif any(word in combined for word in _START_WORDS):
+                state, detail = "working", "running the approved action"
+        elif permission_event and decided:
+            # The person's decision is never a runtime error. It only matters
+            # here when presence was still latched on waiting_approval (for
+            # example a request answered after the wait timed out): re-derive
+            # the terminal state instead of leaving it stuck.
+            try:
+                current_state = str((self.presence.current() or {}).get("state") or "")
+            except Exception:
+                current_state = ""
+            if current_state == "waiting_approval":
+                state, detail = self._terminal_state()
+        elif permission_event and any(word in combined for word in ("error", "failed", "failure")):
+            state, detail = "error", _text(payload.get("error") or payload.get("message") or "permission check failed")
+        elif any(word in combined for word in _APPROVAL_WORDS) and not decided and (
+            not permission_event
+            or any(word in (event_name + " " + command_name) for word in ("requested", "created", "required"))
+            or "pending" in combined
         ):
             state, detail = "waiting_approval", "approval required"
         elif any(word in combined for word in _ERROR_WORDS):

@@ -73,3 +73,54 @@ def test_presence_kernel_snapshot_contains_one_coherent_projection(tmp_path):
     assert "world" in snapshot and "facts" in snapshot["world"]
     assert "runtime" in snapshot and "active_runs" in snapshot["runtime"]
     assert snapshot["summary"]["state"] == "idle"
+
+
+def _kernel(tmp_path):
+    bus = EventBus()
+    presence = PresenceManager(tmp_path / "presence.json")
+    kernel = PresenceKernel(
+        presence=presence,
+        executive=_Executive(),
+        world=WorldModel(),
+        awareness=_Awareness(),
+        bus=bus,
+        runs=RunBus(),
+    )
+    kernel.start()
+    return bus, presence, kernel
+
+
+def test_a_permission_decision_never_paints_presence_as_error(tmp_path):
+    bus, presence, kernel = _kernel(tmp_path)
+    try:
+        bus.publish(EventEnvelope(type="command.started", command="run"))
+        assert presence.current()["state"] == "working"
+        bus.publish(EventEnvelope(type="permission.checked", command="permission.approval.resolved", status="denied"))
+        assert presence.current()["state"] == "working", "a deliberate Deny is not a runtime error"
+        bus.publish(EventEnvelope(type="permission.checked", command="permission.approval.resolved", status="approved"))
+        assert presence.current()["state"] == "working"
+        bus.publish(EventEnvelope(type="permission.checked", command="permission.approval.retry", status="error"))
+        assert presence.current()["state"] == "error"
+    finally:
+        kernel.stop()
+
+
+def test_an_approval_answered_after_the_wait_clears_waiting_approval(tmp_path):
+    bus, presence, kernel = _kernel(tmp_path)
+    try:
+        presence.set_state("waiting_approval", detail="waiting for your approval")
+        bus.publish(EventEnvelope(type="permission.checked", command="permission.approval.resolved", status="approved"))
+        assert presence.current()["state"] == "idle", "the decision clears a timed-out wait"
+
+        presence.set_state("waiting_approval", detail="waiting for your approval")
+        bus.publish(EventEnvelope(type="permission.checked", command="permission.approval.retry", status="running"))
+        assert presence.current()["state"] == "working"
+        bus.publish(EventEnvelope(type="permission.checked", command="permission.approval.retry", status="done"))
+        assert presence.current()["state"] == "idle"
+
+        bus.publish(EventEnvelope(type="permission.checked", command="permission.approval.requested", status="pending"))
+        assert presence.current()["state"] == "waiting_approval"
+        bus.publish(EventEnvelope(type="permission.checked", command="permission.grant.added", status="active"))
+        assert presence.current()["state"] == "waiting_approval", "adding a grant does not turn into a new wait"
+    finally:
+        kernel.stop()

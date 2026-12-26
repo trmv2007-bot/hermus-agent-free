@@ -648,6 +648,10 @@ class JobQueue:
         self._kick(job)
 
     def _finalize(self, job: Job, status: str, result: dict[str, Any] | None = None, error: str = "") -> None:
+        if job.status in (*_TERMINAL_STATUSES, STATUS_INTERRUPTED):
+            # Already finalized (done / failed / cancelled / interrupted): never
+            # re-publish events, re-count stats or re-announce the same job.
+            return
         job.status = status
         job.finished_at = time.time()
         job.next_run_at = None

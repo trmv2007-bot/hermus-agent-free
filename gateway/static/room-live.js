@@ -88,6 +88,8 @@
     var task = computerBusy();
     var br = data.browser || {};
     var turn = data.turn || { active: false, doing: "" };
+    var mon = comp.monitor && comp.monitor.active ? comp.monitor : null;
+    var monText = mon && mon.last_observation && mon.last_observation.text ? String(mon.last_observation.text) : "";
 
     var line = "";
     if (turn.active && turn.doing) line = turn.doing;
@@ -98,10 +100,11 @@
     else if (br.open && br.busy) line = "browsing: " + clip(br.title || br.url || "a page", 70);
     else if (br.open) line = "browser open: " + clip(br.title || br.url || "a page", 70);
     else if (waiting) line = "waiting for your approval";
+    else if (mon) line = "watching your PC" + (monText ? ": " + clip(monText, 70) : "");
     else line = "Nothing running. Ask below and it shows up here.";
 
     var busy = (turn.active && !!turn.doing) || jobs.length > 0 || !!task || (!!br.open && !!br.busy);
-    var state = busy ? "working" : (waiting ? "waiting" : "idle");
+    var state = busy ? "working" : (waiting ? "waiting" : (mon ? "watching" : "idle"));
     pill.setAttribute("data-state", state);
     pill.textContent = state;
     doing.textContent = line;
@@ -119,6 +122,7 @@
     else if (comp.halted) list.push("Computer: halted");
     if (br.open) list.push("Browser: " + clip(br.title || br.url || "a page", 60) + (br.busy ? " (working)" : ""));
     if (waiting) list.push(waiting + " approval" + (waiting === 1 ? "" : "s") + " waiting for you");
+    if (mon) list.push("Monitoring: " + (monText ? clip(monText, 60) : "watching your PC"));
     if (!list.length) list.push("Queue idle - computer free - browser closed");
     clear(facts);
     list.forEach(function (text) {
@@ -134,7 +138,7 @@
       try {
         nowListener({
           state: state, line: line, busy: busy, waiting: waiting, jobs: jobs.length,
-          task: !!task, browser: { open: !!br.open, busy: !!br.busy },
+          task: !!task, browser: { open: !!br.open, busy: !!br.busy }, monitor: !!mon,
           turn: { active: !!turn.active, doing: String(turn.doing || "") }
         });
       } catch (e) { /* a chat listener never breaks the rail */ }
@@ -252,7 +256,8 @@
     var task = comp.current_task;
     var busy = computerBusy();
     var stats = comp.task_stats || comp.stats || {};
-    var state = comp.halted ? "stopped" : (busy ? "working" : (comp.active ? "ready" : "idle"));
+    var mon = comp.monitor && comp.monitor.active ? comp.monitor : null;
+    var state = comp.halted ? "stopped" : (busy ? "working" : (mon ? "watching" : (comp.active ? "ready" : "idle")));
     pill.setAttribute("data-state", state);
     pill.textContent = comp.halted ? "halted" : state;
     if (comp.halted) {
@@ -270,8 +275,7 @@
     if (Number(stats.total)) rows.push(Number(stats.total) + " task" + (Number(stats.total) === 1 ? "" : "s") + " recorded");
     else rows.push("No tasks recorded yet");
     if (Number(stats.failed)) rows.push(Number(stats.failed) + " failed");
-    var mon = comp.monitor;
-    if (mon && mon.active) {
+    if (mon) {
       var mons = mon.last_observation && mon.last_observation.text;
       rows.push("Monitoring: " + (mons ? clip(mons, 60) : "watching your PC"));
     }

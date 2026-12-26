@@ -150,3 +150,12 @@ test('room-live.js names job, PC task and emergency stop events in the rail', ()
   assert.ok(LIVE_JS.includes('t === "emergency_stop_released"'), 'emergency stop has a branch');
   assert.ok(LIVE_JS.includes('{ label: "PC", text:'), 'task rows are labelled PC, not clipped raw types');
 });
+
+test('the NOW rail and the Room thread show when Rover is watching the PC', () => {
+  assert.ok(LIVE_JS.includes('var mon = comp.monitor && comp.monitor.active ? comp.monitor : null;'), 'paintNow reads the monitor');
+  assert.ok(LIVE_JS.includes('"watching your PC"'), 'paintNow names the watching state');
+  assert.ok(LIVE_JS.includes('monitor: !!mon'), 'the thread listener receives the monitor flag');
+  assert.ok(ROOM_JS.includes('else if (monitor && info.line) text = name + " is " + String(info.line);'), 'the thread says Rover is watching');
+  assert.ok(ROOM_JS.includes('monitor && quiet ? "watching"'), 'the thread line carries the watching state');
+  assert.ok(CSS.includes('.thread-now[data-state="watching"]'), 'the watching thread line is styled');
+});

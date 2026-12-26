@@ -320,6 +320,11 @@ def notify_job_done(job: Any) -> dict[str, Any] | None:
             return None
         if status not in ("done", "failed"):
             return None
+        result = getattr(job, "result", None)
+        if isinstance(result, dict) and str(result.get("provider") or "") == "pc_monitor":
+            # Monitor start/stop answers already show in the overlay and Room;
+            # never announce them again as a finished task.
+            return None
         text = _extract_job_text(job, status)
         if not text.strip():
             return None

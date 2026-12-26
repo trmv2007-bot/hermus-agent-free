@@ -272,3 +272,17 @@ def test_notify_job_done_skips_chat_kinds_cancelled_and_unfinished_jobs(monkeypa
 
 def test_notify_job_done_never_raises_on_a_broken_job():
     assert presence_notify.notify_job_done(object()) is None
+
+
+def test_notify_job_done_skips_monitor_intent_results(monkeypatch):
+    calls = []
+    monkeypatch.setattr(presence_notify, "notify_done", lambda *a, **k: calls.append(a))
+    job = SimpleNamespace(
+        kind="mission.start",
+        status="done",
+        payload={"task": "monitor my pc"},
+        result={"response": "Monitoring your PC now.", "provider": "pc_monitor"},
+        error="",
+    )
+    assert presence_notify.notify_job_done(job) is None
+    assert calls == [], "a monitor start/stop answer is never announced again as a finished task"

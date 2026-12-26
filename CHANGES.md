@@ -7,6 +7,33 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-26 - Loop audit fixes, approval decisions never error, watching shown in Room and rail
+
+* **No duplicate monitor threads or restart replays.** `PcMonitor.start()`
+  now takes a `_starting` guard inside the lock and starts the thread
+  before releasing it, so a second start during startup returns `already`.
+  A resumed monitor only sets the first frame as a baseline (no immediate
+  vision call), keeps the alert cooldown across the restart (persisted in
+  `pc_monitor.json` as `alert_cooldowns`), and brings the overlay back
+  without speaking the start line again.
+* **Live call cannot talk to itself.** The microphone ignores sound for
+  600 ms after Rover's own playback ends, five empty/lost transcripts in a
+  row end the call instead of reopening the mic forever, and pressing call
+  while busy says it starts when the answer finishes instead of doing
+  nothing.
+* **Queue and notices are idempotent.** `JobQueue._finalize` returns early
+  for an already terminal job (no double finish events or announcements),
+  and `notify_job_done` stays silent when a job result has
+  `provider == "pc_monitor"`.
+* **Permission decisions are never a runtime error.** In the presence
+  kernel a `permission.checked` approved/denied decision no longer paints
+  `error`; an approval answered after the wait timed out clears
+  `waiting_approval`; an approved retry reports working/error/terminal
+  from its own status; adding a grant no longer reads as a new wait.
+* **Watching your PC is visible in the Room.** The live rail NOW card and
+  the Room thread line show `watching` with the last observation, the
+  Computer card reports the monitor state, and the call while busy gives
+  feedback.
 ## 2026-12-26 - PC monitor with real screen vision, always-current awareness, no repeat loops
 
 * **Screen vision no longer stops at local models.** The PC monitor still

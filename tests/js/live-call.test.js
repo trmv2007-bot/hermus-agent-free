@@ -219,3 +219,35 @@ test('a browser without microphone support keeps the call disabled', () => {
   h.ctx.liveCall.toggle();
   assert.equal(h.ctx.liveCall.on, false);
 });
+
+
+test('consecutive empty transcripts end the call instead of reopening the microphone forever', () => {
+  const h = makeHarness({});
+  h.ctx.liveCall.refresh();
+  h.ctx.liveCall.toggle();
+  assert.equal(h.ctx.liveCall.on, true);
+  for (let i = 0; i < 4; i += 1) {
+    assert.equal(h.ctx.liveCall.markEmpty(), false);
+  }
+  assert.equal(h.ctx.liveCall.on, true);
+  assert.equal(h.ctx.liveCall.markEmpty(), true, 'the fifth empty turn ends the call');
+  assert.equal(h.ctx.liveCall.on, false);
+  assert.equal(h.attrs['aria-pressed'], 'false');
+  const last = h.calls.under[h.calls.under.length - 1];
+  assert.match(last.text, /live call ended/);
+  assert.equal(last.tone, 'quiet');
+});
+
+test('a real transcript resets the empty counter and starts the echo window', () => {
+  const h = makeHarness({});
+  h.ctx.liveCall.refresh();
+  h.ctx.liveCall.toggle();
+  h.ctx.liveCall.markEmpty();
+  h.ctx.liveCall.markEmpty();
+  h.ctx.liveCall.markHeard();
+  assert.equal(h.ctx.liveCall.emptyStreak, 0);
+  assert.ok(h.ctx.liveCall.spokeAt > 0, 'playback end marks when Rover last spoke');
+  for (let i = 0; i < 4; i += 1) {
+    assert.equal(h.ctx.liveCall.markEmpty(), false, 'the streak starts over after a real turn');
+  }
+});

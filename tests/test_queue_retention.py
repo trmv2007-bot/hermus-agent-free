@@ -268,3 +268,30 @@ def test_retention_defaults_and_env_aliases(monkeypatch):
     custom = Config()
     assert custom.gateway_queue_keep_finished == 7
     assert custom.gateway_queue_keep_results == 42
+
+
+def test_finalize_is_idempotent_and_never_reannounces(tmp_path, monkeypatch):
+    q = _queue(tmp_path, name="idem.jsonl")
+    q.register("t.quick", lambda ctx: {"n": 1})
+
+    async def main():
+        await q.start()
+        job = q.submit("t.quick", {"n": 1}, session_key="I")
+        await _wait_terminal(q, [job.id])
+        done_before = q.stats_counts["succeeded"]
+        seen = []
+        monkeypatch.setattr(q, "_record", lambda *a, **k: seen.append("record"))
+        monkeypatch.setattr(q.bus, "publish", lambda *a, **k: seen.append("publish"))
+        monkeypatch.setattr(q.bus, "finish", lambda *a, **k: seen.append("finish"))
+        from gateway import queue as queue_mod
+
+        monkeypatch.setattr(queue_mod, "_emit_lifecycle_event", lambda *a, **k: seen.append("lifecycle"))
+        q._finalize(job, STATUS_DONE, result={"response": "again"})
+        q._finalize(job, STATUS_FAILED, error="again")
+        assert seen == [], "a second finalize never re-publishes, re-counts or re-announces"
+        assert q.stats_counts["succeeded"] == done_before
+        assert job.status == STATUS_DONE
+        assert job.result == {"n": 1}
+        await q.stop()
+
+    _drive(main())

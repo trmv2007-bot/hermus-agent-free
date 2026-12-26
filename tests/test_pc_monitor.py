@@ -725,3 +725,55 @@ def test_a_rate_limited_vision_call_pauses_for_five_minutes(tmp_path):
     recovered = monitor.tick(now=301.0)
     assert recovered["observation"] is not None
     assert vision.calls == 2
+
+
+def test_a_second_start_during_startup_returns_already(tmp_path, fake_overlay):
+    monitor, _ = make_monitor(tmp_path, telemetry=lambda: {})
+    monitor._starting = True
+    result = monitor.start()
+    assert result.get("already") is True
+    assert monitor.status()["active"] is False
+    monitor._starting = False
+
+
+def test_resumed_start_skips_first_frame_diff_and_keeps_alert_cooldown(tmp_path, fake_overlay):
+    import time
+
+    bridge, ensured, hidden = fake_overlay
+    now = {"t": 1000.0}
+    counter = {"n": 0, "move": False}
+
+    def grab():
+        if counter["move"]:
+            counter["n"] += 1
+        return frame((counter["n"] * 40 % 255, 0, 0))
+
+    vision = FakeVision(replies=[{"available": True, "text": "An editor."}])
+    (tmp_path / "pc_monitor.json").write_text(
+        json.dumps({"active": True, "alert_cooldowns": {"cpu_percent": 100.0}}), encoding="utf-8"
+    )
+    monitor, published = make_monitor(
+        tmp_path,
+        sampler=grab,
+        vision=vision,
+        telemetry=lambda: {"cpu_percent": 96.0},
+        clock=lambda: now["t"],
+        change_threshold=0.01,
+        alert_cooldown=120.0,
+        sample_interval=0.05,
+    )
+    monitor.start(resumed=True)
+    time.sleep(0.2)
+    monitor.stop()
+    events = [d for k, d in published if k == "pc_monitor"]
+    assert vision.calls == 0, "the first frame after a resume only sets the baseline"
+    assert [d for d in events if d.get("event") == "alert"] == [], "the alert cooldown survives the restart"
+    assert [d for d in events if d.get("event") == "started"][-1]["resumed"] is True
+    assert ensured, "the overlay is brought back after a restart"
+    assert bridge.says == [], "resume does not speak the start line again"
+
+    counter["move"] = True
+    now["t"] = 1150.0
+    changed = monitor.tick(now=now["t"])
+    assert changed["changed"] is True and changed["observation"] is not None and vision.calls == 1
+    assert len(changed["alerts"]) == 1, "after the cooldown the spike may be flagged again"

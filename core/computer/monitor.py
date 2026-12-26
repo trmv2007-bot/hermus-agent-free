@@ -314,6 +314,8 @@ class PcMonitor:
         self._active = False
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
+        self._starting = False
+        self._skip_first_diff = False
         self._started_at: str | None = None
         self._started_mono: float | None = None
         self._saved_started_at: str | None = None
@@ -368,6 +370,7 @@ class PcMonitor:
                 "active": bool(self._active),
                 "started_at": self._started_at,
                 "updated_at": self._now_iso(),
+                "alert_cooldowns": self._alert_cooldowns_left(),
             }
             path.write_text(json.dumps(payload), encoding="utf-8")
         except Exception:
@@ -382,6 +385,18 @@ class PcMonitor:
             return data if isinstance(data, dict) else {}
         except Exception:
             return {}
+
+    def _alert_cooldowns_left(self) -> dict[str, float]:
+        """Seconds of alert cooldown still running per metric (persisted)."""
+        if self._alert_cooldown <= 0:
+            return {}
+        now = self._clock()
+        left: dict[str, float] = {}
+        for key, last in self._last_alert_at.items():
+            remaining = self._alert_cooldown - (now - float(last))
+            if remaining > 0:
+                left[str(key)] = round(remaining, 3)
+        return left
 
     def _note_error(self, message: str) -> None:
         self._last_error = _clean_text(message, 200)
@@ -421,23 +436,44 @@ class PcMonitor:
     def start(self, *, resumed: bool = False) -> dict[str, Any]:
         """Start watching (idempotent). Returns the monitor status."""
         with self._lock:
-            if self._active and self._thread is not None and self._thread.is_alive():
+            if self._starting or (self._active and self._thread is not None and self._thread.is_alive()):
                 return {**self._status_locked(), "already": True}
+            self._starting = True
             stop = threading.Event()
             self._stop = stop
             self._active = True
             self._started_at = self._now_iso()
             self._started_mono = self._clock()
             self._prev_frame = None
+            self._skip_first_diff = bool(resumed)
             self._last_diff = 0.0
+            if resumed:
+                saved_cooldowns = self.saved_state().get("alert_cooldowns")
+                if isinstance(saved_cooldowns, dict):
+                    mono_now = self._clock()
+                    for key, remaining in saved_cooldowns.items():
+                        try:
+                            left = float(remaining)
+                        except (TypeError, ValueError):
+                            continue
+                        if left > 0:
+                            self._last_alert_at[str(key)] = mono_now - max(0.0, self._alert_cooldown - left)
             self._last_telemetry_at = float("-inf")
             self._last_vision_at = float("-inf")
             self._vision_times.clear()
             self._vision_backoff_until = float("-inf")
             thread = threading.Thread(target=self._run, args=(stop,), name="rover-pc-monitor", daemon=True)
+            try:
+                thread.start()
+            except Exception as exc:  # noqa: BLE001
+                self._active = False
+                self._thread = None
+                self._starting = False
+                self._note_error(f"monitor thread failed to start: {exc}")
+                return {**self._status_locked(), "error": "monitor thread failed to start"}
             self._thread = thread
+            self._starting = False
         self._save_state()
-        thread.start()
         self._publish(
             "pc_monitor",
             {
@@ -448,7 +484,10 @@ class PcMonitor:
                 "ts": self._now_iso(),
             },
         )
-        self._announce_started()
+        if resumed:
+            self._show_resumed()
+        else:
+            self._announce_started()
         return self.status()
 
     def stop(self, *, remember: bool = True) -> dict[str, Any]:
@@ -477,6 +516,18 @@ class PcMonitor:
     def shutdown(self) -> None:
         """Gateway teardown: stop the thread but keep the saved active flag."""
         self.stop(remember=False)
+
+    def _show_resumed(self) -> None:
+        """Bring the overlay back after a gateway restart without speaking again."""
+        try:
+            from core import presence_notify
+
+            presence_notify.ensure_overlay()
+            from presence_app.bridge import get_presence_bridge
+
+            get_presence_bridge().set_state("acting", rationale="watching your PC", reveal=True)
+        except Exception:
+            pass
 
     def _announce_started(self) -> None:
         try:
@@ -530,6 +581,8 @@ class PcMonitor:
             self._publish("pc_monitor", {"event": "alert", "kind": "alert", "active": True, **entry})
             self._add_suggestion(advice, reason=reason)
             self._bubble("Heads up", message)
+        if alerts:
+            self._save_state()
         return alerts
 
     def _bubble(self, title: str, text: str) -> None:
@@ -738,8 +791,12 @@ class PcMonitor:
         if frame is not None:
             self._samples += 1
             prev = self._prev_frame
+            skip_first = False
+            if prev is None and self._skip_first_diff:
+                self._skip_first_diff = False
+                skip_first = True
             try:
-                diff = 1.0 if prev is None else float(_image_diff(prev, frame))
+                diff = 0.0 if skip_first else (1.0 if prev is None else float(_image_diff(prev, frame)))
             except Exception:
                 diff = 1.0
             self._last_diff = round(diff, 4)

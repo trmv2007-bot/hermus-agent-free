@@ -2195,6 +2195,8 @@ html[data-theme="light"] .live-links a:focus-visible { color: #07364a; }
 .thread-now[hidden] { display: none; }
 .thread-now[data-state="waiting"] { border-left-color: var(--warn); }
 .thread-now[data-state="waiting"] .doing-dot { background: var(--warn); }
+.thread-now[data-state="watching"] { border-left-color: var(--accent); }
+.thread-now[data-state="watching"] .doing-dot { background: var(--accent); }
 
 /* Desktop: the rail is its own column beside the stage. Every child of the
    room grid gets an explicit cell, including the survey line the script
