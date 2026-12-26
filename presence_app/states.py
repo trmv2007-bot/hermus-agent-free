@@ -1,6 +1,7 @@
 """The character's state vocabulary and the rules that keep it coherent.
 
-Seven states, one of which the renderer is always in. The renderer cross-fades
+Eight states, one of which the renderer is always in. ``waiting`` is the
+"needs you" state (an approval is pending), distinct from ``error``. The renderer cross-fades
 between them over ~700ms (and instantly under ``prefers-reduced-motion``), so a
 transition is never visible as a cut.
 
@@ -18,7 +19,7 @@ not paint:
 
 from __future__ import annotations
 
-STATES: tuple[str, ...] = ("idle", "listening", "thinking", "acting", "speaking", "error", "sleeping")
+STATES: tuple[str, ...] = ("idle", "listening", "thinking", "acting", "speaking", "waiting", "error", "sleeping")
 
 #: The state a request implies while the character is asleep.
 WAKE_STATE: dict[str, str] = {"point": "acting", "say": "speaking", "listen": "listening"}

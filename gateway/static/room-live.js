@@ -20,6 +20,7 @@
   var refreshing = false;
   var dirty = false;
   var linked = false;
+  var everLinked = false;
   var nowListener = null;
 
   function $(id) { return document.getElementById(id); }
@@ -150,8 +151,30 @@
     });
     return {
       main: String(p.title || ("Approve " + (p.tool || "an action"))),
-      sub: bits.join(" - ").slice(0, 90) || String(p.tool || "")
+      sub: clip(p.summary || bits.join(" - ") || String(p.tool || ""), 110)
     };
+  }
+
+  /* One click from the rail: the same bounded 30-minute, one-use approval the
+     inline card sends, so the person never has to go to the Control room just
+     to answer a waiting request. */
+  function resolveApproval(id, decision, onDone) {
+    var payload = {
+      id: id, decision: decision,
+      ttl_minutes: decision === "approve" ? 30 : null,
+      max_uses: decision === "approve" ? 1 : null,
+      retry: decision === "approve"
+    };
+    return fetch("/permissions/pending/resolve", {
+      method: "POST",
+      headers: headers({ "Content-Type": "application/json" }),
+      body: JSON.stringify(payload)
+    }).then(function (r) { return r.json(); }).then(function (body) {
+      onDone(body || {});
+      return body;
+    }).catch(function (err) {
+      onDone({ success: false, error: (err && err.message) || "request failed" });
+    });
   }
 
   function paintWait() {
@@ -166,11 +189,94 @@
     pending.slice(0, 4).forEach(function (p) {
       var row = approvalRow(p);
       var li = document.createElement("li");
-      li.className = "live-row";
+      li.className = "live-row live-wait-row";
       li.appendChild(span("live-row-main", row.main));
       if (row.sub) li.appendChild(span("live-row-sub", row.sub));
+      var acts = document.createElement("div");
+      acts.className = "live-wait-actions";
+      var yes = document.createElement("button");
+      yes.type = "button";
+      yes.className = "live-btn live-btn-approve";
+      yes.textContent = "Approve";
+      yes.setAttribute("aria-label", "Approve once: " + row.main);
+      var no = document.createElement("button");
+      no.type = "button";
+      no.className = "live-btn";
+      no.textContent = "Deny";
+      no.setAttribute("aria-label", "Deny: " + row.main);
+      var note = document.createElement("span");
+      note.className = "live-row-sub live-wait-note";
+      function send(decision, label) {
+        yes.disabled = true;
+        no.disabled = true;
+        note.textContent = decision === "approve" ? "approving..." : "denying...";
+        resolveApproval(String(p.id), decision, function (body) {
+          if (body && body.success === false) {
+            note.textContent = clip(body.error || (decision + " failed"), 120);
+            yes.disabled = false;
+            no.disabled = false;
+            return;
+          }
+          var retryBad = decision === "approve" && body && body.retry && body.retry.success === false;
+          note.textContent = retryBad ? (label + " - the action did not run") : label;
+          refresh();
+        });
+      }
+      yes.addEventListener("click", function () { send("approve", "approved once"); });
+      no.addEventListener("click", function () { send("deny", "denied"); });
+      acts.appendChild(yes);
+      acts.appendChild(no);
+      li.appendChild(acts);
+      li.appendChild(note);
       listEl.appendChild(li);
     });
+  }
+
+  /* "On your PC": what the desktop agent is doing right now, read from the
+     same /computer/status the Computer tab uses. Plain text only - the rail
+     adds no extra tab stop. */
+  function paintPc() {
+    var pill = $("livePcState");
+    var line = $("livePcLine");
+    var facts = $("livePcFacts");
+    if (!pill || !line || !facts) return;
+    var comp = data.computer;
+    if (!comp || typeof comp !== "object") {
+      pill.setAttribute("data-state", "idle");
+      pill.textContent = "checking";
+      line.textContent = "Checking what is on the PC.";
+      clear(facts);
+      facts.hidden = true;
+      return;
+    }
+    var task = comp.current_task;
+    var busy = computerBusy();
+    var stats = comp.task_stats || comp.stats || {};
+    var state = comp.halted ? "stopped" : (busy ? "working" : (comp.active ? "ready" : "idle"));
+    pill.setAttribute("data-state", state);
+    pill.textContent = comp.halted ? "halted" : state;
+    if (comp.halted) {
+      line.textContent = "Stopped" + (comp.halt_reason ? ": " + clip(comp.halt_reason, 80) : " - nothing runs on the PC until you release it.");
+    } else if (task) {
+      var progress = Math.round(Number(task.progress || 0));
+      line.textContent = (busy ? "Using the computer: " : "Last task: ") + clip(task.task || "a task", 70) + " (" + progress + "%)";
+    } else if (comp.active === false) {
+      line.textContent = "The computer is not available right now.";
+    } else {
+      line.textContent = "The PC is free. Nothing is running on it.";
+    }
+    var rows = [];
+    if (Number(stats.running)) rows.push(Number(stats.running) + " running");
+    if (Number(stats.total)) rows.push(Number(stats.total) + " task" + (Number(stats.total) === 1 ? "" : "s") + " recorded");
+    else rows.push("No tasks recorded yet");
+    if (Number(stats.failed)) rows.push(Number(stats.failed) + " failed");
+    clear(facts);
+    rows.forEach(function (text) {
+      var li = document.createElement("li");
+      li.textContent = text;
+      facts.appendChild(li);
+    });
+    facts.hidden = rows.length === 0;
   }
 
   function paintGoals() {
@@ -234,12 +340,15 @@
     var pill = $("liveLink");
     if (!pill) return;
     pill.setAttribute("data-state", linked ? "linked" : "offline");
-    pill.textContent = linked ? "live" : "offline";
+    /* One honest phrase for the one connection: connecting before the first
+       open, live once the socket is open, offline - retrying after a drop. */
+    pill.textContent = linked ? "live" : (everLinked ? "offline - retrying" : "connecting");
   }
 
   function paint() {
     paintNow();
     paintWait();
+    paintPc();
     paintGoals();
     paintBrowser();
     paintLink();
@@ -268,6 +377,19 @@
       if (t === "permission.approval.requested") return { label: "approval", text: "needs you: " + clip(pwhat, 60) };
       if (t === "permission.approval.resolved") return { label: "approval", text: clip(pwhat, 40) + " " + clip(d.decision || "resolved", 20) };
       return { label: "approval", text: clip(pwhat + " " + (d.status || ""), 80) };
+    }
+    if (t.indexOf("job.") === 0) {
+      var jstate = String(d.status || t.slice(4)).replace(/_/g, " ");
+      return { label: "job", text: clip([jstate, d.kind || "", d.error || ""].filter(Boolean).join(" - "), 80) };
+    }
+    if (t.indexOf("task_") === 0) {
+      var twhat = d.task_id ? clip(d.task_id, 40) : "task";
+      var thow = clip(d.state || d.reason || d.error || t.slice(5).replace(/_/g, " "), 50);
+      return { label: "PC", text: clip(twhat + " " + thow, 80) };
+    }
+    if (t === "emergency_stop" || t === "emergency_stop_released") {
+      if (t === "emergency_stop_released" || d.active === false || d.halted === false) return { label: "PC", text: "stop released" };
+      return { label: "PC", text: "stopped" + (d.reason ? ": " + clip(d.reason, 60) : "") };
     }
     var first = "";
     for (var k in d) {
@@ -441,6 +563,7 @@
     wsUrl = target;
     ws.onopen = function () {
       linked = true;
+      everLinked = true;
       paintLink();
       refresh();
     };
@@ -496,6 +619,7 @@
 
   window.RoverLive = { note: note, refresh: refresh };
   window.RoverLive.onNow = onNow;
+  window.RoverLive.resolve = resolveApproval;
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();

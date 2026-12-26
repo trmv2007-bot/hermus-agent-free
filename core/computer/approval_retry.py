@@ -113,13 +113,37 @@ def start_approved_computer_task(args: dict[str, Any] | None) -> dict[str, Any]:
         if not task:
             return _invalid("task is required")
         dry_run = bool(args.get("dry_run", True))
+        wait = bool(args.get("wait", True))
+        try:
+            timeout = float(args.get("timeout", 180.0) or 180.0)
+        except (TypeError, ValueError):
+            timeout = 180.0
+        raw_units = args.get("plan_units")
+        approved_units = [u for u in raw_units if isinstance(u, dict) and u.get("unit_id")] if isinstance(raw_units, list) else []
 
         def _delegate() -> None:
             try:
-                from core.computer import MultiAgentDelegator
+                from core.computer import DelegationPlan, MultiAgentDelegator, WorkUnit
 
                 delegator = MultiAgentDelegator()
-                delegator.execute(delegator.plan(task), wait=True, timeout_per_unit=180.0, dry_run=dry_run)
+                if approved_units:
+                    plan = DelegationPlan(
+                        task=task,
+                        units=[
+                            WorkUnit(
+                                unit_id=str(u.get("unit_id")),
+                                role=str(u.get("role", "generic")),
+                                task=str(u.get("task", "")),
+                                depends_on=list(u.get("depends_on") or []),
+                                agent=u.get("agent"),
+                                payload=dict(u.get("payload") or {}),
+                            )
+                            for u in approved_units
+                        ],
+                    )
+                else:
+                    plan = delegator.plan(task)
+                delegator.execute(plan, wait=wait, timeout_per_unit=timeout, dry_run=dry_run)
             except Exception as exc:  # noqa: BLE001
                 from core.computer.events import publish
 

@@ -2567,3 +2567,110 @@ tr[hidden] { display: none; }
 /* Jobs: why an active job has not finished yet (from real queue fields). */
 .job-wait { display: block; margin-top: 2px; color: var(--muted, #8b93a1); font-size: 11px; white-space: normal; }
 
+/* ============ approvals: decision cards ============ */
+/* Each pending approval is one card inside its row: what will happen, where
+   and when it expires, then the choice. The table stays the container so the
+   expired toggle, the colspan empty state and the mobile scroll region keep
+   working. */
+tr.decision-row > td { padding: 8px 0; white-space: normal; }
+.decision-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--warn, #ffc86b);
+  border-radius: 4px;
+  background: var(--surface, transparent);
+  text-align: left;
+}
+tr.row-expired .decision-card { border-left-color: var(--line-strong); }
+.decision-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.decision-title { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--ink, inherit); }
+.decision-when { font-size: 12px; color: var(--muted, #8b93a1); white-space: nowrap; }
+tr.row-expired .decision-when { color: var(--warn, #ffc86b); }
+.decision-what { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink, inherit); overflow-wrap: anywhere; }
+.decision-meta { margin: 0; font-size: 11.5px; line-height: 1.6; color: var(--muted, #8b93a1); overflow-wrap: anywhere; }
+.decision-k { color: var(--dim, #6f7684); }
+.decision-v { color: var(--ink-2, inherit); }
+.decision-sep { color: var(--dim, #6f7684); }
+.decision-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.decision-actions .btn { min-height: 34px; }
+
+/* On a phone a decision card is the whole row: it reads top to bottom with
+   no sideways scroll, and each choice is a 44px touch target. */
+@media (max-width: 720px) {
+  .table-wrap > table#pendingApprovals { min-width: 0; width: 100%; }
+  .table-wrap > table#pendingApprovals thead { display: none; }
+  .table-wrap > table#pendingApprovals td { padding: 6px 0; }
+  .decision-actions .btn { min-height: 44px; flex: 1 1 auto; }
+  .decision-when { white-space: normal; }
+}
+
+/* ============ the room: rail actions + phone NOW strip ============ */
+/* An approval waiting in the rail can be answered right there: two small
+   buttons on its row. Approve sends the bounded once grant (30 minutes, one
+   use); Deny sends nothing onward. The note line carries progress or the
+   error, and an empty note takes no room. */
+.live-wait-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.live-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+.live-btn:hover { color: var(--accent-strong); border-color: var(--accent-line); }
+.live-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.live-btn[disabled] { opacity: 0.5; cursor: default; }
+.live-btn-approve { color: var(--accent-ink); border-color: var(--accent-line); background: var(--accent-soft); }
+html[data-theme="light"] .live-btn:hover { color: #07364a; }
+.live-wait-note { min-height: 0; }
+.live-wait-note:empty { display: none; }
+
+/* The "On your PC" facts list is hidden until there is something to say; the
+   author display rule would otherwise override the hidden attribute. */
+.live-facts[hidden] { display: none; }
+.live-pill[data-state="ready"] { color: var(--good); border-color: var(--good-line); }
+.live-pill[data-state="stopped"] { color: var(--bad); border-color: var(--bad-line); background: var(--bad-soft); }
+
+/* On a phone the rail stacks under the dock, far below the chat, so NOW rides
+   at the top of the screen instead: the page becomes one column, the rail's
+   cards are hoisted out of the aside (display: contents), and NOW sticks to
+   the top edge while the person reads or scrolls the thread. The stage still
+   grows, so the input line keeps its place at the bottom of the first screen.
+   Every rail button and link is a 44px touch target. */
+@media (max-width: 760px) {
+  body.room { display: flex; flex-direction: column; }
+  body.room > .room-top { order: 0; }
+  body.room > .live-rail { display: contents; }
+  body.room > .live-rail > .live-now {
+    order: 1;
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    border-top: 0;
+    border-bottom: 1px solid var(--line-strong);
+    background: var(--surface-2);
+  }
+  html[data-theme="light"] body.room > .live-rail > .live-now { background: #f4faff; }
+  body.room > :not(.room-top):not(.live-rail) { order: 2; }
+  body.room > .live-rail > :not(.live-now) { order: 3; margin: 0 12px 10px; }
+  body.room > .live-rail > .live-links { margin: 4px 12px 18px; }
+  body.room > .stage { flex: 1 0 auto; }
+  .live-btn, .live-links a { min-height: 44px; }
+  .live-btn { flex: 1 1 0; }
+  .live-wait-actions { width: 100%; }
+}

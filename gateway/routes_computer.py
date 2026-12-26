@@ -634,7 +634,9 @@ async def computer_run(payload: dict = None):
         from core.computer.computer_agent import _slug
 
         task_id = f"{datetime.now().strftime('%Y-%m-%d')}-{_slug(task)}"
-    denied = _permission_guard("computer_task", {"task": task, "task_id": task_id, "dry_run": dry_run})
+    denied = _permission_guard(
+        "computer_task", {"task": task, "task_id": task_id, "action": "run", "dry_run": dry_run}
+    )
     if denied is not None:
         return denied
 
@@ -664,11 +666,25 @@ async def computer_resume(task_id: str, payload: dict = None):
     from core.computer import TaskStore
     from core.computer.events import publish
 
-    if TaskStore().load(task_id) is None:
+    checkpoint = TaskStore().load(task_id)
+    if checkpoint is None:
         return JSONResponse({"success": False, "error": f"task '{task_id}' not found"}, status_code=404)
     payload = payload or {}
     dry_run = bool(payload.get("dry_run", True))
-    denied = _permission_guard("computer_task", {"task_id": task_id, "action": "resume", "dry_run": dry_run})
+    # The approval card names the task and what is left to run, from the saved
+    # checkpoint - not just the id. All values are deterministic checkpoint data
+    # so the digest stays stable for the approved retry.
+    guard_args: dict = {"task_id": task_id, "action": "resume", "dry_run": dry_run}
+    checkpoint_task = str(getattr(checkpoint, "task", "") or "").strip()
+    if checkpoint_task:
+        guard_args["task"] = checkpoint_task
+    checkpoint_status = str(getattr(checkpoint, "status", "") or "").strip()
+    if checkpoint_status:
+        guard_args["checkpoint_status"] = checkpoint_status
+    pending_states = getattr(checkpoint, "pending_states", None)
+    if isinstance(pending_states, (list, tuple)):
+        guard_args["remaining_steps"] = len(pending_states)
+    denied = _permission_guard("computer_task", guard_args)
     if denied is not None:
         return denied
 
@@ -690,7 +706,7 @@ async def computer_resume(task_id: str, payload: dict = None):
     }
 
 
-@router.delete("/computer/task/{task_id}")
+@router.delete("/computer/task/{task_id}", dependencies=[Depends(require_local_pointer)])
 async def computer_task_delete(task_id: str):
     """Delete a persisted task and its artifacts."""
     store = _computer_task_store()
@@ -724,7 +740,7 @@ async def computer_stop(payload: dict = None):
     }
 
 
-@router.post("/computer/release")
+@router.post("/computer/release", dependencies=[Depends(require_local_pointer)])
 async def computer_release():
     """Release the emergency stop latch (re-enables computer control)."""
     from core.computer import emergency_stop
@@ -777,7 +793,7 @@ async def computer_control_pause(task_id: str, payload: dict = None):
         }
 
 
-@router.post("/computer/control/resume/{task_id}")
+@router.post("/computer/control/resume/{task_id}", dependencies=[Depends(require_local_pointer)])
 async def computer_control_resume(task_id: str):
     """Resume a paused task from its saved state."""
     from core.computer.task_control import get_task_control
@@ -856,7 +872,7 @@ async def computer_emergency_stop(payload: dict = None):
     }
 
 
-@router.post("/computer/control/emergency-release")
+@router.post("/computer/control/emergency-release", dependencies=[Depends(require_local_pointer)])
 async def computer_emergency_release():
     """Release emergency stop - re-enable computer control.
 
@@ -946,16 +962,17 @@ async def computer_delegate(payload: dict = None):
     ``plan`` dict with ``units`` (WorkUnit records) for full control.
     """
     payload = payload or {}
-    denied = _permission_guard(
-        "computer_task", {"task": payload.get("task", ""), "action": "delegate", "dry_run": payload.get("dry_run", False)}
-    )
-    if denied is not None:
-        return denied
     from core.computer import DelegationPlan, MultiAgentDelegator, WorkUnit
 
-    delegator = MultiAgentDelegator()
+    # Normalize once, before the guard: the approval card and digest are built
+    # from these exact values, and the approved retry replays the same plan.
+    delegated_task = str(payload.get("task") or "").strip()
     dry_run = bool(payload.get("dry_run", False))
     wait = not bool(payload.get("no_wait", False))
+    timeout = float(payload.get("timeout", 180.0))
+    delegator = MultiAgentDelegator()
+    plan = None
+    plan_units: list[dict] | None = None
     if payload.get("plan") is not None:
         units = [
             WorkUnit(
@@ -968,13 +985,36 @@ async def computer_delegate(payload: dict = None):
             )
             for u in (payload["plan"].get("units") or [])
         ]
-        plan = DelegationPlan(task=str(payload.get("task", "")), units=units)
-    else:
-        plan = delegator.plan(str(payload.get("task", "")))
+        plan = DelegationPlan(task=delegated_task, units=units)
+        plan_units = [
+            {
+                "unit_id": u.unit_id,
+                "role": u.role,
+                "task": u.task,
+                "depends_on": list(u.depends_on),
+                "agent": u.agent,
+                "payload": dict(u.payload),
+            }
+            for u in units
+        ]
+    guard_args: dict = {
+        "task": delegated_task,
+        "action": "delegate",
+        "dry_run": dry_run,
+        "wait": wait,
+        "timeout": timeout,
+    }
+    if plan_units:
+        guard_args["plan_units"] = plan_units
+    denied = _permission_guard("computer_task", guard_args)
+    if denied is not None:
+        return denied
+    if plan is None:
+        plan = delegator.plan(delegated_task)
     return delegator.execute(
         plan,
         wait=wait,
-        timeout_per_unit=float(payload.get("timeout", 180.0)),
+        timeout_per_unit=timeout,
         dry_run=dry_run,
     )
 

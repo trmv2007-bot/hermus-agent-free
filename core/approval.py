@@ -866,6 +866,65 @@ def _summarize(tool: str, args: dict[str, Any]) -> str:
     if tool in ("network_scan", "port_scan"):
         target = args.get("target") or args.get("host") or args.get("hosts") or ""
         return f"Scan {brief(target, 160)}" if target else "Run a network scan"
+    if tool == "computer_task":
+        # Route-level computer work: the card has to say which action, on what
+        # task, and whether the desktop will actually be touched - the raw args
+        # only carry the task string.
+        action = str(args.get("action") or "run").strip().lower()
+        task = str(args.get("task") or "").strip()
+        task_id = str(args.get("task_id") or "").strip()
+        dry_run = bool(args.get("dry_run", action not in ("benchmark",)))
+        if action == "benchmark":
+            limits: list[str] = []
+            max_tasks = args.get("max_tasks")
+            if isinstance(max_tasks, int) and max_tasks > 0:
+                limits.append(f"at most {max_tasks} tasks")
+            max_difficulty = args.get("max_difficulty")
+            if isinstance(max_difficulty, int):
+                limits.append(f"difficulty <= {max_difficulty}")
+            categories = args.get("categories")
+            if isinstance(categories, (list, tuple)) and categories:
+                limits.append("categories: " + brief(", ".join(str(c) for c in categories), 80))
+            limits.append("dry run" if dry_run else "live")
+            return f"Run computer benchmark ({'; '.join(limits)})"
+        if action == "delegate":
+            raw_units = args.get("plan_units")
+            units = [u for u in raw_units if isinstance(u, dict)] if isinstance(raw_units, list) else []
+            head = (
+                f'Delegate computer task "{brief(_mask_secrets(task), 120)}"'
+                if task
+                else "Delegate a computer task"
+            )
+            if units:
+                steps = []
+                for unit in units[:6]:
+                    role = str(unit.get("role") or "worker")
+                    utext = brief(_mask_secrets(str(unit.get("task") or "")), 60)
+                    steps.append(f"{role}: {utext}" if utext else role)
+                more = f" (+{len(units) - 6} more)" if len(units) > 6 else ""
+                return f"{head} in {len(units)} step(s): {'; '.join(steps)}{more} ({'dry run' if dry_run else 'live'})"
+            return f"{head} ({'dry run' if dry_run else 'live'})"
+        if action == "resume":
+            if task_id:
+                label = f"Resume computer task {task_id}"
+                if task:
+                    label = f'Resume computer task "{brief(_mask_secrets(task), 120)}" ({task_id})'
+            else:
+                label = "Resume a computer task"
+            extras: list[str] = []
+            status = str(args.get("checkpoint_status") or "").strip()
+            if status:
+                extras.append(f"last status {status}")
+            remaining = args.get("remaining_steps")
+            if isinstance(remaining, int) and remaining >= 0:
+                extras.append(f"{remaining} step(s) left")
+            suffix = " (dry run)" if dry_run else " on the live desktop"
+            return f"{label}{suffix}" + (f" ({'; '.join(extras)})" if extras else "")
+        verb = "Plan computer task" if dry_run else "Run computer task"
+        head = f'{verb} "{brief(_mask_secrets(task), 140)}"' if task else f"{verb} on this PC"
+        if task_id:
+            head += f" ({task_id})"
+        return head + (" (dry run)" if dry_run else " on the live desktop")
     if tool != "computer_action":
         # Unknown or other tools still get a concrete line instead of a bare name.
         for key in ("url", "path", "target", "command", "query", "name", "task", "action"):

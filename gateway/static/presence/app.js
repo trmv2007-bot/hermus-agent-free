@@ -49,6 +49,7 @@
     thinking: { core: [172, 240, 255], rim: [110, 214, 255], aura: [54, 138, 198] },
     acting: { core: [236, 253, 255], rim: [178, 246, 255], aura: [72, 196, 230] },
     speaking: { core: [218, 250, 255], rim: [142, 232, 255], aura: [68, 176, 222] },
+    waiting: { core: [255, 238, 205], rim: [255, 200, 130], aura: [206, 150, 72] },
     error: { core: [255, 216, 194], rim: [255, 166, 128], aura: [206, 100, 72] },
     sleeping: { core: [134, 180, 204], rim: [90, 142, 172], aura: [36, 76, 100] },
   };
@@ -61,6 +62,7 @@
     thinking: { spin: 3.1, tighten: 0.94, glow: 1.1, motes: 1.7, hz: 1.1, drift: 0, ripple: 0.2 },
     acting: { spin: 1.9, tighten: 0.88, glow: 1.34, motes: 0.45, hz: 1.45, drift: 0, ripple: 0.35 },
     speaking: { spin: 1.15, tighten: 1.0, glow: 1.24, motes: 0.9, hz: 3.1, drift: 0, ripple: 0.5 },
+    waiting: { spin: 0.9, tighten: 1.0, glow: 1.16, motes: 0.8, hz: 0.9, drift: 0, ripple: 0.18 },
     error: { spin: 0.7, tighten: 1.02, glow: 1.05, motes: 0.5, hz: 5.4, drift: 0, ripple: 0 },
     sleeping: { spin: 0.28, tighten: 1.1, glow: 0.42, motes: 0.12, hz: 0.12, drift: 3.4, ripple: 0 },
   };
@@ -427,7 +429,8 @@
     choreo.startedAt = now;
     choreo.totalMs = Math.max(600, Number(point.ttl_ms || 4200));
     choreo.fadingOut = false;
-    const tone = state.name === "error" ? "error" : "idle";
+    const tone =
+      state.name === "error" ? "error" : state.name === "waiting" ? "waiting" : "idle";
     labelEl.dataset.tone = tone;
     labelText.textContent = choreo.label;
     srEl.textContent = choreo.label ? `Pointing at ${choreo.label}` : "Pointing at a screen location";

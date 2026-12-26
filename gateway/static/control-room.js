@@ -9,7 +9,7 @@ const rtt = $("#rtt");
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g,
   (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 function healthy(){ conn.textContent="live"; conn.className="pill ok"; }
-function down(){ conn.textContent="offline (preview)"; conn.className="pill err"; }
+function down(){ conn.textContent="offline - retrying"; conn.className="pill err"; conn.title="Rover is not answering - this page keeps retrying."; }
 
 /* The connection pill reports the gateway's OWN readiness probe (/readyz)
  * rather than inferring health from whichever snapshot happened to succeed:
@@ -42,9 +42,9 @@ async function refreshReadiness(){
     conn.title = "Rover is up but not accepting work yet: " + reasons;
     return;
   }
-  conn.textContent = res.status ? ("Rover " + res.status) : "offline";
+  conn.textContent = res.status ? ("Rover " + res.status + " - retrying") : "offline - retrying";
   conn.className = "pill err";
-  conn.title = res.message || "Rover is not answering";
+  conn.title = res.message || "Rover is not answering - this page keeps retrying.";
 }
 function setPill(id, text, cls){ const el = $(id); if (el) { el.textContent = text; el.className = "pill " + (cls || ""); } }
 
@@ -1653,6 +1653,9 @@ function latestStampMs(row){
  * could not be read and the link is trusted as before. */
 let PENDING_APPROVAL_IDS = null;
 let PENDING_APPROVAL_AT = 0;
+/* The pending rows from the last refresh, so the Always allow confirm can name
+ * the tool and scope it is about to open up. */
+let PENDING_BY_ID = new Map();
 async function loadPendingApprovalIds(){
   if (PENDING_APPROVAL_IDS && (Date.now() - PENDING_APPROVAL_AT) < 15000) return PENDING_APPROVAL_IDS;
   try {
@@ -2316,6 +2319,12 @@ function tmDetail(e){
   }
   if (t.indexOf("job.") === 0) return String(d.status || d.job_id || d.id || "");
   if (t.indexOf("mission.") === 0) return String(d.state || d.goal || "").slice(0, 80);
+  if (t.indexOf("task_") === 0) {
+    return [d.task_id, d.state || d.reason || d.error].filter(Boolean).join(" ").slice(0, 80);
+  }
+  if (t.indexOf("emergency_stop") === 0) {
+    return String(d.reason || (d.active || d.halted ? "active" : "released")).slice(0, 80);
+  }
   return "";
 }
 function tmTs(e){
@@ -2631,28 +2640,53 @@ async function refreshSafety(){
     const body = $("#pendingApprovals tbody");
     setPill("#pendingCount", "approvals: " + waiting.length + (expiredRows.length ? " · " + expiredRows.length + " expired" : ""), waiting.length ? "warn" : (expiredRows.length ? "" : "ok"));
     updateSafetyCore();
+    PENDING_BY_ID = new Map(rows.map((p) => [String(p.id), p]));
     body.innerHTML = rows.map((p) => {
       const expired = approvalIsExpired(p);
       const hideExpired = expired && !SHOW_EXPIRED_APPROVALS;
       const wait = `<span class="${expired ? "tag" : ""}">${esc(approvalWaitLabel(p))}</span>`;
-      return `<tr${expired ? ' class="row-expired"' : ""}${hideExpired ? " hidden" : ""}>
-      <td><code>${esc(p.id)}</code></td><td>${esc(p.tool)}</td><td>${esc((p.safety?.red_lines||[]).join(","))}</td>
-      <td>${esc((p.suggested_resources||[]).join(", "))}</td><td>${esc(p.suggested_purpose || "")}</td><td>${esc(p.created_at || "")}</td>
-      <td>${wait}</td>
-      <td>${expired
-        ? `<button class="ghost" data-pending-act="deny" data-pending-id="${esc(p.id)}" title="Expired cards cannot be approved; dismiss to clear it">dismiss</button>`
-        : `<button class="ghost" data-pending-act="approve" data-pending-id="${esc(p.id)}" data-pending-mode="once" title="This exact action, one use, expires in 30 minutes">allow once</button>
-      <button class="ghost" data-pending-act="approve" data-pending-id="${esc(p.id)}" data-pending-mode="hour" title="This tool and scope, reusable for 1 hour">allow 1 hour</button>
-      <button class="ghost" data-pending-act="approve" data-pending-id="${esc(p.id)}" data-pending-mode="always" title="This tool and scope until you revoke it in grants">allow always</button>
-      <button class="ghost" data-pending-act="deny" data-pending-id="${esc(p.id)}">deny</button>`}</td>
+      const title = p.title || ("Approve " + (p.tool || "this action"));
+      const what = p.summary || p.suggested_purpose || "It wants to change something on this machine.";
+      const scope = (p.suggested_resources || []).join(", ");
+      const reds = (p.safety?.red_lines || []).join(", ");
+      const meta = [
+        `<span class="decision-k">tool</span> <span class="decision-v">${esc(p.tool || "")}</span>`,
+        scope ? `<span class="decision-k">scope</span> <span class="decision-v">${esc(scope)}</span>` : "",
+        reds ? `<span class="decision-k">red lines</span> <span class="decision-v">${esc(reds)}</span>` : "",
+        `<span class="decision-k">asked</span> <span class="decision-v">${esc(p.created_at || "")}</span>`,
+        `<span class="decision-k">ref</span> <span class="decision-v"><code>${esc(p.id)}</code></span>`,
+      ].filter(Boolean).join('<span class="decision-sep" aria-hidden="true"> &middot; </span>');
+      return `<tr class="${expired ? "row-expired " : ""}decision-row"${hideExpired ? " hidden" : ""}>
+      <td colspan="8">
+        <article class="decision-card" data-decision-id="${esc(p.id)}" aria-label="${esc(title)}">
+          <header class="decision-head">
+            <h3 class="decision-title">${esc(title)}</h3>
+            <span class="decision-when">${wait}</span>
+          </header>
+          <p class="decision-what">${esc(what)}</p>
+          <p class="decision-meta">${meta}</p>
+          <div class="decision-actions">
+            ${expired
+              ? `<button class="btn ghost" data-pending-act="deny" data-pending-id="${esc(p.id)}" title="Expired cards cannot be approved; dismiss to clear it">dismiss</button>`
+              : `<button class="btn primary" data-pending-act="approve" data-pending-id="${esc(p.id)}" data-pending-mode="once" title="This exact action, one use, expires in 30 minutes">allow once</button>
+            <button class="btn ghost" data-pending-act="approve" data-pending-id="${esc(p.id)}" data-pending-mode="hour" title="This tool and scope, reusable for 1 hour">allow 1 hour</button>
+            <button class="btn ghost" data-pending-act="approve" data-pending-id="${esc(p.id)}" data-pending-mode="always" title="This tool and scope until you revoke it in grants">allow always</button>
+            <button class="btn ghost" data-pending-act="deny" data-pending-id="${esc(p.id)}">deny</button>`}
+          </div>
+        </article>
+      </td>
     </tr>`;
     }).join("") || '<tr><td colspan="8" class="hint">no pending approvals</td></tr>';
     applyExpiredApprovalVisibility();
-    body.querySelectorAll("button[data-pending-id]").forEach((b) => b.addEventListener("click", () => resolvePending(b.dataset.pendingId, b.dataset.pendingAct, b.dataset.pendingMode)));
+    body.querySelectorAll("button[data-pending-id]").forEach((b) => b.addEventListener("click", () => {
+      const id = b.dataset.pendingId, act = b.dataset.pendingAct, mode = b.dataset.pendingMode;
+      if (act === "approve" && mode === "always" && !confirmAlwaysGrant(PENDING_BY_ID.get(String(id)))) return;
+      resolvePending(id, act, mode);
+    }));
     const feed = $("#approvals");
     if (feed) {
       const parts = [];
-      if (waiting.length) parts.push(`${waiting.length} pending approval${waiting.length === 1 ? "" : "s"} waiting for your yes - approve or deny each one in the table above.`);
+      if (waiting.length) parts.push(`${waiting.length} pending approval${waiting.length === 1 ? "" : "s"} waiting for your yes - approve or deny each one on its card above.`);
       if (expiredRows.length) parts.push(`${expiredRows.length} expired approval${expiredRows.length === 1 ? "" : "s"} - no longer waiting; they cannot be approved, dismiss them or leave them.`);
       feed.innerHTML = parts.length ? `<div class="note">${esc(parts.join(" "))}</div>` : '<div class="note">no pending approvals</div>';
     }
@@ -2949,8 +2983,22 @@ function resolveBundle(id, decision){
 const GRANT_MODE_WORD = {
   once: "allowed once - this exact action, one use, expires in 30 minutes",
   hour: "allowed for 1 hour - reusable in scope until it expires",
-  always: "allowed always - no expiry until you revoke the grant",
+  always: "allowed always - no expiry and no use limit until you revoke it in grants",
 };
+/* "Allow always" is the one choice with no expiry and no use limit, so it asks
+ * first, naming the tool and scope it covers and how to take it back. */
+function alwaysGrantPrompt(p){
+  const tool = (p && p.tool) || "this tool";
+  const resources = (p && Array.isArray(p.suggested_resources)) ? p.suggested_resources.filter(Boolean) : [];
+  const scope = resources.length ? resources.join(", ") : "every action of " + tool;
+  return "Allow " + tool + " always for " + scope + "? It will not expire and has no use limit until you revoke it in the Approvals tab (grants table).";
+}
+function confirmAlwaysGrant(p){
+  if (typeof window !== "undefined" && window && typeof window.confirm === "function") {
+    return !!window.confirm(alwaysGrantPrompt(p));
+  }
+  return true;
+}
 function resolvePending(id, decision, mode){
   // mode is the person's explicit choice: once (default/legacy) / hour / always.
   // Without a known mode the legacy 30-minute, one-use grant is requested.

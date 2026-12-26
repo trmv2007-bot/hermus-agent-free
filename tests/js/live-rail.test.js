@@ -143,3 +143,10 @@ test('companion.js tells the rail what a turn is doing and offers a revocable Al
   assert.ok(ROOM_JS.includes('until you revoke it in the Control room'), 'the card says how to take it back');
   assert.equal(count(ROOM_JS, 'setInterval('), 0, 'no interval added to the room');
 });
+
+test('room-live.js names job, PC task and emergency stop events in the rail', () => {
+  assert.ok(LIVE_JS.includes('if (t.indexOf("job.") === 0) {'), 'job lifecycle has a branch');
+  assert.ok(LIVE_JS.includes('if (t.indexOf("task_") === 0) {'), 'computer task lifecycle has a branch');
+  assert.ok(LIVE_JS.includes('t === "emergency_stop_released"'), 'emergency stop has a branch');
+  assert.ok(LIVE_JS.includes('{ label: "PC", text:'), 'task rows are labelled PC, not clipped raw types');
+});

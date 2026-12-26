@@ -190,3 +190,20 @@ def test_a_dry_run_benchmark_stays_read_only_from_the_network(monkeypatch):
 class _BenchmarkResult:
     def to_dict(self) -> dict:
         return {"dry_run": True, "results": []}
+
+
+def test_a_network_peer_cannot_rearm_or_resume_computer_control():
+    for method, path in (
+        ("post", "/computer/release"),
+        ("post", "/computer/control/resume/t-1"),
+        ("post", "/computer/control/emergency-release"),
+        ("delete", "/computer/task/t-1"),
+    ):
+        response = getattr(_client(LAN), method)(path)
+        assert response.status_code == 403, path
+        assert "local-only" in response.json()["detail"], path
+    # Loopback still reaches the handlers (the 403 is the pointer guard only).
+    assert _client(LOCAL).post("/computer/control/resume/t-1").status_code != 403
+    assert _client(LOCAL).delete("/computer/task/t-1").status_code != 403
+    _client(LOCAL).post("/computer/release")
+    _client(LOCAL).post("/computer/control/emergency-release")

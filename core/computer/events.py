@@ -56,9 +56,34 @@ _EVENT_TYPES = {
     "task_completed",
     "task_failed",
     "task_interrupted",
+    "task_pause_requested",
+    "task_paused",
+    "task_resumed",
+    "task_cancel_requested",
+    "task_cancelled",
     "world_changed",
     "emergency_stop",
+    "emergency_stop_released",
 }
+
+#: Task lifecycle events fanned out on the dashboard bus as well. High-rate
+#: machine telemetry (screen_event, action_*, state_changed, ...) stays on the
+#: computer bus only, so the 300-event dashboard ring is not flooded.
+_DASHBOARD_MIRRORED_TYPES = frozenset(
+    {
+        "task_started",
+        "task_completed",
+        "task_failed",
+        "task_interrupted",
+        "task_pause_requested",
+        "task_paused",
+        "task_resumed",
+        "task_cancel_requested",
+        "task_cancelled",
+        "emergency_stop",
+        "emergency_stop_released",
+    }
+)
 
 
 def _now() -> str:
@@ -265,8 +290,27 @@ computer_event_bus = ComputerEventBus()
 
 
 def publish(event_type: str, data: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Publish an event on the global computer event bus."""
-    return computer_event_bus.publish(event_type, data)
+    """Publish an event on the global computer event bus.
+
+    Task lifecycle events are also mirrored onto the dashboard event bus, which
+    is what the Control Room telemetry feed and the Room rail listen on. The
+    computer bus already writes the canonical EventBus envelope, so the mirror
+    reuses this event's id and timestamp instead of canonicalizing again.
+    """
+    event = computer_event_bus.publish(event_type, data)
+    if event_type in _DASHBOARD_MIRRORED_TYPES:
+        try:
+            from ..dashboard_events import dashboard_event_bus
+
+            dashboard_event_bus.mirror(
+                event_type,
+                dict(event.get("data") or {}),
+                event_id=event.get("id"),
+                ts=event.get("ts"),
+            )
+        except Exception:
+            pass
+    return event
 
 
 def _action_label(action: Any) -> str:

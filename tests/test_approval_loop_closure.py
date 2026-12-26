@@ -453,3 +453,118 @@ def test_control_room_marks_expired_approvals_and_scopes_bundle_bulk_actions():
     assert out["postsAfterEmptyBulk"] == 0
     assert "nothing was approved" in out["grantOutExpired"]
     assert "retry" in out["grantOutRetry"] and "false" in out["grantOutRetry"] and "still blocked" in out["grantOutRetry"]
+
+
+# ---------------------------------------------------------------------------
+# Control-room UI: decision cards, always-grant confirmation
+# ---------------------------------------------------------------------------
+def test_control_room_decision_cards_and_always_grant_confirmation():
+    if not shutil.which("node"):
+        pytest.skip("node not installed")
+    out = run_node(
+        [ROOM_JS],
+        r"""
+      const now = Date.now();
+      const live = {
+        id: 'approval_live', tool: 'computer_task', safety: { red_lines: [2] },
+        suggested_resources: ['keyboard'], suggested_purpose: 'open notepad',
+        created_at: new Date(now - 60000).toISOString(), status: 'pending',
+        expires_at: new Date(now + 2 * 3600 * 1000).toISOString(), expired: false, expires_in_seconds: 7200,
+      };
+      const dead = {
+        id: 'approval_old', tool: 'computer_task', safety: { red_lines: [] },
+        suggested_resources: [], suggested_purpose: 'old task',
+        created_at: new Date(now - 25 * 3600 * 1000).toISOString(), status: 'pending',
+        expires_at: new Date(now - 3600 * 1000).toISOString(), expired: true, expires_in_seconds: 0,
+      };
+      const posts = [];
+      global.fetch = async (url, opts) => {
+        const u = String(url);
+        let payload = {};
+        if (u === '/red-lines/policy') payload = { rules: [] };
+        else if (u === '/permissions/bundles') payload = { bundles: [] };
+        else if (u === '/permissions/pending') payload = { pending: [live, dead], count: 1, expired_count: 1 };
+        else if (u === '/permissions/approvals') payload = { approvals: [] };
+        else if (u === '/capabilities/ledger') payload = { markdown: '' };
+        else if (u === '/capabilities/registry') payload = { capabilities: [] };
+        else if (u === '/api/v1/undo?limit=25') payload = { entries: [], undoable: 0 };
+        else if (u === '/permissions/pending/resolve' && opts && opts.method === 'POST') {
+          posts.push(JSON.parse(opts.body));
+          payload = { success: true, grant: { id: 'grant_1' }, retry: { success: true } };
+        }
+        const txt = JSON.stringify(payload);
+        return { ok: true, status: 200, headers: { get() { return null; } }, text: async () => txt, json: async () => JSON.parse(txt) };
+      };
+
+      await refreshSafety();
+      const pendingBody = document.querySelector('#pendingApprovals tbody').innerHTML;
+      const liveCard = pendingBody.slice(pendingBody.indexOf('data-decision-id="approval_live"'));
+      const liveSlice = liveCard.slice(0, liveCard.indexOf('</article>'));
+      const deadCard = pendingBody.slice(pendingBody.indexOf('data-decision-id="approval_old"'));
+      const deadSlice = deadCard.slice(0, deadCard.indexOf('</article>'));
+      const deadAt = pendingBody.indexOf('data-decision-id="approval_old"');
+      const deadTr = pendingBody.slice(pendingBody.lastIndexOf('<tr', deadAt), deadAt);
+      const feed = document.querySelector('#approvals').innerHTML;
+
+      // The always prompt names the tool, the confirmed scope and where to revoke.
+      const promptText = alwaysGrantPrompt(live);
+      const promptFallback = alwaysGrantPrompt({ tool: 'browser', suggested_resources: [] });
+      const promptNoList = alwaysGrantPrompt({ tool: 'browser' });
+
+      // Declining the confirm sends nothing; accepting sends grant_mode=always.
+      const asks = [];
+      const postsBefore = posts.length;
+      window.confirm = (q) => { asks.push(q); return false; };
+      if (confirmAlwaysGrant(live)) resolvePending('approval_live', 'approve', 'always');
+      await new Promise((r) => setTimeout(r, 40));
+      const postsAfterDecline = posts.length - postsBefore;
+      const asksAfterDecline = asks.length;
+
+      window.confirm = (q) => { asks.push(q); return true; };
+      const accepted = confirmAlwaysGrant(live);
+      if (accepted) resolvePending('approval_live', 'approve', 'always');
+      await new Promise((r) => setTimeout(r, 80));
+      const alwaysPost = posts[posts.length - 1] || null;
+      const asksAfterAccept = asks.length;
+
+      delete window.confirm;
+      const noDialog = confirmAlwaysGrant(live);
+
+      return JSON.stringify({
+        liveHasCard: pendingBody.includes('<article class="decision-card" data-decision-id="approval_live"'),
+        liveHasTitle: liveSlice.includes('decision-title') && liveSlice.includes('Approve computer_task'),
+        liveHasWhat: liveSlice.includes('decision-what') && liveSlice.includes('open notepad'),
+        liveHasMeta: liveSlice.includes('decision-meta') && liveSlice.includes('computer_task')
+          && liveSlice.includes('keyboard') && liveSlice.includes('red lines')
+          && liveSlice.includes('>2<') && liveSlice.includes('approval_live'),
+        liveHasActions: liveSlice.includes('decision-actions'),
+        liveModes: ['once', 'hour', 'always'].every((m) => liveSlice.includes('data-pending-mode="' + m + '"')),
+        liveDeny: liveSlice.includes('data-pending-act="deny" data-pending-id="approval_live"'),
+        deadRowExpired: deadSlice.length > 0 && deadTr.includes('row-expired') && deadTr.includes('decision-row'),
+        deadNoApprove: !deadSlice.includes('data-pending-act="approve"') && deadSlice.includes('>dismiss<'),
+        feedCardHint: feed.includes('on its card above'),
+        liveRowIsDecision: pendingBody.includes('<tr class="decision-row">') && pendingBody.includes('colspan="8"'),
+        promptText, promptFallback, promptNoList,
+        asksAfterDecline, postsAfterDecline, accepted, asksAfterAccept, alwaysPost, noDialog,
+      });
+    """,
+    )
+    assert out["liveHasCard"], "a pending approval renders as a decision card"
+    assert out["liveHasTitle"], "the card has a title"
+    assert out["liveHasWhat"], "the card says what will happen"
+    assert out["liveHasMeta"], "the card lists tool, scope, red lines and the reference"
+    assert out["liveHasActions"], "the card carries its own action row"
+    assert out["liveModes"], "the live card offers allow once, 1 hour and always"
+    assert out["liveDeny"], "the live card offers deny"
+    assert out["liveRowIsDecision"], "the card stays inside the 8-column table row"
+    assert out["deadRowExpired"], "an expired approval row is marked row-expired"
+    assert out["deadNoApprove"], "an expired card offers dismiss only"
+    assert out["feedCardHint"], "the feed points at the cards above"
+    assert "computer_task" in out["promptText"] and "keyboard" in out["promptText"]
+    assert "Approvals tab" in out["promptText"] and "revoke" in out["promptText"]
+    assert "every action of browser" in out["promptFallback"]
+    assert "every action of browser" in out["promptNoList"]
+    assert out["asksAfterDecline"] == 1 and out["postsAfterDecline"] == 0, "declining confirm sends nothing"
+    assert out["accepted"] is True and out["asksAfterAccept"] == 2
+    assert out["alwaysPost"] == {"id": "approval_live", "decision": "approve", "retry": True, "grant_mode": "always"}
+    assert out["noDialog"] is True, "without a confirm dialog available the click proceeds (harness fallback)"

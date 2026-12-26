@@ -145,6 +145,18 @@ body {
   box-shadow: 0 0 8px 1px rgba(255, 176, 138, 0.7);
 }
 
+/* "Needs you": an approval is waiting, so the label reads amber rather than
+   ice or error-red. */
+.point-label[data-tone="waiting"] {
+  border-color: rgba(255, 200, 130, 0.42);
+  color: #ffe9c7;
+}
+
+.point-label[data-tone="waiting"] .point-label__dot {
+  background: #ffc882;
+  box-shadow: 0 0 8px 1px rgba(255, 200, 130, 0.72);
+}
+
 /* ------------------------------------------------------------------ a11y */
 .sr-only {
   position: absolute;

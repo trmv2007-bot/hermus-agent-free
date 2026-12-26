@@ -52,27 +52,66 @@ class DashboardEventBus:
         self._subscribers: list[Callable[[dict[str, Any]], None]] = []
         self._lock = threading.RLock()
 
-    def publish(self, event_type: str, data: dict[str, Any] | None = None) -> dict[str, Any]:
-        event = {
-            "id": uuid.uuid4().hex,
+    @staticmethod
+    def _build(
+        event_type: str,
+        data: dict[str, Any] | None,
+        *,
+        event_id: str | None = None,
+        ts: str | None = None,
+    ) -> dict[str, Any]:
+        return {
+            "id": str(event_id or uuid.uuid4().hex),
             "type": str(event_type or "event"),
-            "ts": datetime.now().astimezone().isoformat(),
+            "ts": str(ts or datetime.now().astimezone().isoformat()),
             "data": dict(data or {}),
         }
+
+    def _append_locked(self, event: dict[str, Any]) -> list[Callable[[dict[str, Any]], None]]:
         with self._lock:
             self._events.append(event)
-            subscribers = list(self._subscribers)
+            return list(self._subscribers)
+
+    @staticmethod
+    def _notify(subscribers: list[Callable[[dict[str, Any]], None]], event: dict[str, Any]) -> None:
+        for subscriber in subscribers:
+            try:
+                subscriber(event)
+            except Exception:
+                pass
+
+    def publish(self, event_type: str, data: dict[str, Any] | None = None) -> dict[str, Any]:
+        event = self._build(event_type, data)
+        subscribers = self._append_locked(event)
         # Bridge onto the canonical durable event source.
         try:
             _canonicalize(event_type, dict(data or {}))
         except Exception:
             # The bridge must never break the interactive event path.
             pass
-        for subscriber in subscribers:
-            try:
-                subscriber(event)
-            except Exception:
-                pass
+        self._notify(subscribers, event)
+        return event
+
+    def mirror(
+        self,
+        event_type: str,
+        data: dict[str, Any] | None = None,
+        *,
+        event_id: str | None = None,
+        ts: str | None = None,
+    ) -> dict[str, Any]:
+        """Fan out an event whose producer already wrote the canonical bus.
+
+        Queue lifecycle events and computer-task events publish their own
+        canonical envelope (sources jobqueue / computer). Mirroring them here
+        only puts them in the dashboard ring and pushes them to the dashboard
+        WebSocket; calling publish() would double-write the durable event log.
+        Supplying the producer's event_id and ts lets consumers dedupe across
+        sockets.
+        """
+        event = self._build(event_type, data, event_id=event_id, ts=ts)
+        subscribers = self._append_locked(event)
+        self._notify(subscribers, event)
         return event
 
     def subscribe(self, callback: Callable[[dict[str, Any]], None]) -> Callable[[], None]:

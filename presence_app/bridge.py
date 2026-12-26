@@ -174,11 +174,17 @@ class PresenceBridge:
             ttl = 0 if requested_ttl <= 0 else max(MIN_TTL_MS, min(MAX_TTL_MS, requested_ttl))
             if painted == self._state and reason == "unchanged":
                 # Same state: only a longer TTL or a new rationale is meaningful.
+                # Those still move the version, otherwise an SSE reader never
+                # hears that the reason changed (e.g. idle -> idle with a
+                # different rationale) and the shell keeps the stale sentence.
+                before = (self._state_ttl_ms, self._rationale, self._visible)
                 self._state_ttl_ms = ttl or self._state_ttl_ms
                 if rationale:
                     self._rationale = rationale[:200]
                 if reveal:
                     self._visible = True
+                if (self._state_ttl_ms, self._rationale, self._visible) != before:
+                    self._touch()
                 return self.snapshot()
             previous = self._state
             self._state = painted

@@ -7,6 +7,46 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-26 - Decision cards, rail actions, one live picture of Rover
+
+* **Every pending approval is a decision card.** The Control room's Waiting
+  for you table now renders each request as a card inside its row (title, when
+  it expires, what will happen, tool, confirmed scope, red lines, request
+  reference) with allow once / allow 1 hour / allow always / deny right on it.
+  Expired requests keep the row-expired mark, can only be dismissed, and stay
+  out of the approve buttons. "Allow always" now asks for confirmation first,
+  naming the tool, the scope and where to revoke it (Approvals tab, grants
+  table); the feed points at the cards above. On a phone the card is the whole
+  row, readable without sideways scrolling, with 44px choices.
+* **The Room's inline approval card says more and asks before "Always allow".**
+  Red-line and expiry notes sit under the summary; Always allow confirms
+  first naming the tool, scope and revoke path; a gateway refusal leaves the
+  card answerable and shows the real reason instead of marking it resolved.
+* **Waiting approvals can be answered in the Room rail.** Each waiting row
+  has Approve (the same bounded once grant: 30 minutes, one use, retry on)
+  and Deny (plain deny, no grant, no retry), with progress and the real error
+  on the row. The rail refreshes itself after an answer.
+* **"On your PC" in the rail** reads `/computer/status` in plain words:
+  working (with task and progress), ready, halted (with the reason), not
+  available, or still checking, plus small facts (running, recorded, failed).
+  It is plain text only, placed between Waiting for you and Goals.
+* **Phone NOW strip.** Under 760px the Room becomes one column, the rail's
+  cards hoist under the chat, and NOW sticks to the top edge while reading,
+  with 44px touch targets for its buttons and links.
+* **One vocabulary for the link pill and the readiness line**: connecting ->
+  live -> offline - retrying (Rover <status> - retrying), instead of the
+  previous offline-before-first-connect wording.
+* **Overlay presence mirrors the dashboard bus.** `presence_app` gains a
+  waiting state; `core/presence.py` mirrors overlay/attention changes onto
+  the dashboard event bus so the overlay and the Room hear the same events.
+* **Dashboard bus mirroring.** Lifecycle queue events and the computer event
+  bus now also publish onto the dashboard bus, and the Control room telemetry
+  and the Room rail read them as plain sentences (with fallbacks for events
+  without a summary).
+* **Approval safety guards.** Computer route argument guards, local-only
+  pointer actions (delete/release/resume/emergency-release require the local
+  pointer), `computer_task` summaries on approval cards, and delegate retry
+  carries plan units / wait / timeout.
 ## 2026-12-25 - Approvals you can read, a feed that stays live, and a gate that fails closed
 
 * **Yellow actions wait for their card.** Under the default `ask_policy="allow"`

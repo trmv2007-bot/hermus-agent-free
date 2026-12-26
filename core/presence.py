@@ -47,6 +47,20 @@ _ACTIVE_STATES = {"thinking", "working", "verifying", "learning", "waiting_appro
 #: the way to disk. "waiting_approval" stays out because a person has to see it.
 _TRANSIENT_STATES = {"thinking", "working", "verifying", "learning"}
 
+#: Durable presence -> floating-overlay vocabulary. The overlay renderer has
+#: its own moods; the more specific durable phases collapse onto them.
+_OVERLAY_STATE = {
+    "offline": "sleeping",
+    "idle": "idle",
+    "thinking": "thinking",
+    "working": "acting",
+    "verifying": "thinking",
+    "learning": "thinking",
+    "waiting_approval": "waiting",
+    "error": "error",
+    "sleeping": "sleeping",
+}
+
 _SECRET_PATTERNS = (
     (re.compile(r"(?i)(api[_ -]?key|access[_ -]?token|password|secret|token)\s*[:=]\s*[^\s,;]+"), r"\1=[redacted]"),
     (re.compile(r"(?i)\b(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_-]{12,})\b"), "[redacted-token]"),
@@ -507,7 +521,31 @@ class PresenceManager:
             result = _clone(current)
         if changed or force_event:
             self._emit("changed", result)
+        self._mirror_overlay(state, result.get("detail") or "")
         return result
+
+    def _mirror_overlay(self, state: str, detail: str = "") -> None:
+        """Project the durable state onto the floating overlay's bridge.
+
+        The overlay SSE (/api/presence/stream) reads
+        ``presence_app.bridge.PresenceBridge``, while the agent writes this
+        manager. Without the projection the overlay stayed idle through
+        thinking/tool use and only moved on pointer or speech moments. Only
+        the process-wide singleton mirrors, so constructing a manager for a
+        separate store or a test never moves the global overlay.
+        """
+        if _manager is not self:
+            return
+        mapped = _OVERLAY_STATE.get(state)
+        if not mapped:
+            return
+        try:
+            from presence_app.bridge import get_presence_bridge
+
+            get_presence_bridge().set_state(mapped, rationale=_safe_text(detail or state, 120))
+        except Exception:
+            # The overlay must never be a reason for a turn to fail.
+            pass
 
     def touch(self, *, detail: str | None = None, user_id: str | None = None) -> dict[str, Any]:
         with self._lock:

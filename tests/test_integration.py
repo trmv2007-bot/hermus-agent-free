@@ -212,7 +212,9 @@ def test_computer_dashboard_endpoints():
 
     from gateway.gateway import app
 
-    client = TestClient(app)
+    # Loopback peer: releasing the stop re-arms computer control, which is a
+    # local-only route (a network peer gets 403 from require_local_pointer).
+    client = TestClient(app, client=("127.0.0.1", 51000))
 
     # status / tasks / world degrade gracefully (empty store → null task)
     r = client.get("/computer/status")

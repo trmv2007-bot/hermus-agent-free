@@ -202,3 +202,16 @@ test('a dropped telemetry socket schedules a reconnect with growing backoff', as
   assert.equal(timers.length, base + 1);
   assert.equal(timers[timers.length - 1].ms, 2000, 'a successful open resets the backoff');
 });
+
+test('queue and computer lifecycle events render plain labels and concrete detail', async () => {
+  const task = { id: 'c1', type: 'task_paused', ts: at(1), data: { task_id: 't-9', state: 'paused', reason: 'user' } };
+  const stop = { id: 'c2', type: 'emergency_stop', ts: at(2), data: { active: true, reason: 'user stopped' } };
+  const { el } = boot({ '/events/recent': { events: [task, stop] } });
+  await settle();
+  const feed = el('#tmFeed');
+  const html = feed.children.map((c) => c.innerHTML).join('\n');
+  assert.ok(html.includes('task paused'), 'underscore lifecycle label reads as words');
+  assert.ok(html.includes('t-9 paused'), 'detail names the task and its state');
+  assert.ok(html.includes('emergency stop'), 'emergency stop label');
+  assert.ok(html.includes('user stopped'), 'emergency stop reason');
+});

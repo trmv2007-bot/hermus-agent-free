@@ -122,12 +122,13 @@ def _emit_lifecycle_event(
     (created/queued/started/progress/completed/failed/cancelled/timeout/retry) —
     required for control-room state and post-hoc audit. Never raises.
     """
+    env = None
+    payload = job.payload or {}
+    mission_id = getattr(job, "mission_id", None) or payload.get("mission_id") or None
     try:
         from core.contracts import EventEnvelope
         from core.events import get_bus
 
-        payload = job.payload or {}
-        mission_id = getattr(job, "mission_id", None) or payload.get("mission_id") or None
         env = EventEnvelope(
             run_id=job.run_id,
             mission_id=str(mission_id) if mission_id else None,
@@ -140,6 +141,30 @@ def _emit_lifecycle_event(
             error_code=str(error)[:400] if error else None,
         )
         get_bus().publish(env)
+    except Exception:
+        env = None
+    # Fan the same transition out on the dashboard bus (Control Room telemetry
+    # and the Room rail listen there). The canonical envelope above already
+    # carries the durable record, so this is a mirror, not a second publish.
+    try:
+        from core.dashboard_events import dashboard_event_bus
+
+        dashboard_event_bus.mirror(
+            event_type,
+            {
+                **(extra or {}),
+                "status": status or job.status,
+                "job_id": job.id,
+                "run_id": job.run_id,
+                "mission_id": str(mission_id) if mission_id else "",
+                "kind": job.kind,
+                "attempt": job.attempt,
+                "max_attempts": job.max_attempts,
+                "session_key": job.session_key,
+                "error": str(error)[:400] if error else "",
+            },
+            event_id=getattr(env, "event_id", None) if env is not None else None,
+        )
     except Exception:
         pass
 

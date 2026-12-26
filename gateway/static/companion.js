@@ -2156,6 +2156,23 @@
       card.appendChild(t);
     }
 
+    /* Why it is asking and how long the ask stands, in plain sentences under
+       the what/where lines rather than buried in a raw field dump. */
+    var redLines = (request.safety && Array.isArray(request.safety.red_lines)) ? request.safety.red_lines : [];
+    if (redLines.length) {
+      var red = document.createElement("p");
+      red.className = "card-note";
+      red.textContent = "Touches red line" + (redLines.length === 1 ? " " : "s ") + redLines.join(", ")
+        + " - it still asks first, and a grant never covers a red line.";
+      card.appendChild(red);
+    }
+    if (request.expires_at) {
+      var exp = document.createElement("p");
+      exp.className = "card-note";
+      exp.textContent = "This request expires at " + String(request.expires_at) + ".";
+      card.appendChild(exp);
+    }
+
     var act = document.createElement("div");
     act.className = "act";
     var yes = document.createElement("button");
@@ -2196,6 +2213,17 @@
         headers: headers({ "Content-Type": "application/json" }),
         body: JSON.stringify(payload)
       }).then(function (r) { return r.json(); }).then(function (body) {
+        if (body && body.success === false) {
+          /* The gateway refused (expired, already resolved): the card stays
+             answerable and says why instead of pretending it was approved. */
+          var refused = document.createElement("p");
+          refused.textContent = "Not recorded: " + String(body.error || "the gateway refused it");
+          card.appendChild(refused);
+          yes.disabled = false;
+          always.disabled = false;
+          no.disabled = false;
+          return;
+        }
         card.dataset.resolved = "true";
         var line = document.createElement("p");
         var retried = body && body.retry;
@@ -2225,7 +2253,16 @@
     }
 
     yes.addEventListener("click", function () { settle("approve", "Approved", false); });
-    always.addEventListener("click", function () { settle("approve", "Always allowed", true); });
+    always.addEventListener("click", function () {
+      /* The one choice with no expiry and no use limit: ask first, naming the
+         tool and scope it opens up and how to take it back. */
+      var scope = (request.suggested_resources || []).join(", ")
+        || ("every action of " + (request.tool || "this tool"));
+      var question = "Allow " + (request.tool || "this tool") + " always for " + scope
+        + "?\n\nIt will not expire and has no use limit until you revoke it in the Control room (Approvals tab, grants table).";
+      if (typeof window.confirm === "function" && !window.confirm(question)) return;
+      settle("approve", "Always allowed", true);
+    });
     no.addEventListener("click", function () { settle("deny", "Denied", false); });
     if (document.body.getAttribute("data-busy") !== "true") yes.focus({ preventScroll: false });
   }
@@ -3811,6 +3848,7 @@
     doingPhase: doingPhase,
     doingEvent: doingEvent,
     doingEnd: doingEnd,
+    approvalCard: approvalCard,
     paintThreadNow: paintThreadNow,
     settleReceipt: settleReceipt,
     routingLine: routingLine,

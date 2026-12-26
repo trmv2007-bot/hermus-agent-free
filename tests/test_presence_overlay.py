@@ -281,7 +281,7 @@ def test_router_serves_the_renderer_page(client):
 def test_router_state_transitions(client):
     initial = client.get("/api/presence/state").json()
     assert initial["state"] == "idle"
-    for state in ("listening", "thinking", "acting", "speaking", "error", "sleeping"):
+    for state in ("listening", "thinking", "acting", "speaking", "waiting", "error", "sleeping"):
         response = client.post("/api/presence/state", json={"state": state})
         assert response.status_code == 200, response.text
         assert response.json()["state"] == state
