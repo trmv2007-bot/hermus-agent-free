@@ -317,7 +317,7 @@ def test_readiness_pill_maps_ready_draining_and_offline(node_available):
     assert out["draining"][0] == "not ready"
     assert "warn" in out["draining"][1]
     assert "draining" in out["draining"][2]  # the reason is surfaced, not hidden
-    assert out["offline"][0] == "offline" and "err" in out["offline"][1]
+    assert out["offline"][0] == "offline - retrying" and "err" in out["offline"][1]
 
 
 # ---------------------------------------------------------------------------
