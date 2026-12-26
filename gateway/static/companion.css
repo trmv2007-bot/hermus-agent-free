@@ -875,6 +875,44 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
   border-color: var(--accent-line);
   cursor: progress;
 }
+/* the live call: the same round control, with one state that stays on ----- */
+.call {
+  position: relative;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 200ms var(--ease), border-color 200ms var(--ease), background 200ms var(--ease);
+}
+.call svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.call:hover { color: var(--accent-ink); border-color: var(--accent-line); }
+.call:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(236, 236, 238, 0.18); }
+.call[aria-disabled="true"] {
+  color: var(--dim);
+  border-color: var(--line);
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.call[data-state="on"] {
+  color: var(--accent-strong);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
 .under[data-tone="bad"] { color: var(--bad); }
 
 /* quick capture: one quiet line under the model footer. Plain sentence case,

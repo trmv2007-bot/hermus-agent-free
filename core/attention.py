@@ -119,6 +119,7 @@ class AttentionGate:
         self._active_since: float | None = None
         self._long_session_fired_for: float | None = None
         self._self_reported_for: str | None = None
+        self._low_battery_fired: bool = False
 
     # -- signals ------------------------------------------------------------
 
@@ -332,8 +333,15 @@ class AttentionGate:
         value = power.get("value") or {}
         percent = value.get("percent")
         threshold = int(getattr(settings, "battery_warn_percent", 20) or 20)
-        if value.get("on_ac") or not isinstance(percent, int) or percent > threshold:
+        # Re-armed only once the machine is back on AC or comfortably charged:
+        # without this the 1 Hz poller offered a fresh "battery low" suggestion
+        # on every tick while the battery stayed under the threshold.
+        if value.get("on_ac") or not isinstance(percent, int) or percent > threshold + 5:
+            self._low_battery_fired = False
             return []
+        if percent > threshold or self._low_battery_fired:
+            return []
+        self._low_battery_fired = True
         return [
             self.offer(
                 pattern="power.low_battery",
@@ -358,6 +366,16 @@ class AttentionGate:
         today = datetime.fromtimestamp(now).date().isoformat()
         if self._self_reported_for == today:
             return []
+        # The in-memory guard resets on every gateway restart; the journal
+        # remembers, so "once a day" stays once a day across restarts.
+        offered_today = getattr(self._journal, "offered_today", None)
+        if callable(offered_today):
+            try:
+                if offered_today("self.diagnosis", now=now):
+                    self._self_reported_for = today
+                    return []
+            except Exception:
+                pass
         try:
             from .self_model import attention_summary
 

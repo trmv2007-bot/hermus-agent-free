@@ -3,12 +3,80 @@
 from __future__ import annotations
 
 import base64
+import re
 from pathlib import Path
 
 from core.contracts import FailureClass
 from core.models import ModelGatewayError, get_model_gateway
 
 OLLAMA_AVAILABLE = True
+
+#: Model-name tags that mark a model as able to look at an image. Used only to
+#: filter the LOCAL Ollama list for the PC monitor, which never sends a screen
+#: frame to a cloud provider.
+_LOCAL_VISION_TAG = re.compile(
+    r"(?:llava|bakllava|moondream|minicpm-v|vision|pixtral|internvl|molmo|gemma3|gemma-3|\d[-_.]?vl\b|[-_.]vl\b)"
+)
+
+
+def local_vision_models() -> list[str]:
+    """Vision-capable models on the local Ollama node (never cloud).
+
+    A screen frame is private: the PC monitor only ever hands one to a model
+    that runs on this machine. Empty list means no local vision model - the
+    monitor falls back to telemetry only instead of uploading the screen.
+    """
+    try:
+        names = list(get_model_gateway().vision_models() or [])
+    except Exception:
+        return []
+    out: list[str] = []
+    for name in names:
+        text = str(name or "").strip()
+        # A cloud model ref ("ovh/Qwen2.5-VL-72B-Instruct") always carries a
+        # provider prefix. Only a bare local name or an explicit "ollama/" ref
+        # is allowed to see a screen frame.
+        if "/" in text:
+            prefix, _, rest = text.partition("/")
+            if prefix.lower() != "ollama":
+                continue
+            text = rest
+        if text and _LOCAL_VISION_TAG.search(text.lower()):
+            out.append(text)
+    return out
+
+
+def cloud_vision_models() -> list[dict]:
+    """Vision-capable model refs from the cached model catalog (never probes).
+
+    Local Ollama vision models sort first, then live-discovered cloud models.
+    Used by the PC monitor as the fallback when no local vision model is
+    installed, so the monitor can actually see the screen instead of running
+    blind on telemetry alone.
+    """
+    try:
+        rows = list(get_model_gateway().catalog(probe=False).get("models") or [])
+    except Exception:
+        return []
+    out: list[dict] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        caps = row.get("capabilities") or {}
+        if caps.get("vision") != "yes" or row.get("reachable") is False:
+            continue
+        ref = str(row.get("ref") or "").strip()
+        if not ref:
+            continue
+        out.append(
+            {
+                "ref": ref,
+                "provider": str(row.get("provider") or ref.partition("/")[0]),
+                "source": str(row.get("source") or ""),
+            }
+        )
+    out.sort(key=lambda r: (0 if r["provider"] == "ollama" else 1, 0 if r["source"] == "live" else 1, r["ref"]))
+    return out
 
 
 def _encode_image_to_base64(image_path: str) -> str:

@@ -33,6 +33,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import os
 import threading
 import time
 import uuid
@@ -703,6 +704,17 @@ class JobQueue:
             error=job.error if status == STATUS_FAILED else "",
             extra={"duration_ms": job.brief()["duration_ms"]},
         )
+        # Background work that finished (mission, research, computer task, ...)
+        # tells the person through the floating overlay: a few-word title, a
+        # short summary bubble, and - for jobs only - a spoken summary. Never
+        # inside a test run (would spawn Electron / touch shared bridge state).
+        try:
+            if not os.getenv("PYTEST_CURRENT_TEST"):
+                from core import presence_notify
+
+                presence_notify.notify_job_done(job)
+        except Exception:
+            pass
         # Drop the oldest finished jobs from memory once over the retention cap;
         # started/running/queued jobs are never touched here.
         self._trim_finished()

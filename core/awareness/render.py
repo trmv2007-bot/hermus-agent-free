@@ -182,15 +182,17 @@ class DesktopContextRenderer:
         self.max_chars = max_chars
         self._last_signature: str | None = None
 
-    def block(self, snapshot: dict[str, Any]) -> str:
+    def block(self, snapshot: dict[str, Any], *, force: bool = False) -> str:
+        """Render the block; ``force=True`` skips the unchanged-desktop skip."""
         text = render_snapshot(snapshot, max_chars=self.max_chars)
         if not text:
             self._last_signature = None
             return ""
         signature = hashlib.sha256(text.split("\n", 1)[-1].encode("utf-8", "replace")).hexdigest()
-        if signature == self._last_signature:
-            return ""
+        changed = signature != self._last_signature
         self._last_signature = signature
+        if not changed and not force:
+            return ""
         return text
 
     def reset(self) -> None:

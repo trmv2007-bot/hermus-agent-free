@@ -478,6 +478,46 @@ class RoverAgent:
             return False
         return self._tier_budget() is not None
 
+    @staticmethod
+    def _pc_monitor_block() -> str:
+        """What the PC monitor is doing right now, for the system prompt ("" when off)."""
+        try:
+            from .computer.monitor import get_pc_monitor
+
+            status = get_pc_monitor().status()
+        except Exception:
+            return ""
+        if not status.get("active"):
+            return ""
+        uptime = int(float(status.get("uptime_s") or 0))
+        bits = [f"PC monitor: ON for {uptime}s - watching the screen and system health."]
+        last = status.get("last_observation") if isinstance(status.get("last_observation"), dict) else None
+        if last and last.get("text"):
+            line = "Last seen on screen: " + str(last.get("text"))[:240]
+            if last.get("window"):
+                line += f" (window: {last.get('window')})"
+            bits.append(line)
+        tele = status.get("telemetry") or {}
+        health = []
+        for key, label in (("cpu_percent", "CPU"), ("memory_percent", "memory"), ("disk_percent", "disk")):
+            value = tele.get(key)
+            if isinstance(value, (int, float)):
+                health.append(f"{label} {float(value):.0f}%")
+        if health:
+            bits.append("Health now: " + ", ".join(health) + ".")
+        mode = str(status.get("vision_mode") or "")
+        target = str(status.get("vision_target") or "")
+        if mode == "cloud-vision":
+            bits.append("Screen vision: " + (target or "the configured vision model") + ".")
+        elif mode == "local-vision":
+            bits.append("Screen vision: local model" + (f" ({target})" if target else "") + ".")
+        elif mode == "telemetry-only":
+            bits.append("Screen vision is off (" + str(status.get("vision_note") or "no vision model") + ") - only system health is sampled.")
+        alerts = status.get("alerts") or []
+        if alerts and isinstance(alerts[-1], dict) and alerts[-1].get("message"):
+            bits.append("Latest alert: " + str(alerts[-1]["message"])[:160])
+        return "\nPC monitor right now (measured, not a guess): " + " ".join(bits) + "\n"
+
     def _build_compact_system_prompt(self, user_message: str = "") -> str:
         """The small prompt a constrained tier can afford.
 
@@ -485,9 +525,10 @@ class RoverAgent:
         it can do, what it cannot, and the command that fixes the gap), the rule
         that only a tool result proves an action, and the loop rules. What goes
         is everything that is state rather than identity — dashboard, presence,
-        personal context, curated memory, skills, nudges, lessons, desktop
-        awareness — because on a 16,000-character tier the choice is a compact
-        Rover or no Rover at all.
+        personal context, curated memory, skills, nudges, lessons — because on
+        a 16,000-character tier the choice is a compact Rover or no Rover at
+        all. The live desktop snapshot and PC-monitor line stay: they are the
+        awareness that keeps the agent from guessing or looping.
         """
         offered = self._tools_for_turn(user_message)
         tool_count = len(offered or [])
@@ -552,16 +593,29 @@ class RoverAgent:
         persona = " ".join(self._profile_persona().split())[:480]
         if persona:
             persona_block = f"\nPersona ({self.profile}):\n{persona}\n"
+        live_block = ""
+        try:
+            from .awareness import get_awareness
+
+            live_block += get_awareness().context_block(mode=self.mode.value, force=True) + "\n"
+        except Exception:
+            pass
+        try:
+            live_block += self._pc_monitor_block()
+        except Exception:
+            pass
         return f"""{self_model}{persona_block}
 
 You work by calling tools, one call at a time, then you see the result and continue. Today is {today}.
 {about_hint}
+{live_block}
 {protocol or "The tools offered with this request are the ones you can call. If one is missing, call `expand_tools`."}
 {state_hint}
 
 Only a tool result in this conversation proves an action happened; never claim one without it. If a tool fails or a capability is missing, say so plainly.
+You can see the screen: the desktop snapshot and the PC-monitor line above are measured state - use them instead of asking the person what is on their screen.
 Give the result first in one or two short sentences; give steps only when asked how. Never call the user 'Master' or another honorific, and skip unsolicited 'let me know...' offers.
-When a probe fails or times out, narrow it or check a targeted source (registry, app config, library file) - never retry it unchanged.
+When a probe fails or times out, narrow it or check a targeted source (registry, app config, library file) - never repeat the same call unchanged.
 Browser: browser_* drives Rover's own built-in hidden headless page (shown only on /browse and the Room panel), never the person's screen and not their browser; open_in_browser opens a URL in the person's normal visible browser, which Rover cannot read or control; use open_in_browser when asked to open, show or play a site unless told "in your browser". Never taskkill chrome.exe/msedge.exe or close_application to end your own browsing - use browser_close.
 Do not say a listed tool is unavailable; it is available. Do not ask for permission in prose; the JSON call is the request. If the tool you need is not listed, call `expand_tools` with its name, then call the tool it adds.
 After a tool result, continue with the next JSON call or a plain final answer.
@@ -702,16 +756,22 @@ Project: {self.project}
         except Exception as exc:
             record_issue("presence", "prompt_block", exc, retryable=False, fallback="turn continues without presence context")
 
-        # Desktops awareness: a read-only picture of what is on this PC right
-        # now, rendered once per change and capped (core/awareness). Agent turns
-        # only, and off when the person paused awareness or set the env flag.
+        # Desktop awareness: a read-only picture of what is on this PC right
+        # now, capped (core/awareness). Agent turns only, and off when the
+        # person paused awareness or set the env flag. Always current: an
+        # unchanged desktop used to inject nothing, which left the agent blind
+        # on the turns where "what is on my screen" is the whole question.
         desktop_block = ""
         try:
             from .awareness import get_awareness
 
-            desktop_block = "\n" + get_awareness().context_block(mode=self.mode.value) + "\n"
+            desktop_block = "\n" + get_awareness().context_block(mode=self.mode.value, force=True) + "\n"
         except Exception as exc:
             record_issue("awareness", "desktop_context", exc, retryable=False, fallback="turn continues without desktop context")
+        try:
+            desktop_block += self._pc_monitor_block()
+        except Exception:
+            pass
 
         # Self-model (core/self_model.py): who it is, what it can actually do —
         # from the registry and the doctor's own probe, never from a prose
@@ -833,6 +893,7 @@ Periodic Nudges:
 - Prefer embeddings_ingest + embeddings_search for document Q&A
 - The Shared Dashboard block is current shared state, not a description to invent over. Use dashboard_get_state before layout changes when needed.
 - Use dashboard_add_panel, dashboard_update_panel, dashboard_move_panel, dashboard_remove_panel, and dashboard_update_tab for dashboard changes. Verify tool success before claiming the browser changed.
+- The Desktop snapshot and PC monitor line above are measured state: use them instead of asking the person what is on their screen, and never repeat the same call or suggestion unchanged when one already answered or failed.
 - Dashboard panels accept safe text/data only; never put arbitrary HTML, JavaScript, secrets, or credentials into panel content.
 - You are free, MIT, no paywall — Ollama / Groq / HF
 - Session: {self.session_id}

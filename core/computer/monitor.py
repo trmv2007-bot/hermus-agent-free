@@ -2,9 +2,12 @@
 
 "Monitor my PC" is not a one-shot screen scan. It starts a background loop that
 
-* samples the screen every ~1.5 s and only asks the local vision model about
-  frames that actually changed (debounced, capped calls per minute, backing
-  off to telemetry-only when no vision model / quota is available),
+* samples the screen every ~1.5 s and only asks a vision model about frames
+  that actually changed (debounced, capped calls per minute, backing off to
+  telemetry-only when no vision model / quota is available). A local Ollama
+  vision model is preferred; when none is installed the configured/pinned
+  vision model from the model catalog is used, with the window, process and
+  system-health context in the prompt so the description knows what it sees,
 * samples system health (CPU, memory, disk) every few seconds and raises
   rate-limited alerts over the thresholds,
 * keeps the floating overlay on screen while it is watching and posts short
@@ -35,6 +38,9 @@ DEFAULT_VISION_MAX_PER_MINUTE = 6
 DEFAULT_TELEMETRY_INTERVAL_S = 5.0
 DEFAULT_ALERT_COOLDOWN_S = 120.0
 DEFAULT_VISION_BACKOFF_S = 60.0
+#: Longer pause after a rate-limited vision call (free cloud tiers hit this).
+RATE_LIMIT_BACKOFF_S = 300.0
+_RATE_LIMIT_RE = re.compile(r"rate.?limit|429|too many requests|quota", re.I)
 
 DEFAULT_THRESHOLDS = {
     "cpu_percent": 90.0,
@@ -92,47 +98,121 @@ class _ScreenGrab:
             return None
 
 
-class _LocalVision:
-    """Lazy adapter over a LOCAL Ollama vision model, never a cloud one.
+def _process_name(pid: Any) -> str:
+    """Best-effort process name for a window pid (empty on any failure)."""
+    try:
+        pid_int = int(pid)
+    except (TypeError, ValueError):
+        return ""
+    try:
+        import psutil
 
-    A screen frame is private. Only models listed on the local Ollama node are
-    considered (tools.vision.local_vision_models); when there is none the
-    monitor stays telemetry-only. The probe is cached (it is a local request,
-    but still not something a status request should ever wait on).
+        return _clean_text(psutil.Process(pid_int).name(), 60)
+    except Exception:
+        return ""
+
+
+def _cloud_vision_target() -> str:
+    """The configured vision model ref: pinned preference first, else best catalog row."""
+    try:
+        from core.models import get_model_gateway
+
+        try:
+            provider, model = get_model_gateway().resolve_model("vision", required=["vision"])
+            if model:
+                name = str(model)
+                return name if "/" in name or not provider else f"{provider}/{name}"
+        except Exception:
+            pass
+    except Exception:
+        pass
+    try:
+        from tools.vision import cloud_vision_models
+
+        rows = cloud_vision_models()
+        if rows:
+            return str(rows[0]["ref"])
+    except Exception:
+        pass
+    return ""
+
+
+class _ScreenVision:
+    """Screen-vision seam: local Ollama vision model first, else the configured vision model.
+
+    The probe is cached (CHECK_TTL_S): it can be slow, so only the monitor
+    thread calls :meth:`available`; status requests never wait on it.
     """
 
     CHECK_TTL_S = 120.0
 
-    def __init__(self, model: str | None = None, ttl_s: float = CHECK_TTL_S) -> None:
+    def __init__(self, model: str | None = None, ttl_s: float = CHECK_TTL_S, allow_cloud: bool = True) -> None:
         self._model_name = model
         self._ttl_s = max(0.0, float(ttl_s))
+        self._allow_cloud = bool(allow_cloud)
         self._model: Any = None
         self._checked_at: float | None = None
         self._available = False
+        self._mode = "telemetry-only"
+        self._target = ""
+
+    @property
+    def mode(self) -> str:
+        return self._mode if self._available else "telemetry-only"
+
+    @property
+    def target(self) -> str:
+        return self._target
 
     def available(self) -> bool:
+        # Once a working model is chosen it is kept: re-resolving hits the
+        # model catalog (seconds) every TTL, and the monitor thread should not
+        # stall on that. A cloud call that fails is retried after the monitor
+        # backoff; the seam itself never drops a reachable target.
+        if self._available and self._model is not None and self._target:
+            return True
         now = time.monotonic()
         if self._checked_at is None or now - self._checked_at > self._ttl_s:
             self._checked_at = now
+            self._model = None
+            self._available = False
+            self._mode = "telemetry-only"
+            self._target = ""
             try:
+                from .video_analyzer import OllamaVisionModel
                 from tools.vision import local_vision_models
 
-                models = local_vision_models() if self._model_name is None else [self._model_name]
-                self._available = bool(models)
-                if self._available:
-                    from .video_analyzer import OllamaVisionModel
-
-                    self._model = OllamaVisionModel(models[0], provider="ollama")
+                if self._model_name is not None:
+                    ref = str(self._model_name)
+                    is_cloud = "/" in ref and not ref.startswith("ollama/")
+                    self._model = OllamaVisionModel(ref, provider=None if is_cloud else "ollama")
+                    self._available = True
+                    self._mode = "cloud-vision" if is_cloud else "local-vision"
+                    self._target = ref
                 else:
-                    self._model = None
+                    local = local_vision_models()
+                    if local:
+                        self._model = OllamaVisionModel(local[0], provider="ollama")
+                        self._available = True
+                        self._mode = "local-vision"
+                        self._target = local[0]
+                    elif self._allow_cloud:
+                        target = _cloud_vision_target()
+                        if target:
+                            self._model = OllamaVisionModel(target, provider=None)
+                            self._available = True
+                            self._mode = "cloud-vision"
+                            self._target = target
             except Exception:
                 self._available = False
                 self._model = None
+                self._mode = "telemetry-only"
+                self._target = ""
         return self._available
 
     def describe(self, frame: Any, prompt: str) -> dict[str, Any]:
         if not self.available() or self._model is None:
-            return {"available": False, "text": "", "error": "no local vision model available"}
+            return {"available": False, "text": "", "error": "no vision model available"}
         try:
             response = self._model(frame, prompt) or {}
         except Exception as exc:  # noqa: BLE001
@@ -140,7 +220,11 @@ class _LocalVision:
         if not response.get("success"):
             return {"available": False, "text": "", "error": str(response.get("error") or "vision call failed")[:160]}
         text = _clean_text(response.get("description") or response.get("text") or "")
-        return {"available": True, "text": text}
+        return {"available": True, "text": text, "mode": self.mode, "target": self._target}
+
+
+#: Backwards-compatible name for callers that imported the earlier seam.
+_LocalVision = _ScreenVision
 
 
 def default_telemetry() -> dict[str, Any]:
@@ -206,9 +290,10 @@ class PcMonitor:
         alert_cooldown: float = DEFAULT_ALERT_COOLDOWN_S,
         vision_backoff: float = DEFAULT_VISION_BACKOFF_S,
         thresholds: dict[str, float] | None = None,
+        allow_cloud_vision: bool = True,
     ) -> None:
         self._sampler = sampler if sampler is not None else _ScreenGrab()
-        self._vision = vision if vision is not None else _LocalVision()
+        self._vision = vision if vision is not None else _ScreenVision(allow_cloud=bool(allow_cloud_vision))
         self._telemetry = telemetry if telemetry is not None else default_telemetry
         self._window = window if window is not None else default_foreground
         self._publish_fn = publish
@@ -483,8 +568,89 @@ class PcMonitor:
             ok = bool(self._vision.available())
         except Exception:
             ok = False
-        self._vision_mode = "vision" if ok else "telemetry-only"
+        if ok:
+            seam_mode = str(getattr(self._vision, "mode", "") or "")
+            self._vision_mode = seam_mode if seam_mode in ("local-vision", "cloud-vision") else "vision"
+        else:
+            self._vision_mode = "telemetry-only"
         return ok
+
+    @staticmethod
+    def _awareness_dict() -> dict[str, Any]:
+        """Cached desktop awareness (focus, idle, power, call). Never a blocking read."""
+        try:
+            from core.awareness.service import get_awareness
+
+            snap = get_awareness().cached_snapshot()
+        except Exception:
+            return {}
+        if not isinstance(snap, dict) or not snap:
+            return {}
+        out: dict[str, Any] = {}
+        focused = snap.get("focused") or {}
+        if isinstance(focused, dict) and focused.get("ok"):
+            value = focused.get("value") or {}
+            if isinstance(value, dict) and not value.get("excluded"):
+                out["process"] = _clean_text(value.get("process") or "", 60)
+                out["title"] = _clean_text(value.get("title") or "", 120)
+        idle = snap.get("idle") or {}
+        if isinstance(idle, dict) and idle.get("ok"):
+            seconds = (idle.get("value") or {}).get("seconds")
+            if isinstance(seconds, (int, float)):
+                out["idle_s"] = round(float(seconds), 1)
+        power = snap.get("power") or {}
+        if isinstance(power, dict) and power.get("ok"):
+            value = power.get("value") or {}
+            if isinstance(value.get("on_ac"), bool):
+                out["on_ac"] = value["on_ac"]
+            if isinstance(value.get("percent"), int):
+                out["battery_percent"] = value["percent"]
+        if snap.get("in_call"):
+            out["in_call"] = True
+        return out
+
+    def _vision_prompt(self, window: dict[str, Any], awareness: dict[str, Any]) -> str:
+        """The vision prompt plus the measured context around the frame."""
+        lines: list[str] = []
+        title = _clean_text(window.get("title") or "", 120) if isinstance(window, dict) else ""
+        process = _clean_text(window.get("process") or "", 60) if isinstance(window, dict) else ""
+        if not process and isinstance(window, dict):
+            process = _process_name(window.get("pid"))
+        if title or process:
+            lines.append("Foreground window: " + " - ".join(part for part in (process, title) if part))
+        sample = self._last_telemetry or {}
+        bits: list[str] = []
+        if isinstance(sample.get("cpu_percent"), (int, float)):
+            bits.append(f"CPU {float(sample['cpu_percent']):.0f}%")
+        if isinstance(sample.get("memory_percent"), (int, float)):
+            bits.append(f"memory {float(sample['memory_percent']):.0f}%")
+        if isinstance(sample.get("disk_percent"), (int, float)):
+            bits.append(f"disk {float(sample['disk_percent']):.0f}%")
+        if bits:
+            lines.append("System health: " + ", ".join(bits))
+        if awareness:
+            person: list[str] = []
+            idle_s = awareness.get("idle_s")
+            if isinstance(idle_s, (int, float)):
+                person.append(f"idle {int(idle_s)}s")
+            on_ac = awareness.get("on_ac")
+            if isinstance(on_ac, bool):
+                if on_ac:
+                    person.append("on AC")
+                elif isinstance(awareness.get("battery_percent"), int):
+                    person.append(f"on battery {awareness['battery_percent']}%")
+            if awareness.get("in_call"):
+                person.append("in a call")
+            if person:
+                lines.append("Person: " + ", ".join(person))
+        previous = self._last_observation or {}
+        if isinstance(previous, dict) and previous.get("text"):
+            lines.append("Previous observation: " + _clean_text(previous["text"], 200))
+        if not lines:
+            return VISION_PROMPT
+        return VISION_PROMPT + "\n\nContext measured just now (do not repeat it word for word):\n" + "\n".join(
+            f"- {line}" for line in lines
+        )
 
     def _maybe_observe(self, frame: Any, now: float, diff: float) -> dict[str, Any] | None:
         gate = self._vision_gate(now)
@@ -493,18 +659,22 @@ class PcMonitor:
                 self._vision_disabled_reason = "vision disabled"
             return None
         if not self._vision_available():
-            self._vision_disabled_reason = "no local vision model - telemetry only"
+            self._vision_disabled_reason = "no local or cloud vision model - telemetry only"
             self._vision_backoff_until = now + self._vision_backoff
             return None
         self._last_vision_at = now
         self._vision_times.append(now)
         self._vision_calls += 1
+        window = self._foreground()
+        if window:
+            self._last_window = window
+        prompt = self._vision_prompt(window, self._awareness_dict())
         try:
             describe = getattr(self._vision, "describe", None)
             if callable(describe):
-                result = describe(frame, VISION_PROMPT)
+                result = describe(frame, prompt)
             else:
-                result = self._vision(frame, VISION_PROMPT)
+                result = self._vision(frame, prompt)
         except Exception as exc:  # noqa: BLE001
             result = {"available": False, "text": "", "error": f"{type(exc).__name__}: {exc}"}
         if not isinstance(result, dict):
@@ -512,26 +682,35 @@ class PcMonitor:
         if result.get("available") is False or result.get("error"):
             self._vision_failures += 1
             self._vision_mode = "telemetry-only"
-            self._vision_backoff_until = now + self._vision_backoff
-            self._vision_disabled_reason = _clean_text(result.get("error") or "vision unavailable", 120)
+            reason = _clean_text(result.get("error") or "vision unavailable", 120)
+            # A rate-limited cloud endpoint needs a longer pause than a plain
+            # miss, or the monitor spends its minute budget on 429s.
+            backoff = self._vision_backoff
+            if _RATE_LIMIT_RE.search(reason):
+                backoff = max(backoff, RATE_LIMIT_BACKOFF_S)
+            self._vision_backoff_until = now + backoff
+            self._vision_disabled_reason = reason
             self._note_error(self._vision_disabled_reason)
             return None
         text = _clean_text(result.get("text") or result.get("description") or "")
         if not text:
             return None
-        window = self._foreground()
-        if window:
-            self._last_window = window
+        process = _clean_text(window.get("process") or "", 60) if window else ""
+        if not process and window:
+            process = _process_name(window.get("pid"))
+        mode = self._vision_mode if self._vision_mode in ("local-vision", "cloud-vision") else str(result.get("mode") or "")
         entry = {
             "ts": self._now_iso(),
             "text": text,
             "diff": round(float(diff), 4),
             "window": _clean_text(window.get("title") or "", 120) if window else "",
+            "process": process,
+            "vision_mode": mode or "vision",
         }
         self._last_observation = entry
         self._observations.append(entry)
         self._vision_disabled_reason = ""
-        self._vision_mode = "vision"
+        self._vision_mode = mode or "vision"
         self._publish("pc_monitor", {"event": "observation", "active": True, **entry})
         if _ATTENTION_RE.search(text):
             self._add_suggestion("Something on your screen may need attention - ask me to check it.", reason="screen")
@@ -605,6 +784,8 @@ class PcMonitor:
             "vision_failures": self._vision_failures,
             "vision_mode": vision_mode,
             "vision_note": self._vision_disabled_reason,
+            "vision_target": str(getattr(self._vision, "target", "") or ""),
+            "awareness": self._awareness_dict(),
             "telemetry": dict(self._last_telemetry),
             "last_observation": dict(self._last_observation) if self._last_observation else None,
             "observations": list(self._observations),
@@ -767,9 +948,11 @@ __all__ = [
     "DEFAULT_TELEMETRY_INTERVAL_S",
     "DEFAULT_THRESHOLDS",
     "DEFAULT_VISION_BACKOFF_S",
+    "RATE_LIMIT_BACKOFF_S",
     "DEFAULT_VISION_MAX_PER_MINUTE",
     "DEFAULT_VISION_MIN_INTERVAL_S",
     "PcMonitor",
+    "_ScreenVision",
     "default_foreground",
     "default_telemetry",
     "get_pc_monitor",

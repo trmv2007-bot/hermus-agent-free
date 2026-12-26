@@ -460,6 +460,15 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.error(f"[Gateway] ambient presence failed to start: {type(e).__name__}: {e}")
 
+    # PC monitor: if it was watching before the last shutdown, resume watching
+    # (the overlay comes back with it via core.presence_notify).
+    try:
+        from core.computer.monitor import resume_monitor_if_active as _resume_pc_monitor
+
+        _resume_pc_monitor()
+    except Exception as e:
+        logger.warning(f"[Gateway] PC monitor resume skipped: {type(e).__name__}: {e}")
+
     if getattr(config, "personal_space_enabled", True):
         try:
             from core.personal_space import personal_space
@@ -529,6 +538,14 @@ async def lifespan(app: FastAPI):
             from core.awareness.service import get_awareness as _get_awareness
 
             _get_awareness().stop_poller()
+        except Exception:
+            pass
+        try:
+            # Stop the monitor thread but keep its saved active flag so the
+            # next boot resumes watching.
+            from core.computer.monitor import get_pc_monitor as _get_pc_monitor
+
+            _get_pc_monitor().shutdown()
         except Exception:
             pass
         try:
@@ -746,6 +763,7 @@ from gateway.routes_jarvis import router as _jarvis_router  # noqa: E402
 from gateway.routes_learning import router as _learning_router  # noqa: E402
 from gateway.routes_management import router as _management_router  # noqa: E402
 from gateway.routes_onboarding import router as _onboarding_router  # noqa: E402
+from gateway.routes_pc_monitor import router as _pc_monitor_router  # noqa: E402
 from gateway.routes_personal_space import router as _personal_space_router  # noqa: E402
 from gateway.routes_presence import router as _presence_router  # noqa: E402
 from gateway.routes_presence_overlay import router as _presence_overlay_router  # noqa: E402
@@ -789,6 +807,7 @@ app.include_router(_subsystems_router, dependencies=_gate_control)
 app.include_router(_console_router, dependencies=_gate_control)
 app.include_router(_dashboard_router, dependencies=_gate_control)
 app.include_router(_computer_router, dependencies=_gate_control)
+app.include_router(_pc_monitor_router, dependencies=_gate_control)
 app.include_router(_computer_ws_router)
 app.include_router(_backup_router, dependencies=_gate_control)
 app.include_router(_browser_router, dependencies=_gate_control)
@@ -1249,6 +1268,24 @@ async def command_endpoint(request: Request):
     text = str(payload.get("text", ""))
     if not text.strip():
         return JSONResponse({"error": "text required"}, status_code=400)
+    # Monitor commands are answered before the LLM loop (see handlers._runtime_execute).
+    try:
+        from core.computer.monitor import handle_monitor_intent
+
+        _monitor_result = handle_monitor_intent(text)
+    except Exception:
+        _monitor_result = None
+    if _monitor_result is not None:
+        _monitor_message = str(_monitor_result.get("message") or "")
+        return {
+            "success": True,
+            "response": _monitor_message,
+            "text": _monitor_message,
+            "steps": 0,
+            "provider": "pc_monitor",
+            "monitor": _monitor_result,
+            "run_id": str(payload.get("run_id") or f"run_{os.urandom(5).hex()}"),
+        }
     model = payload.get("model")
     mode = payload.get("mode", "agent")
     api_key = payload.get("api_key")

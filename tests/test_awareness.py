@@ -547,3 +547,91 @@ def test_the_human_block_survives_scalar_fields():
 
     assert "Settings: excluded=none" in text
     assert "Focus: unavailable" in text
+
+
+def test_low_battery_offers_once_until_recharged(monkeypatch):
+    import core.self_model as self_model
+
+    monkeypatch.setattr(self_model, "attention_summary", lambda: {"broken": 0, "worth": 0, "headline": "", "additions": ""})
+    gate, _, state, snap = _gate()
+    snap["power"] = {"ok": True, "value": {"on_ac": False, "percent": 12, "seconds_left": 900}}
+
+    assert [item["suggestion"]["pattern"] for item in gate.tick(snapshot=snap)] == ["power.low_battery"]
+    state["now"] += 60
+    assert gate.tick(snapshot=snap) == [], "still low on battery: no second suggestion"
+    state["now"] += 3600
+    assert gate.tick(snapshot=snap) == [], "no re-offer while the battery stays low"
+
+    snap["power"] = {"ok": True, "value": {"on_ac": True, "percent": 12, "seconds_left": None}}
+    assert gate.tick(snapshot=snap) == []
+    state["now"] += 60
+    snap["power"] = {"ok": True, "value": {"on_ac": False, "percent": 11, "seconds_left": 800}}
+    fired = gate.tick(snapshot=snap)
+    assert [item["suggestion"]["pattern"] for item in fired] == ["power.low_battery"], "a new charge cycle may ask again"
+
+
+def test_self_diagnosis_is_once_a_day_across_restarts(tmp_path, monkeypatch):
+    import core.self_model as self_model
+
+    monkeypatch.setattr(
+        self_model, "attention_summary", lambda: {"broken": 1, "worth": 0, "headline": "one thing", "additions": ""}
+    )
+    journal = AwarenessJournal(tmp_path / "journal.jsonl")
+    settings = AwarenessSettings(quiet_hours=None)
+    snap = read_desktop(FakeDesktop())
+    snap["power"] = {"ok": True, "value": {"on_ac": True, "percent": 100, "seconds_left": None}}
+    # Real "today" so the journal's own clock (which stamps the record) agrees
+    # with the gate clock the test drives forward.
+    now = {"t": datetime.now().replace(hour=14, minute=0, second=0, microsecond=0).timestamp()}
+
+    def make_gate():
+        return AttentionGate(
+            settings_provider=lambda: settings,
+            snapshot_provider=lambda: snap,
+            journal=journal,
+            clock=lambda: now["t"],
+        )
+
+    first = make_gate().tick(snapshot=snap)
+    assert [item["suggestion"]["pattern"] for item in first] == ["self.diagnosis"]
+
+    now["t"] += 60
+    restarted = make_gate().tick(snapshot=snap)
+    assert restarted == [], "a restarted gateway must not re-offer today's diagnosis"
+
+    now["t"] += 86400
+    tomorrow = make_gate().tick(snapshot=snap)
+    assert [item["suggestion"]["pattern"] for item in tomorrow] == ["self.diagnosis"]
+
+
+def test_journal_offered_today(tmp_path):
+    ts = datetime(2026, 11, 23, 14, 0).timestamp()
+    journal = AwarenessJournal(tmp_path / "journal.jsonl", clock=lambda: ts)
+    assert journal.offered_today("self.diagnosis", now=ts) is False
+    journal.record("suggestion_offered", {"pattern": "self.diagnosis"})
+
+    assert journal.offered_today("self.diagnosis", now=ts + 60) is True
+    assert journal.offered_today("power.low_battery", now=ts + 60) is False
+    assert journal.offered_today("self.diagnosis", now=ts + 86400) is False
+
+
+def test_forced_context_block_ignores_the_unchanged_skip(tmp_path):
+    service = _service(tmp_path)
+    first = service.context_block(mode="agent", force=True)
+    changed_only = service.context_block(mode="agent")
+    again = service.context_block(mode="agent", force=True)
+
+    assert first
+    assert changed_only == "", "the default still costs nothing on an unchanged desktop"
+    assert again and again.split("\n", 1)[-1] == first.split("\n", 1)[-1]
+
+
+def test_cached_snapshot_never_reads_the_desktop(tmp_path):
+    service = _service(tmp_path)
+    assert service.cached_snapshot() == {}
+
+    fresh = service.snapshot()
+    assert service.cached_snapshot()["read_at"] == fresh["read_at"]
+
+    service.pause(True)
+    assert service.cached_snapshot() == {}

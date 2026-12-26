@@ -125,9 +125,9 @@
   </div>
 </main>
 
-<!-- The dock reads left to right and tabs left to right: microphone, then the
-     input line, then Send. Nothing in the room sets tabindex, so the order a
-     keyboard user walks is this markup, and
+<!-- The dock reads left to right and tabs left to right: microphone, live
+     call, then the input line, then Send. Nothing in the room sets tabindex, so
+     the order a keyboard user walks is this markup, and
      tests/browser/test_room.py::TestKeyboardFirst holds it. -->
 <footer class="dock">
   <form class="line" id="line" autocomplete="off" novalidate>
@@ -140,6 +140,13 @@
       </svg>
       <span class="mic-bar" aria-hidden="true"></span>
     </button>
+    <button class="call" id="call" type="button" data-state="off" aria-pressed="false"
+            aria-label="Start a live call" aria-disabled="true"
+            title="Live call: talk hands-free">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M21.5 16.9v2.6a1.8 1.8 0 0 1-2 1.8 17.8 17.8 0 0 1-7.8-2.8 17.5 17.5 0 0 1-5.4-5.4A17.8 17.8 0 0 1 3.5 5.4a1.8 1.8 0 0 1 1.8-2h2.6a1.8 1.8 0 0 1 1.8 1.5c.1.9.3 1.7.6 2.5a1.8 1.8 0 0 1-.4 1.9L8.8 10.3a14.4 14.4 0 0 0 5.4 5.4l1-1.1a1.8 1.8 0 0 1 1.9-.4c.8.3 1.6.5 2.5.6a1.8 1.8 0 0 1 1.9 2.1Z"/>
+      </svg>
+    </button>
     <span class="prefix" aria-hidden="true">›</span>
     <label class="sr-only" for="say">Say something to your companion</label>
     <input id="say" type="text" autocomplete="off" spellcheck="false"
@@ -151,7 +158,7 @@
 
 <!-- ================= Live rail: what Rover is doing right now =================
      Sits after the dock in document order so the room's keyboard walk is still
-     skip -> theme -> control room -> diagnostics -> mic -> say -> send, and the
+     skip -> theme -> control room -> diagnostics -> mic -> call -> say -> send, and the
      three links below follow it. The embedded browser iframe is tabindex="-1":
      it is a view, not a stop in the walk (tests/browser/test_room.py holds it).
      Everything here is filled by room-live.js from the gateway; the markup is

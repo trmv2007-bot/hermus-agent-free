@@ -542,7 +542,10 @@ class PresenceManager:
         try:
             from presence_app.bridge import get_presence_bridge
 
-            get_presence_bridge().set_state(mapped, rationale=_safe_text(detail or state, 120))
+            # Never reveal on a chat/state change: the overlay comes up only when
+            # Rover is using or watching the PC, or for a done notice
+            # (core.presence_notify). Revealing here made plain texting pop it up.
+            get_presence_bridge().set_state(mapped, rationale=_safe_text(detail or state, 120), reveal=False)
         except Exception:
             # The overlay must never be a reason for a turn to fail.
             pass

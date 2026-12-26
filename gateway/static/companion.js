@@ -1588,6 +1588,7 @@
         answer(reply, "Nothing came back.", "quiet");
       }
       if (!sawApproval) speak.flush();
+      if (liveCall.on && !sawApproval) liveCall.schedule(250);
       if (reply.dataset.tone === "quiet") mood("error");
       settleNote(reply.parentNode);
       var routed = reply.dataset.tone === "quiet" ? ""
@@ -1622,6 +1623,7 @@
     setBusy(false);
     live("turn_end", "stopped");
     doingEnd(doingCurrent, "stopped");
+    if (liveCall.on) liveCall.schedule(300);
     $("#say").focus();
   }
 
@@ -1676,7 +1678,7 @@
       },
       next: function () {
         queue.shift();
-        if (!queue.length) { mood(busy ? "busy" : "idle"); return; }
+        if (!queue.length) { mood(busy ? "busy" : "idle"); liveCall.schedule(300); return; }
         this.start();
       },
       reset: function () {
@@ -1703,6 +1705,7 @@
     source: "",      /* the text those characters came from */
     off: false,      /* set once when there is no local voice at all */
     generation: 0,
+    pending: 0,      /* clips still being fetched; a live call waits for these */
 
     /* Speak whatever complete sentences have arrived, and nothing twice. */
     stream: function (text) {
@@ -1750,6 +1753,7 @@
     ask: function (text) {
       var self = this;
       var gen = player.generation;
+      this.pending += 1;
       fetch("/voice/speak", {
         method: "POST",
         headers: headers({ "Content-Type": "application/json" }),
@@ -1762,11 +1766,18 @@
               self.off = true;
               under("speech stays on screen — " + body.error, "bad");
             }
+            self.pending = Math.max(0, self.pending - 1);
+            liveCall.fail();
             return;
           }
           (body.clips || []).forEach(function (clip) { player.push(clip, gen); });
+          self.pending = Math.max(0, self.pending - 1);
+          if (!self.pending && !player.busy()) liveCall.schedule(250);
         })
-        .catch(function () { /* the answer is already on screen */ });
+        .catch(function () {
+          self.pending = Math.max(0, self.pending - 1);
+          liveCall.fail();
+        });
     }
   };
 
@@ -1942,11 +1953,12 @@
           micState("off");
           if (!body || !body.success) {
             under(body && body.error === "no speech detected" ? "heard nothing — try again" : (body && body.error) || "nothing was heard", "quiet");
+            liveCall.schedule(450);
             return;
           }
           var text = String(body.text || self.text || "").trim();
           $("#say").value = "";
-          if (!text) { under("heard nothing", "quiet"); return; }
+          if (!text) { under("heard nothing", "quiet"); liveCall.schedule(450); return; }
           under("");
           /* Talking over an answer is an interruption: end the turn first so the
              person's words become the next turn instead of being dropped. */
@@ -1957,6 +1969,7 @@
           self.state = "off";
           micState("off");
           under("the transcript did not come back", "bad");
+          liveCall.schedule(600);
         });
     },
 
@@ -1988,6 +2001,100 @@
       }
     }
   };
+
+  /* the call button ------------------------------------------------------ */
+
+  /* A live call is hands-free conversation: the microphone opens, the words
+     go in as a turn like any other, the answer is spoken, and when the voice
+     stops the microphone opens again. Pressing the button again ends it, and
+     a microphone or voice that fails ends it too, with the reason already on
+     the footer. No timer runs on its own: every wait is one scheduled check. */
+  var liveCall = {
+    on: false,
+    timer: 0,
+
+    canTalk: function () {
+      return !!(ear.supported() && voice.stt && voice.stt.available);
+    },
+
+    refresh: function () {
+      var btn = $("#call");
+      if (!btn) return;
+      var ok = this.canTalk();
+      btn.setAttribute("aria-disabled", ok ? "false" : "true");
+      btn.setAttribute("data-state", this.on ? "on" : "off");
+      btn.setAttribute("aria-pressed", this.on ? "true" : "false");
+      btn.setAttribute("aria-label", this.on ? "End the live call" : "Start a live call");
+      btn.title = ok
+        ? (this.on ? "End the live call" : "Live call: talk hands-free")
+        : "Live call needs " + (voice.reason || "a local microphone and speech recognizer");
+      if (!ok && this.on) this.stop(false);
+    },
+
+    toggle: function () {
+      if (this.on) { this.stop(true); return; }
+      if (!this.canTalk()) {
+        under("live call needs " + (voice.reason || "a local speech recognizer"), "bad");
+        this.refresh();
+        return;
+      }
+      if (busy || ear.state !== "off") return;
+      this.on = true;
+      this.refresh();
+      under("live call \u2014 talk, then pause; press the phone to end", "");
+      this.listen();
+    },
+
+    listen: function () {
+      if (!this.on || busy || ear.state !== "off") return;
+      var self = this;
+      if (!this.canTalk()) { this.fail(); return; }
+      ear.start().catch(function () { self.fail(); });
+    },
+
+    /* Wait for the answer to finish being fetched and spoken, then listen. */
+    schedule: function (delay) {
+      if (!this.on) return;
+      var self = this;
+      if (this.timer) clearTimeout(this.timer);
+      this.timer = setTimeout(function () { self.timer = 0; self.resume(); }, delay || 0);
+    },
+
+    resume: function () {
+      if (!this.on || busy || ear.state !== "off") return;
+      if (player.busy() || speak.pending > 0) { this.schedule(200); return; }
+      this.listen();
+    },
+
+    stop: function (tell) {
+      if (this.timer) { clearTimeout(this.timer); this.timer = 0; }
+      var was = this.on;
+      this.on = false;
+      this.refresh();
+      if (ear.state === "listening" || ear.state === "transcribing") ear.abort();
+      if (was && tell) {
+        if (player.busy()) player.reset();
+        under("live call ended", "quiet");
+      }
+    },
+
+    fail: function () {
+      if (this.timer) { clearTimeout(this.timer); this.timer = 0; }
+      var was = this.on;
+      this.on = false;
+      this.refresh();
+      if (was) under("live call ended \u2014 the voice stopped answering", "quiet");
+    }
+  };
+
+  function wireCall() {
+    var btn = $("#call");
+    if (!btn) return;
+    btn.addEventListener("click", function (e) {
+      e.preventDefault();
+      liveCall.toggle();
+    });
+  }
 
   function toPcm16(samples, fromRate, toRate) {
     var ratio = fromRate / toRate;
@@ -2038,6 +2145,7 @@
       .then(function (body) {
         voice.stt = (body && body.stt) || { available: false };
         voice.tts = (body && body.tts) || { available: false };
+        liveCall.refresh();
         var mic = $("#mic");
         if (!mic) return body;
         if (!ear.supported()) {
@@ -2077,6 +2185,7 @@
         return body;
       })
       .catch(function () {
+        liveCall.refresh();
         var mic = $("#mic");
         if (mic) { mic.setAttribute("aria-disabled", "true"); mic.title = "Voice is off: Rover did not answer"; }
         return null;
@@ -3710,6 +3819,8 @@
     });
 
     wireMic();
+    wireCall();
+    liveCall.refresh();
     voiceStatus();
     /* The badge and the offline banner are header facts, not sheet facts:
        fetch the state once on load (the sheet's one-minute cache reuses it)

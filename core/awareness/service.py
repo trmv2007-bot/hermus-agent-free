@@ -110,6 +110,19 @@ class AwarenessService:
             self._reads += 1
         return snapshot
 
+    def cached_snapshot(self) -> dict[str, Any]:
+        """The last polled desktop snapshot, without reading the desktop.
+
+        Returns ``{}`` when awareness is paused/off or nothing was polled yet.
+        Cheap enough for a status route or a prompt block on a hot path.
+        """
+        settings = self.settings()
+        if settings.paused or not settings.enabled:
+            return {}
+        with self._lock:
+            snap = self._snapshot
+        return dict(snap) if isinstance(snap, dict) else {}
+
     def snapshot(self, *, fresh: bool = False) -> dict[str, Any]:
         """The current picture; cached for one poll interval unless ``fresh``."""
         settings = self.settings()
@@ -174,8 +187,13 @@ class AwarenessService:
 
     # -- prompt context -----------------------------------------------------
 
-    def context_block(self, *, mode: str = "agent") -> str:
-        """The agent-turn block, or ``""`` when the flag, mode or pause says no."""
+    def context_block(self, *, mode: str = "agent", force: bool = False) -> str:
+        """The agent-turn block, or ``""`` when the flag, mode or pause says no.
+
+        ``force=True`` returns the current block even when the desktop has not
+        changed since the last turn, so the agent always knows what is on
+        screen instead of being blind on a quiet desktop.
+        """
         if not _env_enabled(CONTEXT_ENV, True):
             return ""
         if mode not in CONTEXT_MODES:
@@ -184,7 +202,7 @@ class AwarenessService:
         if not settings.enabled or not settings.context_injection or settings.paused:
             return ""
         try:
-            return self.renderer.block(self.snapshot())
+            return self.renderer.block(self.snapshot(), force=force)
         except Exception:
             return ""
 

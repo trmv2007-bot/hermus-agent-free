@@ -9,6 +9,7 @@ and returns an agent-readable :class:`Timeline`.
 from __future__ import annotations
 
 import heapq
+import os
 import re
 import subprocess
 import tempfile
@@ -45,13 +46,21 @@ class OllamaVisionModel:
     def __call__(self, image: Any, prompt: str) -> dict[str, Any]:
         from tools.vision import vision_analyze
 
-        with tempfile.NamedTemporaryFile(suffix=".jpg") as temporary:
-            data = encode_image(image, quality=85)
-            if not data:
-                return {"success": False, "error": "could not encode selected frame"}
+        data = encode_image(image, quality=85)
+        if not data:
+            return {"success": False, "error": "could not encode selected frame"}
+        # The file must be closed before vision_analyze reopens it by name: on
+        # Windows an open NamedTemporaryFile cannot be read by another open().
+        temporary = tempfile.NamedTemporaryFile(suffix=".jpg", delete=False)
+        try:
             temporary.write(data)
-            temporary.flush()
+            temporary.close()
             return vision_analyze(temporary.name, prompt=prompt, model=self.model, provider=self.provider)
+        finally:
+            try:
+                os.unlink(temporary.name)
+            except OSError:
+                pass
 
 
 class VideoAnalyzer:

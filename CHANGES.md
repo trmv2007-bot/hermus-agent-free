@@ -7,6 +7,33 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-26 - PC monitor with real screen vision, always-current awareness, no repeat loops
+
+* **Screen vision no longer stops at local models.** The PC monitor still
+  prefers a local Ollama vision model, but when none is installed it uses
+  the configured/pinned vision model (today `ovh/Qwen2.5-VL-72B-Instruct`)
+  through the model gateway instead of dropping to telemetry-only. Vision
+  prompt now carries measured context (foreground window/process, CPU /
+  memory / disk, idle / power / call, previous observation) so descriptions
+  know what they are looking at. `allow_cloud_vision=False` keeps a
+  local-only mode available. A rate-limited cloud call backs off for 5
+  minutes instead of retrying every 60 s; the chosen model is kept without
+  re-resolving the catalog.
+* **The agent always sees what is on screen.** Desktop awareness is now
+  injected on every agent turn (`force=True` skips the unchanged-desktop
+  skip), and the compact prompt carries it too, plus a `PC monitor right
+  now` block (state, last observation, health, vision mode, latest alert).
+  Both prompts say the snapshot is measured state, not to ask the person
+  what is on their screen, and never to repeat the same call or suggestion
+  unchanged.
+* **Awareness suggestions stop looping.** Low-battery is offered once per
+  discharge cycle (re-arms on AC or after charging past the threshold + 5),
+  and the once-a-day self-diagnosis check now reads the journal
+  (`offered_today`) so a gateway restart no longer re-fires it.
+* **Monitor/presence plumbing**: persistent PC monitor with overlay presence
+  (`acting` / `watching your PC`), room-feed observations and alerts,
+  start/stop intents, monitor bubbles that do not speak, and a live-call
+  button in the companion.
 ## 2026-12-26 - Decision cards, rail actions, one live picture of Rover
 
 * **Every pending approval is a decision card.** The Control room's Waiting

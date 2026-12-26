@@ -78,6 +78,23 @@ body {
   transform: translate3d(0, 0, 0) scale(1);
 }
 
+.bubble__title {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: rgba(186, 246, 255, 0.82);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bubble__title[hidden] {
+  display: none;
+}
+
 .bubble__text {
   display: -webkit-box;
   -webkit-line-clamp: 2;

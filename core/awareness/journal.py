@@ -16,6 +16,7 @@ import json
 import os
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -126,6 +127,33 @@ class AwarenessJournal:
         window_minutes = max(0.0, (float(end_ts) - float(start_ts)) / 60.0)
         active_minutes = min(active_samples * SAMPLE_INTERVAL_SECONDS / 60.0, window_minutes)
         return {"active_minutes": round(active_minutes, 1), "last_power": last_power}
+
+    def offered_today(self, pattern: str, *, now: float | None = None) -> bool:
+        """Whether ``pattern`` was already offered on the local day of ``now``.
+
+        Lets a once-a-day suggestion stay once a day across gateway restarts
+        instead of re-firing every time the process starts.
+        """
+        now = float(self.clock()) if now is None else float(now)
+        day = datetime.fromtimestamp(now).date()
+        try:
+            with self._lock:
+                records = self._load()
+        except Exception:
+            return False
+        for row in records:
+            if not isinstance(row, dict) or row.get("kind") != "suggestion_offered":
+                continue
+            data = row.get("data")
+            if not isinstance(data, dict) or data.get("pattern") != pattern:
+                continue
+            try:
+                ts = float(row.get("ts"))
+            except (TypeError, ValueError):
+                continue
+            if datetime.fromtimestamp(ts).date() == day:
+                return True
+        return False
 
     def summary(self) -> dict[str, Any]:
         with self._lock:

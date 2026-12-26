@@ -277,6 +277,13 @@ async def computer_status():
         status = str(task.get("status") or "created")
         stats[status] = stats.get(status, 0) + 1
 
+    try:
+        from core.computer.monitor import get_pc_monitor
+
+        monitor_status = get_pc_monitor().status()
+    except Exception:
+        monitor_status = {"active": False}
+
     return {
         "active": not emergency_stop.halted,
         "halted": emergency_stop.halted,
@@ -289,6 +296,7 @@ async def computer_status():
         "world": (current or {}).get("world"),
         "skills": {"skills": skills[:10], "stats": _skill_stats(skills)},
         "repair_stats": _repairs_aggregate(),
+        "monitor": monitor_status,
         "recent_events": computer_event_bus.recent(40),
         "timestamp": datetime.now().astimezone().isoformat(),
     }

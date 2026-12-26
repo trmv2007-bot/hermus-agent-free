@@ -37,6 +37,7 @@
   const canvas = document.getElementById("stage");
   const ctx = canvas.getContext("2d");
   const bubble = document.getElementById("bubble");
+  const bubbleTitle = document.getElementById("bubble-title");
   const bubbleText = document.getElementById("bubble-text");
   const labelEl = document.getElementById("point-label");
   const labelText = document.getElementById("point-label-text");
@@ -678,7 +679,7 @@
   }
 
   // ---------------------------------------------------------------- bubble
-  const bubbleState = { text: "", pending: "" };
+  const bubbleState = { text: "", pending: "", title: "", titlePending: "", spokenId: "" };
 
   function typingNow() {
     const idle = state.inputIdleMs;
@@ -688,21 +689,31 @@
   function updateBubble(now) {
     const activeSay = state.say && Date.now() / 1000 < Number(state.say.expires_at || 0);
     const wanted = activeSay ? state.say.text : "";
-    if (wanted && wanted !== bubbleState.text) {
+    const wantedTitle = activeSay && state.say.title ? String(state.say.title) : "";
+    if (wanted && (wanted !== bubbleState.text || wantedTitle !== bubbleState.title)) {
       // Never appear while the person is typing in that spot; hold, then show.
       bubbleState.pending = wanted;
+      bubbleState.titlePending = wantedTitle;
     }
     if (!wanted) {
       bubbleState.pending = "";
+      bubbleState.titlePending = "";
       bubbleState.text = "";
+      bubbleState.title = "";
       bubble.dataset.visible = "false";
       return;
     }
     if (bubbleState.pending && !typingNow()) {
       bubbleState.text = bubbleState.pending;
+      bubbleState.title = bubbleState.titlePending;
       bubbleState.pending = "";
+      bubbleState.titlePending = "";
+      if (bubbleTitle) {
+        bubbleTitle.textContent = bubbleState.title;
+        bubbleTitle.hidden = !bubbleState.title;
+      }
       bubbleText.textContent = bubbleState.text;
-      srEl.textContent = bubbleState.text;
+      srEl.textContent = bubbleState.title ? bubbleState.title + ": " + bubbleState.text : bubbleState.text;
     }
     if (bubbleState.text && !typingNow()) {
       const width = bubble.offsetWidth;
@@ -860,6 +871,30 @@
     requestAnimationFrame(frame);
   }
 
+  // ------------------------------------------------------------------ speech
+  // A say marked speak=true is a short summary the person asked to hear (a
+  // background task finishing). Plain chat never sets it, and the subtitle
+  // text is never read raw: callers pass an already-summarized line.
+  function maybeSpeak(say) {
+    if (!say || say.speak !== true) return;
+    if (!say.id || say.id === bubbleState.spokenId) return;
+    if (Date.now() / 1000 >= Number(say.expires_at || 0)) return;
+    bubbleState.spokenId = say.id;
+    if (typeof window === "undefined" || !window.speechSynthesis) return;
+    try {
+      if (typeof SpeechSynthesisUtterance === "undefined") return;
+      const text = String(say.text || "").trim();
+      if (!text) return;
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.rate = 1.02;
+      utterance.pitch = 1.0;
+      window.speechSynthesis.speak(utterance);
+    } catch (err) {
+      /* no voices installed: the subtitle still shows */
+    }
+  }
+
   // ------------------------------------------------------------------ data
   function applySnapshot(snapshot) {
     if (!snapshot || typeof snapshot !== "object") return;
@@ -874,6 +909,7 @@
       resize();
     }
     state.say = snapshot.say || null;
+    maybeSpeak(state.say);
     if (typeof snapshot.input_idle_ms === "number") state.inputIdleMs = snapshot.input_idle_ms;
     const now = performance.now();
     state.cursor = snapshot.cursor || null;

@@ -87,6 +87,29 @@ def _runtime_execute(
     text = str(payload.get("text") or payload.get("task") or payload.get("message") or "")
     if not text.strip():
         return {"error": "text required"}
+    # "monitor my pc" / "stop monitoring" / "are you watching my pc?" never
+    # reach the chat LLM: it has no monitor tool, so it used to just scan once
+    # and stop. Every queued path (Room, channels, voice.reply) lands here.
+    try:
+        from core.computer.monitor import handle_monitor_intent
+
+        monitor_result = handle_monitor_intent(text)
+    except Exception:
+        monitor_result = None
+    if monitor_result is not None:
+        message = str(monitor_result.get("message") or "")
+        try:
+            ctx.emit("agent_response", {"text": message, "steps": 0, "tool_calls": [], "run_kind": "chat"})
+        except Exception:
+            pass
+        return {
+            "response": message,
+            "steps": 0,
+            "provider": "pc_monitor",
+            "monitor": monitor_result,
+            "run_id": ctx.run_id,
+            "job_id": ctx.id,
+        }
 
     def _emit(event_type: str, data: dict[str, Any] | None = None) -> None:
         try:
@@ -244,6 +267,30 @@ def make_runtime_turn_handler(agent_getter: Callable[..., Any]):
         prefer = str(payload.get("prefer") or "auto").lower()
         if prefer not in ("auto", "chat", "mission"):
             prefer = "auto"
+        text = str(payload.get("text") or payload.get("task") or "")
+        # "monitor my pc" / "stop monitoring" / "are you watching my pc?" are
+        # answered here, before the LLM loop: the chat model has no monitor
+        # tool, so it used to just scan once and stop. Same path for the Room,
+        # /command, channels and voice.
+        try:
+            from core.computer.monitor import handle_monitor_intent
+
+            monitor_result = handle_monitor_intent(text)
+        except Exception:
+            monitor_result = None
+        if monitor_result is not None:
+            ctx.emit("turn_started", {"prefer": prefer, "text": text[:200]})
+            message = str(monitor_result.get("message") or "")
+            ctx.emit(
+                "agent_response",
+                {"text": message, "steps": 0, "tool_calls": [], "run_kind": "chat"},
+            )
+            return {
+                "response": message,
+                "steps": 0,
+                "provider": "pc_monitor",
+                "monitor": monitor_result,
+            }
         ctx.emit("turn_started", {"prefer": prefer, "text": str(payload.get("text") or "")[:200]})
         bridge = None
         try:

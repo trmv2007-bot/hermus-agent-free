@@ -303,8 +303,19 @@ async def presence_say(payload: dict[str, Any] | None = None):
     ttl = payload.get("ttl_ms")
     if ttl is not None and not isinstance(ttl, (int, float)):
         return _bad("ttl_ms must be a number")
+    title = payload.get("title", "")
+    if title is None:
+        title = ""
+    if not isinstance(title, str):
+        return _bad("title must be a string")
     try:
-        return get_presence_bridge().say(text, ttl_ms=int(ttl or 0), source=str(payload.get("source") or "api"))
+        return get_presence_bridge().say(
+            text,
+            ttl_ms=int(ttl or 0),
+            source=str(payload.get("source") or "api"),
+            title=title,
+            speak=bool(payload.get("speak")),
+        )
     except PresencePayloadError as exc:
         return _bad(str(exc))
 

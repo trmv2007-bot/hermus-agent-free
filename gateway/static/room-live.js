@@ -270,6 +270,11 @@
     if (Number(stats.total)) rows.push(Number(stats.total) + " task" + (Number(stats.total) === 1 ? "" : "s") + " recorded");
     else rows.push("No tasks recorded yet");
     if (Number(stats.failed)) rows.push(Number(stats.failed) + " failed");
+    var mon = comp.monitor;
+    if (mon && mon.active) {
+      var mons = mon.last_observation && mon.last_observation.text;
+      rows.push("Monitoring: " + (mons ? clip(mons, 60) : "watching your PC"));
+    }
     clear(facts);
     rows.forEach(function (text) {
       var li = document.createElement("li");
@@ -378,6 +383,15 @@
       if (t === "permission.approval.resolved") return { label: "approval", text: clip(pwhat, 40) + " " + clip(d.decision || "resolved", 20) };
       return { label: "approval", text: clip(pwhat + " " + (d.status || ""), 80) };
     }
+    if (t === "pc_monitor") {
+      if (d.event === "observation") return { label: "monitor", text: clip(d.window ? d.window + ": " + d.text : d.text, 90) };
+      if (d.event === "alert") return { label: "monitor", text: clip(d.message || "alert", 90) };
+      if (d.event === "suggestion") return { label: "monitor", text: "idea: " + clip(d.text || "", 80) };
+      if (d.event === "started") return { label: "monitor", text: "watching your PC" };
+      if (d.event === "stopped") return { label: "monitor", text: "stopped watching" };
+      return { label: "monitor", text: clip(d.text || d.event || "update", 80) };
+    }
+    if (t === "rover_notice") return { label: "ROVER", text: clip((d.title ? d.title + " - " : "") + (d.text || ""), 90) };
     if (t.indexOf("job.") === 0) {
       var jstate = String(d.status || t.slice(4)).replace(/_/g, " ");
       return { label: "job", text: clip([jstate, d.kind || "", d.error || ""].filter(Boolean).join(" - "), 80) };

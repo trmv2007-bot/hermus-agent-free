@@ -27,6 +27,7 @@ from .cursor import travel
 from .geometry import (
     MAX_LABEL_CHARS,
     MAX_SAY_CHARS,
+    MAX_SAY_TITLE_CHARS,
     PresencePayloadError,
     normalize_space,
     parse_displays,
@@ -314,10 +315,25 @@ class PresenceBridge:
             self._touch()
             return self.snapshot()
 
-    def say(self, text: Any, ttl_ms: int | None = None, *, source: str = "api") -> dict[str, Any]:
-        """Show a subtitle (max two lines). Empty text clears the bubble."""
+    def say(
+        self,
+        text: Any,
+        ttl_ms: int | None = None,
+        *,
+        source: str = "api",
+        title: str = "",
+        speak: bool = False,
+    ) -> dict[str, Any]:
+        """Show a subtitle (max two lines). Empty text clears the bubble.
+
+        title is an optional few-word headline above the text, and speak asks
+        the renderer to read the text aloud - only for short summaries a person
+        asked to hear, never for raw answer text.
+        """
         if not isinstance(text, str):
             raise PresencePayloadError("text must be a string")
+        if not isinstance(title, str):
+            raise PresencePayloadError("title must be a string")
         clean = " ".join(text.split())[:MAX_SAY_CHARS]
         with self._lock:
             if not clean:
@@ -329,6 +345,8 @@ class PresenceBridge:
             self._say = {
                 "id": uuid.uuid4().hex[:12],
                 "text": clean,
+                "title": " ".join(title.split())[:MAX_SAY_TITLE_CHARS],
+                "speak": bool(speak),
                 "source": str(source or "api")[:24],
                 "created_at": round(now, 3),
                 "expires_at": round(now + ttl / 1000.0, 3),

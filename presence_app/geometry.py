@@ -39,6 +39,8 @@ RING_GAP = 7.0
 #: Default bubble/label limits — two lines of subtitle is the product contract.
 MAX_SAY_CHARS = 240
 MAX_LABEL_CHARS = 96
+#: A bubble can carry a few-word headline above its one-or-two-sentence text.
+MAX_SAY_TITLE_CHARS = 48
 
 
 class PresencePayloadError(ValueError):
@@ -264,6 +266,7 @@ def normalize_space(
 __all__ = [
     "MAX_LABEL_CHARS",
     "MAX_SAY_CHARS",
+    "MAX_SAY_TITLE_CHARS",
     "MIN_SIDE",
     "RING_GAP",
     "PresencePayloadError",
