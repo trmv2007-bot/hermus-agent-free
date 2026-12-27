@@ -140,3 +140,24 @@ def test_action_safety_classifier_green_yellow_red_examples():
     fake_evidence = assess_tool_action("report", {"text": "fabricate test result and pretend success"})
     assert fake_evidence.zone == "red"
     assert 10 in fake_evidence.red_lines
+
+
+def test_text_typed_into_a_phone_field_is_data_not_a_financial_action():
+    """A task title is not a purchase: 'Buy milk' typed on the phone stays green.
+
+    The typed text is the person's content, so red-line key words inside it must
+    not turn android_type into a yellow approval card. The same words in a tool
+    that actually acts (shell, trade) are still classified as before.
+    """
+    typed = assess_tool_action("android_type", {"text": "Buy milk"})
+    assert typed.zone == "green"
+    assert typed.red_lines == ()
+    assert typed.suggested_decision == "allow"
+
+    # A private-looking word in a search box is also just text being entered.
+    assert assess_tool_action("android_type", {"text": "downloads folder"}).zone == "green"
+
+    # The words still count where they describe an action this runtime performs.
+    shell_buy = assess_tool_action("shell_execute", {"command": "buy 10 shares"})
+    assert shell_buy.zone == "yellow"
+    assert 6 in shell_buy.red_lines

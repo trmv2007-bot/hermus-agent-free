@@ -92,6 +92,17 @@ def load_safety_policy(path: str | Path = DEFAULT_POLICY_PATH) -> SafetyPolicy:
     return SafetyPolicy.from_dict(json.loads(raw))
 
 
+#: Tools whose free-text payload is content being entered into a field, not an
+#: instruction to this runtime. "Buy milk" typed as a task title is not a
+#: purchase, and "downloads" typed into a search box is not a broad local scan:
+#: the key words are the person's data, so red-line matching scans only the
+#: tool name and its non-text arguments. Whatever the typed text is later sent
+#: to (a tap, a send button, a shell) is a separate call with its own gate.
+_ENTERED_TEXT_ARGS: dict[str, frozenset[str]] = {
+    "android_type": frozenset({"text"}),
+}
+
+
 def assess_tool_action(tool_name: str, args: dict[str, Any] | None = None) -> ActionSafetyAssessment:
     """Classify a tool request into green/yellow/red red-line zone.
 
@@ -103,7 +114,11 @@ def assess_tool_action(tool_name: str, args: dict[str, Any] | None = None) -> Ac
     args = args or {}
     # The classifier runs identically in full-access mode: the owner may remove
     # every other gate, but the red lines (policies/red_lines.json) still apply.
-    text = _action_text(tool_name, args)
+    scan_args = args
+    entered = _ENTERED_TEXT_ARGS.get(tool_name)
+    if entered:
+        scan_args = {k: v for k, v in args.items() if k not in entered}
+    text = _action_text(tool_name, scan_args)
     reasons: list[str] = []
     red_lines: set[int] = set()
     zone = "green"

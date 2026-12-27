@@ -7,6 +7,29 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-28 - Tests on recording, budget and the phone keyboard
+
+* **Typing a task title on the phone no longer asks for approval.** `android_type`
+  with `{"text": "Buy milk"}` was classified as a financial action (red line 6,
+  "buy") because the safety classifier scanned the text being typed as if it were
+  an instruction to this runtime. The permission manager then raised an approval
+  card and the agent loop stalled on APPROVAL_REQUIRED. Only the tool name and
+  non-text arguments of `android_type` are now scanned; the typed text is treated
+  as the person's data. Every other tool (including `write_file` content and
+  `report` text) is classified exactly as before, and "buy" in a shell command is
+  still a yellow financial action. Regression test added:
+  `tests/test_red_lines_policy.py::test_text_typed_into_a_phone_field_is_data_not_a_financial_action`.
+* **Reported failures of `test_token_budget_flagged` and
+  `test_a_missing_or_empty_file_is_not_a_deliverable` did not reproduce** in
+  isolation, with neighbouring suites, or inside the CI unit-2 batch (1222 passed;
+  `test_mission_verifier_honesty.py` clean). No product change was made for them;
+  their assertions are untouched. The CI unit-1 batch containing
+  `test_learning_loop.py` was still running when this work was handed off.
+* **Unrelated pre-existing failure found while checking the CI batch:**
+  `tests/test_undo_missions_media.py::test_every_acknowledged_tool_is_refused_by_the_registry_gate`
+  fails standalone in a fresh home: `run_elevated` returns the permission ASK
+  error instead of `acknowledgement_required`. Out of scope here and left as-is.
+
 ## 2026-12-27 - Live call barge-in: talk over Rover
 
 * **Talking over Rover now works in a live call.** When the gateway's
