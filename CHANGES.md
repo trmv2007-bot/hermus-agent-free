@@ -7,6 +7,39 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-27 - Council caps, cancel and Room progress; answers marked when cut, turn telemetry
+
+* **The council stops looping under full access.** Full access used to switch
+  plan execution to 1000 replans and 1000 tool rounds per step with no deadline;
+  one difficulty-4 turn then ran 79 member calls for 10+ minutes on step 1 and
+  still had not finished it. The full-access defaults are now finite (6 replans,
+  8 tool rounds per step). `ROVER_COUNSEL_MAX_REPLANS` and
+  `ROVER_COUNSEL_TOOL_ROUNDS` (positive values) override them in either mode;
+  normal mode keeps the constitution's caps. Full access still has no deadline
+  by default; a positive `ROVER_COUNSEL_FULL_ACCESS_TIMEOUT` (seconds) opts
+  back into one.
+* **Cancel stops a running council.** The turn's cancel flag is polled between
+  member calls, while waiting on a member response (no more waiting out the
+  900 s cap), while proposals are drafting, between steps, tool rounds and tool
+  calls. A stopped council keeps the work it has, marks the plan `partial`,
+  skips synthesis so no extra model call is made, and reports `cancelled`.
+* **The Room shows the council while it works.** `council_started`,
+  `council_turn`, `council_progress` (execute, step, cut_short phases) and
+  `council_finished` (steps done/total, cancelled, time budget spent, refused,
+  elapsed) now go out on the turn's own event stream; the live line names the
+  round in plain words (proposal, vote, plan, executor, replan, final answer)
+  and leaves out system notes. A quota-refused council is labelled as such
+  instead of finishing as done.
+* **Answers cut at the output limit are marked, not silent.** Every request
+  sends `max_tokens` (`ROVER_MAX_TOKENS`, default 16384), the LLM cache key
+  covers the full prompt (no wrong-answer reuse), responses carry
+  `finish_reason` and the returned model, and a reply that stopped at the limit
+  says so instead of looking complete.
+* **Each turn reports its time and tokens.** The turn result and
+  `agent_response` carry telemetry (elapsed, prompt/completion/total tokens,
+  steps, finish reason, cache hit); the Room footer shows elapsed and tokens
+  under the answer, with the model and full breakdown in the tooltip.
+
 ## 2026-12-27 - Review follow-up: direct-approval claim, WebSocket/service-worker/popup guards, remaining lifts
 
 * **The waiting turn now claims the approved retry atomically too.** A CLI

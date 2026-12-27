@@ -1156,6 +1156,46 @@
       }
       return;
     }
+    if (ev === "council_started") {
+      var cMembers = Number(d.max_members || 0);
+      var cRounds = Number(d.max_rounds || 0);
+      var cHead = "council of " + (cMembers > 0 ? cMembers : "several") + " models" + (cRounds > 0 ? ", " + cRounds + " round" + (cRounds === 1 ? "" : "s") : "");
+      doingAdd(work, "info", cHead);
+      work.writing = false;
+      doingPhase(work, "working", "council deliberating");
+      return;
+    }
+    if (ev === "council_turn") {
+      var cAgent = String(d.agent || "");
+      if (cAgent === "system") return; // council notes (cancel, time budget) are not a speaker
+      var cSpeaker = cAgent || "a member";
+      if (d.round === 1) cSpeaker = "proposal from " + cSpeaker;
+      else if (d.round === 99) cSpeaker = "vote from " + cSpeaker;
+      else if (d.round === 98) cSpeaker = "plan from " + cSpeaker;
+      else if (d.round === 97) cSpeaker = "executor";
+      else if (d.round === 96) cSpeaker = "replan from " + cSpeaker;
+      else if (d.round === 95) cSpeaker = "final answer";
+      doingPhase(work, "working", "council: " + clipWords(cSpeaker, 60));
+      return;
+    }
+    if (ev === "council_progress") {
+      var cMsg = String(d.message || "").trim();
+      if (cMsg) doingPhase(work, "working", "council: " + clipWords(cMsg, 60));
+      return;
+    }
+    if (ev === "council_finished") {
+      var cDone = "council finished";
+      var cStepsDone = Number(d.steps_done || 0);
+      var cStepsTotal = Number(d.steps_total || 0);
+      if (cStepsTotal > 0) cDone += ": " + cStepsDone + " of " + cStepsTotal + " steps";
+      if (d.cancelled) cDone += " (cancelled)";
+      else if (d.timed_out) cDone += " (time budget spent)";
+      else if (d.refused) cDone += " (no free model answered)";
+      var cTook = doingTime(d.elapsed_ms);
+      if (cTook) cDone += " - " + cTook;
+      doingAdd(work, d.cancelled || d.timed_out ? "failed" : (d.refused ? "info" : "done"), cDone);
+      return;
+    }
     if (ev === "mission_runtime_started") {
       var goal = clipWords(d.goal || "", 70);
       if (goal) doingAdd(work, "info", "goal: " + goal);

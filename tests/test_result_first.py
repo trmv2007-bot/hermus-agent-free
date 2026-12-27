@@ -263,7 +263,9 @@ def test_cursor_or_fast_loop_fast_turn_passes_persona(monkeypatch):
         return SimpleNamespace(content="Hello there.", tool_calls=None)
 
     monkeypatch.setattr(agent.llm, "stream_chat", fake_stream)
-    monkeypatch.setattr(agent, "_finish_fast_turn", lambda user_message, text, resp, emit: {"content": text, "steps": []})
+    monkeypatch.setattr(
+        agent, "_finish_fast_turn", lambda user_message, text, resp, emit, started=None: {"content": text, "steps": []}
+    )
     out = agent._chat_impl("say hello in one sentence", stream=True, on_event=lambda *a, **k: None)
     assert out.get("content") == "Hello there."
     assert "messages" in seen

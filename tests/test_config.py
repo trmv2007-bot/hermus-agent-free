@@ -29,7 +29,8 @@ def test_singleton_exposes_all_settings():
     # 220 -> 221: allow_keyless_backup - lets the keyless backup rung be turned off.
     # 221 -> 222: elevation_enabled - master switch for the UAC run_elevated tool (ROVER_ELEVATION_ENABLED).
     # 222 -> 223: max_tokens - output budget sent as max_tokens, so an upstream default cannot cut an answer (ROVER_MAX_TOKENS).
-    assert len(Config.model_fields) == 223
+    # 223 -> 226: counsel_max_replans, counsel_tool_rounds, counsel_full_access_timeout - finite council caps + optional deadline under full access.
+    assert len(Config.model_fields) == 226
     assert {
         "personal_space_enabled",
         "personal_space_state_path",

@@ -22,8 +22,7 @@ from __future__ import annotations
 import json
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from concurrent.futures import TimeoutError as FuturesTimeout
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime
 
 from core.log import get_logger
@@ -64,6 +63,16 @@ def _council_wait_cap() -> float:
     return _FULL_ACCESS_WAIT_CAP if _full_access() else _COUNCIL_WAIT_CAP
 
 
+# Full access lifts the constitution's small execution defaults (2 replans,
+# 3 tool rounds per step) so a hard task can keep going. "Lifted" used to mean
+# 1000 of each with no deadline, and a difficulty-4 explanation turn then looped
+# on plan step 1 for 79 member calls and 10+ minutes before the process was
+# killed. These finite values are the full-access default; ROVER_COUNSEL_MAX_REPLANS
+# and ROVER_COUNSEL_TOOL_ROUNDS override them (in either access mode) when > 0.
+_FULL_ACCESS_MAX_REPLANS = 6
+_FULL_ACCESS_TOOL_ROUNDS = 8
+
+
 class CouncilSession:
     def __init__(
         self,
@@ -75,10 +84,21 @@ class CouncilSession:
         max_rounds: int | None = None,
         execute: bool = True,
         timeout_seconds: float | None = None,
+        on_event=None,
+        should_cancel=None,
     ):
         self.goal = (goal or "").strip()
         if not self.goal:
             raise ValueError("CouncilSession needs a goal")
+        # Progress goes to the caller's run stream through on_event; the turn's
+        # own cancel flag is polled between member calls so a cancelled council
+        # stops instead of holding the job thread open. Both are optional so the
+        # CLI and unit tests can build a session with neither.
+        self.on_event = on_event
+        self.should_cancel = should_cancel
+        self._cancelled = False
+        self._finished_emitted = False
+        self._started_at = time.monotonic()
         self.session_id = session_id or f"council_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
         self.model = model or config.model
         # Whether the caller chose this model. `self.model` always has a value,
@@ -94,10 +114,17 @@ class CouncilSession:
         # call has its own socket timeout, but members × rounds × fallback rungs
         # multiply into hours, and a turn the person is waiting on must end.
         if _full_access() and timeout_seconds is None:
-            # Full access removes the council's wall-clock cap: deadline None is
-            # read as unbudgeted by _remaining() (a per-call hang guard stays).
-            self.timeout_seconds = float("inf")
-            self.deadline = None
+            # Full access removes the council's wall-clock cap by default:
+            # deadline None is read as unbudgeted by _remaining() (a per-call
+            # hang guard stays). ROVER_COUNSEL_FULL_ACCESS_TIMEOUT > 0 opts back
+            # into a deadline without turning full access off.
+            override = float(getattr(config, "counsel_full_access_timeout", 0.0) or 0.0)
+            if override > 0:
+                self.timeout_seconds = override
+                self.deadline = time.monotonic() + override
+            else:
+                self.timeout_seconds = float("inf")
+                self.deadline = None
         else:
             self.timeout_seconds = float(
                 timeout_seconds if timeout_seconds is not None else getattr(config, "counsel_timeout", 240.0)
@@ -149,6 +176,44 @@ class CouncilSession:
         except Exception:
             self.task_id = None
 
+    def _elapsed_ms(self) -> int:
+        try:
+            return int(max(0.0, time.monotonic() - self._started_at) * 1000)
+        except Exception:
+            return 0
+
+    def _emit(self, event_type: str, data: dict | None = None) -> None:
+        """Report council progress on the run's own event stream (never raises)."""
+        callback = getattr(self, "on_event", None)
+        if callback is None:
+            return
+        try:
+            payload = dict(data or {})
+            payload.setdefault("session_id", self.session_id)
+            payload.setdefault("council", True)
+            callback(event_type, payload)
+        except Exception:
+            pass
+
+    def _emit_finished(self) -> None:
+        if getattr(self, "_finished_emitted", False):
+            return
+        self._finished_emitted = True
+        self._emit(
+            "council_finished",
+            {
+                "timed_out": bool(self.timed_out),
+                "cancelled": bool(self._cancelled),
+                "refused": bool(self.refused),
+                "steps_done": len(self.step_results),
+                "steps_total": len(self.plan.steps) if self.plan else 0,
+                "transcript_turns": len(self.transcript),
+                "answer_chars": len(self.final_answer or ""),
+                "errors": len(self.errors),
+                "elapsed_ms": self._elapsed_ms(),
+            },
+        )
+
     def _track(self, progress: str):
         try:
             from ..task_tracker import task_tracker
@@ -156,6 +221,15 @@ class CouncilSession:
             task_tracker.update_task(self.task_id, progress=progress)
         except Exception:
             pass
+        self._emit(
+            "council_progress",
+            {
+                "message": str(progress)[:300],
+                "steps_done": len(self.step_results),
+                "steps_total": len(self.plan.steps) if self.plan else 0,
+                "elapsed_ms": self._elapsed_ms(),
+            },
+        )
 
     def _track_done(self, result: str):
         try:
@@ -178,8 +252,28 @@ class CouncilSession:
             return float("inf")
         return max(0.0, deadline - time.monotonic())
 
+    def _caller_cancelled(self) -> bool:
+        """True once the caller's cancel flag is set (recorded once)."""
+        if getattr(self, "_cancelled", False):
+            return True
+        check = getattr(self, "should_cancel", None)
+        if check is None:
+            return False
+        try:
+            if not check():
+                return False
+        except Exception:
+            return False
+        self._cancelled = True
+        logger.info("[⚖️ Counsel] cancelled by the caller; finishing with what it has")
+        self._add_turn("system", "Council cancelled before finishing; keeping the work completed so far.")
+        self._emit("council_progress", {"message": "cancelled", "elapsed_ms": self._elapsed_ms()})
+        return True
+
     def _out_of_time(self) -> bool:
-        """Whether the council's wall-clock budget is spent (records it once)."""
+        """Whether the council's budget is spent or the caller cancelled (records it once)."""
+        if self._caller_cancelled():
+            return True
         if self._remaining() > 0:
             return False
         if not self.timed_out:
@@ -198,14 +292,26 @@ class CouncilSession:
                 f"[⚖️ Counsel] difficulty={self.difficulty} | max_members={self.max_members} | rounds={self.max_rounds} | execute={self.execute_plan_flag}"
             )
 
+            self._emit(
+                "council_started",
+                {
+                    "goal": self.goal[:200],
+                    "difficulty": self.difficulty,
+                    "max_members": self.max_members,
+                    "max_rounds": self.max_rounds,
+                    "timeout_seconds": None if self.timeout_seconds == float("inf") else self.timeout_seconds,
+                },
+            )
             self.convene()
             if self.refused:
                 # The preflight already answered: no voice has free quota, so no
                 # member call, no vote and no synthesis is attempted. The turn
                 # gets one sentence instead of a long silence.
                 self.save()
+                self._emit_finished()
                 return self.summary()
-            self.proposals()
+            if not self._out_of_time():
+                self.proposals()
             if not self._out_of_time():
                 self.deliberate()
             if not self._out_of_time():
@@ -220,7 +326,8 @@ class CouncilSession:
             self.save()
 
             summary = self.summary()
-            if not self.timed_out:
+            self._emit_finished()
+            if not self.timed_out and not self._cancelled:
                 self._maybe_review(summary)
             return summary
         except Exception as e:
@@ -230,6 +337,7 @@ class CouncilSession:
                 f"Council could not complete ({e}). Partial transcript:\n"
                 + "\n".join(f"{t.get('agent', '?')}: {t.get('content', '')[:200]}" for t in self.transcript[-6:])
             )
+            self._emit_finished()
             return self.summary()
 
     def convene(self):
@@ -310,6 +418,17 @@ class CouncilSession:
             )
         except Exception:
             pass
+        self._emit(
+            "council_turn",
+            {
+                "agent": str(agent),
+                "role": str((extra or {}).get("role", "council")),
+                "round": int(round_num or 0),
+                "chars": len(content or ""),
+                "preview": (content or "")[:240],
+                "model": str((extra or {}).get("model", "") or ""),
+            },
+        )
         return turn
 
     def _member_llm(self, member: CounselMember) -> FreeLLM:
@@ -390,7 +509,25 @@ class CouncilSession:
                 done.set()
 
         threading.Thread(target=call, name=f"council-{member.name}", daemon=True).start()
-        if not done.wait(timeout):
+        if getattr(self, "should_cancel", None) is None:
+            # No cancel source (CLI, unit tests): one wait of exactly the budget.
+            finished = done.wait(timeout)
+        else:
+            # The turn can be stopped while a member is still answering: wait in
+            # short slices and stop the moment the caller's cancel flag is set
+            # instead of holding the turn open for the rest of the 900 s cap.
+            finished = False
+            give_up_at = time.monotonic() + timeout
+            while True:
+                left = give_up_at - time.monotonic()
+                if left <= 0:
+                    break
+                if done.wait(min(0.25, left)):
+                    finished = True
+                    break
+                if self._caller_cancelled():
+                    raise TimeoutError(f"{member.name} cancelled by the caller")
+        if not finished:
             self.timed_out = True
             self._add_turn(
                 "system",
@@ -449,20 +586,26 @@ class CouncilSession:
 
         ex = ThreadPoolExecutor(max_workers=max(2, len(self.debaters)))
         futures = {ex.submit(draft, m): m for m in self.debaters}
-        remaining = self._remaining()
+        pending = set(futures)
         try:
-            for f in as_completed(futures, timeout=None if remaining == float("inf") else remaining):
-                r = f.result()
-                self.proposal_texts[r["member"]] = r["content"]
-                self._add_turn(
-                    r["member"], r["content"], round_num=1, extra={"role": r["role"], "model": self._model_for(r["member"])}
-                )
-                logger.info(f"\n[👤 {r['member']}] {r['content'][:280]}...")
-        except FuturesTimeout:
-            self._out_of_time()
-            for f, m in futures.items():
-                if not f.done():
-                    self.proposal_texts.setdefault(m.name, f"({m.name} did not answer within the council budget)")
+            # Poll in short slices rather than as_completed(timeout=...): under
+            # full access the remaining budget is unbounded, so a cancel pressed
+            # while members draft (each up to the 900 s wait cap) has to be seen
+            # here, not only after every member has answered.
+            while pending and not self._out_of_time():
+                done, pending = wait(pending, timeout=0.25, return_when=FIRST_COMPLETED)
+                for f in done:
+                    r = f.result()
+                    self.proposal_texts[r["member"]] = r["content"]
+                    self._add_turn(
+                        r["member"], r["content"], round_num=1, extra={"role": r["role"], "model": self._model_for(r["member"])}
+                    )
+                    logger.info(f"\n[👤 {r['member']}] {r['content'][:280]}...")
+            if pending:
+                for f in pending:
+                    m = futures[f]
+                    why = "was cancelled before answering" if self._cancelled else "did not answer within the council budget"
+                    self.proposal_texts.setdefault(m.name, f"({m.name} {why})")
         finally:
             # Never wait on a member that is still generating: `run` promised to
             # be bounded, and ThreadPoolExecutor.__exit__ joins every worker.
@@ -671,10 +814,31 @@ class CouncilSession:
         max_replans = int(self.rules.get("max_replans", 2))
         tool_rounds_cap = int(self.budget_doc.get("execution_tool_rounds_per_step", 3))
         if _full_access():
-            # Full access keeps executing: many replans and many tool rounds per
-            # step instead of the small constitution defaults.
-            max_replans = 1000
-            tool_rounds_cap = 1000
+            # Full access keeps executing past the small constitution defaults,
+            # but the caps stay finite: 1000 of each let one turn loop for 10+
+            # minutes on step 1. ROVER_COUNSEL_* below can raise or lower them.
+            max_replans = _FULL_ACCESS_MAX_REPLANS
+            tool_rounds_cap = _FULL_ACCESS_TOOL_ROUNDS
+        try:
+            configured_replans = int(getattr(config, "counsel_max_replans", 0) or 0)
+            configured_rounds = int(getattr(config, "counsel_tool_rounds", 0) or 0)
+        except (TypeError, ValueError):
+            configured_replans = configured_rounds = 0
+        if configured_replans > 0:
+            max_replans = configured_replans
+        if configured_rounds > 0:
+            tool_rounds_cap = configured_rounds
+        self._emit(
+            "council_progress",
+            {
+                "message": f"executing {len(self.plan.steps)} steps",
+                "phase": "execute",
+                "max_replans": max_replans,
+                "tool_rounds": tool_rounds_cap,
+                "steps_total": len(self.plan.steps),
+                "elapsed_ms": self._elapsed_ms(),
+            },
+        )
 
         cut_short = False
         for idx, step in enumerate(self.plan.steps):
@@ -705,7 +869,21 @@ class CouncilSession:
             ]
             observations = []
             step_failed = False
+            self._emit(
+                "council_progress",
+                {
+                    "message": f"step {idx + 1} of {len(self.plan.steps)}: {step.goal}"[:300],
+                    "phase": "step",
+                    "step": idx + 1,
+                    "steps_total": len(self.plan.steps),
+                    "rounds_cap": tool_rounds_cap,
+                    "elapsed_ms": self._elapsed_ms(),
+                },
+            )
             for _round in range(tool_rounds_cap):
+                if self._out_of_time():
+                    cut_short = True
+                    break
                 try:
                     # Tool observations append to this list every round; the
                     # harness is what keeps the loop inside the token budget.
@@ -717,6 +895,10 @@ class CouncilSession:
                 if not resp.tool_calls:
                     break
                 for tc in resp.tool_calls:
+                    if self._out_of_time():
+                        # Stopped between calls of the same response.
+                        cut_short = True
+                        break
                     tname = tc.get("name")
                     targs = tc.get("arguments") or {}
                     if isinstance(targs, str):
@@ -760,6 +942,28 @@ class CouncilSession:
                     step.evidence.append(f"{tname}: {text[:150]}")
                     messages.append({"role": "user", "content": f"Tool {tname} returned: {text}"})
 
+            if not cut_short and (bool(getattr(self, "timed_out", False)) or self._caller_cancelled()):
+                # Budget spent or cancel pressed during the last call/round.
+                # Reads the flags already recorded by _chat instead of calling
+                # _out_of_time() again, so the per-step poll count is unchanged.
+                cut_short = True
+
+            if cut_short:
+                # Budget spent or caller cancelled inside the tool loop: the
+                # step did not finish, so it is neither done nor failed and the
+                # plan stops here instead of starting the next step.
+                self._emit(
+                    "council_progress",
+                    {
+                        "message": f"stopped at step {idx + 1} of {len(self.plan.steps)}",
+                        "phase": "cut_short",
+                        "step": idx + 1,
+                        "steps_total": len(self.plan.steps),
+                        "elapsed_ms": self._elapsed_ms(),
+                    },
+                )
+                break
+
             result_text = observations[-1][:800] if observations else "no tools used"
             low = result_text.lower()
             if step_failed or "error" in low[:120] or "failed" in low[:120]:
@@ -792,6 +996,8 @@ class CouncilSession:
         for member in [chair, critic] if critic else [chair]:
             if not member:
                 continue
+            if self._out_of_time():
+                return
             try:
                 resp = self._call(
                     member,
@@ -899,7 +1105,9 @@ class CouncilSession:
                 if candidate and not self._answer_is_plan_only(candidate):
                     self.final_answer = candidate
             except Exception as e:
-                self.errors.append(str(e))
+                # A cancel that lands mid-synthesis is not a council error.
+                if not getattr(self, "_cancelled", False):
+                    self.errors.append(str(e))
         if not self.final_answer:
             if how_to:
                 self.final_answer = f"Council plan:\n{plan_text}\n\nExecution:\n{results_text}"
@@ -954,6 +1162,7 @@ class CouncilSession:
             "step_results": self.step_results,
             "replanned": self.replanned,
             "timed_out": self.timed_out,
+            "cancelled": bool(self._cancelled),
             "final_answer": self.final_answer[:4000],
             "transcript_turns": len(self.transcript),
             "errors": self.errors,

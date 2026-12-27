@@ -262,6 +262,17 @@ class Config(BaseSettings):
     # carries a wall-clock budget of its own and finishes with the work it has
     # instead of holding the turn open for hours.
     counsel_timeout: float = Field(default=240.0, validation_alias="ROVER_COUNSEL_TIMEOUT")
+    # Plan-execution caps the council used to lift to 1000 under full access
+    # (one difficulty-4 turn then looped on its first step for 10+ minutes). 0
+    # keeps the built-in value: the constitution in normal mode, a finite
+    # full-access default (6 replans, 8 tool rounds per step) when full access
+    # is on. A positive value overrides in either mode.
+    counsel_max_replans: int = Field(default=0, validation_alias="ROVER_COUNSEL_MAX_REPLANS")
+    counsel_tool_rounds: int = Field(default=0, validation_alias="ROVER_COUNSEL_TOOL_ROUNDS")
+    # Optional wall-clock budget for a council while full access is on. Full
+    # access removes the deadline by default (0); a positive value bounds the
+    # session to that many seconds.
+    counsel_full_access_timeout: float = Field(default=0.0, validation_alias="ROVER_COUNSEL_FULL_ACCESS_TIMEOUT")
     # Meta-Counsel reviews each session and proposes self-upgrades
     counsel_auto_review: EnvFlag = Field(default=True, validation_alias="ROVER_COUNSEL_AUTO_REVIEW")
 

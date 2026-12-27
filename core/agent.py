@@ -1542,6 +1542,10 @@ Periodic Nudges:
                     max_members=cc["max_members"],
                     max_rounds=cc["max_rounds"],
                     execute=True,
+                    # Progress on the turn's own stream, and the turn's cancel
+                    # flag so a stopped job stops the council between calls.
+                    on_event=on_event,
+                    should_cancel=should_cancel,
                 )
                 result = cs.run()
                 if result and result.get("final_answer"):
