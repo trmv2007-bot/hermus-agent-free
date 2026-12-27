@@ -7,6 +7,35 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-27 - Room quality of life: copy, ask again, save transcript, keyboard
+
+* **Copy and Ask again on every answer.** Real answers now get a small tool
+  bar under them (drawn by script, so the page markup keeps its single input
+  line and quiet/error notes get none): **Copy** copies the answer text and
+  confirms with "Copied", and **Ask again** re-sends the question. Ask again
+  only appears on the newest exchange (CSS hides it on older ones), is ignored
+  while a turn is running, and never re-sends a `/capture` command. The bar
+  is built from `textContent` only, uses plain 12.5 px text buttons with a
+  44 px hit area, and follows the verdict row's reveal-on-hover/focus rule.
+* **Save transcript from the palette.** Ctrl+P now ends with a "Save
+  transcript" action row that downloads the whole conversation as
+  `rover-conversation-YYYY-MM-DD.md` (questions and answers, built from
+  `textContent`, never markup). Destination rows stay links; action rows are
+  real buttons and run on click or Enter.
+* **Keyboard shortcuts.** `/` focuses the input line from anywhere outside a
+  field (and never while the palette or Diagnostics is open), `↑` (Up arrow)
+  in an empty line brings back the last question, and `Esc` on the bare room
+  stops the running turn — the keyboard twin of the Stop button. Dialogs
+  (palette, Diagnostics, brief card) still close first on Esc.
+* Tests: new `tests/js/room-qol.test.js` (11 tests: markup contract, source
+  and CSS rules, Copy via fake clipboard, Ask again guards, tool bar drop,
+  Markdown export and download, palette action rows, keyboard shortcuts).
+  Verified: JS 294/294, `tests/test_first_run_onboarding.py` 50 passed. The
+  browser focus-order suite and real clipboard permission prompts were not
+  run here.
+
+---
+
 ## 2026-12-27 - Room tables and step paragraphs; honest failure detection
 
 * **Tables render in the Room.** GFM pipe tables (`| Area | Result |` plus a

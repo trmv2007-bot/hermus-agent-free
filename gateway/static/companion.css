@@ -525,6 +525,39 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
 .reply[data-tone="error"] { color: var(--bad); }
 .reply[data-tone="quiet"] { color: var(--muted); }
 
+/* reply tools on one answer: Copy and Ask again, plain text buttons drawn by
+   script. Quiet until the row is hovered or focused, always there on the
+   newest exchange and on touch screens; Ask again only on the newest one. */
+.reply-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 14px;
+  margin: -10px 0 -10px -2px;
+  opacity: 0;
+  transition: opacity 160ms var(--ease);
+}
+.exchange:hover .reply-tools,
+.exchange:focus-within .reply-tools,
+.exchange:last-child .reply-tools { opacity: 1; }
+@media (hover: none) { .reply-tools { opacity: 1; } }
+.reply-tool {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 2px;
+  background: none;
+  border: 0;
+  color: var(--dim);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: color 160ms var(--ease);
+}
+.reply-tool:hover,
+.reply-tool:focus-visible { color: var(--accent-ink); text-decoration: underline; }
+.exchange:not(:last-child) .reply-tool[data-act="again"] { display: none; }
+
 /* verdict on one reply: two plain words, drawn by script only when the turn
    carries the gateway's run id. Quiet until the row is hovered or focused,
    always there on the newest exchange and on touch screens. */

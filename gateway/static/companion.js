@@ -43,6 +43,7 @@
   var jobId = "";
   var abort = null;
   var sessionId = "";
+  var lastSaid = "";
   var paletteActive = 0;
   /* The first contact answer is built by the product, not asked of the model.
      It may only replace the model on the first turn of a session whose
@@ -534,6 +535,14 @@
     } else {
       reply.removeAttribute("data-tone");
     }
+    /* Copy and Ask again are drawn by script for real answers only. Guarded
+       with typeof so the renderer slice used by the reply-format tests runs
+       without the rest of the room. */
+    if (!tone) {
+      if (typeof replyTools === "function") replyTools(reply.parentNode);
+    } else if (typeof dropReplyTools === "function") {
+      dropReplyTools(reply.parentNode);
+    }
   }
 
   /* The runtime appends its one evidence sentence to the answer text, so every
@@ -545,6 +554,118 @@
     var at = body.search(/\n\n(?:Not verified|Verified): /);
     if (at === -1) return { body: body, note: "" };
     return { body: body.slice(0, at), note: body.slice(at + 2) };
+  }
+
+  /* ----------------------------------------------------------- reply tools */
+
+  /* Copy and "Ask again" for an answer: built by script so the page markup
+     keeps its single input line, and only for real answers (quiet and error
+     lines get none). The tool bar is revealed on hover/focus like the verdict
+     row; "Ask again" only shows on the newest exchange (CSS hides it on older
+     ones) so an old question is never re-sent by accident. */
+  function copyText(text) {
+    if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text);
+    }
+    return new Promise(function (resolve, reject) {
+      try {
+        var area = document.createElement("textarea");
+        area.value = text;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.select();
+        var ok = document.execCommand("copy");
+        area.remove();
+        if (ok) resolve(); else reject(new Error("copy is not available"));
+      } catch (err) { reject(err); }
+    });
+  }
+
+  function replyTools(row) {
+    if (!row || !row.querySelector || typeof row.querySelector !== "function") return;
+    if (row.querySelector(".reply-tools")) return;
+    var reply = row.querySelector(".reply");
+    if (!reply) return;
+    var tools = document.createElement("div");
+    tools.className = "reply-tools";
+    tools.setAttribute("role", "group");
+    tools.setAttribute("aria-label", "Reply actions");
+    var copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "reply-tool";
+    copy.dataset.act = "copy";
+    copy.textContent = "Copy";
+    copy.addEventListener("click", function () {
+      var text = String(reply.textContent || "").trim();
+      if (!text) return;
+      copyText(text).then(function () {
+        copy.textContent = "Copied";
+      }, function () {
+        copy.textContent = "Copy failed";
+      });
+    });
+    var again = document.createElement("button");
+    again.type = "button";
+    again.className = "reply-tool";
+    again.dataset.act = "again";
+    again.textContent = "Ask again";
+    again.addEventListener("click", function () {
+      if (busy) return;
+      var said = row.querySelector(".said");
+      var text = said ? String(said.textContent || "").trim() : "";
+      if (!text) return;
+      if (typeof captureKind === "function" && captureKind(text)) return;
+      say(text);
+    });
+    tools.appendChild(copy);
+    tools.appendChild(again);
+    row.appendChild(tools);
+  }
+
+  function dropReplyTools(row) {
+    if (!row || !row.querySelector) return;
+    var tools = row.querySelector(".reply-tools");
+    if (tools && typeof tools.remove === "function") tools.remove();
+  }
+
+  /* The whole conversation as Markdown, built from what the thread shows.
+     Every line comes from textContent, never markup, so the export is plain
+     text in a .md file. */
+  function conversationMarkdown() {
+    var rows = document.querySelectorAll("#thread .exchange");
+    var out = ["# " + name + " conversation", ""];
+    for (var i = 0; i < rows.length; i += 1) {
+      var row = rows[i];
+      var said = row.querySelector(".said");
+      var reply = row.querySelector(".reply");
+      var q = said ? String(said.textContent || "").trim() : "";
+      var a = reply ? String(reply.textContent || "").trim() : "";
+      if (q) { out.push("**You:**", "", q, ""); }
+      if (a) { out.push("**" + name + ":**", "", a, ""); }
+    }
+    return out.join("\n").replace(/\n{4,}/g, "\n\n\n").trim() + "\n";
+  }
+
+  function exportConversation() {
+    var text = conversationMarkdown();
+    var day = new Date().toISOString().slice(0, 10);
+    var filename = "rover-conversation-" + day + ".md";
+    try {
+      var blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+      var url = URL.createObjectURL(blob);
+      var link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      if (typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(url);
+      return filename;
+    } catch (err) {
+      return "";
+    }
   }
 
   /* -------------------------------------------------------------- verdicts */
@@ -1546,6 +1667,7 @@
 
   function say(text) {
     if (!text || busy) return;
+    lastSaid = String(text);
     var firstContact = restored && !hadTurns && saidCount() === 0 && looksLikeFirstContact(text);
     var made = exchange(text);
     var reply = made.reply;
@@ -3059,14 +3181,24 @@
     }
   }
 
+  /* Actions run inside the room (the transcript export) sit after the
+     destinations. They are the only palette rows drawn as buttons. */
+  var PALETTE_ACTIONS = [
+    { name: "Save transcript", note: "download this conversation as Markdown", action: "export" }
+  ];
+
   function paletteItems() {
-    return SECTIONS.map(function (s) {
+    var rows = SECTIONS.map(function (s) {
       return {
         name: s.name,
         note: s.note,
         href: s.href || ("/control?tab=" + encodeURIComponent(s.tab) + (s.anchor ? "#" + s.anchor : ""))
       };
     });
+    PALETTE_ACTIONS.forEach(function (a) {
+      rows.push({ name: a.name, note: a.note, action: a.action });
+    });
+    return rows;
   }
 
   function renderPalette(query) {
@@ -3081,8 +3213,12 @@
       return;
     }
     host.innerHTML = items.map(function (it, i) {
-      return '<a class="palette-item' + (i === paletteActive ? " active" : "") + '" href="' + it.href +
-        '"><b>' + it.name + "</b><span>" + it.note + "</span></a>";
+      var cls = "palette-item" + (i === paletteActive ? " active" : "");
+      var label = "<b>" + it.name + "</b><span>" + it.note + "</span>";
+      if (it.action) {
+        return '<button type="button" class="' + cls + '" data-action="' + it.action + '">' + label + "</button>";
+      }
+      return '<a class="' + cls + '" href="' + it.href + '">' + label + "</a>";
     }).join("");
     var active = host.querySelectorAll(".palette-item")[paletteActive];
     if (active && active.scrollIntoView) active.scrollIntoView({ block: "nearest" });
@@ -3095,10 +3231,19 @@
     renderPalette(paletteField ? paletteField.value : "");
   }
 
+  function runPaletteAction(action) {
+    if (action === "export") {
+      showPalette(false);
+      exportConversation();
+    }
+  }
+
   function paletteGo() {
     var items = $("#paletteList").querySelectorAll(".palette-item");
     var it = items[paletteActive] || items[0];
-    if (it) location.href = it.getAttribute("href");
+    if (!it) return;
+    if (it.getAttribute("data-action")) { runPaletteAction(it.getAttribute("data-action")); return; }
+    if (it.getAttribute("href")) location.href = it.getAttribute("href");
   }
 
   /* ---------------------------------------------------------------- wiring */
@@ -4030,6 +4175,15 @@
     var briefDismiss = $("#briefDismiss");
     if (briefDismiss) briefDismiss.addEventListener("click", dismissBrief);
     $("#say").addEventListener("input", syncCapture);
+    /* Up arrow in an empty line brings back the last question, like a shell. */
+    $("#say").addEventListener("keydown", function (e) {
+      if (e.key !== "ArrowUp" || e.ctrlKey || e.metaKey || e.altKey) return;
+      var input = $("#say");
+      if (!lastSaid || input.value) return;
+      e.preventDefault();
+      input.value = lastSaid;
+      try { input.setSelectionRange(lastSaid.length, lastSaid.length); } catch (err) {}
+    });
 
     fetch("/api/v1/onboarding/state", { headers: headers() })
       .then(function (r) { return r.json(); })
@@ -4113,6 +4267,18 @@
     $("#palette").addEventListener("click", function (e) {
       if (e.target === $("#palette")) showPalette(false);
     });
+    /* Action rows (Save transcript) are buttons, not links: a click runs them
+       and closes the palette. Destination links keep their native navigation. */
+    $("#paletteList").addEventListener("click", function (e) {
+      var target = e.target;
+      while (target && target !== this && !(target.getAttribute && target.getAttribute("data-action"))) {
+        target = target.parentNode;
+      }
+      if (target && target !== this && target.getAttribute("data-action")) {
+        e.preventDefault();
+        runPaletteAction(target.getAttribute("data-action"));
+      }
+    });
     /* The palette is a modal by role, so Tab stays inside it rather than
        walking into the room behind the scrim. */
     $("#palette").addEventListener("keydown", function (e) {
@@ -4132,11 +4298,23 @@
         showPalette(!open);
         return;
       }
+      /* Slash focuses the line from anywhere outside a field (like a chat
+         app), unless a dialog is on top of the room. */
+      var tag = e.target && e.target.tagName ? String(e.target.tagName).toLowerCase() : "";
+      var typing = tag === "input" || tag === "textarea" || tag === "select" || !!(e.target && e.target.isContentEditable);
+      if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !open && !$("#systems").open) {
+        e.preventDefault();
+        $("#say").focus();
+        return;
+      }
       if (e.key === "Escape") {
         if (open) { e.preventDefault(); showPalette(false); return; }
         if ($("#systems").open) { e.preventDefault(); closeSystems(); return; }
         var briefCard = $("#briefCard");
         if (briefCard && !briefCard.hidden) { e.preventDefault(); dismissBrief(); return; }
+        /* Esc on the bare room stops the running turn, the keyboard twin of
+           the Stop button. Dialogs above close first. */
+        if (busy) { e.preventDefault(); stop(); return; }
       }
     });
   });
@@ -4219,6 +4397,14 @@
     setupKeyPayload: setupKeyPayload,
     safeSetupText: safeSetupText,
     renderModelBadge: renderModelBadge,
-    applyRoomState: applyRoomState
+    applyRoomState: applyRoomState,
+    replyTools: replyTools,
+    dropReplyTools: dropReplyTools,
+    copyText: copyText,
+    conversationMarkdown: conversationMarkdown,
+    exportConversation: exportConversation,
+    paletteItems: paletteItems,
+    runPaletteAction: runPaletteAction,
+    paletteGo: paletteGo
   };
 })();
