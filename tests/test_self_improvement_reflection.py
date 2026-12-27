@@ -115,3 +115,32 @@ def test_user_correction_needs_correction_phrasing():
     correction = _reflect([{"role": "user", "content": "No, that is not what I asked, you were wrong"}])
     assert len(correction["user_corrections"]) == 1
     assert correction["mistakes"][0].startswith("User correction:")
+
+def test_bare_wrong_incorrect_or_said_is_not_a_user_correction():
+    # Ordinary requests that mention a wrong value, an incorrect output or
+    # "as I said" are not corrections and must never become reflection lessons.
+    for text in (
+        "what went wrong with the build?",
+        "fix the wrong path in the config",
+        "as I said, run the tests first",
+        "the output has incorrect values",
+        "no, not sure yet",
+        "You are HERMUS in Personal Space. The owner has not given you a new request.",
+    ):
+        reflection = _reflect([{"role": "user", "content": text}])
+        assert reflection["user_corrections"] == [], text
+        assert reflection["mistakes"] == [], text
+
+
+def test_directed_correction_phrasing_still_counts():
+    for text in (
+        "You're wrong about that",
+        "that's incorrect",
+        "That's not right",
+        "No, not that file",
+        "I meant the other folder",
+        "the answer is wrong",
+    ):
+        reflection = _reflect([{"role": "user", "content": text}])
+        assert len(reflection["user_corrections"]) == 1, text
+        assert reflection["mistakes"][0].startswith("User correction:"), text
