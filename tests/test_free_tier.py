@@ -487,3 +487,42 @@ def test_a_recorded_keyless_model_gives_way_to_a_model_on_the_machine():
     settled = brain.upgrade_offer(recorded="pollinations/openai-fast", status=NO_LOCAL)
     assert settled["needed"] is False
     assert settled["to"] == "pollinations/openai-fast"
+
+
+# ------------------------------------------- keyless backup can be switched off
+
+
+def test_keyless_backup_can_be_turned_off(monkeypatch):
+    """ROVER_ALLOW_KEYLESS_BACKUP=0 keeps the anonymous free tiers out of the
+    ladder, so a busy configured model is never silently answered by one."""
+    from core.config import config
+
+    monkeypatch.setattr(config, "allow_keyless_backup", False)
+    resolved = brain.resolve_brain(status=NO_LOCAL)
+    assert resolved["kind"] == "stub"
+    step = next(step for step in resolved["ladder"] if step["rung"] == "keyless")
+    assert step["state"] == "skipped"
+    assert "ROVER_ALLOW_KEYLESS_BACKUP" in step["why"]
+    assert "keyless:" in resolved["reason"]
+
+
+def test_plan_leaves_keyless_rungs_out_when_backup_is_off(monkeypatch):
+    from core import ladder
+    from core.config import config
+
+    monkeypatch.setattr(config, "allow_keyless_backup", False)
+    ladder._plan_cache.clear()
+    try:
+        rungs = ladder.plan(need_tools=False)
+    finally:
+        ladder._plan_cache.clear()
+    assert not [rung for rung in rungs if rung.provider in model_catalog.KEYLESS_PROVIDERS]
+
+
+def test_config_reads_the_keyless_backup_flag(monkeypatch):
+    from core.config import Config
+
+    monkeypatch.setenv("ROVER_ALLOW_KEYLESS_BACKUP", "0")
+    assert Config().allow_keyless_backup is False
+    monkeypatch.setenv("ROVER_ALLOW_KEYLESS_BACKUP", "1")
+    assert Config().allow_keyless_backup is True

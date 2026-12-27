@@ -852,7 +852,16 @@ def resolve_brain(
         brain = _local_rung(st, need_tools=need_tools, steps=steps, recorded=str(incumbent or ""))
     if not only_local:
         if brain is None:
-            brain = _keyless_rung(need_tools=need_tools, steps=steps)
+            if config.allow_keyless_backup:
+                brain = _keyless_rung(need_tools=need_tools, steps=steps)
+            else:
+                steps.append(
+                    _step(
+                        "keyless",
+                        "skipped",
+                        why="the keyless backup rung is turned off (ROVER_ALLOW_KEYLESS_BACKUP=0)",
+                    )
+                )
         if brain is None:
             brain, refused = _keyed_rung(need_tools=need_tools, steps=steps, recorded=str(incumbent or ""))
     if brain is None:

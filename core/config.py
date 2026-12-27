@@ -113,6 +113,11 @@ class Config(BaseSettings):
     # names a local model (``--model ollama/...``) still gets it, and setting
     # this to 1 puts the local rung back where it was.
     allow_local_models: EnvFlag = Field(default=False, validation_alias="ROVER_ALLOW_LOCAL_MODELS")
+    # Keyless hosted tiers (Pollinations, OVHcloud anonymous) are the rung that
+    # lets a fresh install answer with no key. Off means the ladder never
+    # chooses them as a backup: a busy configured model is followed by the
+    # keyed rungs or the honest stub, not by an anonymous endpoint.
+    allow_keyless_backup: EnvFlag = Field(default=True, validation_alias="ROVER_ALLOW_KEYLESS_BACKUP")
     ollama_base_url: str = Field(default="http://localhost:11434", validation_alias="ROVER_OLLAMA_BASE_URL")
     # Default model Ollama is asked for when the accelerator router picks it
     # (GPU reasoning / CPU-only boxes).

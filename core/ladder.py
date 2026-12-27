@@ -850,11 +850,12 @@ def plan(first: Rung | None = None, *, need_tools: bool = True) -> list[Rung]:
         for rung in _pooled_rungs(need_tools=need_tools):
             add(rung)
 
-        for provider in catalog.KEYLESS_PROVIDERS:
-            picked = catalog.pick(provider, need_tools=need_tools)
-            model = picked.choice.name if picked.choice else catalog.default_model(provider)
-            if model:
-                add(Rung(provider, model, "", get_provider(provider).get("base_url") or "", "anonymous"))
+        if config.allow_keyless_backup:
+            for provider in catalog.KEYLESS_PROVIDERS:
+                picked = catalog.pick(provider, need_tools=need_tools)
+                model = picked.choice.name if picked.choice else catalog.default_model(provider)
+                if model:
+                    add(Rung(provider, model, "", get_provider(provider).get("base_url") or "", "anonymous"))
 
         for provider in catalog.FREE_KEYS:
             for rung in _free_key_rungs(provider, need_tools=need_tools):
