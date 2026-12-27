@@ -12,7 +12,16 @@ from fastapi.testclient import TestClient
 from core import presence_pointer
 from gateway import routes_presence_overlay
 from presence_app import geometry
-from presence_app.bridge import TURN_POINT_TTL_MS, get_presence_bridge, reset_presence_bridge
+from presence_app.bridge import (
+    DEFAULT_PREFS,
+    DEFAULT_SAY_TTL_MS,
+    TURN_POINT_TTL_MS,
+    get_presence_bridge,
+    parse_prefs,
+    reset_presence_bridge,
+    say_ttl_ms,
+)
+from presence_app.geometry import PresencePayloadError
 from presence_app.states import resolve_transition, transition_duration_ms
 
 # A 1080p primary at 100 % beside a 2560x1440 panel at 150 %. Physical
@@ -457,3 +466,92 @@ def test_announce_result_marks_a_failed_action_as_error():
     presence_pointer.announce("click", {"x": 50, "y": 50})
     presence_pointer.announce_result("click", {"ok": False, "detail": "denied"})
     assert get_presence_bridge().snapshot()["state"] == "error"
+
+
+
+
+# ------------------------------------------------------------------ look prefs
+def test_say_ttl_scales_with_text_length():
+    assert say_ttl_ms("") == DEFAULT_SAY_TTL_MS
+    assert say_ttl_ms("Reading the page") == DEFAULT_SAY_TTL_MS
+    assert say_ttl_ms("x" * 55) == DEFAULT_SAY_TTL_MS
+    long_ttl = say_ttl_ms("x" * 200)
+    assert DEFAULT_SAY_TTL_MS < long_ttl < 60_000
+    assert say_ttl_ms("x" * 10_000) == 60_000
+
+
+def test_say_without_explicit_ttl_uses_the_readable_ttl(clocked_bridge):
+    bridge, clock = clocked_bridge
+    snapshot = bridge.say("x" * 180)
+    assert snapshot["say"]["ttl_ms"] == say_ttl_ms("x" * 180)
+    explicit = bridge.say("Short", ttl_ms=600)
+    assert explicit["say"]["ttl_ms"] == 600
+
+
+def test_prefs_default_in_snapshot_and_merge_partially(clocked_bridge):
+    bridge, _clock = clocked_bridge
+    assert bridge.snapshot()["prefs"] == DEFAULT_PREFS
+    assert bridge.prefs() == DEFAULT_PREFS
+    bridge.set_prefs({"scale": 1.2})
+    assert bridge.prefs() == {"scale": 1.2, "opacity": 1.0, "captions": True}
+    bridge.set_prefs({"captions": "off"})
+    assert bridge.prefs() == {"scale": 1.2, "opacity": 1.0, "captions": False}
+    assert bridge.snapshot()["prefs"] == {"scale": 1.2, "opacity": 1.0, "captions": False}
+
+
+def test_prefs_are_clamped_and_junk_is_refused():
+    assert parse_prefs({"scale": 99, "opacity": -1}) == {"scale": 1.6, "opacity": 0.3, "captions": True}
+    assert parse_prefs({"scale": 0.01, "opacity": 5}) == {"scale": 0.6, "opacity": 1.0, "captions": True}
+    assert parse_prefs({"captions": "on"})["captions"] is True
+    assert parse_prefs({"captions": "0"})["captions"] is False
+    with pytest.raises(PresencePayloadError):
+        parse_prefs({"scale": "big"})
+    with pytest.raises(PresencePayloadError):
+        parse_prefs({"opacity": True})
+    with pytest.raises(PresencePayloadError):
+        parse_prefs({"captions": 3})
+    with pytest.raises(PresencePayloadError):
+        parse_prefs(["scale"])
+    assert parse_prefs({"unknown": "ignored"}) == DEFAULT_PREFS
+
+
+def test_router_prefs_get_and_post(client):
+    assert client.get("/api/presence/prefs").json() == {"ok": True, "prefs": DEFAULT_PREFS}
+    scaled = client.post("/api/presence/prefs", json={"scale": 1.25})
+    assert scaled.status_code == 200
+    assert scaled.json()["prefs"] == {"scale": 1.25, "opacity": 1.0, "captions": True}
+    clamped = client.post("/api/presence/prefs", json={"opacity": 99, "captions": "off"})
+    assert clamped.status_code == 200
+    assert clamped.json()["prefs"] == {"scale": 1.25, "opacity": 1.0, "captions": False}
+    assert client.get("/api/presence/state").json()["prefs"] == {"scale": 1.25, "opacity": 1.0, "captions": False}
+    bad = client.post("/api/presence/prefs", json={"scale": "big"})
+    assert bad.status_code == 400
+    assert bad.json()["ok"] is False
+    assert client.post("/api/presence/prefs", json={"captions": 3}).status_code == 400
+    assert client.get("/api/presence/prefs").json()["prefs"]["scale"] == 1.25
+
+
+def test_router_serves_look_js_and_quick_controls(client):
+    page = client.get("/presence/overlay")
+    assert page.status_code == 200
+    assert 'id="quick"' in page.text
+    assert 'id="quick-size"' in page.text
+    assert 'id="quick-captions"' in page.text
+    assert page.text.index("/presence/overlay/look.js") < page.text.index("/presence/overlay/app.js")
+    script = client.get("/presence/overlay/look.js")
+    assert script.status_code == 200
+    assert "PresenceLook" in script.text
+    assert "bubblePlacement" in script.text
+    css = client.get("/presence/overlay/app.css")
+    assert css.status_code == 200
+    assert 'body[data-captions="off"] .bubble' in css.text
+
+
+def test_cli_look_payload_only_carries_asked_keys():
+    from rover_cli.presence_cmd import OVERLAY_ACTIONS, _look_payload
+
+    assert "look" in OVERLAY_ACTIONS
+    assert _look_payload() == {}
+    assert _look_payload(scale=1.2) == {"scale": 1.2}
+    assert _look_payload(opacity=0.6, captions="off") == {"opacity": 0.6, "captions": False}
+    assert _look_payload(captions=True) == {"captions": True}

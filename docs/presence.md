@@ -24,6 +24,12 @@ rover presence install       # one-time: Electron runtime into data/presence_she
 rover presence start         # the floating character, always-on-top
 rover presence demo          # it speaks and points at three screen regions
 rover presence stop          # closes the shell (and a gateway it started itself)
+
+# look controls
+rover presence start --scale 1.2 --opacity 0.85 --no-captions
+rover presence look --scale 0.8          # compact (0.6-1.6; quick steps 0.8 / 1 / 1.25)
+rover presence look --opacity 0.6        # translucent (0.3-1.0)
+rover presence look --captions off       # hide the subtitle bubble, keep the character
 ```
 
 Without the shell you can still see everything in a browser tab:
@@ -51,6 +57,11 @@ install gets its own profile without extra environment setup.
   whether the character is under it. Renderer `mousemove` is still used, but it
   is not trusted on its own: Windows stops forwarding it while another app owns
   the foreground (Electron #33281), which is the normal state for a companion.
+- Hover the character and two small buttons fade in on its upper shoulders,
+  inside the same hit circle: the left one cycles character size (S / M / L)
+  and the right one toggles captions (CC). They are `tabindex="-1"` and
+  click-through until hovered, so they never steal keyboard focus from the app
+  you are in.
 
 ## The seven states
 
@@ -85,6 +96,8 @@ curl -X POST localhost:8000/api/presence/say -H 'content-type: application/json'
 | POST   | `/api/presence/state`    | `{state, ttl_ms?, rationale?}`                  |
 | POST   | `/api/presence/point`    | `{x, y, w, h, label?, ttl_ms?, space?}`         |
 | POST   | `/api/presence/say`      | `{text, ttl_ms?}`                               |
+| GET    | `/api/presence/prefs`   | — (`{scale, opacity, captions}`)                |
+| POST   | `/api/presence/prefs`   | `{scale?, opacity?, captions?}`                 |
 | POST   | `/api/presence/hide`     | —                                               |
 | POST   | `/api/presence/show`     | —                                               |
 | POST   | `/api/presence/retract`  | —                                               |
@@ -99,6 +112,31 @@ the right screen on a mixed-DPI multimonitor machine.
 20 000 px, TTLs clamp to 300 ms…60 s, labels to 96 characters, subtitles to 240.
 Anything else answers `400 {"ok": false, "error": "…"}` naming the field. The
 gateway never sees an exception from a malformed rect — there is a test for it.
+
+**Readable subtitles.** A `say` without an explicit `ttl_ms` keeps the old
+4.5 s hold for short lines (up to ~55 characters); longer subtitles stay up
+longer (~60 ms per character, capped at 60 s) so a two-line sentence can be
+read before it fades. An explicit `ttl_ms` always wins.
+
+## Size, opacity and captions
+
+`GET /api/presence/prefs` returns the renderer's current look:
+`{"scale": 1.0, "opacity": 1.0, "captions": true}`. `POST /api/presence/prefs`
+merges a partial update. `scale` clamps to 0.6-1.6, `opacity` to 0.3-1.0, and
+`captions` accepts a boolean or `"on"`/`"off"`; a non-numeric scale or a
+non-boolean captions value is refused with 400 and the old prefs stay. Unknown
+keys are ignored.
+
+The renderer applies the prefs live: `scale` multiplies the character's radius
+(and the shell's hit circle), `opacity` is applied to the page root, and with
+captions off the bubble is hidden while the character and its pointing label
+stay. The same values can be pinned from the URL
+(`?scale=1.25&opacity=0.8&captions=0`) for screenshots. Precedence is URL
+params > the choice saved in this Electron profile's `localStorage`
+(`rover.presence.prefs.v1`) > the gateway snapshot; a change made with the
+quick buttons is saved locally and pushed to the gateway so every open overlay
+agrees. With no URL overrides, a fresh gateway's defaults never clobber a
+saved local choice.
 
 ## Pointing, exactly
 
@@ -274,3 +312,7 @@ point for keystrokes instead of pointing somewhere wrong.
 * The browser-tab renderer cannot know the desktop layout, so `physical` rects
   fall back to the page's own device pixel ratio there. The shell registers the
   real layout.
+* The quick look buttons depend on renderer hover events; the Electron shell
+  already forwards those, and the browser tab uses `mousemove`. Look prefs are
+  stored in the profile's `localStorage` and in the running gateway's memory,
+  not in a config file, so a fresh profile starts at 100 % / captions on.

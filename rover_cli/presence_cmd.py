@@ -22,7 +22,7 @@ from core.log import get_logger
 
 logger = get_logger(__name__)
 
-OVERLAY_ACTIONS = ("start", "stop", "install", "shell", "demo", "point", "say", "overlay", "hide", "show")
+OVERLAY_ACTIONS = ("start", "stop", "install", "shell", "demo", "point", "say", "overlay", "hide", "show", "look")
 
 
 def configure_overlay_subcommands(presence_sub) -> None:
@@ -32,6 +32,14 @@ def configure_overlay_subcommands(presence_sub) -> None:
     start.add_argument("--gateway", choices=["auto", "spawn", "none"], default="auto", help="Start a gateway if none is running")
     start.add_argument("--state", default="idle", help="Initial character state")
     start.add_argument("--install", action="store_true", help="Install the Electron runtime if it is missing")
+    start.add_argument("--scale", type=float, default=None, help="Character size, 0.6-1.6 (default 1.0)")
+    start.add_argument("--opacity", type=float, default=None, help="Overlay opacity, 0.3-1.0 (default 1.0)")
+    start.add_argument("--no-captions", action="store_true", help="Start with the subtitle bubble hidden")
+
+    look = presence_sub.add_parser("look", help="Adjust the character's size, opacity or captions while it runs")
+    look.add_argument("--scale", type=float, default=None, help="Character size, 0.6-1.6")
+    look.add_argument("--opacity", type=float, default=None, help="Overlay opacity, 0.3-1.0")
+    look.add_argument("--captions", choices=["on", "off"], default=None, help="Show or hide the subtitle bubble")
 
     stop = presence_sub.add_parser("stop", help="Close the floating character")
     stop.add_argument("--keep-gateway", action="store_true", help="Leave a gateway this command started running")
@@ -137,6 +145,9 @@ def _cmd_start(args) -> int:
         print(f"Could not launch the shell: {launched.get('error')}")
         return 1
     client.set_state(getattr(args, "state", "idle"), rationale="rover presence start")
+    look = _look_payload(getattr(args, "scale", None), getattr(args, "opacity", None), True if getattr(args, "no_captions", False) else None)
+    if look:
+        client.set_prefs(look)
     print(f"Presence shell running (pid {launched['pid']}). It draws nothing until something asks it to.")
     print(f"Renderer: {client.base_url}/presence/overlay")
     print("Try it: rover presence demo    ·    Stop it: rover presence stop")
@@ -251,6 +262,35 @@ def _cmd_cursor(args) -> int:
     return 0 if payload["outcome"] == "done" else 1
 
 
+def _look_payload(scale=None, opacity=None, captions=None) -> dict:
+    """Only the look keys the person actually asked to change."""
+    payload: dict = {}
+    if scale is not None:
+        payload["scale"] = scale
+    if opacity is not None:
+        payload["opacity"] = opacity
+    if isinstance(captions, bool):
+        payload["captions"] = captions
+    elif isinstance(captions, str):
+        payload["captions"] = captions.strip().lower() not in ("off", "false", "no", "0")
+    return payload
+
+
+def _cmd_look(args) -> int:
+    payload = _look_payload(getattr(args, "scale", None), getattr(args, "opacity", None), getattr(args, "captions", None))
+    if not payload:
+        print("Nothing to change. Use --scale 0.6-1.6, --opacity 0.3-1.0 or --captions on|off.")
+        return 2
+    client = _client()
+    result = client.set_prefs(payload)
+    if not result.get("ok"):
+        print(f"Refused: {result.get('error') or result}")
+        return 1
+    prefs = result.get("prefs") or payload
+    print(f"Look: size {round(float(prefs.get('scale', 1)) * 100)}%, opacity {round(float(prefs.get('opacity', 1)) * 100)}%, captions {'on' if prefs.get('captions', True) else 'off'}")
+    return 0
+
+
 def _cmd_overlay(_args) -> int:
     client = _client()
     print(json.dumps(client.snapshot(), indent=2))
@@ -278,6 +318,7 @@ _HANDLERS = {
     "overlay": _cmd_overlay,
     "hide": _cmd_hide,
     "show": _cmd_show,
+    "look": _cmd_look,
     "cursor": _cmd_cursor,
 }
 
