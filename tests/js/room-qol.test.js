@@ -252,11 +252,11 @@ test('the palette lists Save transcript as an action row after the destinations'
   rows.push(turnRow('q', 'a'));
   const items = room.paletteItems();
   assert.equal(items[0].name, 'Control room', 'destinations stay first');
-  const last = items[items.length - 1];
-  assert.equal(last.name, 'Save transcript');
-  assert.equal(last.action, 'export');
+  const actions = Array.from(items.filter((it) => it.action));
+  assert.deepEqual(actions.map((a) => a.name), ['Save transcript', 'New conversation']);
+  const last = actions[1];
   assert.ok(!last.href, 'an action row has no destination');
-  assert.ok(items.filter((it) => it.action).length === 1, 'one action row');
+  assert.equal(actions[0].action, 'export');
   room.runPaletteAction('export');
   assert.equal(clicked.length, 1, 'the palette action runs the export');
   assert.match(clicked[0].text, /\*\*You:\*\*\n\nq/);

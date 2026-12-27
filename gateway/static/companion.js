@@ -858,6 +858,199 @@
     no.addEventListener("click", openDetail);
   }
 
+  /* ------------------------------------------------- quick chips and slash */
+
+  /* Two helpers above the input line, both built by script so the page keeps
+     its single input. Chips are one-click starters for the things this room
+     really does (ask, or start a quick capture), shown only before the first
+     exchange and never while a turn is running. Slash commands are typed into
+     the line itself and are answered locally: they never reach a model.
+     Both stay out of the Tab walk (tabindex -1): the keyboard way to reach
+     them is the input line itself. */
+  var QUICK_CHIPS = [
+    { label: "What can you help me with?", prefix: "" },
+    { label: "What is on my task list?", prefix: "" },
+    { label: "New task", prefix: "task: " },
+    { label: "New note", prefix: "note: " }
+  ];
+
+  var slashOpen = false;
+  var slashActive = 0;
+  var slashMatches = [];
+
+  function slashExport() {
+    var file = exportConversation();
+    paintHint(file ? "Saved " + file + "." : "Could not save the transcript here.", file ? "" : "bad");
+    var input = $("#say");
+    if (input) input.focus();
+  }
+
+  function slashHelp() {
+    var made = exchange("/help");
+    var lines = SLASH.map(function (c) { return c.name + " — " + c.note; });
+    lines.push("task: and note: at the start of a line save without sending.");
+    answer(made.reply, lines.join(" · "), "quiet");
+    under("These commands stay on this machine.", "");
+    var input = $("#say");
+    if (input) input.focus();
+  }
+
+  function startFreshConversation() {
+    if (busy) {
+      paintHint("Stop the current turn before starting a new conversation.", "bad");
+      return false;
+    }
+    sessionId = "room_" + Math.random().toString(36).slice(2, 12);
+    try { localStorage.setItem("cato_room_session", sessionId); } catch (err) {}
+    hadTurns = false;
+    restored = true;
+    lastSaid = "";
+    routingNow = null;
+    degradedNow = null;
+    telemetryNow = null;
+    var thread = $("#thread");
+    if (thread) { while (thread.firstChild) thread.removeChild(thread.firstChild); }
+    clearPlan();
+    markSaid();
+    hello();
+    paintHint(idleHint(), "");
+    var input = $("#say");
+    if (input) {
+      input.value = "";
+      input.focus();
+    }
+    return true;
+  }
+
+  var SLASH = [
+    { name: "/new", note: "start a fresh conversation", run: startFreshConversation },
+    { name: "/export", note: "save the transcript as Markdown", run: slashExport },
+    { name: "/help", note: "list these commands", run: slashHelp }
+  ];
+
+  function slashQuery(value) {
+    var t = String(value || "");
+    if (t.charAt(0) !== "/") return null;
+    if (/\s/.test(t)) return null;
+    return t.slice(1).toLowerCase();
+  }
+
+  function slashMatchesFor(query) {
+    var q = String(query || "").toLowerCase();
+    return SLASH.filter(function (cmd) { return !q || cmd.name.slice(1).indexOf(q) === 0; });
+  }
+
+  function findSlash(name) {
+    var key = String(name || "").toLowerCase();
+    for (var i = 0; i < SLASH.length; i += 1) {
+      if (SLASH[i].name === key) return SLASH[i];
+    }
+    return null;
+  }
+
+  function paintSlash() {
+    var menu = document.querySelector(".slash-menu");
+    if (!menu) return;
+    while (menu.firstChild) menu.removeChild(menu.firstChild);
+    if (!slashOpen || !slashMatches.length) {
+      menu.hidden = true;
+      return;
+    }
+    slashMatches.forEach(function (cmd, i) {
+      var item = document.createElement("button");
+      item.type = "button";
+      item.className = "slash-item" + (i === slashActive ? " active" : "");
+      item.tabIndex = -1;
+      item.setAttribute("data-command", cmd.name);
+      var name = document.createElement("b");
+      name.textContent = cmd.name;
+      var note = document.createElement("span");
+      note.textContent = cmd.note;
+      item.appendChild(name);
+      item.appendChild(note);
+      item.addEventListener("click", function () { runSlash(cmd.name); });
+      menu.appendChild(item);
+    });
+    menu.hidden = false;
+  }
+
+  function syncSlash(value) {
+    var q = slashQuery(value);
+    if (q === null) {
+      slashOpen = false;
+      slashMatches = [];
+      paintSlash();
+      return "";
+    }
+    slashMatches = slashMatchesFor(q);
+    if (slashActive >= slashMatches.length) slashActive = 0;
+    slashOpen = slashMatches.length > 0;
+    paintSlash();
+    if (!slashMatches.length) return "No command starts with " + value + ". Try /help.";
+    return "Enter runs " + slashMatches[slashActive].name + ". Tab completes, Esc closes the list.";
+  }
+
+  function runSlash(name) {
+    var cmd = findSlash(name);
+    var input = $("#say");
+    slashOpen = false;
+    slashMatches = [];
+    paintSlash();
+    if (input) input.value = "";
+    if (!cmd) {
+      paintHint("Unknown command " + String(name || "") + ". Try /help.", "bad");
+      return false;
+    }
+    cmd.run();
+    return true;
+  }
+
+  function useChip(chip) {
+    if (busy || !chip) return;
+    var input = $("#say");
+    if (!input) return;
+    if (chip.prefix) {
+      input.value = chip.prefix;
+      syncCapture();
+      input.focus();
+      try { input.setSelectionRange(input.value.length, input.value.length); } catch (err) {}
+      return;
+    }
+    input.value = "";
+    say(chip.label);
+  }
+
+  function installLineHelpers() {
+    var dock = document.querySelector(".dock");
+    if (!dock) return;
+    var line = document.querySelector("#line");
+    var chips = document.createElement("div");
+    chips.className = "quick-chips";
+    chips.setAttribute("role", "group");
+    chips.setAttribute("aria-label", "Suggested prompts");
+    QUICK_CHIPS.forEach(function (chip) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "quick-chip";
+      btn.tabIndex = -1;
+      btn.textContent = chip.label;
+      btn.addEventListener("click", function () { useChip(chip); });
+      chips.appendChild(btn);
+    });
+    var menu = document.createElement("div");
+    menu.className = "slash-menu";
+    menu.hidden = true;
+    menu.setAttribute("role", "listbox");
+    menu.setAttribute("aria-label", "Commands");
+    if (line && typeof dock.insertBefore === "function") {
+      dock.insertBefore(chips, line);
+      dock.insertBefore(menu, line);
+    } else {
+      dock.appendChild(chips);
+      dock.appendChild(menu);
+    }
+  }
+
   /* --------------------------------------------------------------- capture */
 
   /* Quick capture: a line that starts with "task:" or "note:" is saved to the
@@ -937,7 +1130,9 @@
     if (busy) return;
     var kind = captureKind($("#say").value);
     paintGo(kind);
+    var slashNote = syncSlash($("#say").value);
     if (kind) paintHint(CAPTURE[kind].typing, "");
+    else if (slashNote) paintHint(slashNote, slashMatches.length ? "" : "bad");
     else paintHint(idleHint(), "");
   }
 
@@ -3256,7 +3451,8 @@
   /* Actions run inside the room (the transcript export) sit after the
      destinations. They are the only palette rows drawn as buttons. */
   var PALETTE_ACTIONS = [
-    { name: "Save transcript", note: "download this conversation as Markdown", action: "export" }
+    { name: "Save transcript", note: "download this conversation as Markdown", action: "export" },
+    { name: "New conversation", note: "clear the thread and start fresh", action: "new" }
   ];
 
   function paletteItems() {
@@ -3307,6 +3503,9 @@
     if (action === "export") {
       showPalette(false);
       exportConversation();
+    } else if (action === "new") {
+      showPalette(false);
+      startFreshConversation();
     }
   }
 
@@ -4240,6 +4439,7 @@
     }
 
     installCaptureHint();
+    installLineHelpers();
     loadRecentCaptures();
     loadBrief();
     loadSurvey();
@@ -4247,8 +4447,33 @@
     var briefDismiss = $("#briefDismiss");
     if (briefDismiss) briefDismiss.addEventListener("click", dismissBrief);
     $("#say").addEventListener("input", syncCapture);
-    /* Up arrow in an empty line brings back the last question, like a shell. */
+    /* Slash commands: arrows walk the list, Tab completes, Esc closes. */
     $("#say").addEventListener("keydown", function (e) {
+      if (slashOpen && slashMatches.length) {
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          slashActive = (slashActive + (e.key === "ArrowDown" ? 1 : -1) + slashMatches.length) % slashMatches.length;
+          paintSlash();
+          paintHint("Enter runs " + slashMatches[slashActive].name + ". Tab completes, Esc closes the list.", "");
+          return;
+        }
+        if (e.key === "Tab") {
+          e.preventDefault();
+          var box = $("#say");
+          box.value = slashMatches[slashActive].name;
+          syncCapture();
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          slashOpen = false;
+          slashMatches = [];
+          paintSlash();
+          paintHint(idleHint(), "");
+          return;
+        }
+      }
+      /* Up arrow in an empty line brings back the last question, like a shell. */
       if (e.key !== "ArrowUp" || e.ctrlKey || e.metaKey || e.altKey) return;
       var input = $("#say");
       if (!lastSaid || input.value) return;
@@ -4270,6 +4495,11 @@
       if (busy) { stop(); return; }
       var text = (input.value || "").trim();
       if (!text) return;
+      /* Slash commands are answered in the room: never sent to a model. */
+      if (text.charAt(0) === "/") {
+        runSlash(text.split(/\s+/)[0]);
+        return;
+      }
       var kind = captureKind(text);
       if (kind) {
         var content = text.slice(CAPTURE[kind].prefix.length).trim();
@@ -4477,6 +4707,15 @@
     exportConversation: exportConversation,
     paletteItems: paletteItems,
     runPaletteAction: runPaletteAction,
-    paletteGo: paletteGo
+    paletteGo: paletteGo,
+    installLineHelpers: installLineHelpers,
+    installCaptureHint: installCaptureHint,
+    syncCapture: syncCapture,
+    useChip: useChip,
+    runSlash: runSlash,
+    slashMatchesFor: slashMatchesFor,
+    startFreshConversation: startFreshConversation,
+    quickChips: QUICK_CHIPS,
+    slashCommands: SLASH
   };
 })();

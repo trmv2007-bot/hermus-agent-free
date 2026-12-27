@@ -7,6 +7,24 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-28 - Room quick chips and slash commands
+
+* **Quick chips above the input line.** Before the first exchange (and never
+  while a turn is running) the room shows four one-click starters: "What can
+  you help me with?", "What is on my task list?", "New task" and "New note".
+  The capture chips only fill the line with `task: ` / `note: ` so the person
+  still types the words; the question chips send directly.
+* **Slash commands answered in the room.** Typing `/` opens a small list
+  (arrow keys walk it, Tab completes, Esc closes). `/new` clears the thread,
+  starts a fresh session id and re-greets; `/export` downloads the transcript
+  Markdown; `/help` lists the commands. None of them reach a model, and an
+  unknown command says so in the hint line.
+* **"New conversation" in the palette.** The palette gains a second action
+  row next to "Save transcript" that runs the same reset.
+* Chips and menu are built by script (the page keeps its single input) and
+  stay out of the Tab walk (`tabindex="-1"`), so the pinned focus order is
+  unchanged. Tests: `tests/js/room-slash.test.js` (11 tests).
+
 ## 2026-12-27 - Live call barge-in: talk over Rover
 
 * **Talking over Rover now works in a live call.** When the gateway's
