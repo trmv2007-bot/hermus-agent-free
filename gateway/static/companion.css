@@ -1562,3 +1562,99 @@ body[data-setup="open"] .being { display: none; }
   .setup-keyrow input { min-height: 44px; }
   .setup-keyrow input { font-size: 16px; }
 }
+
+/* ================= find in this conversation: Ctrl+F, script-built =================
+   A sticky bar at the top of the stage, built by script so the page keeps its
+   single input line. It keeps only the exchanges whose question or answer
+   contains the query, marks each word with <mark>, and leaves the thread as
+   it was when it closes. Plain hairline surface, sentence case, 44px targets. */
+.room-search {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  width: min(660px, 100%);
+  padding: 6px 8px 6px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  box-shadow: var(--shadow-md);
+}
+.room-search[hidden] { display: none; }
+.room-search-field {
+  flex: 1 1 160px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 2px;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+}
+.room-search-field::placeholder { color: var(--dim); }
+.room-search-field:focus,
+.room-search-field:focus-visible {
+  outline: none;
+  border-bottom-color: var(--accent-ink);
+  box-shadow: 0 1px 0 0 var(--accent-ink);
+}
+.room-search-count {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.room-search-count:empty { display: none; }
+.room-search button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 4px;
+  background: none;
+  border: 0;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: color 160ms var(--ease);
+}
+.room-search button:hover,
+.room-search button:focus-visible { color: var(--accent-ink); text-decoration: underline; }
+.room-search button:disabled { opacity: 0.45; cursor: default; text-decoration: none; }
+.room-search .room-search-close { color: var(--dim); }
+
+/* Filtered-out exchanges leave the column; the thread's hairlines close up. */
+.exchange.search-out { display: none; }
+
+/* A hit is a quiet warm wash on the words; the current hit is a solid block
+   in the room's own ink so it reads in both themes and never relies on hue
+   alone (the count and the scroll position say where you are). */
+#thread mark.search-hit {
+  background: rgba(255, 195, 92, 0.26);
+  color: inherit;
+  padding: 0 1px;
+  border-radius: 2px;
+}
+#thread mark.search-hit.search-current {
+  background: var(--accent-ink);
+  color: var(--bg);
+}
+
+/* The header's Search door: harmless on desktop, a real tap target on touch
+   where Ctrl+F does not exist. It sits out of the Tab walk on purpose. */
+.room-search-door { min-height: 32px; }
+@media (hover: none) {
+  .room-search-door { min-height: 44px; padding-left: 8px; padding-right: 8px; }
+}
+@media (max-width: 420px) {
+  .room-search { gap: 0 4px; padding: 4px 4px 4px 10px; }
+  .room-search-field { font-size: 16px; } /* iOS will not zoom a 16px field */
+}
