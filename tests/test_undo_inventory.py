@@ -237,6 +237,10 @@ EXPECTED_ACKNOWLEDGED = {
     # path cannot replay backwards, so it needs a name for each tap.
     "android_tap",
     "android_type",
+    # Starting a process with administrator rights through UAC has no inverse
+    # this path can hold, so the person accepts that exact call by name; Windows'
+    # own UAC prompt is still the final gate.
+    "run_elevated",
 }
 
 

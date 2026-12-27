@@ -126,6 +126,13 @@ def assess_tool_action(tool_name: str, args: dict[str, Any] | None = None) -> Ac
     elif tool_name == "computer_task":
         zone = "yellow"
         reasons.append("an autonomous desktop task controls the live screen and needs the person's approval")
+    elif tool_name == "run_elevated":
+        # Elevation is ordinary power over the whole machine, not a red line: it
+        # always stops for the person in Rover (yellow) and again in Windows' own
+        # UAC dialog. Keeping it yellow means an ASK decision really waits, even
+        # under the permissive default ask_policy.
+        zone = "yellow"
+        reasons.append("elevation starts a process with administrator rights and needs the person's approval")
 
     # Red Line 1: shutdown/control evasion.
     if re.search(

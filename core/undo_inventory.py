@@ -397,6 +397,12 @@ INVENTORY: dict[str, InventoryEntry] = {
         "a package install cannot be taken back without uninstalling, which can break what depends on it; refused "
         "from the agent path and left to the person",
     ),
+    # -- elevation ------------------------------------------------------------
+    "run_elevated": _ack(
+        "the whole machine as administrator, through a process this path cannot stop or roll back",
+        "the elevated process runs with administrator rights and nothing on this path can undo what it does; "
+        "refused until the person accepts it by name, then Windows' own UAC prompt still asks before it starts",
+    ),
     "do_update": _ref(
         "the installation",
         "it pulls the remote and reinstalls over the running product, so the version it replaces is only recoverable "

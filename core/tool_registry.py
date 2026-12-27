@@ -31,6 +31,7 @@ DISCOVER_MODULES = [
     "tools.browser",
     "tools.vision",
     "tools.ocr",
+    "tools.elevate",
     "tools.voice",
     "tools.speech_tools",
     "tools.heygem",

@@ -108,6 +108,8 @@ DEFAULT_POLICY: dict[str, tuple] = {
     "shell": (Risk.EXECUTE, Decision.ASK, [Capability.EXECUTE_HOST]),
     "run_backend": (Risk.EXECUTE, Decision.ASK, [Capability.EXECUTE_HOST]),
     "sudo": (Risk.ADMIN, Decision.ASK, [Capability.ADMIN]),
+    "run_elevated": (Risk.ADMIN, Decision.ASK, [Capability.ADMIN]),
+    "elevate_status": (Risk.READ, Decision.ALLOW, [Capability.READ]),
     # NETWORK — riskier
     "network_scan": (Risk.NETWORK, Decision.ASK, [Capability.NETWORK]),
     "http_request": (Risk.NETWORK, Decision.ASK, [Capability.NETWORK]),

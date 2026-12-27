@@ -282,6 +282,10 @@ class Config(BaseSettings):
     # refusals, no sandbox jail, no desktop approval gate, and no web
     # private-address block. Emergency stop stays live as the owner's brake.
     full_access: EnvFlag = Field(default=False, validation_alias="ROVER_FULL_ACCESS")
+    # Whether the run_elevated tool may ask Windows for administrator rights via
+    # the real UAC prompt. Even when enabled the person clicks Yes in UAC, and
+    # outside full-access mode Rover asks for approval first.
+    elevation_enabled: EnvFlag = Field(default=True, validation_alias="ROVER_ELEVATION_ENABLED")
     # How long an agent turn waits for a person to answer an approval card
     # before returning the "waiting for approval" answer. A model-chosen
     # multi-step workflow has to survive the approval pause; 0 keeps the old

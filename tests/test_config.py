@@ -26,7 +26,9 @@ def test_singleton_exposes_all_settings():
     # 211 → 212: allow_local_models — local runtimes are kept and set aside unless a person turns them on.
     # 212 → 213: fast_chat — plain conversation answers from a short prompt instead of the agent prompt.
     # 219 -> 220: full_access - owner opt-in to run Rover as an OS agent (ROVER_FULL_ACCESS).
-    assert len(Config.model_fields) == 220
+    # 220 -> 221: allow_keyless_backup - lets the keyless backup rung be turned off.
+    # 221 -> 222: elevation_enabled - master switch for the UAC run_elevated tool (ROVER_ELEVATION_ENABLED).
+    assert len(Config.model_fields) == 222
     assert {
         "personal_space_enabled",
         "personal_space_state_path",
