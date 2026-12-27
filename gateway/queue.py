@@ -479,6 +479,12 @@ class JobQueue:
             # keep memory bounded; oldest finished jobs are dropped first
             self._evict_old()
         session_key = session_key or str(payload.get("session_key") or "default")
+        effective_timeout = float(timeout if timeout is not None else self.default_timeout)
+        if timeout is None and bool(getattr(config, "full_access", False)):
+            # Full-access turns lift step and wall-clock budgets; the queue's
+            # default job timeout must not kill one mid-task. Only an explicit
+            # timeout from a caller still bounds the job.
+            effective_timeout = 0.0
         job = Job(
             id=job_id or f"job_{uuid.uuid4().hex[:10]}",
             type=kind,
@@ -486,7 +492,7 @@ class JobQueue:
             session_key=session_key,
             run_id=run_id or f"run_{uuid.uuid4().hex[:8]}",
             priority=int(priority),
-            timeout=float(timeout if timeout is not None else self.default_timeout),
+            timeout=effective_timeout,
             max_attempts=max(1, int(max_attempts if max_attempts is not None else 1)),
             idempotency_key=dedupe_key,
             origin=dict(origin) if origin is not None else turn_origin().as_dict(),

@@ -324,6 +324,7 @@ class PresenceKernel:
             actionable: bool = True,
             target: str = "systems",
             ids: list[str] | None = None,
+            requests: list[dict[str, Any]] | None = None,
         ):
             row = {
                 "id": item_id,
@@ -336,6 +337,22 @@ class PresenceKernel:
             }
             if ids:
                 row["ids"] = [str(i) for i in ids if i][:20]
+            if requests:
+                # Compact rows so Home can offer Approve / Deny without a
+                # second round-trip; the full request stays in the approvals
+                # store. Bounded so a flood cannot bloat the kernel payload.
+                compact = [
+                    {
+                        "id": _text(str(r.get("id") or ""), 80),
+                        "title": _text(str(r.get("title") or "Approval required"), 120),
+                        "tool": _text(str(r.get("tool") or ""), 60),
+                        "summary": _text(str(r.get("summary") or ""), 180),
+                    }
+                    for r in requests[:20]
+                    if isinstance(r, dict) and r.get("id")
+                ]
+                if compact:
+                    row["requests"] = compact
             rows.append(row)
 
         # Safety / approvals come first.
@@ -373,6 +390,7 @@ class PresenceKernel:
                     "permissions",
                     target="approvals",
                     ids=[str(p.get("id") or "") for p in pending if p.get("id")],
+                    requests=pending,
                 )
         except Exception:
             pass

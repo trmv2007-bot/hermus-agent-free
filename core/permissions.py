@@ -69,6 +69,15 @@ DEFAULT_POLICY: dict[str, tuple] = {
     "web_capabilities": (Risk.READ, Decision.ALLOW, [Capability.READ]),
     "browser_navigate": (Risk.NETWORK, Decision.ALLOW, [Capability.NETWORK]),
     "browser_screenshot": (Risk.NETWORK, Decision.ALLOW, [Capability.NETWORK]),
+    # The rest of the built-in browser surface. Click/type/extract are classified
+    # as network actions so the emergency stop covers them (the undo inventory
+    # still refuses click/type from the agent path because they cannot be
+    # replayed). Closing Rover's own page is local and read-only, so the brake
+    # never blocks a clean shutdown.
+    "browser_click": (Risk.NETWORK, Decision.ALLOW, [Capability.NETWORK]),
+    "browser_type": (Risk.NETWORK, Decision.ALLOW, [Capability.NETWORK]),
+    "browser_extract": (Risk.NETWORK, Decision.ALLOW, [Capability.NETWORK]),
+    "browser_close": (Risk.READ, Decision.ALLOW, [Capability.READ]),
     # Handing a URL to the person's own default browser: network read only, it
     # changes nothing on this PC or in Rover's state.
     "open_in_browser": (Risk.NETWORK, Decision.ALLOW, [Capability.NETWORK]),
@@ -527,6 +536,7 @@ class PermissionManager:
             "screen_record_status",
             "screen_get_recent",
             "computer_stop",
+            "browser_close",
             "emergency_stop",
             "emergency_status",
             "emergency_resume",
@@ -722,25 +732,35 @@ class PermissionManager:
         """
         if self.approvals is None:
             return {"success": False, "error": "approval store unavailable", "id": request_id}
-        req = self.approvals.get_request(request_id)
-        if req is None:
-            return {"success": False, "error": "approval request not found", "id": request_id}
-        if req.status != "approved":
-            return {"success": False, "error": f"approval request is {req.status}, not approved", "request": req.to_dict()}
-        if req.retry_state == "running":
-            return {"success": False, "error": "this approval is already retrying", "request": req.to_dict()}
-        if req.retry_state in {"done", "error"}:
-            # One approval authorizes one retry. A second click (or the retry
-            # endpoint after the resolve endpoint already retried) must not
-            # run the action again or overwrite the recorded outcome.
-            return {
-                "success": req.retry_state == "done",
-                "error": "" if req.retry_state == "done" else (req.retry_error or "retry failed"),
-                "already_retried": True,
-                "request": req.to_dict(),
-                "result": self.approvals.get_retry_result(request_id),
-            }
-        if self.approvals is not None:
+        # Claim the one retry atomically: checking the state and then setting it
+        # to "running" in two steps let a double click (or the resolve endpoint
+        # racing this retry) both pass the check and run the approved action
+        # twice. One approval authorizes one retry, and the loser sees the
+        # winner's state instead of executing.
+        claim_retry = getattr(self.approvals, "claim_retry", None)
+        if callable(claim_retry):
+            claimed = claim_retry(request_id)
+            if not claimed.get("claimed"):
+                return {k: v for k, v in claimed.items() if k != "claimed"}
+            req = self.approvals.get_request(request_id)
+            if req is None:
+                return {"success": False, "error": "approval request not found", "id": request_id}
+        else:
+            req = self.approvals.get_request(request_id)
+            if req is None:
+                return {"success": False, "error": "approval request not found", "id": request_id}
+            if req.status != "approved":
+                return {"success": False, "error": f"approval request is {req.status}, not approved", "request": req.to_dict()}
+            if req.retry_state == "running":
+                return {"success": False, "error": "this approval is already retrying", "request": req.to_dict()}
+            if req.retry_state in {"done", "error"}:
+                return {
+                    "success": req.retry_state == "done",
+                    "error": "" if req.retry_state == "done" else (req.retry_error or "retry failed"),
+                    "already_retried": True,
+                    "request": req.to_dict(),
+                    "result": self.approvals.get_retry_result(request_id),
+                }
             self.approvals.mark_retry(request_id, state="running")
         try:
             if req.tool == "computer_task":

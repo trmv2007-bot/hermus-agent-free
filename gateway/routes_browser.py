@@ -52,8 +52,20 @@ async def browser_open(payload: dict | None = None):
     _, error = normalize_url(raw)
     if error:
         return JSONResponse({"success": False, "error": error}, status_code=400)
+    from core.emergency_stop import emergency_stop_block_reason
+
+    stop = emergency_stop_block_reason()
+    if stop:
+        return JSONResponse(
+            {"success": False, "error": stop, "error_code": "EMERGENCY_STOP", "emergency_stop": True}, status_code=423
+        )
     result: Any = await asyncio.to_thread(_session().open, raw)
     if not result.get("success"):
+        if result.get("emergency_stop"):
+            result.setdefault("error_code", "EMERGENCY_STOP")
+            return JSONResponse(result, status_code=423)
+        if result.get("blocked"):
+            return JSONResponse(result, status_code=403)
         return JSONResponse(result, status_code=502)
     return result
 
@@ -66,9 +78,19 @@ async def browser_action(payload: dict | None = None):
 
     if kind not in ACTION_KINDS:
         return JSONResponse({"success": False, "error": f"Unknown browser action: {kind or '(none)'}"}, status_code=400)
+    from core.emergency_stop import emergency_stop_block_reason
+
+    stop = emergency_stop_block_reason()
+    if stop:
+        return JSONResponse(
+            {"success": False, "error": stop, "error_code": "EMERGENCY_STOP", "emergency_stop": True}, status_code=423
+        )
     params = {k: v for k, v in payload.items() if k not in {"action", "kind"}}
     result: Any = await asyncio.to_thread(lambda: _session().action(kind, **params))
     if not result.get("success"):
+        if result.get("emergency_stop"):
+            result.setdefault("error_code", "EMERGENCY_STOP")
+            return JSONResponse(result, status_code=423)
         status = 409 if "No page is open" in str(result.get("error") or "") else 502
         return JSONResponse(result, status_code=status)
     return result

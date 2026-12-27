@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .document_ingest import extract_document
+from .workspace import workspace
 from .world_model import WorldModel, world_model
 
 
@@ -40,7 +41,10 @@ class MultimodalIntelligence:
 
     def __init__(self, *, world: WorldModel | None = None, workspace_root: str | Path | None = None):
         self.world = world or world_model
-        self.workspace_root = Path(workspace_root or Path.cwd()).resolve()
+        # Default to Rover's workspace home (not the process cwd), so the
+        # default browser screenshot path "data/multimodal/browser.png" lands
+        # inside the same root the browser's screenshot guard enforces.
+        self.workspace_root = Path(workspace_root or workspace.dirs["root"]).resolve()
 
     def _safe_path(self, path: str | Path, *, require_file: bool = True) -> Path:
         candidate = Path(path).expanduser()

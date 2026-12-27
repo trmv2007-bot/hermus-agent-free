@@ -519,6 +519,28 @@ def test_navigator_fetch_url_validation_allows_local_in_full_access(monkeypatch)
     url, error = routes_jarvis._validate_public_url("http://127.0.0.1:8000/x")
     assert url == "http://127.0.0.1:8000/x" and error is None
 
+def test_navigator_fetch_text_slice_lifts_in_full_access(monkeypatch):
+    import asyncio
+
+    from gateway import routes_jarvis
+    from tools import browser as browser_tools
+
+    monkeypatch.setattr(routes_jarvis, "_validate_public_url", lambda value: (value, None))
+    monkeypatch.setattr(browser_tools, "browser_navigate", lambda url: {"success": True, "url": url, "title": "T"})
+    monkeypatch.setattr(
+        browser_tools,
+        "browser_extract",
+        lambda selector: {"success": True, "text": "x" * 100_000},
+    )
+
+    _enable(monkeypatch, False)
+    assert routes_jarvis._navigator_text_limit() == 20000
+    assert len(asyncio.run(routes_jarvis.navigator_fetch({"url": "https://example.com"}))["text"]) == 20000
+
+    _enable(monkeypatch, True)
+    assert routes_jarvis._navigator_text_limit() == 60000
+    assert len(asyncio.run(routes_jarvis.navigator_fetch({"url": "https://example.com"}))["text"]) == 60000
+
 
 def test_diagnostics_security_check_reports_full_access_honestly(monkeypatch):
     from core.diagnostics import _verify_security
@@ -853,3 +875,202 @@ def test_shell_timeout_tells_the_model_to_narrow_and_not_retry(monkeypatch):
     assert "host shell" in schema["description"]
     timeout_desc = schema["parameters"]["properties"]["timeout"]["description"].lower()
     assert "narrow" in timeout_desc and "instead of retrying" in timeout_desc
+
+
+# ------------------------------------------- remaining wall-clock and size caps lifted
+
+
+def test_queue_default_timeout_is_lifted_in_full_access(tmp_path, monkeypatch):
+    from gateway.queue import JobQueue
+
+    q = JobQueue(workers=1, maxsize=10, default_timeout=300, persist=str(tmp_path / "jobs.jsonl"))
+    q.handlers["noop"] = lambda *a, **k: None
+    _enable(monkeypatch, False)
+    bounded = q.submit("noop", {})
+    assert bounded.timeout == 300
+    _enable(monkeypatch, True)
+    free = q.submit("noop", {})
+    assert free.timeout == 0.0, "full access lifts the queue's default job timeout"
+    explicit = q.submit("noop", {}, timeout=12)
+    assert explicit.timeout == 12.0, "an explicit timeout still wins"
+
+
+def test_sse_stream_has_no_wall_clock_cap_in_full_access(monkeypatch):
+    import asyncio
+
+    from gateway import realtime
+
+    class _Bus:
+        def subscribe(self, run_id, loop=None, after=0):
+            queue: asyncio.Queue = asyncio.Queue()
+            queue.put_nowait({"id": 1, "type": "__closed__", "status": "ok"})
+
+            async def _put() -> None:
+                return None
+
+            return queue, (lambda: None)
+
+    async def _collect(max_seconds):
+        out = []
+        async for frame in realtime._stream_run(_Bus(), "run_x", keepalive=0.05, max_seconds=max_seconds):
+            out.append(frame)
+        return out
+
+    _enable(monkeypatch, False)
+    capped = asyncio.run(_collect(0.000001))
+    assert any("stream_timeout" in frame for frame in capped)
+
+    _enable(monkeypatch, True)
+    free = asyncio.run(_collect(0.000001))
+    assert not any("stream_timeout" in frame for frame in free), "full access has no 30-minute stream cap"
+    assert any("stream_end" in frame for frame in free)
+
+
+def test_llm_request_timeout_is_lifted_in_full_access(monkeypatch):
+    from types import SimpleNamespace
+
+    from core.counsel.council import CouncilSession
+    from core.llm import _default_request_timeout
+
+    _enable(monkeypatch, False)
+    assert _default_request_timeout() == 120
+    session = CouncilSession("do it", model="mock/mock", difficulty=3, max_members=1, max_rounds=1, execute=False)
+    clamped = session._member_llm(SimpleNamespace(llm=lambda: SimpleNamespace(request_timeout=120)))
+    assert clamped.request_timeout == 120
+
+    _enable(monkeypatch, True)
+    assert _default_request_timeout() > 120
+    session2 = CouncilSession("do it", model="mock/mock", difficulty=3, max_members=1, max_rounds=1, execute=False)
+    free = session2._member_llm(SimpleNamespace(llm=lambda: SimpleNamespace(request_timeout=120)))
+    assert free.request_timeout > 120, "full access must not clamp the LLM socket timeout to 120 s"
+
+
+def test_full_access_shell_default_timeout_and_output_clips(monkeypatch):
+    import subprocess
+    from types import SimpleNamespace
+
+    from tools import shell as shell_tool
+
+    seen = {}
+
+    def fake_run(*args, **kwargs):
+        seen.update(kwargs)
+        return SimpleNamespace(stdout="x" * 70000, stderr="y" * 40000, returncode=0)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    _enable(monkeypatch, True)
+    result = shell_tool.shell_execute("echo hi")
+    assert seen["timeout"] == 600
+    assert len(result["stdout"]) == 60000 and len(result["stderr"]) == 30000
+    shell_tool.shell_execute("echo hi", timeout=5)
+    assert seen["timeout"] == 5, "an explicit timeout still wins"
+
+
+def test_agent_tool_result_and_trajectory_clips_grow_in_full_access(monkeypatch):
+    from core.agent import RoverAgent
+
+    agent = RoverAgent.__new__(RoverAgent)
+    _enable(monkeypatch, False)
+    assert "...(truncated)" in agent._format_tool_result("shell_execute", {"stdout": "a" * 5000})
+    agent.trajectory = [{"role": "user", "content": f"m{i}"} for i in range(30)]
+    assert len(agent._trajectory_messages()) == 12
+    agent.trajectory = [{"role": "tool", "content": "z" * 9000}]
+    assert len(agent._trajectory_messages()[0]["content"]) == 2000
+
+    _enable(monkeypatch, True)
+    assert "...(truncated)" not in agent._format_tool_result("shell_execute", {"stdout": "a" * 5000})
+    agent.trajectory = [{"role": "user", "content": f"m{i}"} for i in range(30)]
+    assert len(agent._trajectory_messages()) == 30
+    agent.trajectory = [{"role": "tool", "content": "z" * 9000}]
+    assert len(agent._trajectory_messages()[0]["content"]) == 8000
+
+
+def test_result_nudge_allowance_grows_in_full_access():
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parents[1] / "core" / "agent.py").read_text(encoding="utf-8")
+    assert '_nudge_limit = 6 if bool(getattr(config, "full_access", False)) else 2' in src
+
+
+
+# ------------------------------------------- browser / web timeouts and text budgets
+
+
+def test_browser_session_timeouts_and_text_budget_lift_in_full_access(monkeypatch):
+    from core import browser_session as bs
+
+    _enable(monkeypatch, False)
+    assert bs._max_text() == bs.MAX_TEXT == 20000
+    assert bs._t(10000) == 10000.0
+
+    _enable(monkeypatch, True)
+    assert bs._max_text() == 60000
+    assert bs._t(10000) == 40000.0
+    src = (bs.__file__ and open(bs.__file__, encoding="utf-8").read()) or ""
+    assert "timeout * _FULL_ACCESS_TIMEOUT_SCALE if _full_access() else timeout" in src
+
+
+def test_scrapling_backend_timeout_lifts_in_full_access(monkeypatch):
+    from core.web import scrapling_backend as sb
+
+    _enable(monkeypatch, False)
+    assert sb._full_timeout(20.0) == 20.0
+    _enable(monkeypatch, True)
+    assert sb._full_timeout(20.0) == 80.0
+
+
+def test_web_gateway_text_budgets_lift_in_full_access(monkeypatch):
+    from types import SimpleNamespace
+
+    from core.web.gateway import WebGateway
+
+    gw = WebGateway.__new__(WebGateway)
+    gw._config = SimpleNamespace(full_access=False)
+    assert gw._text_budget(None, 10_000, 40_000) == 10_000
+    assert gw._text_budget(500, 10_000, 40_000) == 500
+    gw._config = SimpleNamespace(full_access=True)
+    assert gw._text_budget(None, 10_000, 40_000) == 40_000
+    assert gw._text_budget(None, 20_000, 80_000) == 80_000
+    assert gw._text_budget(500, 10_000, 40_000) == 500, "an explicit budget still wins"
+
+
+def test_web_acquisition_tool_budgets_lift_in_full_access(monkeypatch):
+    from types import SimpleNamespace
+
+    from tools import web_acquisition as wa
+
+    calls = {}
+
+    class _FakeGateway:
+        def fetch(self, url, **kw):
+            calls["fetch"] = kw
+            return SimpleNamespace(
+                ok=True,
+                url=url,
+                final_url=url,
+                status_code=200,
+                strategy="static",
+                cached=False,
+                title="t",
+                text="x" * 100_000,
+                warnings=[],
+                links=[],
+            )
+
+        def session_fetch(self, name, url):
+            return self.fetch(url)
+
+    monkeypatch.setattr(wa, "_gateway", lambda: _FakeGateway())
+
+    _enable(monkeypatch, False)
+    assert wa._default_text() == 8000
+    assert len(wa.web_fetch("https://example.com")["content"]) == 8000
+    assert len(wa.web_session("fetch", name="s", url="https://example.com")["content"]) == 8000
+    assert len(wa.web_fetch("https://example.com", max_chars=999_999)["content"]) == 50_000
+
+    _enable(monkeypatch, True)
+    assert wa._default_text() == 24_000
+    assert len(wa.web_fetch("https://example.com")["content"]) == 24_000
+    assert len(wa.web_session("fetch", name="s", url="https://example.com")["content"]) == 24_000
+    assert len(wa.web_fetch("https://example.com", max_chars=999_999)["content"]) == 100_000, "cap rises to 200k"
+    assert len(wa.web_fetch("https://example.com", max_chars=500)["content"]) == 500, "an explicit budget still wins"

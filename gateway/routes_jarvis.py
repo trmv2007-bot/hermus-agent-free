@@ -96,6 +96,18 @@ def _validate_public_url(value: str) -> tuple[str | None, str | None]:
         return None, f"URL validation failed: {exc}"
 
 
+def _navigator_text_limit() -> int:
+    """Page text the navigator returns: 20k normally, 60k in full access."""
+    try:
+        from core.config import config as _config
+
+        if bool(getattr(_config, "full_access", False)):
+            return 60000
+    except Exception:  # noqa: BLE001 - unreadable config keeps the normal limit
+        pass
+    return 20000
+
+
 @router.post("/navigator/fetch")
 async def navigator_fetch(payload: dict | None = None):
     payload = payload or {}
@@ -106,20 +118,31 @@ async def navigator_fetch(payload: dict | None = None):
 
     result = await asyncio.to_thread(browser_navigate, url)
     if not result.get("success"):
+        if result.get("emergency_stop"):
+            return JSONResponse({**result, "error_code": result.get("error_code") or "EMERGENCY_STOP"}, status_code=423)
+        if result.get("blocked"):
+            return JSONResponse({**result, "error_code": result.get("error_code") or "WEB_SECURITY_BLOCKED"}, status_code=403)
         return JSONResponse(result, status_code=503)
     extracted = await asyncio.to_thread(browser_extract, "body")
     if not extracted.get("success"):
-        return JSONResponse(
-            {**result, "success": False, "error": extracted.get("error", "Page loaded but extraction failed")}, status_code=502
-        )
-    return {
+        failure = {**result, "success": False, "error": extracted.get("error", "Page loaded but extraction failed")}
+        if extracted.get("emergency_stop"):
+            return JSONResponse({**failure, "error_code": "EMERGENCY_STOP", "emergency_stop": True}, status_code=423)
+        return JSONResponse(failure, status_code=502)
+    out = {
         "success": True,
         "url": result.get("url", url),
         "title": result.get("title") or "",
         "content_length": result.get("content_length"),
-        "text": str(extracted.get("text") or "")[:20000],
+        # Page text is untrusted data: already sanitized by browser_extract, and
+        # labelled here so no caller mistakes it for an instruction.
+        "text": str(extracted.get("text") or "")[:_navigator_text_limit()],
+        "untrusted": True,
         "retrieval": "playwright",
     }
+    if extracted.get("warning"):
+        out["warning"] = extracted["warning"]
+    return out
 
 
 # ---------------------------------------------------------------- Nexus API

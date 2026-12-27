@@ -62,6 +62,50 @@ def test_attention_counts_only_live_approvals_and_targets_the_approvals_tab(tmp_
     assert "approvals" not in _rows(_kernel(tmp_path))
 
 
+def test_attention_carries_compact_approval_requests_for_inline_resolve(tmp_path, monkeypatch):
+    from core.permissions import permission_manager
+
+    rows = [
+        {"id": "req_1", "status": "pending", "expired": False, "tool": "shell_execute",
+         "title": "Run shell command", "summary": "rm -rf build"},
+        {"id": "req_2", "status": "pending", "expired": False, "tool": "browser_open",
+         "title": "Open site", "summary": "example.com", "args": {"secret": "never-sent"}},
+        {"id": "req_old", "status": "pending", "expired": True, "tool": "shell_execute",
+         "title": "Old", "summary": "expired"},
+    ]
+    monkeypatch.setattr(permission_manager, "approval_pending", lambda include_resolved=False: rows)
+    item = _rows(_kernel(tmp_path))["approvals"]
+    reqs = item["requests"]
+    assert [r["id"] for r in reqs] == ["req_1", "req_2"]
+    assert reqs[0] == {
+        "id": "req_1",
+        "title": "Run shell command",
+        "tool": "shell_execute",
+        "summary": "rm -rf build",
+    }
+    assert reqs[1]["summary"] == "example.com"
+    # Only the compact keys travel on the kernel payload; raw args stay in the store.
+    assert all(set(r) == {"id", "title", "tool", "summary"} for r in reqs)
+    assert "never-sent" not in str(item)
+
+
+def test_attention_caps_inline_approval_requests_at_twenty(tmp_path, monkeypatch):
+    from core.permissions import permission_manager
+
+    rows = [
+        {"id": f"req_{i}", "status": "pending", "expired": False, "tool": "shell_execute",
+         "title": f"Ask {i}", "summary": "run"}
+        for i in range(25)
+    ]
+    monkeypatch.setattr(permission_manager, "approval_pending", lambda include_resolved=False: rows)
+    item = _rows(_kernel(tmp_path))["approvals"]
+    assert item["title"] == "25 approval request(s) waiting"
+    assert len(item["ids"]) == 20
+    assert len(item["requests"]) == 20
+    assert item["requests"][0]["id"] == "req_0"
+    assert item["requests"][-1]["id"] == "req_19"
+
+
 def test_attention_targets_safety_and_goals(tmp_path, monkeypatch):
     from core import presence as presence_mod
     from core.emergency_stop import get_emergency_stop

@@ -14,9 +14,11 @@ ALLOW decisions. Red-zone actions are never granted here.
 from __future__ import annotations
 
 import fnmatch
+import functools
 import hashlib
 import json
 import re
+import threading
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -346,6 +348,24 @@ class ApprovalGrant:
         return True, "matched"
 
 
+# One process-wide re-entrant lock for every ApprovalStore read-modify-write.
+# Grants, requests and bundles are tiny JSON files, but two threads (the turn
+# waiting on a card and the route resolving/retrying it) used to read the same
+# file, both see a one-use grant unused, and both spend it.
+_STORE_LOCK = threading.RLock()
+
+
+def _atomic(method):
+    """Run one store operation under the approval lock (re-entrant)."""
+
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with _STORE_LOCK:
+            return method(self, *args, **kwargs)
+
+    return wrapper
+
+
 class ApprovalStore:
     def __init__(self, path: Path, requests_path: Path | None = None, bundles_path: Path | None = None):
         self.path = Path(path)
@@ -448,6 +468,7 @@ class ApprovalStore:
                 return req
         return None
 
+    @_atomic
     def create_request(self, tool_name: str, args: dict[str, Any], safety: dict[str, Any]) -> dict[str, Any]:
         # A green-zone ASK is still a person's decision: under
         # ROVER_ASK_POLICY=ask a plain file write must arrive as a card, not as
@@ -474,6 +495,7 @@ class ApprovalStore:
         self._publish("permission.approval.requested", candidate.to_dict(), status="pending")
         return {"success": True, "request": _with_expiry(candidate.to_dict(), now=now), "deduped": False}
 
+    @_atomic
     def create_bundle(self, title: str, request_ids: list[str], *, mission_id: str = "", goal: str = "") -> dict[str, Any]:
         request_ids = [str(x) for x in request_ids if x]
         if not request_ids:
@@ -493,6 +515,7 @@ class ApprovalStore:
         self._publish("permission.approval.bundle.created", bundle.to_dict(), status="pending")
         return {"success": True, "bundle": bundle.to_dict(), "deduped": False}
 
+    @_atomic
     def resolve_bundle(
         self,
         bundle_id: str,
@@ -552,6 +575,7 @@ class ApprovalStore:
         self._publish("permission.approval.bundle.resolved", payload, status=target.status)
         return {"success": all(r.get("success") for r in results), "bundle": target.to_dict(), "results": results}
 
+    @_atomic
     def resolve_request(
         self,
         request_id: str,
@@ -641,6 +665,7 @@ class ApprovalStore:
         self._publish("permission.approval.resolved", payload, status=target.status)
         return {"success": True, "request": target.to_dict(), "grant": grant_result}
 
+    @_atomic
     def mark_retry(
         self,
         request_id: str,
@@ -673,10 +698,63 @@ class ApprovalStore:
         self._publish("permission.approval.retry", payload, status=target.retry_state)
         return {"success": True, "request": target.to_dict()}
 
+    @_atomic
+    def claim_retry(self, request_id: str) -> dict[str, Any]:
+        """Atomically claim the one approved retry on this request.
+
+        Checking ``retry_state`` and setting it to ``running`` used to be two
+        steps outside any lock, so two callers (a double click, the resolve
+        endpoint and the waiting turn) could both see ``none`` and both run the
+        approved action. Only the caller that wins the claim executes; every
+        other caller gets the same answer the old per-state checks gave.
+        """
+        requests = self._read_requests()
+        target = None
+        for req in requests:
+            if req.id == request_id:
+                target = req
+                break
+        if target is None:
+            return {"success": False, "claimed": False, "error": "approval request not found", "id": request_id}
+        if target.status != "approved":
+            return {
+                "success": False,
+                "claimed": False,
+                "error": f"approval request is {target.status}, not approved",
+                "request": target.to_dict(),
+            }
+        if target.retry_state == "running":
+            return {
+                "success": False,
+                "claimed": False,
+                "error": "this approval is already retrying",
+                "request": target.to_dict(),
+            }
+        if target.retry_state in {"done", "error"}:
+            # "claimed" is what tells the caller whether IT must execute; a
+            # finished retry is "success" but never "claimed" again.
+            return {
+                "success": target.retry_state == "done",
+                "claimed": False,
+                "already_retried": True,
+                "error": "" if target.retry_state == "done" else (target.retry_error or "retry failed"),
+                "request": target.to_dict(),
+                "result": self._retry_results.get(str(request_id)),
+            }
+        target.retry_state = "running"
+        target.retry_error = ""
+        self._write_requests(requests)
+        payload = {"id": request_id, "state": target.retry_state, "error": target.retry_error}
+        self._audit("approval_retry", payload)
+        self._publish("permission.approval.retry", payload, status=target.retry_state)
+        return {"success": True, "claimed": True, "request": target.to_dict()}
+
+    @_atomic
     def get_retry_result(self, request_id: str) -> dict[str, Any] | None:
         """The in-memory result of this request's one approved retry, if any."""
         return self._retry_results.get(str(request_id or ""))
 
+    @_atomic
     def add(self, grant: ApprovalGrant) -> dict[str, Any]:
         grants = self._read()
         grants.append(grant)
@@ -688,6 +766,7 @@ class ApprovalStore:
     def create(self, **kwargs: Any) -> dict[str, Any]:
         return self.add(ApprovalGrant.create(**kwargs))
 
+    @_atomic
     def revoke(self, grant_id: str) -> dict[str, Any]:
         grants = self._read()
         changed = False
@@ -701,6 +780,7 @@ class ApprovalStore:
             self._publish("permission.grant.revoked", {"id": grant_id}, status="revoked")
         return {"success": changed, "id": grant_id}
 
+    @_atomic
     def find_match(self, tool_name: str, args: dict[str, Any], safety: dict[str, Any]) -> ApprovalGrant | None:
         for grant in self._read():
             ok, _ = grant.matches(tool_name, args, safety)
@@ -708,9 +788,13 @@ class ApprovalStore:
                 return grant
         return None
 
+    @_atomic
     def allowed(
         self, tool_name: str, args: dict[str, Any], safety: dict[str, Any], *, consume: bool = False
     ) -> dict[str, Any] | None:
+        # The match, the use increment and the write happen under one lock:
+        # a one-use grant can only ever match one call, even when two threads
+        # check at the same moment.
         grants = self._read()
         for grant in grants:
             ok, reason = grant.matches(tool_name, args, safety)

@@ -105,4 +105,21 @@ def get_emergency_stop(path: Path | None = None) -> EmergencyStop:
     return _emergency_stop
 
 
-__all__ = ["EmergencyStop", "EmergencyStopState", "get_emergency_stop"]
+def emergency_stop_block_reason() -> str:
+    """Return a refusal sentence while the global brake is active, else "".
+
+    Subsystems that can start work outside the permission gate (the built-in
+    browser, the web gateway) call this directly. Fails closed: an unreadable
+    or broken stop state is treated as an active stop.
+    """
+    try:
+        state = get_emergency_stop().state()
+    except Exception as exc:  # noqa: BLE001 - fail closed when state is unavailable
+        return f"emergency stop check failed closed: {type(exc).__name__}: {exc}"
+    if not state.active:
+        return ""
+    reason = str(state.reason or "").strip() or "manual emergency stop"
+    return f"emergency stop active: {reason}"
+
+
+__all__ = ["EmergencyStop", "EmergencyStopState", "emergency_stop_block_reason", "get_emergency_stop"]

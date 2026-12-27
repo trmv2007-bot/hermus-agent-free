@@ -108,12 +108,15 @@ class WebSessionManager:
             domain = (domain or "").lower().strip(".")
             if not domain:
                 continue
-            if (
-                not getattr(self._policy, "full_access", False)
-                and self._policy.blocked_domains
-                and any(host_matches_pattern(domain, p) for p in self._policy.blocked_domains)
-            ):
-                raise SecurityBlockedError(f"session '{name}': domain '{domain}' is blocked by Rover policy")
+            if not getattr(self._policy, "full_access", False):
+                if self._policy.blocked_domains and any(
+                    host_matches_pattern(domain, p) for p in self._policy.blocked_domains
+                ):
+                    raise SecurityBlockedError(f"session '{name}': domain '{domain}' is blocked by Rover policy")
+                # Same battery as any outbound fetch: internal/private hosts,
+                # blocked ports, embedded credentials and the allow list are
+                # checked before a session can be pinned to a domain.
+                self._policy.check(f"https://{domain}/", purpose=f"session '{name}'")
             clean_domains.append(domain)
         if not clean_domains:
             raise WebSessionError("sessions must pin at least one allowed domain")
@@ -147,11 +150,15 @@ class WebSessionManager:
             if session.expired():
                 self._destroy(name)
                 raise WebSessionError(f"session '{name}' expired (TTL)")
-            if url and not session.domain_allowed(url):
-                raise SecurityBlockedError(
-                    f"session '{name}' is pinned to {list(session.allowed_domains)}; "
-                    f"'{urlparse(url).hostname}' is outside it — refusing to avoid cross-domain cookie leaks"
-                )
+            if url:
+                # Policy first: a session pinned to a public host must still not
+                # be usable to reach a private/blocked target (redirects, SSRF).
+                self._policy.check(url, purpose=f"session '{name}' fetch")
+                if not session.domain_allowed(url):
+                    raise SecurityBlockedError(
+                        f"session '{name}' is pinned to {list(session.allowed_domains)}; "
+                        f"'{urlparse(url).hostname}' is outside it - refusing to avoid cross-domain cookie leaks"
+                    )
             session.last_used_at = time.monotonic()
             session.requests += 1
             return session

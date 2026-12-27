@@ -644,16 +644,24 @@ def _verify_browser(local_url: str | None, *, required: bool) -> tuple[dict[str,
         if not browser_module.PLAYWRIGHT_AVAILABLE:
             navigation = {"success": False, "error": "tools.browser could not import Playwright"}
         else:
-            navigation = browser_module.browser_navigate(local_url)
-            if navigation.get("success"):
-                extracted = browser_module.browser_extract("body")
-                if not extracted.get("success") or "ROVER_LOCAL_VERIFICATION_OK" not in str(extracted.get("text", "")):
-                    navigation = {
-                        "success": False,
-                        "error": "browser reached the page but the expected content marker was not present",
-                    }
-                else:
-                    navigation["content_verified"] = True
+            # The built-in browser enforces the same web security policy as every
+            # other acquisition path. This loopback fixture is the one scoped
+            # exception: only this verification block sees a private-address
+            # policy, and the production policy is restored when it exits.
+            from core.browser_session import scoped_browser_policy
+            from core.web.security import WebSecurityPolicy
+
+            with scoped_browser_policy(WebSecurityPolicy(allow_private_addresses=True)):
+                navigation = browser_module.browser_navigate(local_url)
+                if navigation.get("success"):
+                    extracted = browser_module.browser_extract("body")
+                    if not extracted.get("success") or "ROVER_LOCAL_VERIFICATION_OK" not in str(extracted.get("text", "")):
+                        navigation = {
+                            "success": False,
+                            "error": "browser reached the page but the expected content marker was not present",
+                        }
+                    else:
+                        navigation["content_verified"] = True
     except Exception as exc:  # noqa: BLE001
         navigation = {"success": False, "error": f"{type(exc).__name__}: {exc}"}
     finally:

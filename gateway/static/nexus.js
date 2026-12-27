@@ -2,7 +2,7 @@
   const $ = (s) => document.querySelector(s);
   const token = new URLSearchParams(location.search).get('token') || localStorage.getItem('cato_gateway_token') || '';
   if (token) localStorage.setItem('cato_gateway_token', token);
-  const state = { online:false, busy:false, mission:null, kernel:null, runStream:null, missionLive:false, missionData:null, workshop:false, workshopProject:null, workshopFile:null, workshopDirty:false, sessionId:localStorage.getItem('cato_session_id')||'', mediaRecorder:null, voiceChunks:[], voiceActive:false, _kernelEvents:new Set(), streamWatchdog:null, firstRunEventAt:0 };
+  const state = { online:false, busy:false, mission:null, kernel:null, runStream:null, missionLive:false, missionData:null, workshop:false, workshopProject:null, workshopFile:null, workshopDirty:false, sessionId:localStorage.getItem('cato_session_id')||'', mediaRecorder:null, voiceChunks:[], voiceActive:false, _kernelEvents:new Set(), streamWatchdog:null, firstRunEventAt:0, attentionExpanded:false, attentionBusy:new Set() };
 
   async function ensureSession(){
     if(state.sessionId) return state.sessionId;
@@ -736,7 +736,7 @@
   // Command palette: PALETTE_ITEMS, Ctrl K focus, Ctrl P palette, e.key.toLowerCase()==='p'.
   window.RoverNexus = { api, sendCommand, contextualAction, actions, state,
     // Exposed for the Node test harness; not part of the page contract.
-    __test: { addMessage, transcriptLoad, transcriptRestore, renderPalette, paletteMove, paletteRunActive, messageEl, attentionKey, attentionDismissed, dismissAttention, handleRunEvent, connectRun, approvalCard, settleApprovalCard, resumeActiveRun, addEvent, setState, stateTone, badgeTitle, healthFacts, renderCapabilities } };
+    __test: { addMessage, transcriptLoad, transcriptRestore, renderPalette, paletteMove, paletteRunActive, messageEl, attentionKey, attentionDismissed, dismissAttention, attentionView, attentionRowHtml, handleRunEvent, connectRun, approvalCard, settleApprovalCard, resumeActiveRun, addEvent, setState, stateTone, badgeTitle, healthFacts, renderCapabilities } };
 
   const MODEL_ROLES = new Set(['default','reasoning','vision','coding','background','doctor','voice']);
   const modelState = { catalog:null, selected:null, health:null, inFlight:false, probed:false };
@@ -891,6 +891,10 @@
   /* Attention dismissal is per-browser and keyed on title+detail so a real
    * new problem (different text) always resurfaces. */
   const ATTENTION_DISMISS_KEY='cato_attention_dismissed_v1';
+  /* "Never show" is permanent and separate from the capped Dismiss history:
+   * a problem dismissed for good must not fall out of a 50-row ring and
+   * resurface later. Unique by key, never evicted. */
+  const ATTENTION_FORGOT_KEY='cato_attention_forgotten_v1';
   function attentionKey(item){
     const ids=item&&Array.isArray(item.ids)&&item.ids.length ? '|'+item.ids.join(',') : '';
     return String((item&&item.title)||'')+'|'+String((item&&item.detail)||'')+ids;
@@ -904,8 +908,29 @@
     if(target==='missions') return {target:'missions', label:'Open goals'};
     return {target:'systems', label:'Diagnose'};
   }
+  function readAttentionStore(key, cap){
+    try{
+      const raw=JSON.parse(localStorage.getItem(key)||'[]');
+      if(!Array.isArray(raw)) return [];
+      const rows=raw.filter(k=>typeof k==='string'&&k);
+      return cap ? rows.slice(-cap) : rows;
+    }catch{ return []; }
+  }
   function attentionDismissed(){
-    try{ const raw=JSON.parse(localStorage.getItem(ATTENTION_DISMISS_KEY)||'[]'); return Array.isArray(raw)?raw.slice(-50):[]; }catch{ return []; }
+    const soft=readAttentionStore(ATTENTION_DISMISS_KEY,50);
+    const hard=readAttentionStore(ATTENTION_FORGOT_KEY,0);
+    return hard.length ? soft.concat(hard.filter(k=>!soft.includes(k))) : soft;
+  }
+  /* Pure view model for the Needs-you card: removed items are filtered first,
+   * then the list is capped, so a fresh problem can never hide behind an old
+   * stack. Overflow is reported separately ("+N more") rather than rendered
+   * as fake attention-item rows. */
+  function attentionView(items, dismissed, limit, expanded){
+    const hidden=Array.isArray(dismissed)?dismissed:[];
+    const all=(Array.isArray(items)?items:[]).filter(item=>item && !hidden.includes(attentionKey(item)));
+    const cap=Math.max(1, Number(limit)||8);
+    const shown=expanded ? all : all.slice(0,cap);
+    return {rows:shown, extra:Math.max(0, all.length-shown.length), total:all.length};
   }
 
   /* The gateway is up but the health probe is not fully green. A sentence like
@@ -927,8 +952,18 @@
       +'</small><span class="att-actions"><button type="button" class="btn ghost" data-goto="systems">Diagnose</button></span></span></div>';
   }
 
-  function dismissAttention(key){
-    const rows=attentionDismissed().filter(k=>k!==key); rows.push(key);
+  function dismissAttention(key, permanent){
+    if(!key) return;
+    if(permanent){
+      const rows=readAttentionStore(ATTENTION_FORGOT_KEY,0).filter(k=>k!==key); rows.push(key);
+      try{ localStorage.setItem(ATTENTION_FORGOT_KEY, JSON.stringify(rows)); }catch{/* ignore */}
+      try{
+        const soft=readAttentionStore(ATTENTION_DISMISS_KEY,50).filter(k=>k!==key);
+        localStorage.setItem(ATTENTION_DISMISS_KEY, JSON.stringify(soft.slice(-50)));
+      }catch{/* ignore */}
+      return;
+    }
+    const rows=readAttentionStore(ATTENTION_DISMISS_KEY,50).filter(k=>k!==key); rows.push(key);
     try{ localStorage.setItem(ATTENTION_DISMISS_KEY, JSON.stringify(rows.slice(-50))); }catch{/* ignore */}
   }
 
@@ -944,6 +979,102 @@
     if(scope && scope.classList) scope.classList.toggle('needs-lead', has);
   }
 
+  function attentionRowHtml(item){
+    const sev=String(item.severity||'').toLowerCase();
+    const cls=sev==='critical' ? 'bad' : (sev==='high'||sev==='medium' ? 'warn' : '');
+    const act=attentionAction(item);
+    const source=String(item.source||'');
+    const key=attentionKey(item);
+    // Approvals and the emergency stop cannot be dismissed: hiding them would
+    // leave a real decision invisible until it expires.
+    const canDismiss=source!=='permissions' && source!=='safety';
+    const reqs=(item && Array.isArray(item.requests)) ? item.requests.slice(0,3) : [];
+    const reqRows=reqs.length
+      ? '<span class="att-requests">'+reqs.map(req=>{
+          const rid=String((req&&req.id)||'');
+          if(!rid) return '';
+          const title=String((req&&req.title)||'Approval required');
+          const sub=String((req&&(req.summary||req.tool))||'').slice(0,160);
+          return '<span class="att-request" data-request-id="'+esc(rid)+'"><span><strong>'+esc(title)+'</strong>'
+            +(sub ? '<small>'+esc(sub)+'</small>' : '')
+            +'</span><span class="att-actions">'
+            +'<button type="button" class="btn ghost" data-attention-resolve="approve" data-request-id="'+esc(rid)+'">Approve</button>'
+            +'<button type="button" class="btn ghost" data-attention-resolve="deny" data-request-id="'+esc(rid)+'">Deny</button>'
+            +'</span></span>';
+        }).join('')+'</span>'
+      : '';
+    return '<li class="attention-item '+cls+'" data-attention-key="'+esc(key)+'"><i></i><span><strong>'+esc(item.title||'Attention')+'</strong><small>'+esc(item.detail||'')+'</small>'
+      +reqRows
+      +'<span class="att-actions"><button type="button" class="btn ghost" data-goto="'+esc(act.target)+'">'+esc(act.label)+'</button>'
+      +(canDismiss ? '<button type="button" class="btn ghost" data-attention-dismiss="'+esc(key)+'">Dismiss</button><button type="button" class="btn ghost" data-attention-forget="'+esc(key)+'">Never show</button>' : '')
+      +'</span></span></li>';
+  }
+
+  function renderAttention(host, kernel){
+    const dismissed=attentionDismissed();
+    const view=attentionView(kernel && kernel.attention, dismissed, 8, !!state.attentionExpanded);
+    if(!view.total){
+      host.innerHTML=state.lastHealthHealthy===false
+        ? degradedHealthAttention()
+        : '<div class="empty-event">'+esc(String(((kernel&&kernel.summary)||{}).headline||'All systems ready'))+'</div>';
+    } else {
+      // The overflow row is deliberately NOT .attention-item: it is not a
+      // problem and must never drive the lead layout or the status count.
+      // It only exists while there are more than 8 live items to fold; once
+      // dismissals bring the list back under the cap it disappears, and the
+      // expanded flag resets so the next burst starts collapsed.
+      if(view.total<=8 && state.attentionExpanded) state.attentionExpanded=false;
+      const more=view.total>8
+        ? '<li class="attention-more"><span>'+esc(view.extra ? (view.extra===1?'1 more item':view.extra+' more items') : 'all '+view.total+' items shown')+'</span>'
+          +'<button type="button" class="btn ghost" data-attention-toggle="'+(state.attentionExpanded?'collapse':'expand')+'">'+(state.attentionExpanded?'Show fewer':'Show all')+'</button>'
+          +'</li>'
+        : '';
+      host.innerHTML=view.rows.map(attentionRowHtml).join('')+more;
+    }
+    syncAttentionLead(host);
+    return view;
+  }
+
+  function wireAttentionClick(host){
+    host.onclick=(ev)=>{
+      const target=ev && ev.target;
+      const btn=target && target.closest ? target.closest('button') : null;
+      if(!btn || !host.contains(btn)) return;
+      if(btn.dataset.attentionToggle){
+        state.attentionExpanded=btn.dataset.attentionToggle==='expand';
+        if(state.kernel) renderKernel(state.kernel);
+        return;
+      }
+      if(btn.dataset.attentionDismiss){
+        dismissAttention(btn.dataset.attentionDismiss,false);
+        if(state.kernel) renderKernel(state.kernel);
+        return;
+      }
+      if(btn.dataset.attentionForget){
+        dismissAttention(btn.dataset.attentionForget,true);
+        addEvent('Attention item hidden for good','info');
+        if(state.kernel) renderKernel(state.kernel);
+        return;
+      }
+      const decision=btn.dataset.attentionResolve;
+      if(decision==='approve' || decision==='deny'){
+        const rid=String(btn.dataset.requestId||'');
+        if(!rid || state.attentionBusy.has(rid)) return;
+        state.attentionBusy.add(rid);
+        const card=btn.closest('.att-request');
+        if(card && card.querySelectorAll) card.querySelectorAll('button').forEach(b=>{b.disabled=true;});
+        const payload={id:rid,decision:decision,ttl_minutes:decision==='approve'?30:null,max_uses:decision==='approve'?1:null,retry:decision==='approve'};
+        api('/permissions/pending/resolve',{method:'POST',body:JSON.stringify(payload)})
+          .then(res=>{
+            const ok=!(res && res.success===false);
+            addEvent((ok ? (decision==='approve' ? 'Approved once: ' : 'Denied: ') : 'Approval failed: ')+rid+(res && res.error ? ' - '+res.error : ''), ok ? 'info' : 'error');
+          })
+          .catch(e=>addEvent('Approval '+rid+' failed: '+e.message,'error'))
+          .finally(()=>{ state.attentionBusy.delete(rid); refreshKernel(); });
+      }
+    };
+  }
+
   function renderKernel(kernel){
     if(!kernel) return;
     state.kernel=kernel;
@@ -957,47 +1088,20 @@
     const attentionCount=Number(summary.attention_count || 0);
 
     const host=$('#attention');
+    let view={rows:[],extra:0,total:0};
     if(host){
-      /* Attention items must be actionable: "Diagnose" jumps to the Systems
-       * console, "Dismiss" hides the item for this browser (persisted). A
-       * degraded gateway with an empty kernel attention list still earns a
-       * pointer to the Doctor, instead of claiming "All systems ready"
-       * under a DEGRADED badge. */
-      const dismissed=attentionDismissed();
-      const raw=Array.isArray(kernel.attention) ? kernel.attention.slice(0,8) : [];
-      const rows=raw.filter(item=>!dismissed.includes(attentionKey(item)));
-      host.innerHTML=rows.length
-        ? rows.map(item=>{
-            const sev=String(item.severity||'').toLowerCase();
-            const cls=sev==='critical' ? 'bad' : (sev==='high'||sev==='medium' ? 'warn' : '');
-            const act=attentionAction(item);
-            const source=String(item.source||'');
-            // Approvals and the emergency stop cannot be dismissed: hiding
-            // them would leave a real decision invisible until it expires.
-            const canDismiss=source!=='permissions' && source!=='safety';
-            return '<li class="attention-item '+cls+'" data-attention-key="'+esc(attentionKey(item))+'"><i></i><span><strong>'+esc(item.title||'Attention')+'</strong><small>'+esc(item.detail||'')+'</small>'
-              +'<span class="att-actions"><button type="button" class="btn ghost" data-goto="'+esc(act.target)+'">'+esc(act.label)+'</button>'
-              +(canDismiss ? '<button type="button" class="btn ghost" data-attention-dismiss="'+esc(attentionKey(item))+'">Dismiss</button>' : '')
-              +'</span></span></li>';
-          }).join('')
-        : (state.lastHealthHealthy===false
-          ? degradedHealthAttention()
-          : '<div class="empty-event">'+esc(String((kernel.summary||{}).headline||'All systems ready'))+'</div>');
-      syncAttentionLead(host);
-      host.querySelectorAll('button[data-attention-dismiss]').forEach(btn=>btn.addEventListener('click',()=>{
-        dismissAttention(btn.dataset.attentionDismiss);
-        const sel='[data-attention-key="'+(window.CSS&&CSS.escape ? CSS.escape(btn.dataset.attentionDismiss) : btn.dataset.attentionDismiss.replace(/"/g,'\\"'))+'"]';
-        const item=host.querySelector(sel);
-        if(item) item.remove();
-        const status=$('#attentionStatus');
-        const left=host.querySelectorAll('.attention-item').length;
-        if(status) status.textContent=left ? (left===1 ? '1 item needs you' : left+' items need you') : 'Nothing needs you right now';
-        syncAttentionLead(host);
-      }));
+      /* Attention items must be actionable: "Review" jumps to Waiting for
+       * you, "Dismiss" hides the item for this browser, "Never show" hides
+       * it for good. Pending approval rows carried by the kernel can be
+       * approved once (30 minutes, one use) or denied right here. A degraded
+       * gateway with no attention items still earns a pointer to the Doctor
+       * instead of claiming "All systems ready" under a DEGRADED badge. */
+      wireAttentionClick(host);
+      view=renderAttention(host, kernel);
     }
 
     const status=$('#attentionStatus');
-    const visibleAttention=host ? host.querySelectorAll('.attention-item').length : attentionCount;
+    const visibleAttention=host ? (view.total || (state.lastHealthHealthy===false ? 1 : 0)) : attentionCount;
     if(status) status.textContent=visibleAttention ? (visibleAttention===1 ? '1 item needs you' : visibleAttention+' items need you') : 'Nothing needs you right now';
     // One count everywhere: the status line, the Diagnostics health value and
     // the card lead are all driven by the items actually shown.
@@ -1190,12 +1294,56 @@
     return originalOpen(name);
   };
 
+  /* Kernel refresh is event-driven. The dashboard event bus already pushes
+   * every approval / job / task / presence change over one WebSocket, so a
+   * 2.5 s poll was pure noise. A relevant event debounces one refresh; the
+   * RoverBus fallback is slow (30 s) and only covers a dropped socket. */
+  const KERNEL_EVENT_RE=/^(permission\.|job\.|task_|pc_monitor$|rover_notice$|session_failed$|emergency_stop)/;
+  const kernelLive={ws:null, retry:null, retryMs:2000, timer:null};
+  function kernelEventRelevant(msg){
+    const type=String((msg&&msg.type)||'');
+    if(!type) return false;
+    if(type==='presence.changed'){
+      const d=(msg.data&&typeof msg.data==='object')?msg.data:{};
+      // Presence ticks on every step; only the states that can move attention
+      // (a waiting approval, an error, a run ending) are worth a kernel read.
+      return !!d.run_id || ['waiting_approval','error','idle','sleeping'].includes(String(d.state||''));
+    }
+    return KERNEL_EVENT_RE.test(type);
+  }
+  function scheduleKernelRefresh(){
+    if(kernelLive.timer) return;
+    kernelLive.timer=setTimeout(()=>{ kernelLive.timer=null; Promise.resolve(refreshKernel()).catch(()=>{}); }, 350);
+  }
+  function scheduleKernelReconnect(){
+    if(kernelLive.retry) return;
+    kernelLive.retry=setTimeout(()=>{ kernelLive.retry=null; connectKernelStream(); }, kernelLive.retryMs);
+    kernelLive.retryMs=Math.min(30000, kernelLive.retryMs*2);
+  }
+  function connectKernelStream(){
+    if(!('WebSocket' in window)) return;
+    if(kernelLive.ws && (kernelLive.ws.readyState===0 || kernelLive.ws.readyState===1)) return;
+    try{
+      kernelLive.ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/dashboard/events'+(token?'?token='+encodeURIComponent(token):''));
+    }catch{ scheduleKernelReconnect(); return; }
+    kernelLive.ws.onopen=()=>{ kernelLive.retryMs=2000; };
+    kernelLive.ws.onmessage=(ev)=>{
+      let msg; try{ msg=JSON.parse(ev.data); }catch{ return; }
+      if(!msg || typeof msg!=='object' || msg.kind==='ping') return;
+      if(msg.kind==='snapshot'){ scheduleKernelRefresh(); return; }
+      if(kernelEventRelevant(msg)) scheduleKernelRefresh();
+    };
+    kernelLive.ws.onclose=()=>{ kernelLive.ws=null; scheduleKernelReconnect(); };
+    kernelLive.ws.onerror=()=>{ try{ if(kernelLive.ws) kernelLive.ws.close(); }catch{/* ignore */} };
+  }
+
   refreshModels(false);
   refreshKernel();
   if (window.RoverBus) {
     window.RoverBus.every('models', 30000, ()=>refreshModels(false), {immediate:false});
-    window.RoverBus.every('kernel', 2500, refreshKernel, {immediate:false});
+    window.RoverBus.every('kernel', 30000, refreshKernel, {immediate:false});
   }
+  connectKernelStream();
 
   // -------------------------------------------------------------- CONVERSATION + VOICE
   async function startVoice(){

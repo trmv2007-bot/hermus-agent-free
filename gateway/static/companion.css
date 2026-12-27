@@ -846,7 +846,7 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
 }
 .mic svg path:first-child { fill: currentColor; stroke: none; }
 .mic:hover { color: var(--accent-ink); border-color: var(--accent-line); }
-.mic:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(236, 236, 238, 0.18); }
+.mic:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.42); }
 .mic[aria-disabled="true"] {
   color: var(--dim);
   border-color: var(--line);
@@ -901,7 +901,7 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
   stroke-linejoin: round;
 }
 .call:hover { color: var(--accent-ink); border-color: var(--accent-line); }
-.call:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(236, 236, 238, 0.18); }
+.call:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.42); }
 .call[aria-disabled="true"] {
   color: var(--dim);
   border-color: var(--line);

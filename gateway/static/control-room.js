@@ -2325,6 +2325,21 @@ function tmDetail(e){
   if (t.indexOf("emergency_stop") === 0) {
     return String(d.reason || (d.active || d.halted ? "active" : "released")).slice(0, 80);
   }
+  // PC watch and Rover notices used to fall through to an empty detail even
+  // though room-live.js already described them: mirror those branches so the
+  // telemetry feed says what happened instead of just the event name.
+  if (t === "pc_monitor") {
+    if (d.event === "observation") return String(d.window ? d.window + ": " + d.text : (d.text || "")).slice(0, 90);
+    if (d.event === "alert") return String(d.message || "alert").slice(0, 90);
+    if (d.event === "suggestion") return ("idea: " + String(d.text || "")).slice(0, 90);
+    if (d.event === "started") return "watching your PC";
+    if (d.event === "stopped") return "stopped watching";
+    if (d.event === "fallback") return ("fallback: " + String(d.text || d.reason || "text only")).slice(0, 90);
+    return String(d.text || d.event || "update").slice(0, 80);
+  }
+  if (t === "rover_notice") {
+    return String((d.title ? d.title + " - " : "") + (d.text || "")).slice(0, 90);
+  }
   return "";
 }
 function tmTs(e){
@@ -2430,19 +2445,34 @@ function openTmStream(){
   // via refreshTelemetry(false), so a dropped socket cannot freeze the feed.
   if (window.RoverBus) window.RoverBus.every("telemetry", 5000, () => { try { return refreshTelemetry(false); } catch(e) { return false; } });
 }
-window.RoverTelemetry = { tmAppend, tmDetail, tmHumanType, refreshTelemetry, connectTmStream, seenCount: () => TM_SEEN.size };
+window.RoverTelemetry = { tmAppend, tmDetail, tmHumanType, refreshTelemetry, connectTmStream, seenCount: () => TM_SEEN.size, computerKpis };
 
 // ---------- COMPUTER ----------
+/* Pure KPI model for the Computer status card. /computer/status reports task
+ * counters under `task_stats`, the screen recorder under `recording` (an
+ * object with `running`, or a flat bool), and the PC monitor under
+ * `monitor` (`active`). Reading the wrong key silently showed "off" while
+ * the recorder or the PC watch was actually running. */
+function computerKpis(st){
+  if (!st || typeof st !== "object") return computerKpis({});
+  const stats = st.task_stats || st.stats || {};
+  const rec = (st.recording !== undefined && st.recording !== null) ? st.recording : st.recorder;
+  const recOn = typeof rec === "boolean" ? rec : !!(rec && typeof rec === "object" && rec.running);
+  const mon = (st.monitor && typeof st.monitor === "object") ? st.monitor : null;
+  const watchOn = !!(mon && mon.active);
+  return [
+    { value: st.active ? "active" : "halted", label: "control" },
+    { value: String(stats.running ?? st.running ?? 0), label: "running" },
+    { value: String(stats.total ?? 0), label: "total tasks" },
+    { value: recOn ? "on" : "off", label: "recording" },
+    { value: watchOn ? "watching" : "off", label: "PC watch" },
+  ];
+}
 async function refreshComputer(){
   try {
     const { j: st } = await getJSON("/computer/status");
     const cells = $("#compStatus");
-    // /computer/status reports task_stats (total/running/success/failed) and
-    // the recorder lives under `recorder`, not `recording` - reading st.stats
-    // is what kept the counters at 0 while tasks existed.
-    const stats = st.task_stats || st.stats || {};
-    cells.innerHTML = kpi(st.active ? "active" : "halted", "control") + kpi(String(stats.running ?? st.running ?? 0), "running")
-      + kpi(String(stats.total ?? 0), "total tasks") + kpi(String((st.recorder||{}).running ? "on" : "off"), "recorder");
+    cells.innerHTML = computerKpis(st).map((row) => kpi(row.value, row.label)).join("");
     const body = $("#compTasks tbody");
     const tasks = st.tasks || st.list || [];
     body.innerHTML = tasks.slice(0, 30).map((t) => `<tr><td><code>${esc(t.task_id || t.id || "")}</code></td><td><span class="status s-${esc(t.status)}">${esc(t.status)}</span></td><td>${relCell(t.updated_at || t.created_at || "")}</td><td>${esc(t.task || t.goal || t.summary || "")}</td></tr>`).join("")

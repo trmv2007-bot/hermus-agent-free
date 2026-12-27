@@ -26,6 +26,19 @@ from .token_counter import token_counter
 
 # Default per-request HTTP budget for a provider call (seconds).
 _DEFAULT_REQUEST_TIMEOUT = 120
+# Under full access a turn has no wall-clock deadline, so a slow local model
+# reply must not fail on the 120 s socket timeout either. An explicit timeout
+# passed to FreeLLM still wins.
+_FULL_ACCESS_REQUEST_TIMEOUT = 900
+
+
+def _default_request_timeout() -> int:
+    try:
+        if bool(getattr(config, "full_access", False)):
+            return _FULL_ACCESS_REQUEST_TIMEOUT
+    except Exception:  # noqa: BLE001 - unreadable config keeps the normal default
+        pass
+    return _DEFAULT_REQUEST_TIMEOUT
 
 
 class LLMResponse:
@@ -86,7 +99,7 @@ class FreeLLM:
         # Per-call HTTP budget. A caller that owns a wall clock (a council under
         # its own deadline) lowers this so one stalled member cannot outlive the
         # budget by a full socket timeout.
-        self.request_timeout = int(timeout or _DEFAULT_REQUEST_TIMEOUT)
+        self.request_timeout = int(timeout or _default_request_timeout())
         # Allow override of provider/model
         if provider:
             self.provider = provider.lower()

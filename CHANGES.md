@@ -7,6 +7,68 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-27 - Audit closure: one-use approvals, browser/web safety, full-access cap lifts, Home/Room leftovers
+
+* **One approval authorizes one retry, even under concurrency.**
+  `ApprovalStore` now guards its request store with one lock and a new
+  `claim_retry` marks the retry `running` atomically. A double click, the
+  resolve endpoint and the waiting turn can no longer both pass the check and
+  run the approved action twice: only the claim winner executes, every loser
+  gets the old already-retrying / already-retried answer. The agent's
+  approved-tool continuation never re-executes an action whose retry is
+  already `running`, `done` or `error` (it returns an honest
+  `APPROVED_RETRY_*` / `APPROVED_RESULT_UNAVAILABLE` error instead); only a
+  CLI approval with no recorded retry still runs the tool.
+* **The built-in browser and web gateway share the same safety boundary as
+  every other acquisition path.** Browser navigations (including redirects,
+  iframes, scripts and XHR/fetch subresources) go through
+  `WebSecurityPolicy` via a Playwright route guard; Scrapling dynamic/stealth
+  pages get the same guard and captured XHR is re-checked; web sessions
+  re-validate on create/get. An active emergency stop now refuses browser
+  routes (423), the browser session, the Jarvis navigator and
+  `WebGateway.fetch`/`crawl`. `browser_click`/`browser_type`/
+  `browser_extract`/`browser_close` have explicit `DEFAULT_POLICY` entries
+  (close is safe for the brake), screenshots are contained to Rover's
+  workspace root, and `browser_extract` sanitizes page text/HTML, labels it
+  untrusted and warns on instruction-like patterns.
+* **Full-access mode lifts the remaining wall-clock and size caps** (flag off
+  keeps every number unchanged; an explicit caller value still wins): the
+  queue's default job timeout and the 30-minute SSE stream cap are removed in
+  full access; the LLM socket timeout is 900 s (council clamp 900 s); shell's
+  default timeout is 600 s with 60k/30k output clips; tool results are clipped
+  at 12k, the trajectory keeps 48 turns (8k tool / 12k text) and session
+  storage 6k/4k, with up to 6 result nudges; browser timeouts are scaled x4
+  and text budgets 60k, Scrapling fetch timeouts x4, web gateway text
+  budgets 40k/80k, the web tools' defaults/caps rise (fetch 24k text /
+  200k cap, more search/extract/crawl headroom) and the Jarvis navigator
+  returns 60k of page text. Left as-is on purpose: the
+  300 s approval wait and delegation timeout (wait/cancel boundaries),
+  harness context compaction budgets, and config-driven crawl ceilings.
+* **Home and Room leftovers closed.** Home's Needs-you card resolves up to
+  three pending approvals inline (Approve 30 min / one use / retried once, or
+  Deny) from compact requests carried by `/presence/kernel`; dismissed rows
+  are filtered before the 8-row cap and the rest fold behind a quiet "+N
+  more" row; Dismiss (capped 50-entry history) and Never show (permanent)
+  are separate keys. The Home kernel refreshes from dashboard bus events
+  (350 ms debounce, reconnect backoff, 30 s fallback) instead of polling
+  every 2.5 s. The overlay uses the HOLO palette/tokens, shows the kernel
+  rationale while waiting or errored, and re-tones a persistent pointer label
+  when state or label changes. The Computer card reads `task_stats`,
+  `recording` and `monitor` (recording + PC watch tiles), telemetry describes
+  `pc_monitor` and `rover_notice`, the Room feed paints incrementally by key,
+  `.mic`/`.call` get a cyan focus ring, Room says Goals everywhere, and
+  `docs/UI_PANEL_DESIGN.md` records the HOLO token table, pass 2 and the
+  audit leftovers.
+* **Tests:** new `test_approval_atomicity.py` (7), `test_browser_web_safety.py`
+  (83) and `tests/js/ui-audit-leftovers.test.js` (18), plus new full-access
+  cap and inline-approval tests. JS suite 267 pass; browser/web/permission,
+  presence/UI and gateway/realtime/approval batches pass (see commit).
+  Playwright browsers are still absent, so `tests/browser/*` and real
+  Chromium redirect enforcement were not exercised; browser/web safety is
+  covered by fake-page/route tests only.
+
+---
+
 ## 2026-12-27 - Overlay only while watching or working, done popup with voice, NOW shows the real task
 
 * **The overlay stays hidden unless Rover is watching your PC or doing

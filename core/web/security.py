@@ -23,7 +23,7 @@ from __future__ import annotations
 import ipaddress
 import socket
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlparse
 
 from .errors import SecurityBlockedError
@@ -234,6 +234,106 @@ class WebSecurityPolicy:
                 return True
             return False
         return ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified
+
+
+#: Non-network schemes a browser itself needs to render (inline data, blob
+#: URLs, the initial blank document). They never leave the machine, so the
+#: request guard lets them through; every other non-http(s) scheme is aborted.
+BROWSER_LOCAL_SCHEMES = ("data", "blob", "about")
+
+
+def make_request_guard(
+    policy: WebSecurityPolicy,
+    *,
+    purpose: str = "browser-request",
+    on_block: Callable[[str, str], None] | None = None,
+) -> Callable[[Any], None]:
+    """Build a Playwright sync route handler that applies policy to EVERY
+    request a browser page makes.
+
+    This closes the gap between "the URL the caller asked for" and "the URLs
+    the browser actually fetches": top-level navigations, HTTP redirects
+    (including meta-refresh / JS redirects), iframes, scripts, XHR/fetch calls
+    and every other subresource pass through the same WebSecurityPolicy used
+    for web acquisition. The verdict is cached per http(s) origin (scheme +
+    netloc, which keeps the port and any embedded credentials), so a page that
+    pulls hundreds of assets from one host resolves DNS once.
+
+    Non-network schemes in BROWSER_LOCAL_SCHEMES pass through; any other scheme
+    (file:, chrome:, javascript:, ws:, ftp:, ...) is aborted. Under
+    policy.full_access every request is allowed, matching the full-access
+    contract that only http(s) is ever fetchable by the rest of Rover.
+    """
+    origin_cache: dict[str, str] = {}
+
+    def _block_reason(url: str) -> str:
+        if policy.full_access:
+            return ""
+        try:
+            parsed = urlparse(url or "")
+        except ValueError:
+            return "unparseable request URL"
+        scheme = (parsed.scheme or "").lower()
+        if scheme in BROWSER_LOCAL_SCHEMES:
+            return ""
+        if scheme not in ("http", "https"):
+            return f"scheme '{scheme or 'none'}' is not allowed in the browser"
+        netloc = parsed.netloc
+        if not netloc or not parsed.hostname:
+            return "request URL has no host"
+        cache_key = f"{scheme}://{netloc}"
+        if cache_key in origin_cache:
+            return origin_cache[cache_key]
+        origin = f"{scheme}://{netloc}/"
+        try:
+            policy.check(origin, purpose=purpose)
+        except SecurityBlockedError as exc:
+            reason = str(exc)
+        except Exception as exc:  # noqa: BLE001 - unexpected errors fail closed
+            reason = f"{purpose}: policy check failed closed ({type(exc).__name__}: {exc})"
+        else:
+            reason = ""
+        origin_cache[cache_key] = reason
+        return reason
+
+    def _guard(route: Any) -> None:
+        try:
+            request = getattr(route, "request", None)
+            url = str(getattr(request, "url", "") or "")
+        except Exception as exc:  # noqa: BLE001 - a route we cannot inspect is aborted
+            try:
+                route.abort()
+            except Exception:
+                pass
+            if on_block is not None:
+                try:
+                    on_block("", f"{purpose}: request could not be inspected ({exc})")
+                except Exception:
+                    pass
+            return
+        reason = _block_reason(url)
+        if not reason:
+            try:
+                route.continue_()
+            except Exception:
+                pass
+            return
+        if on_block is not None:
+            try:
+                on_block(url, reason)
+            except Exception:
+                pass
+        try:
+            route.abort("blockedbyclient")
+        except TypeError:
+            try:
+                route.abort()
+            except Exception:
+                pass
+        except Exception:
+            pass
+
+    return _guard
 
 
 def test_policy(allow_private: bool = True) -> WebSecurityPolicy:

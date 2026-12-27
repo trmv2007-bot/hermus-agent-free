@@ -11,24 +11,29 @@ Status (audited 2026-12-25 on the live gateway, read-only headless Edge,
   direction in `FAIRY_JARVIS_CONTROL_ENVIRONMENT.md` and `JARVIS_FAIRY_ENVIRONMENT.md`).
 - **Per-panel build**: all 11 panels + the Room exist and render with real data.
 - **Open gaps**: data hygiene and two oversized panels (see section 6).
+- **Audit leftovers**: the 13 follow-ups from the post-pass-2 audit are closed
+  (section 6a).
 
 ## 1. One visual language (HOLO)
 
-From `gateway/static/nexus.css`; components live in `rover.css` (Control
-Room), `companion.css` (Room), `hud.css` (living layer), `control.css`
-(accessibility contract).
+The HOLO//BRIDGE tokens live in `gateway/static/rover.css` (the single
+source of truth; `nexus.css` loads the fonts); components live in `rover.css`
+(Control Room), `companion.css` (Room), `hud.css` (living layer),
+`control.css` (accessibility contract), and `presence/app.css` (overlay,
+same values). The original black/plain-paper sheet earlier in `rover.css`
+stays for structural rules only.
 
 | Role | Token | Value |
 | --- | --- | --- |
-| Canvas | `--bg` / `--bg-deep` | `#040912` / `#02050b` deep-space void |
-| Panels | `--surface`/`--surface-2`/`--surface-3` | `#0a1220` / `#0d1726` / `#122034` |
-| Glass | `--glass` | `rgba(10, 18, 32, 0.66)` |
-| Hairlines | `--line` / `--line-strong` | `rgba(139,187,255,0.10)` / `0.24` |
-| Ink | `--ink` / `--ink-2` | `#e6f1ff` / `#bad0e8` |
-| Accent | `--accent` | `#ececee` ice-cyan family (single accent) |
-| Semantic | `--good` / `--warn` / `--bad` | `#3ddc97` / `#ffc86b` / `#ff6584`, quiet |
-| Type | `--font` | Inter stack, 13.5px base, 10.5px HUD floor, tracked uppercase labels |
-| Shape | `--radius` / `--radius-sm` | 16px / 11px |
+| Canvas | `--bg` / `--bg-deep` | `#030812` / `#01040a` deep-space void + starfield, grid, scanlines |
+| Panels | `--surface`/`--surface-2`/`--surface-3` | `#071322` / `#0a1a2e` / `#0f2540` |
+| Glass | `--glass` / `--holo-chip` | `rgba(6, 18, 34, 0.72)` / translucent cyan chip |
+| Hairlines | `--line` / `--line-strong` | `rgba(56,189,248,0.16)` / `0.42` |
+| Ink | `--ink` / `--ink-2` / `--muted` / `--dim` | `#e8f6ff` / `#a9cdea` / `#7ea6c7` / `#5f84a3` |
+| Accent | `--accent` / `--accent-strong` / `--neon` / `--accent-ink` | `#22d3ee` / `#67e8f9` / `#2f7bff` / `#b6f4ff` |
+| Semantic | `--good` / `--warn` / `--bad` / `--violet` | `#34e0a1` / `#ffc35c` / `#ff5d7a` / `#8b9bff`, quiet |
+| Type | `--font-display` / `--mono` / `--font` | Oxanium, Share Tech Mono (readouts), Inter stack 13.5px base, 10.5px HUD floor |
+| Shape | `--radius` / `--radius-sm` | 6px / 4px |
 
 Rules:
 
@@ -40,11 +45,14 @@ Rules:
   markdown renderer builds nodes with `textContent`/`createTextNode` and never
   renders images from reply text.
 
-### 1a. HOLO//BRIDGE template layer (pass 1: Home + Room, 2026-12-25)
+### 1a. HOLO//BRIDGE template layer (pass 1 + pass 2 complete, 2026-12-25)
 
 A visual-only sheet applied inside `gateway/static/rover.css` (between the
-old reduced-motion block and the phone block) reskins Home and the Room; the
-other 10 tabs inherit only the shared chrome, type and palette until phase 2.
+old reduced-motion block and the phone block) reskins Home and the Room; pass 2
+extended the same tokens to the other 10 tabs, and the pass-2 cleanup replaced
+the remaining old palette values (usage report, memory graph, goal evidence,
+toast, mobile tab rail) and the presence overlay with these tokens. Light
+theme is the `:root[data-theme="light"]` override below.
 
 | Role | Token | Value (dark) |
 | --- | --- | --- |
@@ -106,12 +114,21 @@ other 10 tabs inherit only the shared chrome, type and palette until phase 2.
   `ROVER // CONTROL ROOM`, name `Rover`, "Personal companion on this PC.",
   right-aligned status readout `#coreState` / `#coreNow` / `#coreDetail`),
   then one HUD strip (`Talk to Rover in the Room`, model line + `Change`,
-  `Diagnostics`), then a two-column grid. `Needs you` card: one actionable
-  item with `Diagnose` / `Dismiss`, or "Nothing needs you right now / All
-  systems ready". While anything is listed the card is the full-width lead of
-  Home (`.today-grid.needs-lead`, warning left edge, status "1 item needs
-  you"); once the last item is dismissed or resolved it returns to the left
-  column. `Goal` card: state pill (`WORKING`/`IDLE`), goal title or "no
+  `Diagnostics`), then a two-column grid. `Needs you` card: actionable
+  items with `Review` / `Dismiss` / `Never show`, or "Nothing needs you
+  right now / All systems ready". A pending approval item carries up to 3
+  compact request rows with `Approve` (30 minutes, one use, retried once) and
+  `Deny`, resolved in place via `/permissions/pending/resolve`. `Dismiss`
+  hides the item in this browser (capped 50-entry history); `Never show`
+  hides it permanently in this browser (separate unbounded key). Approvals and
+  the emergency stop cannot be dismissed. More than 8 visible items collapse
+  behind a quiet `.attention-more` row ("+N more" / `Show all` /
+  `Show fewer`), which is never an `.attention-item`. While anything is
+  listed the card is the full-width lead of Home (`.today-grid.needs-lead`,
+  warning left edge, status "1 item needs you"); once the last item is dismissed
+  or resolved it returns to the left column. The kernel refreshes on dashboard
+  bus events (debounced) instead of polling every 2.5 s; a 30 s `RoverBus`
+  fallback covers a dropped socket. `Goal` card: state pill (`WORKING`/`IDLE`), goal title or "no
   active goal", helper line "Goal runs stream here as Rover works."
   `Activity`: live event feed, newest first, one line per event with time.
 - **Live today**: 418px; 3 columns; feed shows job and model-catalog events;
@@ -252,7 +269,7 @@ other 10 tabs inherit only the shared chrome, type and palette until phase 2.
 
 | Surface | Path | Look |
 | --- | --- | --- |
-| Presence overlay | `/presence/overlay` (+ `presence/app.css`, `app.js`) | Electron companion HUD: orb + status + quick voice, same HOLO voice |
+| Presence overlay | `/presence/overlay` (+ `presence/app.css`, `app.js`) | Electron companion HUD: orb + status + quick voice, HOLO palette (`--ice #22d3ee`, glass `rgba(6,18,34,0.72)`, Share Tech Mono labels, backdrop `#030812`, `theme-color #030812`); waiting/error label tone follows the current state, and the bubble shows the kernel `rationale` ("Waiting for you" / "Error") when no `say` is active |
 | Mic self-test | `/static/mic-selftest.html` | developer diagnostic, not linked from the main UI |
 | Room systems sheet | `companion.html#systems` | title + Close fixed, only body scrolls |
 
@@ -346,6 +363,52 @@ model catalog probe and engine status can hold the browser's few
 connections for ~8s, so background refreshes queue behind them. The new
 expired toggle and jump chips respond without waiting on that; other panels
 still fill in once the probes finish.
+
+### UI audit leftovers closed 2026-12-27
+
+The 13 items from the post-pass-2 audit, each pinned by tests:
+
+1. **Approvals from Home.** `PresenceKernel.attention()` attaches a compact
+   `requests` list (`id/title/tool/summary`, max 20) to the pending-approvals
+   item; Home renders up to 3 `.att-request` rows with `Approve` / `Deny`
+   posting `/permissions/pending/resolve` (`ttl_minutes 30`, `max_uses 1`,
+   `retry` on approve) and refreshes the kernel.
+2. **Overlay says why it is waiting.** The presence renderer stores
+   `snapshot.rationale`; with no active `say`, `waiting` and `error` states
+   show it in the bubble ("Waiting for you" / "Error"). A live say still wins.
+3. **Needs-you overflow.** Dismissed keys are filtered before the 8-row cap;
+   the rest collapse behind a quiet `.attention-more` row (+N more, Show all /
+   Show fewer) that is not an `.attention-item`.
+4. **Dismiss vs Never show.** `Dismiss` keeps the capped 50-entry
+   `cato_attention_dismissed_v1` history; `Never show` writes the separate
+   permanent `cato_attention_forgotten_v1` key, and `attentionDismissed()`
+   returns both.
+5. **Event-driven kernel refresh.** `nexus.js` opens its own
+   `/dashboard/events` socket and debounces one kernel refresh (350 ms) on
+   permission/job/task/PC-monitor/notice/turn/emergency events and relevant
+   presence changes; reconnect backs off 2 s → 30 s; the `RoverBus` fallback
+   is 30 s instead of 2.5 s.
+6. **Computer KPIs tell the truth.** `computerKpis(st)` reads `task_stats`,
+   `recording` (object or bool) and `monitor`, and adds recording and
+   `PC watch` tiles.
+7. **Telemetry details.** `tmDetail` now describes `pc_monitor`
+   (observation / alert / suggestion / started / stopped / fallback) and
+   `rover_notice` like the Room feed.
+8. **Companion focus ring.** `.mic:focus-visible` and `.call:focus-visible`
+   use the cyan HOLO ring instead of neutral gray.
+9. **Overlay palette.** `presence/app.css` uses the HOLO tokens and backdrop;
+   `presence/index.html` carries `theme-color #030812`.
+10. **This document** now lists the HOLO tokens in section 1, marks pass 2
+    complete, and describes the Home card and overlay as built.
+11. **Incremental Room feed.** `room-live.js` paints the activity feed by
+    keyed event id (fallback rebuild where `insertBefore` is absent), so an
+    incoming event prepends one row instead of rebuilding the list.
+12. **Pass-2 token cleanup.** Usage report, memory graph, goal evidence,
+    toast and the phone tab rail use tokens (no leftover gray/purple); new
+    CSS covers `.att-requests`, `.att-request` and `.attention-more`.
+13. **Goals wording in the Room.** `companion.html` live rail says Goals
+    (aria-label, empty state, link text) while the href stays
+    `/control?tab=missions`.
 
 ## 7. Verification
 

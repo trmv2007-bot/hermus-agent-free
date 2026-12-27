@@ -12,16 +12,20 @@
    =========================================================================== */
 
 :root {
-  --ice: #7fe3ff;
-  --ice-soft: rgba(127, 227, 255, 0.72);
-  --ice-dim: rgba(127, 227, 255, 0.34);
-  --ember: #ffb08a;
-  --ink: rgba(226, 246, 255, 0.94);
-  --glass: rgba(6, 18, 30, 0.62);
-  --hairline: rgba(127, 227, 255, 0.28);
+  /* HOLO tokens, matching gateway/static/rover.css: accent #22d3ee, strong
+     #67e8f9, ink #e8f6ff, warn #ffc35c, bad #ff5d7a, glass rgba(6,18,34,.72),
+     hairline cyan. The overlay is the same instrument as the dashboard. */
+  --ice: #22d3ee;
+  --ice-soft: rgba(34, 211, 238, 0.72);
+  --ice-dim: rgba(34, 211, 238, 0.34);
+  --ember: #ff5d7a;
+  --warn: #ffc35c;
+  --ink: rgba(232, 246, 255, 0.95);
+  --glass: rgba(6, 18, 34, 0.72);
+  --hairline: rgba(56, 189, 248, 0.28);
   --shadow: 0 18px 46px -18px rgba(0, 0, 0, 0.72);
-  --font: "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
-  --mono: "Cascadia Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --mono: "Share Tech Mono", "Cascadia Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
 }
 
 html,
@@ -85,7 +89,7 @@ body {
   font-weight: 600;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  color: rgba(186, 246, 255, 0.82);
+  color: rgba(182, 244, 255, 0.9);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -115,15 +119,16 @@ body {
   max-width: 320px;
   padding: 5px 10px 5px 8px;
   border-radius: 999px;
-  border: 1px solid rgba(127, 227, 255, 0.34);
-  background: rgba(4, 15, 26, 0.74);
+  border: 1px solid rgba(34, 211, 238, 0.34);
+  background: var(--glass);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
+  font-family: var(--mono);
   font-size: 10.5px;
-  font-weight: 600;
+  font-weight: 400;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: rgba(196, 240, 255, 0.95);
+  color: rgba(232, 246, 255, 0.95);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -144,7 +149,7 @@ body {
   height: 5px;
   border-radius: 50%;
   background: var(--ice);
-  box-shadow: 0 0 8px 1px rgba(127, 227, 255, 0.78);
+  box-shadow: 0 0 8px 1px rgba(34, 211, 238, 0.78);
 }
 
 .point-label__text {
@@ -153,25 +158,25 @@ body {
 }
 
 .point-label[data-tone="error"] {
-  border-color: rgba(255, 176, 138, 0.4);
-  color: #ffd8c4;
+  border-color: rgba(255, 93, 122, 0.42);
+  color: #ffd0d9;
 }
 
 .point-label[data-tone="error"] .point-label__dot {
   background: var(--ember);
-  box-shadow: 0 0 8px 1px rgba(255, 176, 138, 0.7);
+  box-shadow: 0 0 8px 1px rgba(255, 93, 122, 0.7);
 }
 
 /* "Needs you": an approval is waiting, so the label reads amber rather than
    ice or error-red. */
 .point-label[data-tone="waiting"] {
-  border-color: rgba(255, 200, 130, 0.42);
+  border-color: rgba(255, 195, 92, 0.42);
   color: #ffe9c7;
 }
 
 .point-label[data-tone="waiting"] .point-label__dot {
-  background: #ffc882;
-  box-shadow: 0 0 8px 1px rgba(255, 200, 130, 0.72);
+  background: var(--warn);
+  box-shadow: 0 0 8px 1px rgba(255, 195, 92, 0.72);
 }
 
 /* ------------------------------------------------------------------ a11y */
@@ -193,9 +198,9 @@ body {
    "this is the overlay art", not "this is your wallpaper"). */
 body[data-backdrop="desktop"] {
   background:
-    radial-gradient(120% 80% at 78% 12%, rgba(28, 62, 92, 0.55) 0%, rgba(8, 14, 24, 0) 58%),
-    radial-gradient(90% 70% at 12% 92%, rgba(20, 46, 70, 0.42) 0%, rgba(8, 14, 24, 0) 62%),
-    linear-gradient(158deg, #0a1018 0%, #0d1723 44%, #070d14 100%);
+    radial-gradient(120% 80% at 78% 12%, rgba(34, 211, 238, 0.16) 0%, rgba(3, 8, 18, 0) 58%),
+    radial-gradient(90% 70% at 12% 92%, rgba(47, 123, 255, 0.14) 0%, rgba(1, 4, 10, 0) 62%),
+    linear-gradient(158deg, #030812 0%, #0a1a2e 44%, #01040a 100%);
 }
 
 body[data-backdrop="desktop"]::before {
@@ -203,8 +208,8 @@ body[data-backdrop="desktop"]::before {
   position: fixed;
   inset: 0;
   background:
-    repeating-linear-gradient(0deg, rgba(160, 230, 255, 0.016) 0 1px, transparent 1px 3px),
-    repeating-linear-gradient(90deg, rgba(95, 216, 255, 0.012) 0 1px, transparent 1px 84px);
+    repeating-linear-gradient(0deg, rgba(56, 189, 248, 0.024) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgba(56, 189, 248, 0.018) 0 1px, transparent 1px 84px);
   pointer-events: none;
 }
 

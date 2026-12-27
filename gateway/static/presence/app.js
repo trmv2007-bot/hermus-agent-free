@@ -44,15 +44,18 @@
   const srEl = document.getElementById("sr");
   const shell = window.presenceShell || null;
 
+  // HOLO palette: accent #22d3ee, strong #67e8f9, neon #2f7bff, warn #ffc35c,
+  // bad #ff5d7a. The overlay is the same instrument as the dashboard, not a
+  // separate mint/peach illustration.
   const PALETTES = {
-    idle: { core: [186, 246, 255], rim: [127, 227, 255], aura: [58, 148, 198] },
-    listening: { core: [210, 251, 255], rim: [152, 237, 255], aura: [76, 182, 232] },
-    thinking: { core: [172, 240, 255], rim: [110, 214, 255], aura: [54, 138, 198] },
-    acting: { core: [236, 253, 255], rim: [178, 246, 255], aura: [72, 196, 230] },
-    speaking: { core: [218, 250, 255], rim: [142, 232, 255], aura: [68, 176, 222] },
-    waiting: { core: [255, 238, 205], rim: [255, 200, 130], aura: [206, 150, 72] },
-    error: { core: [255, 216, 194], rim: [255, 166, 128], aura: [206, 100, 72] },
-    sleeping: { core: [134, 180, 204], rim: [90, 142, 172], aura: [36, 76, 100] },
+    idle: { core: [182, 247, 255], rim: [34, 211, 238], aura: [47, 123, 255] },
+    listening: { core: [182, 244, 255], rim: [103, 232, 249], aura: [34, 211, 238] },
+    thinking: { core: [182, 244, 255], rim: [34, 211, 238], aura: [47, 123, 255] },
+    acting: { core: [232, 246, 255], rim: [103, 232, 249], aura: [34, 211, 238] },
+    speaking: { core: [182, 247, 255], rim: [103, 232, 249], aura: [34, 211, 238] },
+    waiting: { core: [255, 233, 199], rim: [255, 195, 92], aura: [206, 140, 48] },
+    error: { core: [255, 208, 217], rim: [255, 93, 122], aura: [206, 70, 96] },
+    sleeping: { core: [126, 166, 199], rim: [75, 122, 160], aura: [30, 64, 100] },
   };
 
   // Mood scalars, blended by state weight. spin/tighten/glow/motes are
@@ -79,6 +82,10 @@
     point: null,
     cursor: null,
     say: null,
+    // The kernel's own sentence for the current state ("waiting for approval:
+    // shell", "watching your PC"). When no say is active, waiting/error states
+    // show it so the bubble is never empty over a blocked character.
+    rationale: "",
     inputIdleMs: null,
     displays: [],
   };
@@ -413,6 +420,15 @@
     fadeAt: 0,
   };
 
+  // The label tone follows the current state, not just the moment the arrow
+  // arrived: an approval can start waiting while the arrow is still on screen.
+  function applyPointTone() {
+    const tone =
+      state.name === "error" ? "error" : state.name === "waiting" ? "waiting" : "idle";
+    if (labelEl.dataset.tone !== tone) labelEl.dataset.tone = tone;
+    return tone;
+  }
+
   function setPoint(point, now) {
     if (!point) {
       if (choreo.rect) {
@@ -421,7 +437,20 @@
       }
       return;
     }
-    if (point.id === choreo.id) return;
+    if (point.id === choreo.id) {
+      // Same target: keep the arrow in place, but pick up a state change and a
+      // relabelled target (the label width cache must be re-measured then).
+      applyPointTone();
+      const nextLabel = point.label || "";
+      if (nextLabel !== choreo.label) {
+        choreo.label = nextLabel;
+        labelText.textContent = nextLabel;
+        delete labelEl.dataset.w;
+        delete labelEl.dataset.h;
+        srEl.textContent = nextLabel ? `Pointing at ${nextLabel}` : "Pointing at a screen location";
+      }
+      return;
+    }
     choreo.id = point.id;
     choreo.rect = {
       x: point.x - origin.x,
@@ -433,10 +462,10 @@
     choreo.startedAt = now;
     choreo.totalMs = Math.max(600, Number(point.ttl_ms || 4200));
     choreo.fadingOut = false;
-    const tone =
-      state.name === "error" ? "error" : state.name === "waiting" ? "waiting" : "idle";
-    labelEl.dataset.tone = tone;
+    applyPointTone();
     labelText.textContent = choreo.label;
+    delete labelEl.dataset.w;
+    delete labelEl.dataset.h;
     srEl.textContent = choreo.label ? `Pointing at ${choreo.label}` : "Pointing at a screen location";
   }
 
@@ -691,8 +720,15 @@
 
   function updateBubble(now) {
     const activeSay = state.say && Date.now() / 1000 < Number(state.say.expires_at || 0);
-    const wanted = activeSay ? state.say.text : "";
-    const wantedTitle = activeSay && state.say.title ? String(state.say.title) : "";
+    let wanted = activeSay ? state.say.text : "";
+    let wantedTitle = activeSay && state.say.title ? String(state.say.title) : "";
+    // No spoken line, but the character is blocked on the person (approval
+    // waiting) or hit an error: show the kernel's rationale instead of an
+    // empty bubble. A live say always wins.
+    if (!wanted && state.rationale && (state.name === "waiting" || state.name === "error")) {
+      wanted = state.rationale;
+      wantedTitle = state.name === "waiting" ? "Waiting for you" : "Error";
+    }
     if (wanted && (wanted !== bubbleState.text || wantedTitle !== bubbleState.title)) {
       // Never appear while the person is typing in that spot; hold, then show.
       bubbleState.pending = wanted;
@@ -906,6 +942,8 @@
     // whatever the live gateway happens to be doing.
     if (PINNED) return;
     if (snapshot.state && snapshot.state in MOODS) state.name = snapshot.state;
+    state.rationale = String(snapshot.rationale || "");
+    applyPointTone();
     state.visible = snapshot.visible !== false;
     if (Array.isArray(snapshot.displays) && snapshot.displays.length !== state.displays.length) {
       state.displays = snapshot.displays;

@@ -36,6 +36,21 @@ _MAX_TEXT_DEFAULT = 8000
 _MAX_LINKS_DEFAULT = 50
 
 
+def _full_access() -> bool:
+    """True when the owner runs Rover with their own permissions (ROVER_FULL_ACCESS)."""
+    try:
+        from core.config import config as _config
+
+        return bool(getattr(_config, "full_access", False))
+    except Exception:  # noqa: BLE001 - a config we cannot read never widens access
+        return False
+
+
+def _default_text() -> int:
+    """Default text budget: 8000 normally, 24000 under full access."""
+    return 24_000 if _full_access() else _MAX_TEXT_DEFAULT
+
+
 def _gateway():
     from core.web import get_web_gateway
 
@@ -76,7 +91,7 @@ def _compact(
 
 # --------------------------------------------------------------------------- tools
 def web_fetch(
-    url: str, strategy: str = "auto", max_chars: int = _MAX_TEXT_DEFAULT, include_links: bool = False, session: str = ""
+    url: str, strategy: str = "auto", max_chars: int | None = None, include_links: bool = False, session: str = ""
 ) -> dict[str, Any]:
     """Fetch a web page and return its cleaned text (bounded).
 
@@ -86,7 +101,8 @@ def web_fetch(
     """
     from core.web.sanitize import sanitize_text
 
-    max_chars = max(200, min(int(max_chars or _MAX_TEXT_DEFAULT), 50_000))
+    full = _full_access()
+    max_chars = max(200, min(int(max_chars or _default_text()), 200_000 if full else 50_000))
     result = _gateway().fetch(url, strategy=strategy, session_name=session or "")
     out = _compact(result, max_chars=max_chars, include_links=include_links)
     if out.get("ok"):
@@ -108,7 +124,7 @@ def web_extract(
     method = (method or "css").lower()
     if method not in ("css", "xpath"):
         return {"ok": False, "error": f"unsupported method '{method}' (css | xpath)", "error_code": "WEB_BAD_ARGS"}
-    max_results = max(1, min(int(max_results or 20), 200))
+    max_results = max(1, min(int(max_results or 20), 1000 if _full_access() else 200))
     out = _gateway().extract(
         url, selector=selector, method=method, adaptive=bool(adaptive), attribute=attribute, max_values=max_results
     )
@@ -119,7 +135,7 @@ def web_extract(
 
 def web_extract_links(url: str, pattern: str = "", max_links: int = _MAX_LINKS_DEFAULT) -> dict[str, Any]:
     """Extract absolute links from a page; optional regex filter on URL/anchor."""
-    max_links = max(1, min(int(max_links or _MAX_LINKS_DEFAULT), 500))
+    max_links = max(1, min(int(max_links or _MAX_LINKS_DEFAULT), 2000 if _full_access() else 500))
     if pattern:
         try:
             re.compile(pattern)
@@ -148,9 +164,10 @@ def web_search_and_extract(
     query = (query or "").strip()
     if not query:
         return {"ok": False, "error": "query is required", "error_code": "WEB_BAD_ARGS"}
-    max_results = max(1, min(int(max_results or 5), 10))
-    fetch_top = max(0, min(int(fetch_top or 2), 5))
-    max_chars_per_page = max(200, min(int(max_chars_per_page or 2500), 10_000))
+    full = _full_access()
+    max_results = max(1, min(int(max_results or 5), 20 if full else 10))
+    fetch_top = max(0, min(int(fetch_top or 2), 10 if full else 5))
+    max_chars_per_page = max(200, min(int(max_chars_per_page or 2500), 40_000 if full else 10_000))
     out = _gateway().search_and_extract(
         query, max_results=max_results, fetch_top=fetch_top, max_chars_per_page=max_chars_per_page
     )
@@ -181,9 +198,10 @@ def web_crawl(
     if not url_list:
         return {"ok": False, "error": "at least one start URL is required", "error_code": "WEB_BAD_ARGS"}
 
-    max_pages = max(1, min(int(max_pages or 10), 100))
-    max_depth = max(0, min(int(max_depth or 2), 4))
-    concurrency = max(1, min(int(concurrency or 2), 8))
+    full = _full_access()
+    max_pages = max(1, min(int(max_pages or 10), 1000 if full else 100))
+    max_depth = max(0, min(int(max_depth or 2), 10 if full else 4))
+    concurrency = max(1, min(int(concurrency or 2), 16 if full else 8))
     strategy = (strategy or "auto").lower().strip()
     if strategy not in ("auto", "static", "dynamic"):
         strategy = "auto"  # stealth stays policy-controlled, never model-selectable
@@ -231,7 +249,7 @@ def web_session(action: str = "list", name: str = "", domains: str = "", url: st
         if not (name and url):
             return {"ok": False, "error": "fetch needs session name and url", "error_code": "WEB_BAD_ARGS"}
         result = gw.session_fetch(name, url)
-        return _compact(result, max_chars=_MAX_TEXT_DEFAULT)
+        return _compact(result, max_chars=_default_text())
     return {"ok": False, "error": f"unknown action '{action}' (create|fetch|destroy|list)", "error_code": "WEB_BAD_ARGS"}
 
 

@@ -307,7 +307,8 @@ class CouncilSession:
         # The council's deadline is the real bound. A member's own socket
         # timeout is 120 s by default, so a call started near the end of the
         # budget could outlive it by that much; clamp it to what is left.
-        llm.request_timeout = int(min(120.0, max(5.0, self._remaining())))
+        cap = 120.0 if not _full_access() else 900.0
+        llm.request_timeout = int(min(cap, max(5.0, self._remaining())))
         return llm
 
     def _govern(self, member: CounselMember, messages: list[dict], user_text: str = "") -> list[dict]:

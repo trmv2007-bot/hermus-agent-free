@@ -1,0 +1,163 @@
+"""Approval grants and retries are atomic: one use, one execution.
+
+Two threads used to read the same grants/requests file, both see a one-use
+grant unused (or a retry unclaimed) and both act on it. These tests pin the
+single-use and single-retry guarantees under real thread races.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+
+from core.agent import RoverAgent
+from core.approval import ApprovalStore
+from core.permissions import PermissionManager
+
+SAFETY = {"zone": "yellow", "red_lines": []}
+ARGS = {"task": "open notepad"}
+
+
+def _approved_request(store: ApprovalStore, max_uses: int = 1) -> str:
+    created = store.create_request("computer_task", ARGS, SAFETY)
+    assert created["success"] is True
+    request_id = created["request"]["id"]
+    resolved = store.resolve_request(request_id, "approve", ttl_minutes=30, max_uses=max_uses)
+    assert resolved["success"] is True and resolved["grant"]
+    return request_id
+
+
+def _race(count: int, fn) -> list:
+    barrier = threading.Barrier(count)
+    out: list = [None] * count
+
+    def run(index: int) -> None:
+        barrier.wait()
+        out[index] = fn()
+
+    threads = [threading.Thread(target=run, args=(i,)) for i in range(count)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+    return out
+
+
+def test_a_one_use_grant_is_spent_by_exactly_one_of_many_racing_checks(tmp_path):
+    store = ApprovalStore(tmp_path / "approval_grants.json")
+    _approved_request(store, max_uses=1)
+    results = _race(12, lambda: store.allowed("computer_task", dict(ARGS), dict(SAFETY), consume=True))
+    winners = [r for r in results if r]
+    assert len(winners) == 1, f"a one-use grant matched {len(winners)} calls"
+    grants = store.list(include_inactive=True)
+    assert len(grants) == 1 and grants[0]["uses"] == 1
+    assert store.allowed("computer_task", dict(ARGS), dict(SAFETY), consume=True) is None
+
+
+def test_two_stores_over_the_same_files_share_the_same_race_guard(tmp_path):
+    path = tmp_path / "approval_grants.json"
+    first = ApprovalStore(path)
+    second = ApprovalStore(path)
+    _approved_request(first, max_uses=1)
+    calls = [first, second] * 5
+    barrier = threading.Barrier(10)
+    winners: list = []
+    lock = threading.Lock()
+
+    def check(store):
+        barrier.wait()
+        got = store.allowed("computer_task", dict(ARGS), dict(SAFETY), consume=True)
+        if got:
+            with lock:
+                winners.append(got)
+
+    threads = [threading.Thread(target=check, args=(calls[i],)) for i in range(10)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+    assert len(winners) == 1, "two store instances over one file must not both spend the grant"
+    assert first.list(include_inactive=True)[0]["uses"] == 1
+
+
+def test_claim_retry_has_exactly_one_winner(tmp_path):
+    store = ApprovalStore(tmp_path / "approval_grants.json")
+    request_id = _approved_request(store)
+    claims = _race(10, lambda: store.claim_retry(request_id))
+    winners = [c for c in claims if c.get("claimed")]
+    assert len(winners) == 1, "two callers claimed the same approved retry"
+    others = [c for c in claims if not c.get("claimed")]
+    assert others and all(c.get("error") == "this approval is already retrying" for c in others)
+    assert store.get_request(request_id).retry_state == "running"
+
+
+def test_concurrent_approval_retry_calls_execute_the_action_once(tmp_path):
+    store = ApprovalStore(tmp_path / "approval_grants.json")
+    request_id = _approved_request(store)
+
+    class _Manager:
+        approvals = store
+
+        def __init__(self) -> None:
+            self.calls = 0
+            self.lock = threading.Lock()
+
+        def _retry_computer_task(self, req):
+            with self.lock:
+                self.calls += 1
+            time.sleep(0.05)
+            return {"ok": True, "started": True}
+
+    manager = _Manager()
+    results = _race(8, lambda: PermissionManager.approval_retry(manager, request_id))
+    assert manager.calls == 1, f"the approved action ran {manager.calls} times"
+    assert sum(1 for r in results if r.get("success")) == 1
+    assert store.get_request(request_id).retry_state == "done"
+    again = PermissionManager.approval_retry(manager, request_id)
+    assert again["already_retried"] is True and again["success"] is True
+    assert manager.calls == 1
+
+
+def _bare_agent(executed: list):
+    agent = RoverAgent.__new__(RoverAgent)
+    agent._execute_tool = lambda name, args: executed.append((name, dict(args))) or {"ok": True}
+    return agent
+
+
+def test_an_approved_retry_that_already_ran_is_never_executed_again():
+    executed: list = []
+    agent = _bare_agent(executed)
+    ran = {"state": "approved", "request": {"id": "a", "retry_state": "done"}, "retry": None}
+    result = agent._approved_tool_result(ran, "run_shell", {"command": "echo hi"})
+    assert executed == [], "the loop must not run a call the resolve endpoint already retried"
+    assert result["already_ran"] is True and result["error_code"] == "APPROVED_RESULT_UNAVAILABLE"
+
+    failed = {
+        "state": "approved",
+        "request": {"id": "a", "retry_state": "error", "retry_error": "access denied"},
+        "retry": None,
+    }
+    result = agent._approved_tool_result(failed, "run_shell", {"command": "echo hi"})
+    assert executed == [] and "access denied" in result["error"]
+    assert result["error_code"] == "APPROVED_RETRY_FAILED"
+
+
+def test_cli_approval_without_any_retry_still_runs_the_exact_call_once():
+    executed: list = []
+    agent = _bare_agent(executed)
+    cli = {"state": "approved", "request": {"id": "a", "retry_state": "none"}, "retry": None}
+    result = agent._approved_tool_result(cli, "run_shell", {"command": "echo hi"})
+    assert executed == [("run_shell", {"command": "echo hi"})]
+    assert result == {"ok": True}
+
+
+def test_a_stored_retry_result_is_returned_without_re_running():
+    executed: list = []
+    agent = _bare_agent(executed)
+    outcome = {
+        "state": "approved",
+        "request": {"id": "a", "retry_state": "done"},
+        "retry": {"ok": True, "output": {"success": True, "n": 1}},
+    }
+    assert agent._approved_tool_result(outcome, "run_shell", {}) == {"success": True, "n": 1}
+    assert executed == []

@@ -615,7 +615,7 @@ You work by calling tools, one call at a time, then you see the result and conti
 Only a tool result in this conversation proves an action happened; never claim one without it. If a tool fails or a capability is missing, say so plainly.
 You can see the screen: the desktop snapshot and the PC-monitor line above are measured state - use them instead of asking the person what is on their screen.
 Give the result first in one or two short sentences; give steps only when asked how. Never call the user 'Master' or another honorific, and skip unsolicited 'let me know...' offers.
-When a probe fails or times out, narrow it or check a targeted source (registry, app config, library file) - never repeat the same call unchanged.
+When a probe fails or times out, narrow it or check a targeted source (registry, app config, library file) - never retry it unchanged.
 Browser: browser_* drives Rover's own built-in hidden headless page (shown only on /browse and the Room panel), never the person's screen and not their browser; open_in_browser opens a URL in the person's normal visible browser, which Rover cannot read or control; use open_in_browser when asked to open, show or play a site unless told "in your browser". Never taskkill chrome.exe/msedge.exe or close_application to end your own browsing - use browser_close.
 Do not say a listed tool is unavailable; it is available. Do not ask for permission in prose; the JSON call is the request. If the tool you need is not listed, call `expand_tools` with its name, then call the tool it adds.
 After a tool result, continue with the next JSON call or a plain final answer.
@@ -902,7 +902,31 @@ Periodic Nudges:
 - Project: {self.project}
 """
 
+    def _trajectory_messages(self) -> list[dict[str, Any]]:
+        """Prior trajectory turns as chat messages, clipped to fit the prompt.
+
+        Full access keeps a longer window and larger clips (48 turns, 8k tool /
+        12k text) than the normal 12 turns and 2k / 4k.
+        """
+        full = bool(getattr(config, "full_access", False))
+        window = 48 if full else 12
+        tool_clip = 8000 if full else 2000
+        text_clip = 12000 if full else 4000
+        out: list[dict[str, Any]] = []
+        for turn in self.trajectory[-window:]:
+            role = turn.get("role") or "user"
+            if role == "tool":
+                # Represent prior tool outcomes as user observations for providers without tool role
+                out.append({"role": "user", "content": str(turn.get("content", ""))[:tool_clip]})
+            elif role in ("user", "assistant", "system"):
+                out.append({"role": role, "content": str(turn.get("content", ""))[:text_clip]})
+        return out
+
     def _format_tool_result(self, name: str, result: Any, limit: int = 3000) -> str:
+        if bool(getattr(config, "full_access", False)):
+            # Full-access long tasks: give the model enough of a result to act
+            # on instead of re-running the same command to see the rest.
+            limit = max(limit, 12000)
         try:
             text = json.dumps(result, ensure_ascii=False, default=str)
         except Exception:
@@ -1025,6 +1049,35 @@ Periodic Nudges:
                 if output is not None:
                     return {"result": output}
                 return payload
+        request = outcome.get("request") if isinstance(outcome.get("request"), dict) else {}
+        retry_state = str(request.get("retry_state") or "")
+        if retry_state in {"done", "error", "running"}:
+            # The resolve endpoint already retried this call. Its result is
+            # kept in memory only, so after a restart (or when nothing was
+            # stored) there is nothing to show - but the call must NOT run a
+            # second time: the retry already ran it once and its outcome is
+            # final. Only a CLI approval that never retried (state "none")
+            # falls through to the loop running the exact approved call.
+            if retry_state == "done":
+                return {
+                    "approved": True,
+                    "already_ran": True,
+                    "error": "the approved action already ran; its result is no longer available",
+                    "error_code": "APPROVED_RESULT_UNAVAILABLE",
+                }
+            if retry_state == "error":
+                return {
+                    "approved": True,
+                    "already_ran": True,
+                    "error": str(request.get("retry_error") or "the approved action failed when it was retried"),
+                    "error_code": "APPROVED_RETRY_FAILED",
+                }
+            return {
+                "approved": True,
+                "already_ran": True,
+                "error": "the approved action is still running",
+                "error_code": "APPROVED_RETRY_RUNNING",
+            }
         return self._execute_tool(tool_name, tool_args)
 
     def _record_approved_observation(
@@ -1040,11 +1093,13 @@ Periodic Nudges:
     ) -> None:
         all_tool_results.append({"tool": tool_name, "args": tool_args, "result": result, "step": step, "approved": True})
         observations.append(self._format_tool_result(tool_name, result))
+        _store_clip = 6000 if bool(getattr(config, "full_access", False)) else 1000
+        _traj_clip = 4000 if bool(getattr(config, "full_access", False)) else 800
         try:
             memory.add_session_message(
                 self.session_id,
                 "tool",
-                f"Tool {tool_name} result: {json.dumps(result, default=str)[:1000]}",
+                f"Tool {tool_name} result: {json.dumps(result, default=str)[:_store_clip]}",
                 tool_calls=[tc],
                 metadata={"tool": tool_name, "step": step, "approved": True},
             )
@@ -1053,7 +1108,7 @@ Periodic Nudges:
         self.trajectory.append(
             {
                 "role": "tool",
-                "content": f"{tool_name} result: {json.dumps(result, default=str)[:800]}",
+                "content": f"{tool_name} result: {json.dumps(result, default=str)[:_traj_clip]}",
                 "tool_calls": [tc],
             }
         )
@@ -1365,14 +1420,9 @@ Periodic Nudges:
                 "content": system_prompt,
             },
         ]
-        # Recent trajectory context
-        for turn in self.trajectory[-12:]:
-            role = turn.get("role") or "user"
-            if role == "tool":
-                # Represent prior tool outcomes as user observations for providers without tool role
-                messages.append({"role": "user", "content": turn.get("content", "")[:2000]})
-            elif role in ("user", "assistant", "system"):
-                messages.append({"role": role, "content": turn.get("content", "")[:4000]})
+        # Recent trajectory context (longer window and larger clips under full
+        # access so a long multi-step task does not forget its earlier steps).
+        messages.extend(self._trajectory_messages())
 
         # Harness runs on the FULL assembled prompt. It has to be after the
         # trajectory append: calling it earlier meant compaction only ever saw
@@ -1511,7 +1561,10 @@ Periodic Nudges:
                 # Result-first: under full access a plan or "I can't access your
                 # PC" is not an answer — send the model back to its tools (at
                 # most twice per turn, and never when the person asked how to).
-                if self._result_nudges < 2 and bool(getattr(config, "full_access", False)):
+                # Full access: more chances to turn a plan-only reply back into
+                # real tool work; normal mode stays at two.
+                _nudge_limit = 6 if bool(getattr(config, "full_access", False)) else 2
+                if self._result_nudges < _nudge_limit and bool(getattr(config, "full_access", False)):
                     try:
                         from .result_first import results_nudge
 
@@ -1656,17 +1709,19 @@ Periodic Nudges:
                 obs = self._format_tool_result(tool_name, result)
                 observations.append(obs)
 
+                _store_clip = 6000 if bool(getattr(config, "full_access", False)) else 1000
+                _traj_clip = 4000 if bool(getattr(config, "full_access", False)) else 800
                 memory.add_session_message(
                     self.session_id,
                     "tool",
-                    f"Tool {tool_name} result: {json.dumps(result, default=str)[:1000]}",
+                    f"Tool {tool_name} result: {json.dumps(result, default=str)[:_store_clip]}",
                     tool_calls=[tc],
                     metadata={"tool": tool_name, "step": steps},
                 )
                 self.trajectory.append(
                     {
                         "role": "tool",
-                        "content": f"{tool_name} result: {json.dumps(result, default=str)[:800]}",
+                        "content": f"{tool_name} result: {json.dumps(result, default=str)[:_traj_clip]}",
                         "tool_calls": [tc],
                     }
                 )

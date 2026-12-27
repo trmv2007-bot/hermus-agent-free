@@ -375,19 +375,65 @@
     empty.hidden = missions.length > 0;
   }
 
+  function feedKey(item, index) {
+    return String(item && (item._k || item.id || ("i:" + index + ":" + (item.ts || "") + ":" + (item.label || "") + ":" + (item.text || ""))));
+  }
+  function feedRow(item, key) {
+    var li = document.createElement("li");
+    li.className = "live-feed-row";
+    li.setAttribute("data-feed-key", key);
+    li.appendChild(span("live-feed-time", timeOf(item.ts)));
+    li.appendChild(span("live-feed-tag", item.label || "event"));
+    li.appendChild(span("live-feed-text", item.text || ""));
+    return li;
+  }
+  /* Incremental feed paint: rows are keyed by event id (or a local sequence
+     for client notes), so an incoming event prepends ONE row and trims the
+     tail instead of rebuilding every row on every frame (which reset text
+     selection and forced the whole list to lay out again). A DOM without
+     insertBefore/nextSibling falls back to a clean rebuild. */
   function paintFeed() {
     var listEl = $("liveFeed");
     var empty = $("liveFeedEmpty");
     if (!listEl || !empty) return;
-    clear(listEl);
-    data.feed.slice(0, MAX_FEED).forEach(function (item) {
-      var li = document.createElement("li");
-      li.className = "live-feed-row";
-      li.appendChild(span("live-feed-time", timeOf(item.ts)));
-      li.appendChild(span("live-feed-tag", item.label || "event"));
-      li.appendChild(span("live-feed-text", item.text || ""));
-      listEl.appendChild(li);
-    });
+    var items = data.feed.slice(0, MAX_FEED);
+    var canPatch = typeof listEl.insertBefore === "function";
+    if (!canPatch) {
+      clear(listEl);
+      items.forEach(function (item, index) {
+        listEl.appendChild(feedRow(item, feedKey(item, index)));
+      });
+      empty.hidden = data.feed.length > 0;
+      return;
+    }
+    var existing = {};
+    var current = [];
+    for (var c = listEl.firstChild; c; c = c.nextSibling) {
+      var ck = c.getAttribute ? c.getAttribute("data-feed-key") : null;
+      if (ck) { existing[ck] = c; current.push(c); }
+    }
+    var wanted = {};
+    var i;
+    for (i = 0; i < items.length; i += 1) wanted[feedKey(items[i], i)] = 1;
+    for (i = 0; i < current.length; i += 1) {
+      var oldKey = current[i].getAttribute ? current[i].getAttribute("data-feed-key") : null;
+      if (!oldKey || !wanted[oldKey]) listEl.removeChild(current[i]);
+    }
+    // Walk oldest to newest, hanging each unseen row in front of its successor
+    // so the visible order stays newest-first without touching existing rows.
+    var anchor = null;
+    for (i = items.length - 1; i >= 0; i -= 1) {
+      var key = feedKey(items[i], i);
+      var row = existing[key];
+      if (row) {
+        anchor = row;
+      } else {
+        var fresh = feedRow(items[i], key);
+        if (anchor) listEl.insertBefore(fresh, anchor);
+        else listEl.appendChild(fresh);
+        anchor = fresh;
+      }
+    }
     empty.hidden = data.feed.length > 0;
   }
 
@@ -491,8 +537,10 @@
     data.seenCount = n;
   }
 
+  var feedSeq = 0;
   function pushFeed(item) {
     if (!item) return;
+    if (!item._k) item._k = item.id ? "e:" + item.id : "l:" + (++feedSeq);
     data.feed.unshift(item);
     if (data.feed.length > MAX_FEED) data.feed.length = MAX_FEED;
   }

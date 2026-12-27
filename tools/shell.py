@@ -77,7 +77,7 @@ def shell_execute(
         # environment and working directory - no jail, no pattern screen.
         import subprocess
 
-        limit = 120 if timeout is None else int(timeout)
+        limit = 600 if timeout is None else int(timeout)
         try:
             result = subprocess.run(
                 command,
@@ -91,8 +91,8 @@ def shell_execute(
             )
             return {
                 "command": command,
-                "stdout": result.stdout[:20000],
-                "stderr": result.stderr[:8000],
+                "stdout": result.stdout[:60000],
+                "stderr": result.stderr[:30000],
                 "returncode": result.returncode,
                 "success": result.returncode == 0,
                 "sandbox": {"backend": "host", "note": "full access"},

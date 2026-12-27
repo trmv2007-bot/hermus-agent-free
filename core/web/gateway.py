@@ -55,6 +55,20 @@ from .security import WebSecurityPolicy, redact_url
 from .sessions import WebSessionManager
 
 
+def _emergency_stop_reason() -> str:
+    """Refusal sentence while the global emergency stop is active, else "".
+
+    Fails closed: if the brake state cannot be read, acquisition is refused
+    rather than allowed.
+    """
+    try:
+        from ..emergency_stop import emergency_stop_block_reason
+
+        return emergency_stop_block_reason()
+    except Exception as exc:  # noqa: BLE001 - fail closed when the brake is unreadable
+        return f"emergency stop check failed closed: {type(exc).__name__}: {exc}"
+
+
 class WebGateway:
     """One facade over acquisition, extraction, crawling and sessions."""
 
@@ -129,6 +143,9 @@ class WebGateway:
             return self._disabled_result(url)
         strategy = strategy or getattr(self._config, "web_default_strategy", "auto")
         url = str(url or "").strip()
+        stop_reason = _emergency_stop_reason()
+        if stop_reason:
+            return self._emergency_result(url, strategy, stop_reason)
 
         session = None
         effective_session = ""
@@ -187,8 +204,14 @@ class WebGateway:
         self._telemetry("web.fetch", result)
         return result
 
-    def fetch_text(self, url: str, *, max_chars: int = 10_000, **kw: Any) -> dict[str, Any]:
+    def _text_budget(self, max_chars: int | None, normal: int, full: int) -> int:
+        if max_chars is None:
+            return full if bool(getattr(self._config, "full_access", False)) else normal
+        return int(max_chars)
+
+    def fetch_text(self, url: str, *, max_chars: int | None = None, **kw: Any) -> dict[str, Any]:
         """LLM-friendly page read: sanitized, bounded, explicitly untrusted."""
+        max_chars = self._text_budget(max_chars, 10_000, 40_000)
         result = self.fetch(url, want_markdown=False, **kw)
         if not result.ok:
             return {
@@ -247,7 +270,8 @@ class WebGateway:
         }
         return out
 
-    def extract_text(self, url: str, *, max_chars: int = 20_000, **kw: Any) -> dict[str, Any]:
+    def extract_text(self, url: str, *, max_chars: int | None = None, **kw: Any) -> dict[str, Any]:
+        max_chars = self._text_budget(max_chars, 20_000, 80_000)
         result = self.fetch(url, **kw)
         out = _extract_text(result, max_chars=max_chars).to_dict()
         out["title"] = result.title
@@ -356,6 +380,9 @@ class WebGateway:
         """
         if not self.enabled:
             return {"ok": False, "error": "web subsystem disabled", "error_code": "WEB_DISABLED"}
+        stop_reason = _emergency_stop_reason()
+        if stop_reason:
+            return {"ok": False, "error": stop_reason, "error_code": "EMERGENCY_STOP"}
         for url in urls or []:
             try:
                 self._policy.check(url, purpose="crawl-start")
@@ -412,6 +439,9 @@ class WebGateway:
         """
         if not self.enabled:
             return {"ok": False, "error": "web subsystem disabled", "error_code": "WEB_DISABLED"}
+        stop_reason = _emergency_stop_reason()
+        if stop_reason:
+            return {"ok": False, "error": stop_reason, "error_code": "EMERGENCY_STOP"}
         from gateway.queue import job_queue  # canonical queue (lazy: no import cycle)
 
         payload = {"urls": list(urls or []), **kw}
@@ -512,6 +542,17 @@ class WebGateway:
             strategy="disabled",
             error="web subsystem is disabled by configuration",
             error_code="WEB_DISABLED",
+            failure_class="security_blocked",
+        )
+
+    def _emergency_result(self, url: str, strategy: str, reason: str) -> WebResult:
+        from .normalizer import error_result
+
+        return error_result(
+            url,
+            strategy=strategy,
+            error=reason,
+            error_code="EMERGENCY_STOP",
             failure_class="security_blocked",
         )
 

@@ -75,12 +75,16 @@ async def _stream_run(
     loop = asyncio.get_running_loop()
     aq, unsubscribe = bus.subscribe(run_id, loop=loop, after=after)
     started = loop.time()
+    # Full access removes the turn timeout, so a long turn's stream must not be
+    # cut off at 30 minutes either: 0 disables the stream wall-clock cap.
+    if max_seconds and _turn_timeout() == 0.0:
+        max_seconds = 0.0
     try:
         yield "retry: 1500\n\n"
         while True:
             if request is not None and await request.is_disconnected():
                 break
-            if loop.time() - started > max_seconds:
+            if max_seconds and loop.time() - started > max_seconds:
                 yield sse_format(
                     {"id": 0, "run_id": run_id, "type": "stream_timeout", "ts": _ts(), "data": {"max_seconds": max_seconds}}
                 )

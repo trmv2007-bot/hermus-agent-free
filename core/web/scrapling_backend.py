@@ -31,7 +31,7 @@ from .models import (
     FailureClass,
     FetchStrategy,
 )
-from .security import WebSecurityPolicy
+from .security import WebSecurityPolicy, make_request_guard
 
 
 # curl_cffi network error families → failure classification.
@@ -94,6 +94,35 @@ def _ensure(strategy: FetchStrategy) -> None:
         )
 
 
+def _full_timeout(timeout: float) -> float:
+    """Full access lifts short fetch timeouts (x4); flag off keeps them as-is."""
+    try:
+        from core.config import config as _config
+
+        if bool(getattr(_config, "full_access", False)):
+            return float(timeout) * 4.0
+    except Exception:  # noqa: BLE001 - unreadable config keeps the normal timeout
+        pass
+    return float(timeout)
+
+
+def _make_page_setup(policy: WebSecurityPolicy):
+    """Return a Scrapling page_setup callback installing the request guard.
+
+    page_setup runs after the page is created and before the first navigation,
+    so every request the browser makes - the top-level navigation, redirects,
+    iframes, scripts and XHR/fetch calls - is checked against the policy. This
+    closes the redirect/subresource TOCTOU that a post-hoc final-URL check
+    alone cannot cover.
+    """
+    guard = make_request_guard(policy, purpose="browser-request")
+
+    def _setup(page: Any) -> None:
+        page.route("**/*", guard)
+
+    return _setup
+
+
 @dataclass
 class RawFetch:
     """A raw Scrapling response plus bounded metadata — internal to core.web."""
@@ -140,6 +169,7 @@ class ScraplingBackend:
     ) -> RawFetch:
         """Fast HTTP fetch via Scrapling Fetcher (browser TLS fingerprint)."""
         _ensure(FetchStrategy.STATIC)
+        timeout = _full_timeout(timeout)
         started = time.monotonic()
         try:
             kwargs: dict[str, Any] = {
@@ -188,6 +218,7 @@ class ScraplingBackend:
     ) -> RawFetch:
         """JS-rendered fetch via Scrapling DynamicFetcher (Playwright Chromium)."""
         _ensure(FetchStrategy.DYNAMIC)
+        timeout = _full_timeout(timeout)
         started = time.monotonic()
         try:
             kwargs: dict[str, Any] = {
@@ -195,6 +226,7 @@ class ScraplingBackend:
                 "network_idle": network_idle,
                 "headless": True,
                 "retries": 1,
+                "page_setup": _make_page_setup(policy),
             }
             if wait_selector:
                 kwargs["wait_selector"] = wait_selector
@@ -218,7 +250,7 @@ class ScraplingBackend:
         except Exception as exc:
             raise _raise_for_network_error(exc) from exc
         raw = self._to_raw(url, response, started, policy=policy)
-        raw.captured_xhr = _bundle_captured_xhr(getattr(response, "captured_xhr", None) or [])
+        raw.captured_xhr = _bundle_captured_xhr(getattr(response, "captured_xhr", None) or [], policy=policy)
         return raw
 
     # ---------------------------------------------------------------- stealth
@@ -238,6 +270,7 @@ class ScraplingBackend:
         its own.
         """
         _ensure(FetchStrategy.STEALTH)
+        timeout = _full_timeout(timeout)
         started = time.monotonic()
         try:
             kwargs: dict[str, Any] = {
@@ -245,6 +278,7 @@ class ScraplingBackend:
                 "headless": True,
                 "retries": 1,
                 "solve_cloudflare": bool(solve_cloudflare),
+                "page_setup": _make_page_setup(policy),
             }
             live_session = _scrapling_session(session, FetchStrategy.STEALTH)
             if live_session is not None:
@@ -323,8 +357,12 @@ class ScraplingBackend:
             policy.check_final_url(hop, requested_url=requested, purpose="redirect")
 
 
-def _bundle_captured_xhr(xhrs: list[Any]) -> list[dict[str, Any]]:
+def _bundle_captured_xhr(xhrs: list[Any], *, policy: WebSecurityPolicy | None = None) -> list[dict[str, Any]]:
     """Flatten Scrapling captured XHR responses into bounded plain dicts.
+
+    When a policy is given, XHR URLs are re-validated and blocked targets are
+    dropped so a captured subresource response can never smuggle data from a
+    forbidden host.
 
     Only JSON-ish bodies are kept (spec §14: structured API data); each body is
     size-capped and still treated as untrusted data downstream.
@@ -332,6 +370,12 @@ def _bundle_captured_xhr(xhrs: list[Any]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for xhr in xhrs:
         try:
+            url = str(getattr(xhr, "url", "") or "")
+            if policy is not None:
+                try:
+                    policy.check_final_url(url, purpose="captured-xhr")
+                except Exception:
+                    continue
             body = getattr(xhr, "body", b"") or b""
             if len(body) > 256 * 1024:
                 continue
@@ -343,7 +387,7 @@ def _bundle_captured_xhr(xhrs: list[Any]) -> list[dict[str, Any]]:
                 continue  # non-JSON XHR (images, blobs) is not worth keeping
             out.append(
                 {
-                    "url": getattr(xhr, "url", ""),
+                    "url": url,
                     "status": int(getattr(xhr, "status", 0) or 0),
                     "json": data,
                 }
