@@ -99,6 +99,10 @@ class CouncilSession:
         self._cancelled = False
         self._finished_emitted = False
         self._started_at = time.monotonic()
+        # Token usage across every answered member call, folded into the turn's
+        # telemetry so a council turn reports what it spent instead of zero.
+        self._usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+        self._model_calls = 0
         self.session_id = session_id or f"council_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
         self.model = model or config.model
         # Whether the caller chose this model. `self.model` always has a value,
@@ -536,7 +540,36 @@ class CouncilSession:
             raise TimeoutError(f"{member.name} did not answer within the council budget")
         if "error" in box:
             raise box["error"]
-        return box.get("response")
+        response = box.get("response")
+        self._record_usage(response)
+        return response
+
+    def _record_usage(self, response) -> None:
+        """Count one answered member call and fold its token usage.
+
+        A member response may be a streamed object whose usage is a dict, an
+        object without usage (cache hit, test double) or something unexpected;
+        usage accounting must never be what fails a council.
+        """
+        # Lazy defaults: some callers (tests) build a session with __new__ and
+        # set only the fields they need, so usage tracking must not assume __init__.
+        self._model_calls = int(getattr(self, "_model_calls", 0) or 0) + 1
+        usage = getattr(response, "usage", None)
+        if not isinstance(usage, dict):
+            return
+        try:
+            prompt = int(usage.get("prompt_tokens") or 0)
+            completion = int(usage.get("completion_tokens") or 0)
+            total = int(usage.get("total_tokens") or (prompt + completion))
+        except (TypeError, ValueError):
+            return
+        totals = getattr(self, "_usage", None)
+        if not isinstance(totals, dict):
+            totals = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+            self._usage = totals
+        totals["prompt_tokens"] += prompt
+        totals["completion_tokens"] += completion
+        totals["total_tokens"] += total
 
     def _turn(self, member: CounselMember, messages: list[dict], user_text: str = ""):
         """One governed member turn (prose in, prose out)."""
@@ -1166,6 +1199,8 @@ class CouncilSession:
             "final_answer": self.final_answer[:4000],
             "transcript_turns": len(self.transcript),
             "errors": self.errors,
+            "usage": dict(getattr(self, "_usage", None) or {}),
+            "model_calls": int(getattr(self, "_model_calls", 0) or 0),
             "timestamp": datetime.now().isoformat(),
         }
 

@@ -1549,6 +1549,28 @@ Periodic Nudges:
                 )
                 result = cs.run()
                 if result and result.get("final_answer"):
+                    council_steps = int(result.get("transcript_turns", 1) or 1)
+                    council_telemetry = self._turn_telemetry(
+                        started=turn_started,
+                        steps=council_steps,
+                        tools=1,
+                        usage=result.get("usage") or {},
+                        strategy="council",
+                    )
+                    # The council path returns before the normal loop's closing
+                    # emit; send the same turn_finished event here so listeners
+                    # get the council's telemetry (and not a turn with no end).
+                    emit(
+                        "turn_finished",
+                        {
+                            "steps": council_steps,
+                            "tools": 1,
+                            "chars": len(result["final_answer"] or ""),
+                            "skill": None,
+                            "verified": None,
+                            "telemetry": council_telemetry,
+                        },
+                    )
                     return {
                         "session_id": self.session_id,
                         "response": result["final_answer"],
@@ -1566,20 +1588,14 @@ Periodic Nudges:
                             }
                         ],
                         "tool_calls": ["council"],
-                        "steps": result.get("transcript_turns", 1),
+                        "steps": council_steps,
                         "max_steps": self.max_steps,
                         "council": result,
                         "mode": self.mode.value,
                         "tools_available": len(self.tools),
                         "strategy": "council",
                         "strategy_meta": {"strategy": "council"},
-                        "telemetry": self._turn_telemetry(
-                            started=turn_started,
-                            steps=int(result.get("transcript_turns", 1) or 1),
-                            tools=1,
-                            usage={},
-                            strategy="council",
-                        ),
+                        "telemetry": council_telemetry,
                     }
         except Exception as e:
             logger.warning(f"[Counsel] skipped ({e}) - falling back to normal agent loop")

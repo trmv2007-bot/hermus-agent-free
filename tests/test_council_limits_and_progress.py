@@ -330,3 +330,37 @@ def test_council_finished_is_emitted_once(monkeypatch):
     session._emit_finished()
 
     assert [t for t, _ in events] == ["council_finished"]
+
+
+def test_council_usage_is_folded_and_reported(monkeypatch):
+    _full_access(monkeypatch, True)
+    _reset_counsel(monkeypatch)
+    session = _session()
+    member = SimpleNamespace(name="chair", role="chair", model="mock/mock", persona="p")
+    responses = [
+        SimpleNamespace(content="a", tool_calls=[], usage={"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120}),
+        SimpleNamespace(content="b", tool_calls=[], usage={"prompt_tokens": 50, "completion_tokens": 10}),
+        SimpleNamespace(content="c", tool_calls=[], usage=None),
+    ]
+
+    class _LLM:
+        def __init__(self):
+            self.i = 0
+
+        def chat(self, messages, tools=None):
+            resp = responses[self.i]
+            self.i += 1
+            return resp
+
+    llm = _LLM()
+    monkeypatch.setattr(session, "_member_llm", lambda m: llm)
+    monkeypatch.setattr(session, "_govern", lambda member, messages, user_text="": messages)
+
+    for _ in range(3):
+        session._chat(member, [{"role": "user", "content": "hi"}], "hi")
+
+    assert session._model_calls == 3
+    assert session._usage == {"prompt_tokens": 150, "completion_tokens": 30, "total_tokens": 180}
+    summary = session.summary()
+    assert summary["usage"] == {"prompt_tokens": 150, "completion_tokens": 30, "total_tokens": 180}
+    assert summary["model_calls"] == 3

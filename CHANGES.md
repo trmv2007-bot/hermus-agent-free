@@ -38,7 +38,10 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 * **Each turn reports its time and tokens.** The turn result and
   `agent_response` carry telemetry (elapsed, prompt/completion/total tokens,
   steps, finish reason, cache hit); the Room footer shows elapsed and tokens
-  under the answer, with the model and full breakdown in the tooltip.
+  under the answer, with the model and full breakdown in the tooltip. A council
+  turn now counts every answered member call's usage into that telemetry
+  (`summary()` carries `usage` and `model_calls`) and emits `turn_finished`
+  with it, which the early council return used to skip.
 
 ## 2026-12-27 - Review follow-up: direct-approval claim, WebSocket/service-worker/popup guards, remaining lifts
 

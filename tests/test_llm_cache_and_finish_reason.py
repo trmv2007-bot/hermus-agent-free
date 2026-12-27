@@ -330,3 +330,57 @@ def test_loop_turn_carries_usage_finish_reason_and_telemetry(monkeypatch):
     assert tele["strategy"] == "none"
     finished = [data for ev, data in events if ev == "turn_finished"]
     assert finished and finished[-1]["telemetry"] == tele
+
+
+def test_council_turn_reports_its_member_token_usage(monkeypatch):
+    from core.agent import RoverAgent
+    from core.counsel.council import CouncilSession
+    from core.embeddings import embedding_store
+    from core.reasoning.governor import governor
+
+    monkeypatch.setattr(embedding_store, "_ensure_backend", lambda *a, **k: None)
+    monkeypatch.setattr(embedding_store, "_backend", "hash")
+    monkeypatch.setattr(embedding_store, "_dim", 64)
+
+    agent = RoverAgent(model="mock/mock", mode="agent", session_id="test_telemetry_council")
+    # The bound backend is the offline mock; the council branch only asks
+    # whether it can answer, and this test supplies the council result itself.
+    monkeypatch.setattr(RoverAgent, "_backend_available", lambda self: True)
+    monkeypatch.setattr("core.agent.config.fast_chat_enabled", False, raising=False)
+    monkeypatch.setattr("core.agent.config.router2_enabled", False, raising=False)
+    monkeypatch.setattr("core.agent.config.skill_forge_enabled", False, raising=False)
+    monkeypatch.setattr("core.agent.config.autonomous_enabled", False, raising=False)
+    monkeypatch.setattr(type(governor), "should_use_council", lambda *a, **k: True)
+    monkeypatch.setattr(
+        type(governor),
+        "council_config",
+        lambda *a, **k: {"difficulty": 4, "max_members": 3, "max_rounds": 1},
+    )
+
+    def fake_run(self):
+        return {
+            "session_id": "council_test_usage",
+            "final_answer": "A council answer.",
+            "members": [],
+            "votes": [],
+            "replanned": False,
+            "step_results": [],
+            "transcript_turns": 7,
+            "usage": {"prompt_tokens": 300, "completion_tokens": 40, "total_tokens": 340},
+            "model_calls": 5,
+        }
+
+    monkeypatch.setattr(CouncilSession, "run", fake_run)
+
+    events = []
+    result = agent._chat_impl("hard enough question", on_event=lambda ev, data: events.append((ev, data)))
+
+    assert result["response"] == "A council answer."
+    tele = result["telemetry"]
+    assert tele["strategy"] == "council"
+    assert tele["prompt_tokens"] == 300
+    assert tele["completion_tokens"] == 40
+    assert tele["total_tokens"] == 340
+    assert tele["steps"] == 7
+    finished = [data for ev, data in events if ev == "turn_finished"]
+    assert finished and finished[-1]["telemetry"]["total_tokens"] == 340
