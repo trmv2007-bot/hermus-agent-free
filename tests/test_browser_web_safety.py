@@ -395,7 +395,7 @@ class TestRequestGuard:
             route = _dispatch(guard, url)
             assert route.continued and not route.aborted, url
 
-    def test_verdicts_are_cached_per_origin(self, monkeypatch):
+    def test_denied_verdicts_are_cached_but_allowed_origins_are_rechecked(self, monkeypatch):
         from core.web.security import WebSecurityPolicy, make_request_guard
 
         _fake_dns(monkeypatch)
@@ -413,11 +413,11 @@ class TestRequestGuard:
         guard = make_request_guard(policy)
         for url in ("https://93.184.216.34/a.js", "https://93.184.216.34/b.css", "https://93.184.216.34/c.png"):
             assert _dispatch(guard, url).continued
-        assert policy.calls == ["https://93.184.216.34/"], "one DNS/policy check per origin, not per asset"
+        assert policy.calls == ["https://93.184.216.34/"] * 3, "an allowed origin is re-checked on every request"
         assert _dispatch(guard, "https://93.184.216.34:8443/d").continued
-        assert policy.calls == ["https://93.184.216.34/", "https://93.184.216.34:8443/"]
+        assert policy.calls[-1] == "https://93.184.216.34:8443/"
 
-        # blocked origins are cached too: repeated requests abort without re-checking
+        # blocked origins are cached: repeated requests abort without re-checking
         policy.calls.clear()
         for _ in range(3):
             r = _dispatch(guard, "http://127.0.0.1:8000/x")
@@ -1347,3 +1347,306 @@ class TestScraplingBackendGuard:
         assert _dispatch(stealth_guard, PUBLIC_IP_URL).continued
         assert _dispatch(stealth_guard, "http://127.0.0.1:8000/").aborted
         assert raw_stealth.url == PUBLIC_IP_URL
+
+# =====================================================================
+# 7. Review follow-ups: DNS rebinding, WebSockets, service workers,
+#    Scrapling popups, emergency stop inside the guard, scoped policy
+# =====================================================================
+class _FakeWsRoute:
+    """Just enough of a Playwright WebSocketRoute to observe connect/close."""
+
+    def __init__(self, url):
+        self.url = url
+        self.connected = False
+        self.closed = None
+
+    def connect_to_server(self):
+        self.connected = True
+
+    def close(self, code=None, reason=None):
+        self.closed = (code, reason)
+
+
+class TestRequestGuardRebindingAndBrake:
+    def test_dns_rebinding_to_loopback_is_blocked_on_the_next_request(self, monkeypatch):
+        _no_full_access(monkeypatch)
+        from core.web.security import WebSecurityPolicy, make_request_guard
+
+        lookups = {"n": 0}
+
+        def rebinding_dns(host, port, *args, **kwargs):
+            lookups["n"] += 1
+            ip = "93.184.216.34" if lookups["n"] == 1 else "127.0.0.1"
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 0))]
+
+        monkeypatch.setattr("core.web.security.socket.getaddrinfo", rebinding_dns)
+        blocked = []
+        guard = make_request_guard(WebSecurityPolicy(), on_block=lambda u, r: blocked.append((u, r)))
+        first = _dispatch(guard, "https://rebind.example/asset.js")
+        assert first.continued and not first.aborted
+        second = _dispatch(guard, "https://rebind.example/secret")
+        assert second.aborted and not second.continued, "a cached allow must not survive a DNS rebind"
+        assert any("private/reserved" in reason for _, reason in blocked), blocked
+
+    def test_block_reason_stops_requests_even_in_full_access(self, monkeypatch):
+        from core.web.security import WebSecurityPolicy, make_request_guard
+
+        brake = {"reason": ""}
+        guard = make_request_guard(WebSecurityPolicy(full_access=True), block_reason=lambda: brake["reason"])
+        assert _dispatch(guard, "https://93.184.216.34/").continued
+        brake["reason"] = "Emergency stop active"
+        route = _dispatch(guard, "https://93.184.216.34/again.js")
+        assert route.aborted and not route.continued
+
+    def test_request_guard_honours_the_emergency_stop_per_request(self, tmp_path, monkeypatch):
+        _no_full_access(monkeypatch)
+        _fake_dns(monkeypatch)
+        from core.browser_session import BrowserSession
+
+        class _FakeContext:
+            def __init__(self):
+                self.routes = []
+
+            def unroute_all(self, **kwargs):
+                pass
+
+            def route(self, pattern, handler):
+                self.routes.append((pattern, handler))
+
+        session = BrowserSession()
+        context = _FakeContext()
+        session._context = context
+        session._install_request_guard()
+        guard = context.routes[0][1]
+        assert _dispatch(guard, "https://93.184.216.34/").continued
+        _activate_brake(tmp_path, monkeypatch, reason="brake on")
+        stopped = _dispatch(guard, "https://93.184.216.34/next.js")
+        assert stopped.aborted and not stopped.continued
+        assert "Blocked by web security policy" in session._error and "brake on" in session._error
+
+    def test_scoped_policy_does_not_leak_to_other_threads(self, monkeypatch):
+        import threading
+
+        _no_full_access(monkeypatch)
+        from core.browser_session import _web_policy, scoped_browser_policy
+        from core.web.security import WebSecurityPolicy
+
+        custom = WebSecurityPolicy(allow_private_addresses=True)
+        seen = {}
+
+        def other():
+            seen["policy"] = _web_policy()
+
+        with scoped_browser_policy(custom):
+            assert _web_policy() is custom
+            thread = threading.Thread(target=other)
+            thread.start()
+            thread.join(5)
+        assert seen["policy"] is not custom, "another thread must keep the production policy"
+        assert getattr(seen["policy"], "allow_private_addresses", False) is False
+        assert _web_policy() is not custom
+
+
+class TestWebSocketGuard:
+    def test_public_sockets_connect_and_internal_or_bad_schemes_are_closed(self, monkeypatch):
+        _fake_dns(monkeypatch)
+        from core.web.security import WebSecurityPolicy, make_websocket_guard
+
+        blocked = []
+        guard = make_websocket_guard(
+            WebSecurityPolicy(blocked_domains=("evil.example",)),
+            on_block=lambda u, r: blocked.append((u, r)),
+        )
+        ok = _FakeWsRoute("wss://93.184.216.34/socket")
+        guard(ok)
+        assert ok.connected and ok.closed is None
+
+        for url, needle in (
+            ("ws://127.0.0.1:8000/ws", "private/reserved"),
+            ("ws://localhost:8000/ws", "internal host"),
+            ("wss://evil.example/ws", "blocked by Rover policy"),
+            ("http://93.184.216.34/ws", "not allowed for WebSockets"),
+            ("file:///C:/x", "not allowed for WebSockets"),
+        ):
+            ws = _FakeWsRoute(url)
+            guard(ws)
+            assert not ws.connected and ws.closed is not None, url
+            assert ws.closed[0] == 1008
+            assert any(u == url and needle in reason for u, reason in blocked), (url, blocked)
+
+    def test_full_access_allows_loopback_sockets_but_not_an_active_brake(self):
+        from core.web.security import WebSecurityPolicy, make_websocket_guard
+
+        guard = make_websocket_guard(WebSecurityPolicy(full_access=True))
+        ws = _FakeWsRoute("ws://127.0.0.1:8000/ws")
+        guard(ws)
+        assert ws.connected and ws.closed is None
+
+        stopped = make_websocket_guard(WebSecurityPolicy(full_access=True), block_reason=lambda: "Emergency stop active")
+        ws2 = _FakeWsRoute("wss://93.184.216.34/ws")
+        stopped(ws2)
+        assert not ws2.connected and ws2.closed and "Emergency stop" in ws2.closed[1]
+
+    def test_browser_session_installs_a_websocket_guard_on_the_context(self, monkeypatch):
+        _no_full_access(monkeypatch)
+        _fake_dns(monkeypatch)
+        from core.browser_session import BrowserSession
+
+        class _FakeContext:
+            def __init__(self):
+                self.unrouted = 0
+                self.routes = []
+                self.ws_routes = []
+
+            def unroute_all(self, **kwargs):
+                self.unrouted += 1
+
+            def route(self, pattern, handler):
+                self.routes.append((pattern, handler))
+
+            def route_web_socket(self, pattern, handler):
+                self.ws_routes.append((pattern, handler))
+
+        session = BrowserSession()
+        context = _FakeContext()
+        session._context = context
+        session._install_request_guard()
+        assert len(context.routes) == 1 and len(context.ws_routes) == 1
+        assert context.ws_routes[0][0] == "**"
+        ws_guard = context.ws_routes[0][1]
+        ok = _FakeWsRoute("wss://93.184.216.34/live")
+        ws_guard(ok)
+        assert ok.connected
+        bad = _FakeWsRoute("ws://127.0.0.1:8000/live")
+        ws_guard(bad)
+        assert not bad.connected and bad.closed is not None
+        assert "Blocked by web security policy" in session._error
+
+    def test_launch_blocks_service_workers_on_the_context(self, monkeypatch):
+        _no_full_access(monkeypatch)
+        _fake_dns(monkeypatch)
+        from core import browser_session as bs
+
+        seen = {}
+
+        class _CtxPage:
+            def set_default_timeout(self, ms):
+                pass
+
+            def set_default_navigation_timeout(self, ms):
+                pass
+
+            def on(self, event, handler):
+                pass
+
+        class _Ctx:
+            def route(self, *a, **k):
+                pass
+
+            def unroute_all(self, *a, **k):
+                pass
+
+            def new_page(self):
+                return _CtxPage()
+
+            def close(self):
+                pass
+
+        class _Browser:
+            def is_connected(self):
+                return True
+
+            def new_context(self, **kwargs):
+                seen["context"] = kwargs
+                return _Ctx()
+
+            def close(self):
+                pass
+
+        class _PW:
+            class chromium:
+                @staticmethod
+                def launch(**kwargs):
+                    return _Browser()
+
+            def stop(self):
+                pass
+
+        class _Starter:
+            def start(self):
+                return _PW()
+
+        monkeypatch.setattr(bs, "sync_playwright", lambda: _Starter())
+        session = bs.BrowserSession()
+        session._launch()
+        assert seen["context"].get("service_workers") == "block"
+        session._teardown()
+
+    def test_settle_keeps_a_blocked_subresource_notice_visible(self, monkeypatch):
+        _no_full_access(monkeypatch)
+        _fake_dns(monkeypatch)
+        from core.browser_session import BrowserSession
+
+        class _FakeContext:
+            def __init__(self):
+                self.routes = []
+
+            def unroute_all(self, **kwargs):
+                pass
+
+            def route(self, pattern, handler):
+                self.routes.append((pattern, handler))
+
+        page = _FakePage(url=PUBLIC_IP_URL)
+        session = _open_session(page, history=[PUBLIC_IP_URL])
+        context = _FakeContext()
+        session._context = context
+        session._install_request_guard()
+        guard = context.routes[0][1]
+        assert _dispatch(guard, "http://127.0.0.1:8000/tracker.js").aborted
+        try:
+            res = session.action("reload")
+        finally:
+            _stop_worker(session)
+        assert res["success"] is False and res.get("blocked") is True
+        assert "private/reserved" in res["error"], "the blocked subresource must stay visible on the action result"
+
+
+class TestScraplingContextGuard:
+    def test_make_page_setup_routes_the_whole_context_so_popups_are_guarded(self, monkeypatch):
+        _fake_dns(monkeypatch)
+        from core.web.scrapling_backend import _make_page_setup
+        from core.web.security import WebSecurityPolicy
+
+        class _FakeContext:
+            def __init__(self):
+                self.routes = []
+                self.ws_routes = []
+
+            def route(self, pattern, handler):
+                self.routes.append((pattern, handler))
+
+            def route_web_socket(self, pattern, handler):
+                self.ws_routes.append((pattern, handler))
+
+        class _PageWithContext:
+            def __init__(self):
+                self.context = _FakeContext()
+                self.page_routes = []
+
+            def route(self, pattern, handler):
+                self.page_routes.append((pattern, handler))
+
+        setup = _make_page_setup(WebSecurityPolicy(blocked_domains=("evil.example",)))
+        page = _PageWithContext()
+        setup(page)
+        assert page.page_routes == [], "a page-level route only would leave popups unguarded"
+        assert len(page.context.routes) == 1 and page.context.routes[0][0] == "**/*"
+        guard = page.context.routes[0][1]
+        assert _dispatch(guard, "https://93.184.216.34/").continued
+        assert _dispatch(guard, "http://127.0.0.1:8000/").aborted
+        assert _dispatch(guard, "https://evil.example/").aborted
+        assert len(page.context.ws_routes) == 1 and page.context.ws_routes[0][0] == "**"
+        ws = _FakeWsRoute("ws://127.0.0.1:8000/ws")
+        page.context.ws_routes[0][1](ws)
+        assert not ws.connected and ws.closed is not None

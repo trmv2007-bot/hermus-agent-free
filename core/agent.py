@@ -1023,8 +1023,10 @@ Periodic Nudges:
 
         The resolve endpoint normally retries the exact call and records its
         result on the request. An approval without a retry (the CLI path) leaves
-        that empty; then the loop runs the same call itself, once, because the
-        newly minted grant authorises exactly it.
+        that empty; then the loop claims the request's one retry atomically,
+        runs the same call itself, and records the outcome. Without the claim a
+        second caller (a later "rover perms retry" or the retry button) could
+        run the same approved action again.
         """
         retry = outcome.get("retry")
         if isinstance(retry, dict):
@@ -1078,6 +1080,91 @@ Periodic Nudges:
                 "error": "the approved action is still running",
                 "error_code": "APPROVED_RETRY_RUNNING",
             }
+        request_id = str(request.get("id") or outcome.get("request_id") or "").strip()
+        store = None
+        try:
+            from .permissions import permission_manager
+
+            store = getattr(permission_manager, "approvals", None)
+        except Exception:  # noqa: BLE001 - no store means the legacy direct path
+            store = None
+        claim_retry = getattr(store, "claim_retry", None) if store is not None else None
+        if request_id and callable(claim_retry):
+            try:
+                claim = claim_retry(request_id)
+            except Exception as exc:  # noqa: BLE001 - an unclaimable approval must not run
+                return {
+                    "approved": True,
+                    "error": f"could not claim the approved action: {type(exc).__name__}: {exc}",
+                    "error_code": "APPROVED_CLAIM_FAILED",
+                }
+            if isinstance(claim, dict):
+                if claim.get("claimed"):
+                    # This turn owns the one approved execution. Record the
+                    # outcome so a later retry (button, POST or CLI) cannot
+                    # run the same action again, even with a multi-use grant.
+                    try:
+                        result = self._execute_tool(tool_name, tool_args)
+                    except BaseException as exc:
+                        try:
+                            store.mark_retry(request_id, state="error", error=str(exc) or type(exc).__name__)
+                        except Exception:
+                            pass
+                        raise
+                    failed = _result_failed(result)
+                    error = ""
+                    if failed:
+                        if isinstance(result, dict):
+                            error = str(
+                                result.get("error") or result.get("error_message") or result.get("error_code") or ""
+                            )
+                        else:
+                            error = str(result or "")
+                    try:
+                        store.mark_retry(
+                            request_id,
+                            state="error" if failed else "done",
+                            result=result if isinstance(result, dict) else {"result": result},
+                            error=error or ("approved action failed" if failed else ""),
+                        )
+                    except Exception:  # noqa: BLE001 - the action already ran; do not hide its result
+                        pass
+                    return result
+                if str(claim.get("error") or "") != "approval request not found":
+                    # Someone else claimed (or holds) the one retry: observe
+                    # that state, never execute a second time.
+                    info = claim.get("request") if isinstance(claim.get("request"), dict) else {}
+                    state = str(info.get("retry_state") or "")
+                    if state == "error" or (claim.get("already_retried") and state != "done"):
+                        return {
+                            "approved": True,
+                            "already_ran": True,
+                            "error": str(
+                                info.get("retry_error")
+                                or claim.get("error")
+                                or "the approved action failed when it was retried"
+                            ),
+                            "error_code": "APPROVED_RETRY_FAILED",
+                        }
+                    if state == "done" or claim.get("already_retried"):
+                        return {
+                            "approved": True,
+                            "already_ran": True,
+                            "error": "the approved action already ran; its result is no longer available",
+                            "error_code": "APPROVED_RESULT_UNAVAILABLE",
+                        }
+                    if state == "running" or "already retrying" in str(claim.get("error") or ""):
+                        return {
+                            "approved": True,
+                            "already_ran": True,
+                            "error": "the approved action is still running",
+                            "error_code": "APPROVED_RETRY_RUNNING",
+                        }
+                    return {
+                        "approved": True,
+                        "error": str(claim.get("error") or "the approval is no longer active"),
+                        "error_code": "APPROVED_NOT_ACTIVE",
+                    }
         return self._execute_tool(tool_name, tool_args)
 
     def _record_approved_observation(

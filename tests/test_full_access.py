@@ -1,4 +1,4 @@
-﻿"""Full-access (OS agent) mode: ROVER_FULL_ACCESS gives Rover the owner's own permissions.
+"""Full-access (OS agent) mode: ROVER_FULL_ACCESS gives Rover the owner's own permissions.
 
 Flag off (the default) keeps every existing gate byte-identical; flag on removes
 approval cards, yellow approvals, undo-inventory refusals, the preview gate,
@@ -910,20 +910,25 @@ def test_sse_stream_has_no_wall_clock_cap_in_full_access(monkeypatch):
 
             return queue, (lambda: None)
 
-    async def _collect(max_seconds):
+    async def _collect(explicit=None):
+        kwargs = {} if explicit is None else {"max_seconds": explicit}
         out = []
-        async for frame in realtime._stream_run(_Bus(), "run_x", keepalive=0.05, max_seconds=max_seconds):
+        async for frame in realtime._stream_run(_Bus(), "run_x", keepalive=0.05, **kwargs):
             out.append(frame)
         return out
 
     _enable(monkeypatch, False)
+    assert realtime._default_stream_cap() == 1800.0
     capped = asyncio.run(_collect(0.000001))
-    assert any("stream_timeout" in frame for frame in capped)
+    assert any("stream_timeout" in frame for frame in capped), "an explicit caller cap still bounds the stream"
 
     _enable(monkeypatch, True)
-    free = asyncio.run(_collect(0.000001))
-    assert not any("stream_timeout" in frame for frame in free), "full access has no 30-minute stream cap"
+    assert realtime._default_stream_cap() == 0.0, "full access lifts the default 30-minute stream cap"
+    free = asyncio.run(_collect())
+    assert not any("stream_timeout" in frame for frame in free)
     assert any("stream_end" in frame for frame in free)
+    explicit = asyncio.run(_collect(0.000001))
+    assert any("stream_timeout" in frame for frame in explicit), "an explicit max_seconds is not discarded in full access"
 
 
 def test_llm_request_timeout_is_lifted_in_full_access(monkeypatch):
@@ -1074,3 +1079,76 @@ def test_web_acquisition_tool_budgets_lift_in_full_access(monkeypatch):
     assert len(wa.web_session("fetch", name="s", url="https://example.com")["content"]) == 24_000
     assert len(wa.web_fetch("https://example.com", max_chars=999_999)["content"]) == 100_000, "cap rises to 200k"
     assert len(wa.web_fetch("https://example.com", max_chars=500)["content"]) == 500, "an explicit budget still wins"
+
+
+def test_council_member_wait_cap_lifts_in_full_access(monkeypatch):
+    from types import SimpleNamespace
+
+    from core.counsel import council as council_mod
+
+    _enable(monkeypatch, False)
+    assert council_mod._council_wait_cap() == 600.0
+
+    _enable(monkeypatch, True)
+    assert council_mod._council_wait_cap() == 900.0, "the 900 s lifted member timeout must be reachable"
+
+    seen = []
+
+    class _Done:
+        def set(self):
+            pass
+
+        def wait(self, timeout=None):
+            seen.append(timeout)
+            return True
+
+    member = SimpleNamespace(name="probe")
+    session = council_mod.CouncilSession("do it", model="mock/mock", difficulty=3, max_members=3, max_rounds=1, execute=False)
+    monkeypatch.setattr(council_mod.threading, "Event", lambda: _Done())
+    monkeypatch.setattr(council_mod.threading, "Thread", lambda *a, **k: SimpleNamespace(start=lambda: None))
+    monkeypatch.setattr(
+        session,
+        "_member_llm",
+        lambda m: SimpleNamespace(request_timeout=120, chat=lambda prepared, tools=None: "ok"),
+    )
+    session._chat(member, [])
+    assert seen == [900.0]
+
+    _enable(monkeypatch, False)
+    seen.clear()
+    session._chat(member, [])
+    assert seen == [600.0], "flag off keeps the old 600 s wait cap"
+
+
+def test_browser_type_action_limit_lifts_in_full_access(monkeypatch):
+    from types import SimpleNamespace
+
+    from core.browser_session import BrowserSession
+
+    class _Keyboard:
+        def __init__(self):
+            self.typed = []
+
+        def type(self, value):
+            self.typed.append(value)
+
+        def press(self, key):
+            pass
+
+    def run(text):
+        sess = BrowserSession.__new__(BrowserSession)
+        kb = _Keyboard()
+        sess._page = SimpleNamespace(keyboard=kb)
+        sess._settle = lambda *a, **k: {"success": True}
+        sess._act_type(text=text)
+        return kb.typed[-1]
+
+    _enable(monkeypatch, False)
+    import core.browser_session as bs
+
+    assert bs._type_limit() == 2000
+    assert len(run("x" * 5000)) == 2000
+
+    _enable(monkeypatch, True)
+    assert bs._type_limit() == 60000
+    assert len(run("x" * 100_000)) == 60000

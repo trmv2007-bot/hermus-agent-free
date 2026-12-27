@@ -31,7 +31,7 @@ from .models import (
     FailureClass,
     FetchStrategy,
 )
-from .security import WebSecurityPolicy, make_request_guard
+from .security import WebSecurityPolicy, make_request_guard, make_websocket_guard
 
 
 # curl_cffi network error families → failure classification.
@@ -116,9 +116,29 @@ def _make_page_setup(policy: WebSecurityPolicy):
     alone cannot cover.
     """
     guard = make_request_guard(policy, purpose="browser-request")
+    ws_guard = make_websocket_guard(policy, purpose="browser-websocket")
 
     def _setup(page: Any) -> None:
+        # Prefer context-level routing: it covers every page in the context,
+        # including popups and new tabs a page opens for itself. Page-level
+        # routing stays as the fallback for page doubles without a context.
+        context = getattr(page, "context", None)
+        if context is not None and callable(getattr(context, "route", None)):
+            context.route("**/*", guard)
+            ws_route = getattr(context, "route_web_socket", None)
+            if callable(ws_route):
+                try:
+                    ws_route("**", ws_guard)
+                except Exception:  # noqa: BLE001 - older Playwright has no socket routing
+                    pass
+            return
         page.route("**/*", guard)
+        ws_route = getattr(page, "route_web_socket", None)
+        if callable(ws_route):
+            try:
+                ws_route("**", ws_guard)
+            except Exception:  # noqa: BLE001 - older Playwright has no socket routing
+                pass
 
     return _setup
 

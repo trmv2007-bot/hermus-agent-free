@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import threading
 import time
+from types import SimpleNamespace
 
 from core.agent import RoverAgent
 from core.approval import ApprovalStore
@@ -146,6 +147,81 @@ def test_cli_approval_without_any_retry_still_runs_the_exact_call_once():
     executed: list = []
     agent = _bare_agent(executed)
     cli = {"state": "approved", "request": {"id": "a", "retry_state": "none"}, "retry": None}
+    result = agent._approved_tool_result(cli, "run_shell", {"command": "echo hi"})
+    assert executed == [("run_shell", {"command": "echo hi"})]
+    assert result == {"ok": True}
+
+
+def test_direct_approval_path_claims_atomically_and_runs_once_under_a_race(tmp_path, monkeypatch):
+    from core import permissions as permissions_mod
+
+    store = ApprovalStore(tmp_path / "approval_grants.json")
+    request_id = _approved_request(store, max_uses=5)
+    executed: list = []
+    lock = threading.Lock()
+
+    def execute(name, args):
+        with lock:
+            executed.append((name, dict(args)))
+        time.sleep(0.05)
+        return {"ok": True, "ran": name}
+
+    agent = RoverAgent.__new__(RoverAgent)
+    agent._execute_tool = execute
+    monkeypatch.setattr(permissions_mod, "permission_manager", SimpleNamespace(approvals=store))
+    outcome = {"state": "approved", "request": {"id": request_id, "retry_state": "none"}, "retry": None}
+    results = _race(8, lambda: agent._approved_tool_result(outcome, "run_shell", {"command": "echo hi"}))
+    assert len(executed) == 1, f"the approved action ran {len(executed)} times"
+    assert sum(1 for r in results if isinstance(r, dict) and r.get("ok") is True) == 1
+    others = [r for r in results if not (isinstance(r, dict) and r.get("ok") is True)]
+    assert others and all(isinstance(r, dict) and r.get("already_ran") is True for r in others)
+    assert store.get_request(request_id).retry_state == "done"
+
+    # A later retry (CLI or button) must not run it again even though the
+    # multi-use grant still has uses left.
+    class _Manager:
+        approvals = store
+
+        def __init__(self):
+            self.calls = 0
+
+        def _retry_computer_task(self, req):
+            self.calls += 1
+            return {"ok": True}
+
+    manager = _Manager()
+    again = PermissionManager.approval_retry(manager, request_id)
+    assert manager.calls == 0, "the recorded retry outcome must stop a second execution"
+    assert again["already_retried"] is True
+    assert len(executed) == 1
+    assert store.get_request(request_id).retry_state == "done"
+
+
+def test_direct_approval_path_records_a_failed_execution(tmp_path, monkeypatch):
+    from core import permissions as permissions_mod
+
+    store = ApprovalStore(tmp_path / "approval_grants.json")
+    request_id = _approved_request(store, max_uses=3)
+    agent = RoverAgent.__new__(RoverAgent)
+    agent._execute_tool = lambda name, args: {"success": False, "error": "disk is full"}
+    monkeypatch.setattr(permissions_mod, "permission_manager", SimpleNamespace(approvals=store))
+    outcome = {"state": "approved", "request": {"id": request_id, "retry_state": "none"}, "retry": None}
+    result = agent._approved_tool_result(outcome, "run_shell", {"command": "x"})
+    assert result == {"success": False, "error": "disk is full"}
+    req = store.get_request(request_id)
+    assert req.retry_state == "error" and "disk is full" in req.retry_error
+    second = agent._approved_tool_result(outcome, "run_shell", {"command": "x"})
+    assert second.get("already_ran") is True and second.get("error_code") == "APPROVED_RETRY_FAILED"
+
+
+def test_direct_approval_path_with_a_live_store_but_unknown_request_stays_legacy(tmp_path, monkeypatch):
+    from core import permissions as permissions_mod
+
+    store = ApprovalStore(tmp_path / "approval_grants.json")
+    executed: list = []
+    agent = _bare_agent(executed)
+    monkeypatch.setattr(permissions_mod, "permission_manager", SimpleNamespace(approvals=store))
+    cli = {"state": "approved", "request": {"id": "not-in-store", "retry_state": "none"}, "retry": None}
     result = agent._approved_tool_result(cli, "run_shell", {"command": "echo hi"})
     assert executed == [("run_shell", {"command": "echo hi"})]
     assert result == {"ok": True}

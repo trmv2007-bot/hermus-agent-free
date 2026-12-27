@@ -60,25 +60,38 @@ def _auth_ok(token: str | None, header_token: str | None) -> bool:
 
 
 # ------------------------------------------------------------------ SSE helpers
+_DEFAULT_STREAM_SECONDS = 1800.0
+
+
+def _default_stream_cap() -> float:
+    """Stream wall-clock cap when the caller gave none. Full access removes the
+    turn timeout, so a long turn's stream must not be cut off at 30 minutes
+    either: 0 disables the cap. An explicit caller value is never lifted."""
+    return 0.0 if _turn_timeout() == 0.0 else _DEFAULT_STREAM_SECONDS
+
+
 async def _stream_run(
     bus: RunBus,
     run_id: str,
     *,
     after: int = 0,
     keepalive: float = 15.0,
-    max_seconds: float = 1800.0,
+    max_seconds: float | None = None,
     request: Request | None = None,
     stop_on: str = "run_finished",
 ) -> Any:
     """Generator yielding SSE frames for a run, live until it finishes (or the
-    client disconnects). Late subscribers replay what they missed."""
+    client disconnects). Late subscribers replay what they missed.
+
+    max_seconds=None applies the default 30-minute stream cap, which full
+    access lifts (the turn timeout is removed there). An explicit value from
+    a caller is always honoured, even in full access - only the default lifts.
+    """
     loop = asyncio.get_running_loop()
     aq, unsubscribe = bus.subscribe(run_id, loop=loop, after=after)
     started = loop.time()
-    # Full access removes the turn timeout, so a long turn's stream must not be
-    # cut off at 30 minutes either: 0 disables the stream wall-clock cap.
-    if max_seconds and _turn_timeout() == 0.0:
-        max_seconds = 0.0
+    if max_seconds is None:
+        max_seconds = _default_stream_cap()
     try:
         yield "retry: 1500\n\n"
         while True:
@@ -463,7 +476,7 @@ async def ws_agent(websocket: WebSocket):
 
     async def pump_events(run_id: str, source: str = "") -> None:
         try:
-            async for frame in _stream_run(run_bus, run_id, keepalive=20.0, max_seconds=1800.0):
+            async for frame in _stream_run(run_bus, run_id, keepalive=20.0):
                 # SSE frames → JSON messages for the socket
                 payload_line = None
                 for line in frame.splitlines():

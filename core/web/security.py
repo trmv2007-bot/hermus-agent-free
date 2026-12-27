@@ -247,6 +247,7 @@ def make_request_guard(
     *,
     purpose: str = "browser-request",
     on_block: Callable[[str, str], None] | None = None,
+    block_reason: Callable[[], str] | None = None,
 ) -> Callable[[Any], None]:
     """Build a Playwright sync route handler that applies policy to EVERY
     request a browser page makes.
@@ -255,18 +256,31 @@ def make_request_guard(
     the browser actually fetches": top-level navigations, HTTP redirects
     (including meta-refresh / JS redirects), iframes, scripts, XHR/fetch calls
     and every other subresource pass through the same WebSecurityPolicy used
-    for web acquisition. The verdict is cached per http(s) origin (scheme +
-    netloc, which keeps the port and any embedded credentials), so a page that
-    pulls hundreds of assets from one host resolves DNS once.
+    for web acquisition. Only refusals are cached per origin: an allowed
+    origin is re-checked (DNS included) on every request, so a host that
+    resolves publicly and is then rebound to loopback cannot ride a cached
+    pass. block_reason is consulted per request (the global emergency stop)
+    and can refuse even under full access.
 
     Non-network schemes in BROWSER_LOCAL_SCHEMES pass through; any other scheme
     (file:, chrome:, javascript:, ws:, ftp:, ...) is aborted. Under
     policy.full_access every request is allowed, matching the full-access
     contract that only http(s) is ever fetchable by the rest of Rover.
     """
-    origin_cache: dict[str, str] = {}
+    denied_cache: dict[str, str] = {}
+
+    def _dynamic_reason() -> str:
+        if block_reason is None:
+            return ""
+        try:
+            return str(block_reason() or "")
+        except Exception as exc:  # noqa: BLE001 - a brake that cannot run blocks
+            return f"{purpose}: request blocked: safety check failed ({type(exc).__name__}: {exc})"
 
     def _block_reason(url: str) -> str:
+        dynamic = _dynamic_reason()
+        if dynamic:
+            return dynamic
         if policy.full_access:
             return ""
         try:
@@ -282,8 +296,8 @@ def make_request_guard(
         if not netloc or not parsed.hostname:
             return "request URL has no host"
         cache_key = f"{scheme}://{netloc}"
-        if cache_key in origin_cache:
-            return origin_cache[cache_key]
+        if cache_key in denied_cache:
+            return denied_cache[cache_key]
         origin = f"{scheme}://{netloc}/"
         try:
             policy.check(origin, purpose=purpose)
@@ -292,8 +306,8 @@ def make_request_guard(
         except Exception as exc:  # noqa: BLE001 - unexpected errors fail closed
             reason = f"{purpose}: policy check failed closed ({type(exc).__name__}: {exc})"
         else:
-            reason = ""
-        origin_cache[cache_key] = reason
+            return ""
+        denied_cache[cache_key] = reason
         return reason
 
     def _guard(route: Any) -> None:
@@ -332,6 +346,92 @@ def make_request_guard(
                 pass
         except Exception:
             pass
+
+    return _guard
+
+
+def make_websocket_guard(
+    policy: WebSecurityPolicy,
+    *,
+    purpose: str = "browser-websocket",
+    on_block: Callable[[str, str], None] | None = None,
+    block_reason: Callable[[], str] | None = None,
+) -> Callable[[Any], None]:
+    """Build a Playwright route_web_socket handler for WebSocket traffic.
+
+    Request routing (route) never sees WebSocket handshakes, so a page could
+    hold a socket to loopback/private hosts even with the HTTP guard
+    installed. Every socket URL is checked against the same WebSecurityPolicy
+    (ws maps to http, wss to https); an allowed socket connects to the real
+    server, anything else is closed before data flows. Every connection is
+    checked fresh (no cache) so DNS rebinding cannot ride an earlier approval.
+    block_reason is consulted first and applies even under full access.
+    """
+
+    def _ws_reason(url: str) -> str:
+        if block_reason is not None:
+            try:
+                dynamic = str(block_reason() or "")
+            except Exception as exc:  # noqa: BLE001 - a brake that cannot run blocks
+                dynamic = f"{purpose}: socket blocked: safety check failed ({type(exc).__name__}: {exc})"
+            if dynamic:
+                return dynamic
+        if policy.full_access:
+            return ""
+        try:
+            parsed = urlparse(url or "")
+        except ValueError:
+            return "unparseable socket URL"
+        scheme = (parsed.scheme or "").lower()
+        if scheme not in ("ws", "wss"):
+            return f"scheme '{scheme or 'none'}' is not allowed for WebSockets"
+        netloc = parsed.netloc
+        if not netloc or not parsed.hostname:
+            return "socket URL has no host"
+        http_scheme = "https" if scheme == "wss" else "http"
+        try:
+            policy.check(f"{http_scheme}://{netloc}/", purpose=purpose)
+        except SecurityBlockedError as exc:
+            return str(exc)
+        except Exception as exc:  # noqa: BLE001 - unexpected errors fail closed
+            return f"{purpose}: policy check failed closed ({type(exc).__name__}: {exc})"
+        return ""
+
+    def _close_ws(ws: Any, reason: str) -> None:
+        try:
+            ws.close(code=1008, reason=(reason or "blocked")[:120])
+        except TypeError:
+            try:
+                ws.close()
+            except Exception:
+                pass
+        except Exception:
+            pass
+
+    def _guard(ws: Any) -> None:
+        try:
+            url = str(getattr(ws, "url", "") or "")
+        except Exception as exc:  # noqa: BLE001 - a socket we cannot inspect is closed
+            _close_ws(ws, "inspect failed")
+            if on_block is not None:
+                try:
+                    on_block("", f"{purpose}: socket could not be inspected ({exc})")
+                except Exception:
+                    pass
+            return
+        reason = _ws_reason(url)
+        if not reason:
+            try:
+                ws.connect_to_server()
+                return
+            except Exception as exc:  # noqa: BLE001 - fail closed
+                reason = f"{purpose}: could not connect socket ({type(exc).__name__}: {exc})"
+        if on_block is not None:
+            try:
+                on_block(url, reason)
+            except Exception:
+                pass
+        _close_ws(ws, reason)
 
     return _guard
 

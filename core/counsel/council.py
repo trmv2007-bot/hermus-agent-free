@@ -54,6 +54,16 @@ def _full_access() -> bool:
         return False
 
 
+# How long the session waits on one member call. Full access lifts the wait
+# cap to match the member's lifted socket timeout so the 900 s clamp is usable.
+_COUNCIL_WAIT_CAP = 600.0
+_FULL_ACCESS_WAIT_CAP = 900.0
+
+
+def _council_wait_cap() -> float:
+    return _FULL_ACCESS_WAIT_CAP if _full_access() else _COUNCIL_WAIT_CAP
+
+
 class CouncilSession:
     def __init__(
         self,
@@ -358,11 +368,12 @@ class CouncilSession:
         answered is recorded as timed out instead of holding the whole turn open.
         """
         llm = self._member_llm(member)
+        wait_cap = _council_wait_cap()
         timeout = self._remaining()
         if timeout != float("inf"):
-            timeout = min(600.0, max(1.0, timeout))
+            timeout = min(wait_cap, max(1.0, timeout))
         else:
-            timeout = 600.0
+            timeout = wait_cap
 
         box: dict = {}
         done = threading.Event()

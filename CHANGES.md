@@ -7,6 +7,36 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-27 - Review follow-up: direct-approval claim, WebSocket/service-worker/popup guards, remaining lifts
+
+* **The waiting turn now claims the approved retry atomically too.** A CLI
+  approval without a recorded retry used to execute the tool directly; with
+  an hour/always grant a later retry could run the same action again. The
+  direct path now calls `claim_retry` first, executes only if it won, and
+  records `mark_retry(done|error)` with the result; a lost claim returns the
+  matching `APPROVED_RETRY_*` / `APPROVED_RESULT_UNAVAILABLE` answer and an
+  unclaimable store fails closed (`APPROVED_CLAIM_FAILED`). Requests the
+  store does not know still take the legacy direct path once.
+* **WebSockets, service workers, popups and DNS rebinding are covered by the
+  browser guard.** The browser context is created with
+  `service_workers="block"`; WebSocket handshakes go through a new
+  `make_websocket_guard` (ws→http / wss→https policy check, internal or
+  non-ws schemes closed with 1008) installed on the session context and on
+  Scrapling's page context; Scrapling's request guard now routes at context
+  level so popups and new tabs are checked too. Only denied origins are
+  cached — allowed origins are re-resolved on every request so a DNS rebind
+  cannot ride a cached pass. The emergency stop is checked inside both
+  guards per request, so open pages with timers/XHR stop when the brake
+  engages. A blocked subresource now stays visible on the action result
+  instead of being wiped, and `scoped_browser_policy` uses a ContextVar and
+  is captured per open, so diagnostics' loopback policy never leaks to
+  another thread or into the browser worker.
+* **Full-access follow-ups:** the council's per-member wait cap lifts from
+  600 s to 900 s to match the lifted member timeout; the browser `type`
+  action accepts 60k chars instead of 2k; `_stream_run` lifts only its
+  default 30-minute cap — an explicit `max_seconds` from a caller is now
+  honoured even in full access.
+
 ## 2026-12-27 - Audit closure: one-use approvals, browser/web safety, full-access cap lifts, Home/Room leftovers
 
 * **One approval authorizes one retry, even under concurrency.**
