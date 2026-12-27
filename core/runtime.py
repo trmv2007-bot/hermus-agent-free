@@ -947,6 +947,7 @@ def execute(
                         "run_kind": "chat",
                         "degraded": downgrade or {},
                         "model": "" if read_only else _answering_ref(downgrade),
+                        "telemetry": result.get("telemetry") or {},
                     },
                 )
             except Exception:
@@ -1090,6 +1091,7 @@ def execute(
             "state": result.get("state"),
             "degraded": result.get("degraded") or {},
             "model": _answering_ref(result.get("degraded")),
+            "telemetry": result.get("telemetry") or {},
         },
     )
     return result

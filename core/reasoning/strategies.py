@@ -25,6 +25,19 @@ from ..models import get_model_gateway
 logger = get_logger(__name__)
 
 
+def _strategy_finish_meta(llm: FreeLLM) -> dict[str, Any]:
+    """Finish reason + served model of the last call on this strategy LLM.
+
+    A reviser that was cut off at the output limit (finish_reason="length")
+    used to replace the complete draft silently. The agent now learns about it
+    through strategy_meta and marks the reply.
+    """
+    return {
+        "finish_reason": str(getattr(llm, "last_response_finish_reason", "") or ""),
+        "returned_model": str(getattr(llm, "last_response_model", "") or ""),
+    }
+
+
 def _chat(llm: FreeLLM, system: str, user: str) -> str:
     from ..harness import governed_call
 
@@ -37,6 +50,11 @@ def _chat(llm: FreeLLM, system: str, user: str) -> str:
             session_id="reasoning.strategy",
         )
     )
+    try:
+        llm.last_response_finish_reason = str(getattr(resp, "finish_reason", "") or "")
+        llm.last_response_model = str(getattr(resp, "model", "") or "")
+    except Exception:  # noqa: BLE001 - telemetry must never break a strategy
+        pass
     return (resp.content or "").strip()
 
 
@@ -85,7 +103,9 @@ def reflexion_in_loop(
             f"Task: {user_message}\n\nTool evidence:\n{ev}\n\nDraft answer:\n{draft[:2500]}\n\nCritique:\n{critique[:1200]}",
         )
         if revised:
-            return revised, {"strategy": "reflexion", "critique": critique[:500]}
+            meta = {"strategy": "reflexion", "critique": critique[:500]}
+            meta.update(_strategy_finish_meta(llm))
+            return revised, meta
     except Exception as e:
         logger.error(f"[DeepThink] reflexion failed ({e}) - using original draft")
     return draft, {"strategy": "reflexion", "fallback": True}
@@ -130,8 +150,9 @@ def self_consistency(
         return drafts[0], {"strategy": "self_consistency", "drafts": 1}
 
     try:
+        merge_llm = get_model_gateway().llm(model=model or config.model)
         merged = _chat(
-            get_model_gateway().llm(model=model or config.model),
+            merge_llm,
             (
                 "You are a consensus synthesizer. Below are k independent drafts for the same "
                 "task. Produce ONE final answer that keeps the facts and phrasing they AGREE "
@@ -141,7 +162,9 @@ def self_consistency(
             f"Task: {user_message}\n\nTool evidence:\n{ev}\n\nDrafts:\n" + "\n---DRAFT---\n".join(d[:1500] for d in drafts),
         )
         if merged:
-            return merged, {"strategy": "self_consistency", "drafts": len(drafts)}
+            meta = {"strategy": "self_consistency", "drafts": len(drafts)}
+            meta.update(_strategy_finish_meta(merge_llm))
+            return merged, meta
     except Exception as e:
         logger.error(f"[DeepThink] self-consistency merge failed ({e}) - using best draft")
     # Fallback: longest non-empty draft (usually the most complete)
@@ -207,7 +230,9 @@ def verify_with_tools(
                 + "\n\n".join(verified)[:2500],
             )
             if revised:
-                return revised, {"strategy": "verify", "claims": claims, "searches": len(verified)}
+                meta = {"strategy": "verify", "claims": claims, "searches": len(verified)}
+                meta.update(_strategy_finish_meta(llm))
+                return revised, meta
         except Exception as e:
             logger.error(f"[DeepThink] verify revise failed ({e}) - using original draft")
     return draft, {"strategy": "verify", "claims": claims, "searches": len(verified), "fallback": True}

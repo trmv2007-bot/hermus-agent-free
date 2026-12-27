@@ -189,6 +189,7 @@ def make_chat_handler(agent_getter: Callable[..., Any]):
                 "steps": result.get("steps"),
                 "tool_calls": list(result.get("tool_calls") or [])[:30],
                 "run_kind": result.get("run_kind", "chat"),
+                "telemetry": result.get("telemetry") or {},
             },
         )
         try:
@@ -361,6 +362,7 @@ def make_mission_start_handler(agent_getter: Callable[..., Any]):
                 "run_kind": "mission",
                 "mission_id": out.get("mission_id"),
                 "state": out.get("state"),
+                "telemetry": out.get("telemetry") or {},
             },
         )
         return out

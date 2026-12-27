@@ -131,6 +131,15 @@ class Config(BaseSettings):
     # question. 0 leaves Ollama's own default in place.
     ollama_num_ctx: int = Field(default=16384, validation_alias="ROVER_OLLAMA_NUM_CTX")
 
+    # Output token budget sent as ``max_tokens`` on every hosted chat call
+    # (ROVER_MAX_TOKENS). Rover used to send none, so the upstream provider's
+    # own default decided how long an answer could be - and some free tiers cut
+    # a reply at a few hundred tokens with no signal to the caller. 16384 leaves
+    # room for a reasoning model's thinking plus a long answer; 0 sends no
+    # max_tokens and keeps the provider default. A reply that still stops with
+    # finish_reason="length" is marked in the answer and in the turn telemetry.
+    max_tokens: int = Field(default=16384, validation_alias="ROVER_MAX_TOKENS")
+
     # ---- Local engine routing (NPU via NoLlama / GPU via Ollama) -----------
     # auto | pipelined | npu | gpu | cpu | off
     #   auto       → detect hardware and pick (NPU+GPU = pipelined)

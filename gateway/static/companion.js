@@ -800,6 +800,7 @@
   var plan = { steps: [], nodes: [], live: false, open: true };
   var routingNow = null;
   var degradedNow = null;
+  var telemetryNow = null;
 
   var STEP_WORDS = {
     planned: "planned",
@@ -1341,6 +1342,34 @@
     return whereItAnswered(routingNow.tier);
   }
 
+  /* how this turn was answered: compact in the line, full in its tooltip */
+  function telemetryLine(t) {
+    if (!t || typeof t !== "object") return "";
+    var bits = [];
+    var ms = Number(t.elapsed_ms || 0);
+    if (ms > 0) bits.push(ms >= 1000 ? (ms / 1000).toFixed(1) + "s" : Math.round(ms) + "ms");
+    var tok = Number(t.total_tokens || 0);
+    if (tok > 0) bits.push(tok >= 1000 ? (tok / 1000).toFixed(1) + "k tok" : tok + " tok");
+    if (t.truncated) bits.push("cut short");
+    return bits.join(" · ");
+  }
+
+  function telemetryTitle(t) {
+    if (!t || typeof t !== "object") return "";
+    var bits = [];
+    if (t.model) bits.push(String(t.model));
+    if (t.returned_model && t.returned_model !== t.model) bits.push("served by " + String(t.returned_model));
+    if (t.tier) bits.push("tier " + String(t.tier));
+    var ms = Number(t.elapsed_ms || 0);
+    if (ms > 0) bits.push((ms / 1000).toFixed(1) + "s");
+    if (Number(t.total_tokens || 0) > 0) {
+      bits.push(Number(t.prompt_tokens || 0) + " in / " + Number(t.completion_tokens || 0) + " out");
+    }
+    if (Number(t.steps || 0) > 0) bits.push(t.steps + " step" + (Number(t.steps) === 1 ? "" : "s"));
+    if (t.finish_reason && t.finish_reason !== "stop") bits.push("finish: " + String(t.finish_reason));
+    return bits.join(" · ");
+  }
+
   /* ------------------------------------------------------- the stored answer */
 
   /* The run stream is a live channel, not the record. When it ends without an
@@ -1357,6 +1386,7 @@
         var text = result && (result.response || result.text || result.output || "");
         if (!text) return false;
         answer(reply, plain(text));
+        if (result.telemetry && typeof result.telemetry === "object") telemetryNow = result.telemetry;
         /* The stored result carries the same plan and receipt the stream did,
            so a dead socket costs the person nothing but the live progress. */
         if (result.plan && result.plan.steps && result.plan.steps.length) drawPlan(result.plan.steps, false);
@@ -1382,6 +1412,7 @@
     clearPlan();
     routingNow = null;
     degradedNow = null;
+    telemetryNow = null;
     setBusy(true);
     live("turn_start", text);
     under("");
@@ -1488,6 +1519,7 @@
             live("answer", String(d.text).slice(0, 80));
           }
           if (d.degraded && d.degraded.active) degradedNow = d.degraded;
+          if (d.telemetry && typeof d.telemetry === "object") telemetryNow = d.telemetry;
           return;
         }
         if (ev === "approval_required") {
@@ -1597,9 +1629,11 @@
       settleNote(reply.parentNode);
       var routed = reply.dataset.tone === "quiet" ? ""
         : (degradedNow ? String(degradedNow.status_line || "") : (routingLine() || modelLabel));
-      under(routed || modelLabel);
+      var tele = reply.dataset.tone === "quiet" ? "" : telemetryLine(telemetryNow);
+      under([routed || modelLabel, tele].filter(Boolean).join(" · "));
       $("#under").title = degradedNow ? String(degradedNow.notice || "")
-        : [modelRef, privacyFull || (routed ? String(routingNow.reason || "") : "")].filter(Boolean).join(" · ");
+        : [modelRef, privacyFull || (routed ? String(routingNow.reason || "") : ""),
+           telemetryTitle(telemetryNow)].filter(Boolean).join(" · ");
       $("#say").focus();
       loadSurvey();
     }).catch(function () {

@@ -28,7 +28,8 @@ def test_singleton_exposes_all_settings():
     # 219 -> 220: full_access - owner opt-in to run Rover as an OS agent (ROVER_FULL_ACCESS).
     # 220 -> 221: allow_keyless_backup - lets the keyless backup rung be turned off.
     # 221 -> 222: elevation_enabled - master switch for the UAC run_elevated tool (ROVER_ELEVATION_ENABLED).
-    assert len(Config.model_fields) == 222
+    # 222 -> 223: max_tokens - output budget sent as max_tokens, so an upstream default cannot cut an answer (ROVER_MAX_TOKENS).
+    assert len(Config.model_fields) == 223
     assert {
         "personal_space_enabled",
         "personal_space_state_path",

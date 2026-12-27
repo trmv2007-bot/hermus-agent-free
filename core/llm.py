@@ -18,7 +18,7 @@ import requests
 
 from . import free_tier, ladder, model_catalog
 from .aio import get_async_client, run_sync
-from .cache import llm_cache
+from .cache import llm_cache, make_llm_key
 from .config import config
 from .providers import get_provider, parse_model_ref
 from .request_budget import RequestTooLargeError, fit_request
@@ -54,6 +54,45 @@ class LLMResponse:
         #: A sentence the person should see beside this answer: a free tier that
         #: queued the request, or nothing at all.
         self.notice: str = ""
+        #: Why the provider stopped: "stop", "tool_calls", "length" (the answer
+        #: was cut off at the output limit), "content_filter", ... Empty when the
+        #: provider did not say (Ollama native, mock, cached legacy entries).
+        self.finish_reason: str = ""
+        #: The model that actually produced the words, as returned by the
+        #: upstream when it names one (the pooled gateway returns the real
+        #: upstream model name, not the alias that was asked for).
+        self.model: str = ""
+        #: Provider that served the call, when known.
+        self.provider: str = ""
+        #: True when the call was answered from the in-process response cache.
+        self.cache_hit: bool = False
+
+    @property
+    def truncated(self) -> bool:
+        """True when the provider stopped because the output limit was reached."""
+        return str(self.finish_reason or "").lower() == "length"
+
+
+def _clone_llm_response(resp: LLMResponse) -> LLMResponse:
+    """A copy safe to hand to a caller: cache entries must not be mutated."""
+    import copy as _copy
+
+    out = _copy.copy(resp)
+    out.usage = dict(resp.usage or {})
+    out.tool_calls = list(resp.tool_calls or [])
+    return out
+
+
+def _from_compat(resp, provider: str, requested_model: str = "") -> LLMResponse:
+    """Build an LLMResponse from a CompatResponse, keeping finish_reason + model."""
+    out = LLMResponse(resp.content, getattr(resp, "tool_calls", None), usage=resp.usage)
+    returned = str(getattr(resp, "model", "") or "").strip()
+    out.model = returned or str(requested_model or "")
+    out.provider = str(provider or "")
+    out.finish_reason = str(
+        getattr(resp, "finish_reason", "") or (getattr(resp, "usage", None) or {}).get("finish_reason") or ""
+    )
+    return out
 
 
 class _ModelMissingError(Exception):
@@ -93,9 +132,15 @@ class FreeLLM:
         provider: str = None,
         temperature: float | None = None,
         timeout: int | None = None,
+        max_tokens: int | None = None,
     ):
         self.model = model or config.model
         self.temperature = temperature
+        # Per-instance output budget override; None -> config.max_tokens
+        # (ROVER_MAX_TOKENS). 0 or false -> send no max_tokens at all and let the
+        # provider pick its own default (which is what used to happen, and some
+        # providers cut long answers at a few hundred tokens without saying so).
+        self.max_tokens = max_tokens
         # Per-call HTTP budget. A caller that owns a wall clock (a council under
         # its own deadline) lowers this so one stalled member cannot outlive the
         # budget by a full socket timeout.
@@ -378,6 +423,19 @@ class FreeLLM:
             "why": why,
         }
 
+    def _output_limit(self) -> int | None:
+        """Output token budget to send as ``max_tokens`` (None = provider default).
+
+        An explicit per-instance value wins; otherwise ``config.max_tokens``
+        (env ``ROVER_MAX_TOKENS``). 0 turns the field off entirely.
+        """
+        value = self.max_tokens if self.max_tokens is not None else getattr(config, "max_tokens", None)
+        try:
+            limit = int(value or 0)
+        except (TypeError, ValueError):
+            return None
+        return limit if limit > 0 else None
+
     def _note_route(self, provider: str, model: str) -> None:
         """Record where this answer went, and whether it stayed on this machine."""
         local = model_catalog.tier_of(f"{provider}/{model}") == "local"
@@ -491,12 +549,12 @@ class FreeLLM:
             cache_key = None
             # Optional cache (skip when tools present — side effects)
             if not hop_tools:
-                cache_key = llm_cache.make_key(
+                cache_key = make_llm_key(
                     rung.provider,
                     rung.model,
-                    (messages[-1].get("content", "")[:200] if messages else ""),
-                    len(messages),
-                    (rung.key or "nokey")[-6:],
+                    hop_messages,
+                    temperature=self.temperature,
+                    key_suffix=(rung.key or "nokey")[-6:],
                 )
                 cached = llm_cache.get(cache_key)
                 if cached:
@@ -510,11 +568,16 @@ class FreeLLM:
                     measured = ladder.remember_answer(rung)
                     steps.append(ladder.step(measured.state, measured, "a cached answer from this rung"))
                     ladder.record_route(measured, steps, configured=self._configured_ref(requested.ref))
-                    return cached
+                    hit = _clone_llm_response(cached)
+                    hit.cache_hit = True
+                    return hit
             try:
                 extra_kwargs = {}
                 if self.temperature is not None:
                     extra_kwargs["temperature"] = self.temperature
+                output_limit = self._output_limit()
+                if output_limit:
+                    extra_kwargs["max_tokens"] = output_limit
                 resp = chat_completions(
                     provider=rung.provider,
                     model=rung.model,
@@ -563,7 +626,7 @@ class FreeLLM:
                 )
             except Exception:
                 pass
-            out = LLMResponse(resp.content, resp.tool_calls, usage=resp.usage)
+            out = _from_compat(resp, rung.provider, rung.model)
             out.notice = self.last_notice
             self._note_hop(self.provider, rung, last_why, require_tools=bool(requested_tools))
             self._note_route(rung.provider, rung.model)
@@ -607,22 +670,24 @@ class FreeLLM:
                         tools=tools,
                         timeout=self.request_timeout,
                     )
-                    return LLMResponse(resp.content, resp.tool_calls, usage=resp.usage)
+                    return _from_compat(resp, "ollama", self.model_name)
                 except CompatAPIError:
                     pass
             except Exception:
                 pass
 
         # Native Ollama chat
-        cache_key = llm_cache.make_key(
-            "ollama", self.model_name, messages[-1].get("content", "")[:200] if messages else "", len(messages)
+        cache_key = make_llm_key(
+            "ollama", self.model_name, messages, temperature=self.temperature
         )
         cached = llm_cache.get(cache_key)
         if cached and not tools:
-            cached.usage = token_counter.estimate_cost(
-                prompt_tokens, token_counter.count_text(cached.content), model=f"ollama/{self.model_name}"
+            hit = _clone_llm_response(cached)
+            hit.usage = token_counter.estimate_cost(
+                prompt_tokens, token_counter.count_text(hit.content), model=f"ollama/{self.model_name}"
             )
-            return cached
+            hit.cache_hit = True
+            return hit
 
         url = f"{config.ollama_base_url.rstrip('/')}/api/chat"
         payload = {"model": self.model_name, "messages": messages, "stream": False}
@@ -688,6 +753,9 @@ class FreeLLM:
                     from .openai_compat import CompatAPIError, chat_completions
 
                     fallback_tools = self._tools_for_provider(tools, fb_provider)
+                    fb_kwargs = {}
+                    if self._output_limit():
+                        fb_kwargs["max_tokens"] = self._output_limit()
                     resp = chat_completions(
                         provider=fb_provider,
                         model=model or "default",
@@ -696,6 +764,7 @@ class FreeLLM:
                         base_url=fb.get("base_url") or "",
                         tools=fallback_tools,
                         timeout=self.request_timeout,
+                        **fb_kwargs,
                     )
                     try:
                         multi_key_manager.mark_key_success(
@@ -706,7 +775,7 @@ class FreeLLM:
                         )
                     except Exception:
                         pass
-                    return LLMResponse(resp.content, resp.tool_calls, usage=resp.usage)
+                    return _from_compat(resp, fb_provider, model or "default")
                 except Exception as e:
                     fb_err = f"Ollama not running and fallback key failed: {e}"
                     usage = token_counter.estimate_cost(
@@ -1026,12 +1095,12 @@ class FreeLLM:
             hop_tools = fitted.tools
             cache_key = None
             if not hop_tools:
-                cache_key = llm_cache.make_key(
+                cache_key = make_llm_key(
                     rung.provider,
                     rung.model,
-                    (messages[-1].get("content", "")[:200] if messages else ""),
-                    len(messages),
-                    (rung.key or "nokey")[-6:],
+                    hop_messages,
+                    temperature=self.temperature,
+                    key_suffix=(rung.key or "nokey")[-6:],
                 )
                 cached = llm_cache.get(cache_key)
                 if cached:
@@ -1045,11 +1114,16 @@ class FreeLLM:
                     measured = ladder.remember_answer(rung)
                     steps.append(ladder.step(measured.state, measured, "a cached answer from this rung"))
                     ladder.record_route(measured, steps, configured=self._configured_ref(requested.ref))
-                    return cached
+                    hit = _clone_llm_response(cached)
+                    hit.cache_hit = True
+                    return hit
             try:
                 extra_kwargs = {}
                 if self.temperature is not None:
                     extra_kwargs["temperature"] = self.temperature
+                output_limit = self._output_limit()
+                if output_limit:
+                    extra_kwargs["max_tokens"] = output_limit
                 resp = await achat_completions(
                     rung.provider,
                     rung.model,
@@ -1099,7 +1173,7 @@ class FreeLLM:
                 )
             except Exception:
                 pass
-            out = LLMResponse(resp.content, resp.tool_calls, usage=resp.usage)
+            out = _from_compat(resp, rung.provider, rung.model)
             out.notice = self.last_notice
             self._note_hop(self.provider, rung, last_why, require_tools=bool(requested_tools))
             self._note_route(rung.provider, rung.model)
@@ -1141,20 +1215,22 @@ class FreeLLM:
                         timeout=self.request_timeout,
                         client=client,
                     )
-                    return LLMResponse(resp.content, resp.tool_calls, usage=resp.usage)
+                    return _from_compat(resp, "ollama", self.model_name)
                 except CompatAPIError:
                     pass
             except Exception:
                 pass
-        cache_key = llm_cache.make_key(
-            "ollama", self.model_name, messages[-1].get("content", "")[:200] if messages else "", len(messages)
+        cache_key = make_llm_key(
+            "ollama", self.model_name, messages, temperature=self.temperature
         )
         cached = llm_cache.get(cache_key)
         if cached and not tools:
-            cached.usage = token_counter.estimate_cost(
-                prompt_tokens, token_counter.count_text(cached.content), model=f"ollama/{self.model_name}"
+            hit = _clone_llm_response(cached)
+            hit.usage = token_counter.estimate_cost(
+                prompt_tokens, token_counter.count_text(hit.content), model=f"ollama/{self.model_name}"
             )
-            return cached
+            hit.cache_hit = True
+            return hit
 
         url = f"{config.ollama_base_url.rstrip('/')}/api/chat"
         payload = {"model": self.model_name, "messages": messages, "stream": False}
@@ -1217,6 +1293,9 @@ class FreeLLM:
                     from .openai_compat import CompatAPIError, achat_completions  # noqa: F811
 
                     fallback_tools = self._tools_for_provider(tools, fb_provider)
+                    fb_kwargs = {}
+                    if self._output_limit():
+                        fb_kwargs["max_tokens"] = self._output_limit()
                     resp = await achat_completions(
                         fb_provider,
                         model or "default",
@@ -1226,6 +1305,7 @@ class FreeLLM:
                         tools=fallback_tools,
                         timeout=self.request_timeout,
                         client=client,
+                        **fb_kwargs,
                     )
                     try:
                         multi_key_manager.mark_key_success(
@@ -1236,7 +1316,7 @@ class FreeLLM:
                         )
                     except Exception:
                         pass
-                    return LLMResponse(resp.content, resp.tool_calls, usage=resp.usage)
+                    return _from_compat(resp, fb_provider, model or "default")
                 except Exception as e:
                     fb_err = f"Ollama not running and fallback key failed: {e}"
                     usage = token_counter.estimate_cost(
@@ -1407,6 +1487,9 @@ class FreeLLM:
             try:
                 from .openai_compat import stream_chat_completions
 
+                stream_kwargs = {}
+                if self._output_limit():
+                    stream_kwargs["max_tokens"] = self._output_limit()
                 resp = stream_chat_completions(
                     provider=target["provider"],
                     model=target["model"],
@@ -1417,6 +1500,7 @@ class FreeLLM:
                     temperature=self.temperature if self.temperature is not None else 0.7,
                     timeout=self.request_timeout,
                     on_delta=on_delta,
+                    **stream_kwargs,
                 )
                 if model_catalog.is_keyless(target["provider"]):
                     free_tier.mark_up(target["provider"])
@@ -1434,7 +1518,7 @@ class FreeLLM:
                     ),
                     int(getattr(resp, "latency_ms", 0) or 0),
                 )
-                out = LLMResponse(resp.content, resp.tool_calls, usage=resp.usage)
+                out = _from_compat(resp, target["provider"], target["model"])
                 out.notice = self.last_notice
                 self._note_route(target["provider"], target["model"])
                 return out

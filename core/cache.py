@@ -75,6 +75,39 @@ class LRUCache:
         return hashlib.md5(data.encode()).hexdigest()
 
 
+def make_llm_key(
+    provider: str,
+    model: str,
+    messages: list[dict],
+    *,
+    temperature: float | None = None,
+    key_suffix: str = "",
+    extra: dict | None = None,
+) -> str:
+    """Content-addressed cache key for one model call.
+
+    Hashes the FULL message list, system prompt included, so two prompts that
+    merely share their first 200 characters - a critic and a reviser, or two
+    turns whose last message starts the same way - never share an answer.
+    The old key took only the last message's first 200 characters, the message
+    count, the model and the key suffix: a reflexion reviser was handed the
+    critic's cached text as its "revised" final answer.
+    """
+    payload = json.dumps(
+        {
+            "provider": str(provider or ""),
+            "model": str(model or ""),
+            "messages": messages if isinstance(messages, list) else [],
+            "temperature": temperature,
+            "key": str(key_suffix or ""),
+            "extra": extra or {},
+        },
+        sort_keys=True,
+        default=str,
+    )
+    return hashlib.sha256(payload.encode("utf-8", "replace")).hexdigest()
+
+
 # Global caches - free, optimized
 llm_cache = LRUCache(max_size=100, ttl_seconds=600)  # LLM responses cached 10 min
 memory_search_cache = LRUCache(max_size=50, ttl_seconds=300)  # Memory search cached 5 min

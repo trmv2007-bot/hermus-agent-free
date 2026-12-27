@@ -1520,6 +1520,7 @@ async def command_endpoint(request: Request):
             "mode": result.get("mode"),
             "steps": result.get("steps"),
             "tool_calls": list(result.get("tool_calls") or [])[:30],
+            "telemetry": result.get("telemetry") or {},
         },
     )
 
@@ -1569,7 +1570,13 @@ async def command_endpoint(request: Request):
     )
     try:
         _run_bus.publish(
-            run_id, "agent_response", {"text": str(result.get("response") or "")[:8000], "steps": result.get("steps")}
+            run_id,
+            "agent_response",
+            {
+                "text": str(result.get("response") or "")[:8000],
+                "steps": result.get("steps"),
+                "telemetry": result.get("telemetry") or {},
+            },
         )
         _run_bus.finish(run_id, "finished", result)
     except Exception:

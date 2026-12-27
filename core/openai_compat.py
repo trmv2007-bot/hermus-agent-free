@@ -101,6 +101,7 @@ class CompatResponse:
         model: str = "",
         latency_ms: int = 0,
         headers: dict | None = None,
+        finish_reason: str = "",
     ):
         self.content = content or ""
         self.tool_calls = tool_calls or []
@@ -109,6 +110,8 @@ class CompatResponse:
         self.model = model
         self.latency_ms = latency_ms
         self.headers = headers or {}
+        #: "stop" | "tool_calls" | "length" (cut off at the output limit) | ...
+        self.finish_reason = str(finish_reason or "")
 
 
 def _provider_tool_calls(tool_calls: list[dict]) -> list[dict]:
@@ -418,6 +421,7 @@ def _parse_chat_response(
 
     # Parse success
     choice = (data.get("choices") or [{}])[0]
+    finish_reason = str(choice.get("finish_reason") or "")
     msg = choice.get("message") or {}
     content = msg.get("content") or choice.get("text") or ""
     # Some providers put reasoning separately
@@ -442,6 +446,7 @@ def _parse_chat_response(
         model=data.get("model") or model,
         latency_ms=latency_ms,
         headers=rate,
+        finish_reason=finish_reason,
     )
 
 
@@ -665,6 +670,7 @@ def stream_chat_completions(
     pending_calls: dict[int, dict[str, Any]] = {}
     usage_raw: dict[str, Any] = {}
     finish_reason = ""
+    stream_model = ""
     started = time.time()
     try:
         with requests.post(url, headers=headers, json=body, timeout=timeout, stream=True) as resp:
@@ -693,6 +699,8 @@ def stream_chat_completions(
                     continue
                 if isinstance(chunk.get("usage"), dict):
                     usage_raw = chunk["usage"]
+                if chunk.get("model"):
+                    stream_model = str(chunk.get("model") or "")
                 choices = chunk.get("choices") or []
                 if not choices:
                     continue
@@ -764,8 +772,9 @@ def stream_chat_completions(
             tool_calls=tool_calls,
             usage=usage,
             raw={"stream": True, "finish_reason": finish_reason},
-            model=model,
+            model=stream_model or model,
             latency_ms=latency_ms,
+            finish_reason=finish_reason,
         )
     except CompatAPIError:
         raise

@@ -67,6 +67,56 @@ def _hosted_key_available() -> bool:
         return False
 
 
+def _blank_usage() -> dict[str, int]:
+    """Zeroed token totals for one turn (summed over every model call in it)."""
+    return {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+
+
+def _fold_usage(total: dict[str, int], usage: Any) -> None:
+    """Add one model response's token usage into the turn total.
+
+    A response that omits ``total_tokens`` still contributes its prompt and
+    completion counts, and the turn total grows by their sum.
+    """
+    if not isinstance(usage, dict):
+        return
+
+    def _count(key: str) -> int:
+        try:
+            return int(usage.get(key) or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    prompt = _count("prompt_tokens")
+    completion = _count("completion_tokens")
+    call_total = _count("total_tokens") or (prompt + completion)
+    for key, add in (("prompt_tokens", prompt), ("completion_tokens", completion), ("total_tokens", call_total)):
+        try:
+            total[key] = int(total.get(key) or 0) + add
+        except (TypeError, ValueError):
+            total[key] = add
+
+
+def _truncation_note(finish_reason: str, limit: Any = None) -> str:
+    """One honest line when the provider stopped because the output limit was hit.
+
+    A reply cut mid-sentence (finish_reason="length") used to be shown, saved
+    and handed to the reflexion critic as if it were complete. The caller now
+    sees why it ends early.
+    """
+    if str(finish_reason or "").lower() != "length":
+        return ""
+    try:
+        cap = int(limit or 0)
+    except (TypeError, ValueError):
+        cap = 0
+    where = f" at the {cap}-token output limit" if cap else " by the output limit"
+    return (
+        f"\n\n---\n*This reply was cut off{where} before it finished. "
+        "Ask me to continue if you need the rest.*"
+    )
+
+
 class RoverAgent:
     """Free Hermes-like agent - self-improving with memory, skills, multi-step tools."""
 
@@ -1231,13 +1281,68 @@ Periodic Nudges:
         except Exception:  # noqa: BLE001 - a persona is never worth a broken turn
             return ""
 
-    def _finish_fast_turn(self, user_message: str, text: str, resp: Any, emit) -> dict[str, Any]:
+    def _turn_telemetry(
+        self,
+        *,
+        started: float,
+        steps: int,
+        tools: int,
+        usage: dict[str, Any],
+        finish_reason: str = "",
+        returned_model: str = "",
+        strategy: str = "",
+    ) -> dict[str, Any]:
+        """Compact, honest record of how this turn was answered and at what cost.
+
+        Carried in the turn result and the ``agent_response`` event so the
+        companion footer, the job result and the logs can say which model
+        really answered, how long it took, how many tokens it spent and whether
+        the answer was cut off.
+        """
+        route = getattr(self.llm, "last_route", None) or {}
+        req_provider = str(getattr(self.llm, "provider", "") or "")
+        req_model = str(getattr(self.llm, "model_name", "") or self.model_name or "")
+        provider = str(route.get("provider") or req_provider or "")
+        model = str(route.get("model") or req_model or "")
+        finish = str(finish_reason or "").lower()
+        try:
+            elapsed_ms = max(0, int((time.monotonic() - started) * 1000))
+        except Exception:  # noqa: BLE001 - a clock problem is never a turn failure
+            elapsed_ms = 0
+        prompt_tokens = int((usage or {}).get("prompt_tokens") or 0)
+        completion_tokens = int((usage or {}).get("completion_tokens") or 0)
+        total_tokens = int((usage or {}).get("total_tokens") or (prompt_tokens + completion_tokens))
+        return {
+            "model": f"{provider}/{model}" if provider and model else (model or provider),
+            "configured_model": f"{req_provider}/{req_model}" if req_provider and req_model else (req_model or req_provider),
+            "provider": provider,
+            "returned_model": str(returned_model or ""),
+            "tier": str(route.get("tier") or ""),
+            "steps": int(steps or 0),
+            "tools": int(tools or 0),
+            "elapsed_ms": elapsed_ms,
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": total_tokens,
+            "finish_reason": finish,
+            "truncated": finish == "length",
+            "strategy": str(strategy or ""),
+        }
+
+    def _finish_fast_turn(
+        self, user_message: str, text: str, resp: Any, emit, started: float | None = None
+    ) -> dict[str, Any]:
         """Close a short conversational turn the way the full loop would.
 
         The exchange is kept in the trajectory and in session memory, so the
-        next turn — cheap or full — sees it. Nothing is claimed as work: there
+        next turn - cheap or full - sees it. Nothing is claimed as work: there
         were no tools, so there is nothing to verify or roll back.
         """
+        turn_started = started if started is not None else time.monotonic()
+        finish_reason = str(getattr(resp, "finish_reason", "") or "")
+        note = _truncation_note(finish_reason, getattr(config, "max_tokens", None))
+        if note and text:
+            text = text + note
         try:
             self.trajectory.append({"role": "user", "content": user_message, "tool_calls": []})
             self.trajectory.append({"role": "assistant", "content": text, "tool_calls": []})
@@ -1251,7 +1356,26 @@ Periodic Nudges:
                 memory.add_token_usage(self.session_id, usage)
         except Exception:  # noqa: BLE001
             pass
-        emit("turn_finished", {"steps": 1, "tools": 0, "chars": len(text), "skill": None, "verified": None})
+        telemetry = self._turn_telemetry(
+            started=turn_started,
+            steps=1,
+            tools=0,
+            usage=usage,
+            finish_reason=finish_reason,
+            returned_model=str(getattr(resp, "model", "") or ""),
+            strategy="fast_chat",
+        )
+        emit(
+            "turn_finished",
+            {
+                "steps": 1,
+                "tools": 0,
+                "chars": len(text),
+                "skill": None,
+                "verified": None,
+                "telemetry": telemetry,
+            },
+        )
         return {
             "session_id": self.session_id,
             "response": text,
@@ -1272,6 +1396,7 @@ Periodic Nudges:
             "status": "done",
             "events": None,
             "fast": True,
+            "telemetry": telemetry,
         }
 
     def _chat_impl(
@@ -1295,6 +1420,7 @@ Periodic Nudges:
         the next step boundary so /run/steer actually reaches the model.
         """
         emit = make_emitter(on_event)
+        turn_started = time.monotonic()
         cancel = CancelToken(should_cancel)
         # Tool selection is per-turn: never carry a subset (or a widening) from a
         # previous turn into this one.
@@ -1361,7 +1487,9 @@ Periodic Nudges:
                     fast_text = str(getattr(fast_resp, "content", "") or "").strip()
                     if fast_text and not getattr(fast_resp, "tool_calls", None) and not looks_like_tool_request(fast_text):
                         emit("step_observed", {"step": 1, "tool_calls": 0, "chars": len(fast_text)})
-                        return self._finish_fast_turn(user_message, fast_text, fast_resp, emit)
+                        return self._finish_fast_turn(
+                            user_message, fast_text, fast_resp, emit, started=turn_started
+                        )
                     emit(
                         "fast_turn_fallback",
                         {
@@ -1441,6 +1569,13 @@ Periodic Nudges:
                         "tools_available": len(self.tools),
                         "strategy": "council",
                         "strategy_meta": {"strategy": "council"},
+                        "telemetry": self._turn_telemetry(
+                            started=turn_started,
+                            steps=int(result.get("transcript_turns", 1) or 1),
+                            tools=1,
+                            usage={},
+                            strategy="council",
+                        ),
                     }
         except Exception as e:
             logger.warning(f"[Counsel] skipped ({e}) - falling back to normal agent loop")
@@ -1574,6 +1709,9 @@ Periodic Nudges:
         pending_approval = None
         pending_acknowledgement = None
         last_usage = {}
+        turn_usage = _blank_usage()
+        last_finish_reason = ""
+        last_returned_model = ""
         self._turn_refusal = None
 
         # ---- Multi-step ReAct loop ----
@@ -1622,6 +1760,11 @@ Periodic Nudges:
             else:
                 response = self.llm.chat(messages, tools=use_tools)
             last_usage = getattr(response, "usage", None) or last_usage
+            _fold_usage(turn_usage, getattr(response, "usage", None))
+            if getattr(response, "finish_reason", ""):
+                last_finish_reason = str(response.finish_reason)
+            if getattr(response, "model", ""):
+                last_returned_model = str(response.model)
             emit(
                 "step_observed",
                 {
@@ -2014,6 +2157,11 @@ Periodic Nudges:
             final_resp = self.llm.chat(messages, tools=None)
             final_content = self._answer_or_failure(final_resp)
             last_usage = getattr(final_resp, "usage", None) or last_usage
+            _fold_usage(turn_usage, getattr(final_resp, "usage", None))
+            if getattr(final_resp, "finish_reason", ""):
+                last_finish_reason = str(final_resp.finish_reason)
+            if getattr(final_resp, "model", ""):
+                last_returned_model = str(final_resp.model)
 
         if not final_content:
             final_content = "(No response generated)"
@@ -2051,6 +2199,16 @@ Periodic Nudges:
                     final_content = new_content
         except Exception as e:
             logger.warning(f"[DeepThink] strategy skipped ({e})")
+
+        # A reply stopped at the provider's output limit used to look complete.
+        # Mark it in the answer itself (the strategy's reviser can be the one
+        # that was cut off, so its finish_reason takes precedence).
+        if str(strategy_meta.get("returned_model") or "").strip():
+            last_returned_model = str(strategy_meta.get("returned_model"))
+        final_finish_reason = str(strategy_meta.get("finish_reason") or last_finish_reason or "").lower()
+        trunc_note = _truncation_note(final_finish_reason, getattr(config, "max_tokens", None))
+        if trunc_note and final_content and "was cut off" not in final_content:
+            final_content += trunc_note
 
         # Persist assistant reply (Phase 4, P6: trajectory tagging)
         try:
@@ -2231,6 +2389,15 @@ Periodic Nudges:
         # Optional autonomous verify gate (non-blocking metadata)
         verification = verification_early
 
+        telemetry = self._turn_telemetry(
+            started=turn_started,
+            steps=steps,
+            tools=len(all_tool_results),
+            usage=turn_usage,
+            finish_reason=final_finish_reason,
+            returned_model=last_returned_model,
+            strategy=strategy,
+        )
         emit(
             "turn_finished",
             {
@@ -2239,6 +2406,7 @@ Periodic Nudges:
                 "chars": len(final_content or ""),
                 "skill": (skill_created or {}).get("name"),
                 "verified": (verification or {}).get("verified"),
+                "telemetry": telemetry,
             },
         )
         return {
@@ -2268,6 +2436,7 @@ Periodic Nudges:
                 else "done"
             ),
             "events": None,
+            "telemetry": telemetry,
         }
 
     def chat(
