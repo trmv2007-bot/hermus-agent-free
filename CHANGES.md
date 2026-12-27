@@ -7,6 +7,19 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-28 - Self-improvement: stop treating ordinary words as user corrections
+
+* **Only directed correction phrasing counts.** `_CORRECTION` in
+  `core/self_improvement.py` matched any user message containing the bare
+  words "wrong", "incorrect" or "I said" (for example "what went wrong with
+  the build?" or "as I said, run the tests"), turning ordinary requests into
+  bogus "User correction" lessons, curated memory rows and governance
+  proposals on the next idle reflection. It now requires a directed form
+  ("you were wrong", "that's incorrect", "the answer is wrong", "no, not that
+  file", "I meant …", "not what I asked") and refuses "no, not sure/now/yet".
+* Tests: `tests/test_self_improvement_reflection.py` adds benign-phrase and
+  directed-correction cases alongside the existing failure-detection tests.
+
 ## 2026-12-28 - Live call: no stranded turns, late speech or leaked listens
 
 * **Ending a call invalidates every in-flight ear.** `liveCall.stop()`,

@@ -22,10 +22,17 @@ _HEAD_BAD_STATUS = re.compile(
     r'"status"\s*:\s*"(?:error|failed|failure|timeout|cancelled|canceled|denied|blocked)"', re.IGNORECASE
 )
 _CORRECTION = re.compile(
-    r"(?:\bwrong\b|\bincorrect\b|that'?s not (?:right|what)|that is not (?:right|what)|"
-    r"no,?\s+not\b|not what i (?:asked|meant|wanted)|"
-    r"you (?:misunderstood|made a mistake|were wrong|are wrong|got (?:that|this) wrong)|"
-    r"\bi (?:meant|said)\b|don'?t do that|stop doing that)",
+    r"(?:"
+    r"\byou(?:'re| are| were)\s+(?:wrong|incorrect|mistaken)\b|"
+    r"\b(?:that|this)(?:'s| is| was)\s+(?:wrong|incorrect)\b|"
+    r"\b(?:that|this)(?:'s| is| was) not (?:right|what)\b|"
+    r"\b(?:answer|response|result|output|code|edit|fix)\s+(?:is|was)\s+(?:wrong|incorrect)\b|"
+    r"\bnot what i (?:asked|meant|wanted)\b|"
+    r"\bno,?\s+not\b(?!\s+(?:sure|now|yet|only|just|really)\b)|"
+    r"\bi meant\b|"
+    r"\byou (?:misunderstood|made a mistake|got (?:that|this) wrong)\b|"
+    r"\bdon'?t do that\b|\bstop doing that\b"
+    r")",
     re.IGNORECASE,
 )
 
