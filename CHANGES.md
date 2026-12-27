@@ -35,6 +35,46 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
   `tests/js/room-speed.test.js` (6 tests). Verified: JS 314/314,
   `tests/test_voice_rate.py` + voice suites 51 passed. Real Piper audio
   playback and the browser Diagnostics sheet were not run here.
+## 2026-12-28 - Room: find in this conversation (Ctrl+F)
+
+* **Ctrl+F / Cmd+F now finds words in the conversation, not the browser
+  chrome.** The Room opens a script-built find bar at the top of the stage
+  (the page markup keeps its single `<input>` and no textarea), filters the
+  thread down to the exchanges whose question or answer contains the query,
+  and marks every hit with a plain `<mark>` built from text nodes only
+  (never injected markup; regex characters match literally, case-insensitively).
+  The count reads "1 of 3 matches" (or "No matches"), Prev / Next and
+  Enter / Shift+Enter step through hits and wrap at both ends, and the
+  current hit is a solid ink block that reads in both themes. Words inside
+  buttons, links, summaries, code-adjacent controls and the reply controls
+  are never marked.
+* **Esc or Close puts the thread back exactly.** Marks are unwrapped, split
+  text nodes are merged back, filtered rows return, the query is dropped and
+  focus goes back where it came from. Esc in the find field closes search
+  before the room's Esc (which stops a running turn); with the Diagnostics
+  sheet open the browser's own find is left alone, and an open palette steps
+  aside for the find bar.
+* **A Search door in the header** (built by script, `tabindex="-1"` so the
+  pinned header Tab walk is unchanged) is a real tap target on touch where
+  Ctrl+F does not exist.
+* **Open search stays current during a turn.** The find bar re-runs after a
+  reply settles or fails, after Stop (`AbortError` → "Stopped."), after a
+  stored conversation redraws, and when first contact finishes.
+* Tests: `tests/js/room-search.test.js` (17 new tests: script-built bar and
+  markup count, no-injected-markup source pin, CSS pins, filtering and
+  marking, Enter/Shift+Enter/Prev/Next wrap, no-matches state, literal regex
+  characters, control exclusion, clearing the query, Esc exact restore and
+  focus, nested markdown structure, `searchRefresh`, lifecycle hooks, header
+  door, VM-sliced Ctrl+F/Esc precedence). Verified: full JS suite
+  `tests/js/*.test.js` 325/325 pass; `tests/js/room-search.test.js` 17/17;
+  Python `tests/test_first_run_onboarding.py` 50 passed and
+  `tests/test_approval_choices.py tests/test_cli_help.py
+  tests/test_home_migration_outcomes.py tests/test_model_display_agreement.py`
+  46 passed. Not live-verified in a real browser (Playwright check was not
+  completed), so the visual result of the bar at 1440/420 and real Ctrl+F
+  key handling in Chromium/Firefox/Safari remain unverified; the pinned
+  browser suite `tests/browser/test_room.py` was deliberately not run (its
+  header `FOCUS_ORDER` is unchanged because the door is out of the Tab walk).
 
 ---
 

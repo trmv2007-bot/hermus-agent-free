@@ -1691,6 +1691,7 @@
     if (firstContact) {
       firstLook(made.row, reply);
       live("turn_end", "answered from what is available here");
+      searchRefresh();
       return;
     }
 
@@ -1872,6 +1873,7 @@
     }).catch(function (err) {
       if (err && err.name === "AbortError") {
         answer(reply, plain(raw) || "Stopped.", raw ? null : "quiet");
+        searchRefresh();
         return;
       }
       failed = err && err.message ? err.message : "the stream failed";
@@ -1902,6 +1904,9 @@
       if (liveCall.on && !sawApproval) liveCall.schedule(250);
       if (reply.dataset.tone === "quiet") mood("error");
       settleNote(reply.parentNode);
+      /* A turn that ended while the find bar was open: rebuild its marks and
+         row filter from the final words, not from the streamed half-text. */
+      searchRefresh();
       var routed = reply.dataset.tone === "quiet" ? ""
         : (degradedNow ? String(degradedNow.status_line || "") : (routingLine() || modelLabel));
       var tele = reply.dataset.tone === "quiet" ? "" : telemetryLine(telemetryNow);
@@ -1915,6 +1920,7 @@
       setBusy(false);
       live("turn_end", "turn failed");
       doingEnd(work, "failed");
+      searchRefresh();
     });
   }
 
@@ -3404,6 +3410,314 @@
     if (it.getAttribute("href")) location.href = it.getAttribute("href");
   }
 
+  /* ------------------------------------------------------ conversation search */
+
+  /* Find in this conversation (Ctrl+F / Cmd+F, or the header's Search door).
+     A sticky bar built by script - so the page keeps its single input line -
+     that keeps only the exchanges whose question or answer contains the
+     query, marks every occurrence with a <mark> built from text nodes (never
+     injected markup), and puts the thread back exactly as it was when it closes.
+     Nothing here leaves the page: search runs on the words already in it. */
+  var finder = {
+    open: false,
+    query: "",
+    hits: [],
+    at: -1,
+    returnTo: null,
+    bar: null,
+    field: null,
+    count: null,
+    prev: null,
+    next: null
+  };
+  /* Controls are not conversation: words inside these are never marked. */
+  var SEARCH_SKIP = { BUTTON: 1, A: 1, SUMMARY: 1, INPUT: 1, TEXTAREA: 1, SELECT: 1, SCRIPT: 1, STYLE: 1, MARK: 1, SVG: 1 };
+
+  function hasClass(el, cls) {
+    return (" " + String((el && el.className) || "") + " ").indexOf(" " + cls + " ") !== -1;
+  }
+
+  function addClass(el, cls) {
+    if (el && !hasClass(el, cls)) el.className = (String(el.className || "") + " " + cls).replace(/^\s+/, "");
+  }
+
+  function removeClass(el, cls) {
+    if (!el) return;
+    el.className = String(el.className || "").split(/\s+/).filter(function (c) { return c && c !== cls; }).join(" ");
+  }
+
+  /* The query is plain text, never a pattern: escape it, then match without
+     caring about case. Matching on the original string (not a lowercased
+     copy) keeps every index exact for the slice that becomes a <mark>. */
+  function searchPattern(query) {
+    return new RegExp(String(query).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+  }
+
+  /* Every text node under host that reads as words. */
+  function searchTextNodes(host, out) {
+    var kids = (host && host.childNodes) || [];
+    for (var i = 0; i < kids.length; i += 1) {
+      var node = kids[i];
+      if (node.nodeType === 3) { out.push(node); continue; }
+      if (node.nodeType !== 1 || SEARCH_SKIP[String(node.tagName || "").toUpperCase()]) continue;
+      searchTextNodes(node, out);
+    }
+    return out;
+  }
+
+  /* Wrap every occurrence of the query in a <mark class="search-hit">. Each
+     mark holds its own slice of the original text as a text node, so the
+     words of the reply never change - only how they are wrapped. */
+  function searchMark(host, re) {
+    var nodes = searchTextNodes(host, []);
+    var added = 0;
+    for (var n = 0; n < nodes.length; n += 1) {
+      var node = nodes[n];
+      var parent = node.parentNode;
+      var text = String(node.textContent || "");
+      if (!parent || !text) continue;
+      re.lastIndex = 0;
+      var found = [];
+      var m;
+      while ((m = re.exec(text)) !== null) {
+        if (!m[0].length) { re.lastIndex += 1; continue; }
+        found.push({ at: m.index, text: m[0] });
+      }
+      if (!found.length) continue;
+      var from = 0;
+      for (var f = 0; f < found.length; f += 1) {
+        var hit = found[f];
+        if (hit.at > from) parent.insertBefore(document.createTextNode(text.slice(from, hit.at)), node);
+        var mark = document.createElement("mark");
+        mark.className = "search-hit";
+        mark.textContent = hit.text;
+        parent.insertBefore(mark, node);
+        finder.hits.push(mark);
+        added += 1;
+        from = hit.at + hit.text.length;
+      }
+      if (from < text.length) parent.insertBefore(document.createTextNode(text.slice(from)), node);
+      parent.removeChild(node);
+    }
+    return added;
+  }
+
+  /* Undo every mark and unhide every row, so the thread is left as it was:
+     each mark is swapped for its plain text and the neighbouring text nodes
+     are merged back together. Nothing from the search stays in the page. */
+  function clearSearchHits() {
+    var marks = document.querySelectorAll("#thread mark.search-hit");
+    for (var i = 0; i < marks.length; i += 1) {
+      var mark = marks[i];
+      var parent = mark.parentNode;
+      if (!parent) continue;
+      parent.insertBefore(document.createTextNode(mark.textContent || ""), mark);
+      parent.removeChild(mark);
+      if (typeof parent.normalize === "function") parent.normalize();
+    }
+    var rows = document.querySelectorAll("#thread .exchange");
+    for (var j = 0; j < rows.length; j += 1) removeClass(rows[j], "search-out");
+    finder.hits = [];
+    finder.at = -1;
+  }
+
+  function setSearchCount() {
+    var n = finder.hits.length;
+    if (finder.count) {
+      if (!finder.query) finder.count.textContent = "";
+      else if (!n) finder.count.textContent = "No matches";
+      else finder.count.textContent = (finder.at + 1) + " of " + n + (n === 1 ? " match" : " matches");
+    }
+    if (finder.prev) finder.prev.disabled = !n;
+    if (finder.next) finder.next.disabled = !n;
+  }
+
+  /* Make hit number "at" the current one (wrapping at both ends), scroll it
+     into the middle of the stage and refresh the count. */
+  function paintSearchHit(at, scroll) {
+    var n = finder.hits.length;
+    if (!n) { finder.at = -1; setSearchCount(); return; }
+    finder.at = ((at % n) + n) % n;
+    for (var i = 0; i < n; i += 1) {
+      if (i === finder.at) addClass(finder.hits[i], "search-current");
+      else removeClass(finder.hits[i], "search-current");
+    }
+    var hit = finder.hits[finder.at];
+    if (scroll && hit && typeof hit.scrollIntoView === "function") {
+      try { hit.scrollIntoView({ block: "center", inline: "nearest" }); }
+      catch (err) { hit.scrollIntoView(); }
+    }
+    setSearchCount();
+  }
+
+  /* Run the query over the thread: mark the words, hide the exchanges with
+     no hit, and land on the first hit. Returns how many hits there are. */
+  function searchRun(query, scroll) {
+    var q = String(query == null ? "" : query).trim();
+    clearSearchHits();
+    finder.query = q;
+    if (!q) { setSearchCount(); return 0; }
+    var re = searchPattern(q);
+    var rows = document.querySelectorAll("#thread .exchange");
+    for (var i = 0; i < rows.length; i += 1) {
+      var row = rows[i];
+      var before = finder.hits.length;
+      var said = row.querySelector(".said");
+      var reply = row.querySelector(".reply");
+      if (said) searchMark(said, re);
+      if (reply) searchMark(reply, re);
+      if (finder.hits.length === before) addClass(row, "search-out");
+    }
+    if (finder.hits.length) paintSearchHit(0, scroll !== false);
+    else setSearchCount();
+    return finder.hits.length;
+  }
+
+  function searchStep(delta) {
+    if (!finder.open || !finder.query || !finder.hits.length) return;
+    paintSearchHit(finder.at + delta, true);
+  }
+
+  /* The thread changed while the bar was open (a turn ended, or the stored
+     conversation was redrawn): rebuild the marks from the current words and
+     stay on the same hit where possible. A silent no-op when search is shut. */
+  function searchRefresh() {
+    if (!finder.open || !finder.query) return;
+    var keep = finder.at < 0 ? 0 : finder.at;
+    var n = searchRun(finder.query, false);
+    if (n) paintSearchHit(Math.min(keep, n - 1), false);
+  }
+
+  /* Built on first open, like the palette, so the room's own markup keeps
+     exactly one input line. The bar sits at the top of the stage and sticks
+     there while the filtered thread scrolls under it. */
+  function searchBar() {
+    if (finder.bar) return finder.bar;
+    var bar = document.createElement("div");
+    bar.className = "room-search";
+    bar.id = "roomSearch";
+    bar.setAttribute("role", "search");
+    bar.setAttribute("aria-label", "Search this conversation");
+    bar.hidden = true;
+    var field = document.createElement("input");
+    field.type = "text";
+    field.id = "roomSearchInput";
+    field.className = "room-search-field";
+    field.autocomplete = "off";
+    field.spellcheck = false;
+    field.placeholder = "Search this conversation";
+    field.setAttribute("aria-label", "Search this conversation");
+    field.addEventListener("input", function () { searchRun(field.value, true); });
+    field.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        searchStep(e.shiftKey ? -1 : 1);
+      } else if (e.key === "Escape") {
+        /* Esc in the field closes the search and nothing else - it never
+           reaches the room's handler to stop the running turn as well. */
+        e.preventDefault();
+        if (typeof e.stopPropagation === "function") e.stopPropagation();
+        closeSearch();
+      }
+    });
+    var count = document.createElement("span");
+    count.className = "room-search-count";
+    count.id = "roomSearchCount";
+    count.setAttribute("role", "status");
+    count.setAttribute("aria-live", "polite");
+    var prev = document.createElement("button");
+    prev.type = "button";
+    prev.className = "room-search-step";
+    prev.textContent = "Prev";
+    prev.title = "Previous match (Shift+Enter)";
+    prev.setAttribute("aria-label", "Previous match");
+    prev.disabled = true;
+    prev.addEventListener("click", function () { searchStep(-1); });
+    var next = document.createElement("button");
+    next.type = "button";
+    next.className = "room-search-step";
+    next.textContent = "Next";
+    next.title = "Next match (Enter)";
+    next.setAttribute("aria-label", "Next match");
+    next.disabled = true;
+    next.addEventListener("click", function () { searchStep(1); });
+    var close = document.createElement("button");
+    close.type = "button";
+    close.className = "room-search-close";
+    close.textContent = "Close";
+    close.title = "Close search (Esc)";
+    close.setAttribute("aria-label", "Close search");
+    close.addEventListener("click", function () { closeSearch(); });
+    bar.appendChild(field);
+    bar.appendChild(count);
+    bar.appendChild(prev);
+    bar.appendChild(next);
+    bar.appendChild(close);
+    var turn = $(".turn");
+    var stage = $("#stage");
+    if (stage && typeof stage.insertBefore === "function") stage.insertBefore(bar, turn && turn.parentNode === stage ? turn : null);
+    else if (turn && turn.parentNode) turn.parentNode.insertBefore(bar, turn);
+    else if (document.body) document.body.appendChild(bar);
+    finder.bar = bar;
+    finder.field = field;
+    finder.count = count;
+    finder.prev = prev;
+    finder.next = next;
+    return bar;
+  }
+
+  function openSearch() {
+    var bar = searchBar();
+    var wasOpen = finder.open;
+    if (!wasOpen) {
+      var active = document.activeElement;
+      finder.returnTo = active && active !== document.body && typeof active.focus === "function" ? active : null;
+    }
+    finder.open = true;
+    bar.hidden = false;
+    var field = finder.field;
+    if (field) {
+      field.focus();
+      if (typeof field.select === "function") field.select();
+    }
+    return bar;
+  }
+
+  /* Esc or Close: drop the query, unwrap every mark, unhide every row, hide
+     the bar and hand focus back where it came from. */
+  function closeSearch() {
+    if (!finder.open && !finder.bar) return;
+    var back = finder.returnTo || $("#say");
+    finder.returnTo = null;
+    finder.open = false;
+    finder.query = "";
+    clearSearchHits();
+    if (finder.bar) finder.bar.hidden = true;
+    if (finder.field) finder.field.value = "";
+    if (finder.count) finder.count.textContent = "";
+    if (finder.prev) finder.prev.disabled = true;
+    if (finder.next) finder.next.disabled = true;
+    if (back && typeof back.focus === "function") back.focus();
+  }
+
+  /* A quiet "Search" door in the header, for phones and mice where Ctrl+F is
+     out of reach. Built by script and out of the Tab walk on purpose (the
+     header's walk is pinned, and Ctrl+F is the keyboard path to the bar). */
+  function installSearchDoor() {
+    var doors = document.querySelector(".room-doors");
+    if (!doors || typeof doors.insertBefore !== "function" || document.getElementById("roomSearchDoor")) return null;
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "roomSearchDoor";
+    btn.className = "systems room-search-door";
+    btn.setAttribute("tabindex", "-1");
+    btn.textContent = "Search";
+    btn.title = "Search this conversation (Ctrl+F)";
+    btn.addEventListener("click", function () { openSearch(); });
+    doors.insertBefore(btn, doors.firstChild || null);
+    return btn;
+  }
+
   /* ---------------------------------------------------------------- wiring */
 
   function restore() {
@@ -3449,6 +3763,8 @@
         markSaid();
         follow = true;
         toBottom(true);
+        /* A reload can finish after Ctrl+F was already pressed. */
+        searchRefresh();
       })
       .catch(function () { restored = true; hello(); });
   }
@@ -3618,6 +3934,7 @@
         mood("idle");
         follow = true;
         toBottom(true);
+        searchRefresh();
         $("#say").focus();
       });
   }
@@ -4316,6 +4633,7 @@
 
   window.addEventListener("DOMContentLoaded", function () {
     wireTheme();
+    installSearchDoor();
     document.body.setAttribute("data-busy", "false");
     document.body.setAttribute("data-said", "false");
     /* Only the stage scrolls (the dock is pinned on desktop); the moment the
@@ -4456,6 +4774,15 @@
         showPalette(!open);
         return;
       }
+      /* Ctrl+F / Cmd+F finds in this conversation instead of the browser's
+         page chrome. While Diagnostics (a modal) is open the browser's own
+         find is left alone; an open palette steps aside for the find bar. */
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "f" && !$("#systems").open) {
+        e.preventDefault();
+        if (open) showPalette(false);
+        openSearch();
+        return;
+      }
       /* Slash focuses the line from anywhere outside a field (like a chat
          app), unless a dialog is on top of the room. */
       var tag = e.target && e.target.tagName ? String(e.target.tagName).toLowerCase() : "";
@@ -4468,6 +4795,8 @@
       if (e.key === "Escape") {
         if (open) { e.preventDefault(); showPalette(false); return; }
         if ($("#systems").open) { e.preventDefault(); closeSystems(); return; }
+        /* The find bar closes on the first Esc, before the brief or a turn. */
+        if (finder.open) { e.preventDefault(); closeSearch(); return; }
         var briefCard = $("#briefCard");
         if (briefCard && !briefCard.hidden) { e.preventDefault(); dismissBrief(); return; }
         /* Esc on the bare room stops the running turn, the keyboard twin of
@@ -4566,6 +4895,13 @@
     paletteGo: paletteGo,
     installSpeedRow: installSpeedRow,
     pickSpeed: pickSpeed,
-    voiceSpeeds: VOICE_SPEEDS
+    voiceSpeeds: VOICE_SPEEDS,
+    openSearch: openSearch,
+    closeSearch: closeSearch,
+    searchRun: searchRun,
+    searchStep: searchStep,
+    searchRefresh: searchRefresh,
+    searchBar: searchBar,
+    installSearchDoor: installSearchDoor
   };
 })();
