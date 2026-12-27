@@ -78,7 +78,9 @@ class PresenceBridge:
         self._state_since = self._clock()
         self._state_ttl_ms = 0
         self._rationale = ""
-        self._visible = True
+        # Hidden until something real reveals it: watching the PC, a computer
+        # interaction, or a finished-task bubble. Plain chat never shows it.
+        self._visible = False
         self._point: dict[str, Any] | None = None
         self._turn_depth = 0
         self._cursor: dict[str, Any] | None = None

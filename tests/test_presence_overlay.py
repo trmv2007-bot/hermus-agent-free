@@ -260,6 +260,15 @@ def test_hide_clears_everything_and_show_revives(clocked_bridge):
     assert revived["visible"] is True and revived["state"] == "idle"
 
 
+def test_a_fresh_bridge_is_hidden_until_something_reveals_it(clocked_bridge):
+    bridge, _clock = clocked_bridge
+    assert bridge.snapshot()["visible"] is False, "the overlay starts hidden"
+    quiet = bridge.set_state("thinking", rationale="focusing on the request", reveal=False)
+    assert quiet["visible"] is False, "a presence-mirror state change keeps it hidden"
+    revealed = bridge.set_state("acting", rationale="working on your PC", reveal=True)
+    assert revealed["visible"] is True
+
+
 def test_note_input_rejects_junk_and_clamps(clocked_bridge):
     bridge, _clock = clocked_bridge
     assert bridge.note_input("1200")["input_idle_ms"] == 1200

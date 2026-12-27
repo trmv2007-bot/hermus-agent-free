@@ -135,6 +135,23 @@ def _isolate_acknowledgements(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _reset_presence_interactions():
+    """PC-interaction holds are process-wide; never let one test leak into the next."""
+
+    def _reset():
+        try:
+            from core import presence_notify
+
+            presence_notify.reset_interactions()
+        except Exception:
+            pass
+
+    _reset()
+    yield
+    _reset()
+
+
+@pytest.fixture(autouse=True)
 def _no_key_store(monkeypatch):
     """No test may read a key that belongs to whoever's machine it runs on.
 

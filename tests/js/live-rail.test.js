@@ -159,3 +159,15 @@ test('the NOW rail and the Room thread show when Rover is watching the PC', () =
   assert.ok(ROOM_JS.includes('monitor && quiet ? "watching"'), 'the thread line carries the watching state');
   assert.ok(CSS.includes('.thread-now[data-state="watching"]'), 'the watching thread line is styled');
 });
+
+test('the NOW line names the task and hears durable presence live, never a raw job kind', () => {
+  assert.ok(LIVE_JS.includes('"/presence"'), 'refreshes durable presence');
+  assert.ok(LIVE_JS.includes('if (t === "presence.changed") return null;'), 'presence changes do not spam the feed');
+  assert.ok(LIVE_JS.includes('if (type === "presence.changed" && ev.data && typeof ev.data === "object")'), 'a presence event paints the rail at once');
+  assert.ok(!LIVE_JS.includes('line = "working on " + String(running.kind'), 'the raw job kind is never the NOW line');
+  assert.ok(LIVE_JS.includes('"your request"'), 'runtime.turn is named in plain words');
+  assert.ok(LIVE_JS.includes('var job = running || jobs[0] || null;'), 'the running job, else the first active one');
+  assert.ok(LIVE_JS.includes('var goalText = clip((turn.active && turn.goal) || (running && jobText(running)) || (pres && pres.goal) || "", 64);'), 'goal order: this tab, the job payload, durable presence');
+  assert.ok(LIVE_JS.includes('list.push("Step: " + step)'), 'the current step is a fact');
+  assert.ok(ROOM_JS.includes('else if (info.busy && info.line) text = name + " is " + String(info.line);'), 'the thread shows presence-only work too');
+});

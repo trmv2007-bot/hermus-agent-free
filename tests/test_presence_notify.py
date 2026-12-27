@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from types import SimpleNamespace
 
 from fastapi import FastAPI
@@ -272,6 +273,135 @@ def test_notify_job_done_skips_chat_kinds_cancelled_and_unfinished_jobs(monkeypa
 
 def test_notify_job_done_never_raises_on_a_broken_job():
     assert presence_notify.notify_job_done(object()) is None
+
+
+# --------------------------------------------------------------------------- #
+# overlay gating: hidden by default; only real PC work (or a done bubble) reveals
+# --------------------------------------------------------------------------- #
+def _wire_interactions(monkeypatch, *, monitor=False):
+    bridge = FakeBridge()
+    ensured: list[int] = []
+    hidden: list[float] = []
+    monkeypatch.setattr("presence_app.bridge.get_presence_bridge", lambda: bridge)
+    monkeypatch.setattr(presence_notify, "_monitor_active", lambda: monitor)
+    monkeypatch.setattr(presence_notify, "ensure_overlay", lambda *a, **k: ensured.append(1) or {"ok": True})
+    monkeypatch.setattr(presence_notify, "_schedule_hide", lambda delay: hidden.append(delay))
+    presence_notify.reset_interactions()
+    return bridge, ensured, hidden
+
+
+def test_overlay_is_hidden_by_default_and_plain_chat_state_never_reveals_it():
+    bridge = PresenceBridge()
+    assert bridge.snapshot()["visible"] is False
+    snap = bridge.set_state("thinking", rationale="focusing on the request", reveal=False)
+    assert snap["visible"] is False, "the presence mirror must not reveal the overlay"
+    bridge.begin_turn()
+    bridge.end_turn()
+    assert bridge.snapshot()["visible"] is False
+
+
+def test_begin_interaction_reveals_and_holds_until_the_last_end(monkeypatch):
+    bridge, ensured, _hidden = _wire_interactions(monkeypatch)
+    presence_notify.begin_interaction("working on your PC")
+    assert ensured, "a real PC interaction launches the overlay"
+    assert bridge.states[-1]["state"] == "acting" and bridge.states[-1]["reveal"] is True
+    assert presence_notify.interaction_active() is True
+    assert presence_notify.overlay_should_stay() is True
+    presence_notify.begin_interaction("taking the pointer")
+    presence_notify.end_interaction("cursor")
+    assert bridge.hides == 0, "a nested interaction still holds the overlay"
+    presence_notify.end_interaction("computer")
+    assert bridge.hides == 1, "the overlay hides once the last interaction ends"
+    assert presence_notify.overlay_should_stay() is False
+
+
+def test_reveal_interaction_shows_then_schedules_a_hide(monkeypatch):
+    bridge, ensured, hidden = _wire_interactions(monkeypatch)
+    presence_notify.reveal_interaction("pointing at Save", ttl_s=4.0)
+    assert ensured and bridge.states[-1]["reveal"] is True
+    assert hidden and hidden[-1] >= 4.0, "auto-hide is scheduled for when the reveal ends"
+    assert presence_notify.overlay_should_stay() is True
+    hidden.clear()
+    presence_notify.begin_interaction("working on your PC")
+    presence_notify.reveal_interaction("pointing at Save", ttl_s=4.0)
+    assert hidden == [], "a one-shot reveal adds no hide timer while a task holds the overlay"
+
+
+def test_the_monitor_keeps_the_overlay_up_with_no_interaction(monkeypatch):
+    monkeypatch.setattr(presence_notify, "_monitor_active", lambda: True)
+    assert presence_notify.overlay_should_stay() is True
+
+
+def test_hide_overlay_if_idle_reschedules_when_a_bubble_is_still_live(monkeypatch):
+    bridge, _ensured, hidden = _wire_interactions(monkeypatch)
+    bridge.snap = {"say": {"text": "Done.", "expires_at": time.time() + 3.0}, "turn_active": False}
+    presence_notify.hide_overlay_if_idle()
+    assert bridge.hides == 0
+    assert hidden and 3.0 <= hidden[-1] <= 5.0, "the hide is retried when the bubble expires"
+    bridge.snap = {"say": None, "turn_active": False}
+    monkeypatch.setattr(presence_notify, "_monitor_active", lambda: True)
+    hidden.clear()
+    presence_notify.hide_overlay_if_idle()
+    assert bridge.hides == 0 and hidden == [], "the monitor keeps it up with no timer"
+
+
+# --------------------------------------------------------------------------- #
+# computer task done popups (routes / approved retries, no queue job)
+# --------------------------------------------------------------------------- #
+def test_notify_computer_result_turns_a_finished_task_into_a_done_popup(monkeypatch):
+    calls = []
+    monkeypatch.setattr(presence_notify, "notify_done", lambda title, text, **kw: calls.append((title, text, kw)))
+    presence_notify.notify_computer_result(
+        {"success": True, "task": "open notepad", "result": "SUCCESS", "actions": 3}, task="open notepad"
+    )
+    title, text, kw = calls[0]
+    assert title.startswith("Computer task finished: open notepad")
+    assert "SUCCESS" not in text, "the status word is not a sentence to show or speak"
+    assert "open notepad" in text
+    assert kw["speak"] is True
+
+
+def test_notify_computer_result_reports_the_failure_reason(monkeypatch):
+    calls = []
+    monkeypatch.setattr(presence_notify, "notify_done", lambda title, text, **kw: calls.append((title, text, kw)))
+    presence_notify.notify_computer_result(
+        {"success": False, "task": "open notepad", "result": "FAILURE", "failure": {"reason": "window not found"}, "error": ""}
+    )
+    title, text, kw = calls[0]
+    assert title.startswith("Computer task failed: open notepad")
+    assert "window not found" in text
+    assert kw["speak"] is True
+    assert presence_notify.notify_computer_result("not a dict") is None
+
+
+def test_notify_job_done_reads_a_queue_computer_task_result(monkeypatch):
+    calls = []
+    monkeypatch.setattr(presence_notify, "notify_done", lambda title, text, **kw: calls.append((title, text)))
+    job = SimpleNamespace(
+        kind="agent.computer",
+        status="done",
+        payload={"task": "open notepad"},
+        result={"ok": True, "computer_task": {"success": True, "task": "open notepad", "result": "SUCCESS"}},
+        error="",
+    )
+    presence_notify.notify_job_done(job)
+    assert calls and calls[0][0].startswith("Computer task finished: open notepad")
+    assert "SUCCESS" not in calls[0][1]
+    assert "open notepad" in calls[0][1]
+
+
+def test_route_started_computer_tasks_and_turns_hook_the_overlay_gate():
+    root = __import__("pathlib").Path(__file__).resolve().parents[1]
+    routes = (root / "gateway" / "routes_computer.py").read_text(encoding="utf-8")
+    retry = (root / "core" / "computer" / "approval_retry.py").read_text(encoding="utf-8")
+    gateway = (root / "gateway" / "gateway.py").read_text(encoding="utf-8")
+    handlers = (root / "gateway" / "handlers.py").read_text(encoding="utf-8")
+    assert routes.count("notify_computer_result(") >= 2, "run + resume announce their finish"
+    assert routes.count("if not dry_run:") >= 2, "dry runs never pop up"
+    assert retry.count("notify_computer_result(") >= 2
+    for name, source in (("gateway.py", gateway), ("handlers.py", handlers)):
+        assert source.count("hide_overlay_if_idle()") >= 1, name + " hides the overlay when a turn ends"
+        assert source.index("bridge.end_turn()") < source.index("hide_overlay_if_idle()"), name
 
 
 def test_notify_job_done_skips_monitor_intent_results(monkeypatch):

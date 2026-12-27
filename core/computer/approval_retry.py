@@ -52,14 +52,29 @@ def start_approved_computer_task(args: dict[str, Any] | None) -> dict[str, Any]:
         task_id = _task_id_for(task, args.get("task_id"))
 
         def _run() -> None:
+            result = None
+            failure = ""
             try:
                 from core.computer import ComputerAgent
 
-                ComputerAgent().run(task, task_id=task_id, dry_run=dry_run)
+                result = ComputerAgent().run(task, task_id=task_id, dry_run=dry_run)
             except Exception as exc:  # noqa: BLE001
+                failure = f"run failed: {exc}"
                 from core.computer.events import publish
 
-                publish("task_interrupted", {"task_id": task_id or task, "reason": f"run failed: {exc}"})
+                publish("task_interrupted", {"task_id": task_id or task, "reason": failure})
+            if not dry_run:
+                # No queue job exists for an approved retry: announce the finish
+                # here with the same bubble + voice the queue job would use.
+                try:
+                    from core import presence_notify
+
+                    presence_notify.notify_computer_result(
+                        result if isinstance(result, dict) else {"success": False, "error": failure, "task": task},
+                        task=task,
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
 
         threading.Thread(target=_run, daemon=True).start()
         return {
@@ -89,14 +104,27 @@ def start_approved_computer_task(args: dict[str, Any] | None) -> dict[str, Any]:
         dry_run = bool(args.get("dry_run", True))
 
         def _resume() -> None:
+            result = None
+            failure = ""
             try:
                 from core.computer import ComputerAgent
 
-                ComputerAgent().resume(task_id, dry_run=dry_run)
+                result = ComputerAgent().resume(task_id, dry_run=dry_run)
             except Exception as exc:  # noqa: BLE001
+                failure = f"resume failed: {exc}"
                 from core.computer.events import publish
 
-                publish("task_interrupted", {"task_id": task_id, "reason": f"resume failed: {exc}"})
+                publish("task_interrupted", {"task_id": task_id, "reason": failure})
+            if not dry_run:
+                try:
+                    from core import presence_notify
+
+                    presence_notify.notify_computer_result(
+                        result if isinstance(result, dict) else {"success": False, "error": failure, "task": task},
+                        task=task,
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
 
         threading.Thread(target=_resume, daemon=True).start()
         return {

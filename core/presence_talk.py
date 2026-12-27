@@ -211,6 +211,15 @@ def indicate(answer: str, *, bridge: Any = None, windows: Iterable[references.Wi
         }
     )
     try:
+        try:
+            from core import presence_notify
+
+            presence_notify.reveal_interaction(
+                "talking about " + str(reference.term or "a window"),
+                ttl_s=(TRAVEL_MS + HOLD_MS) / 1000.0 + 1.5,
+            )
+        except Exception:  # noqa: BLE001 - a reveal is best-effort
+            pass
         bridge.set_state("speaking", rationale=f"talking about {reference.term}"[:80])
         bridge.cursor(
             {

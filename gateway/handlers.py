@@ -311,6 +311,12 @@ def make_runtime_turn_handler(agent_getter: Callable[..., Any]):
                     bridge.end_turn()
                 except Exception:
                     pass
+                try:
+                    from core import presence_notify
+
+                    presence_notify.hide_overlay_if_idle()
+                except Exception:
+                    pass
         try:
             # The room's queued path needs the same talk slice the inline
             # /command path already had (#150).

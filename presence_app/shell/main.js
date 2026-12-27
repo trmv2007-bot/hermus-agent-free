@@ -168,7 +168,9 @@ function createWindow() {
   win.setIgnoreMouseEvents(true, { forward: true });
   cursorIgnored = true;
   win.loadURL(withDock(withTokenQuery(PRESENCE_URL)));
-  win.once("ready-to-show", () => win.showInactive());
+  // The window is created hidden on purpose: the renderer calls
+  // presenceShell.show() only when the gateway snapshot says ROVER is watching
+  // the PC or interacting with something (or a pinned page asks for it).
   win.webContents.on("did-finish-load", () => {
     // The bridge owns the layout: the renderer and the API must agree on how a
     // physical pixel maps to a DIP one, and there is exactly one copy of that.

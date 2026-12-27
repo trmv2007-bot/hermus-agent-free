@@ -386,6 +386,22 @@ class PresenceManager:
                 status=str(state.get("state") or "idle"),
             )
             get_bus().publish(env)
+            if event_kind == "changed":
+                # The dashboard WebSocket (/dashboard/events) reads its own bus, not
+                # the canonical one, so a presence change stayed invisible to the
+                # Room's NOW line. Mirror the redacted change there too; its own
+                # try keeps a dashboard failure from losing the canonical publish.
+                try:
+                    from .dashboard_events import dashboard_event_bus
+
+                    dashboard_event_bus.mirror(
+                        "presence.changed",
+                        data,
+                        event_id=getattr(env, "event_id", None),
+                        ts=getattr(env, "timestamp", None),
+                    )
+                except Exception:
+                    pass
         except Exception:
             # Presence is observability/continuity; it must never break the agent.
             pass

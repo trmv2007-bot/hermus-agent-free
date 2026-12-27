@@ -14,8 +14,8 @@
 
   var MAX_FEED = 30;
   var data = {
-    jobs: [], queue: null, pending: [], goals: null, computer: null, browser: null,
-    feed: [], seen: {}, seenCount: 0, turn: { active: false, doing: "" }
+    jobs: [], queue: null, pending: [], goals: null, computer: null, browser: null, presence: null,
+    feed: [], seen: {}, seenCount: 0, turn: { active: false, doing: "", goal: "" }
   };
   var refreshing = false;
   var dirty = false;
@@ -75,6 +75,59 @@
     return task;
   }
 
+  /* Plain words for a job kind: the rail says what is being worked on, never
+     an internal job name like "runtime.turn". */
+  var KIND_WORDS = {
+    "runtime.turn": "your request", "agent.chat": "a chat reply", "voice.reply": "a voice reply",
+    "channel.reply": "a reply", "agent.computer": "a computer task", "mission.start": "a mission",
+    "swe.develop": "a coding task", "research.deep": "research", "subagent.delegate": "a sub-agent",
+    "memory.sweep": "memory cleanup", "web.crawl": "a web crawl", "agent.autonomous": "a task",
+    "agent.general": "a task", "pc.monitor": "PC monitoring"
+  };
+  function jobWords(job) {
+    var kind = String((job && job.kind) || "");
+    return Object.prototype.hasOwnProperty.call(KIND_WORDS, kind) ? KIND_WORDS[kind] : "a task";
+  }
+  function jobText(job) {
+    var p = job && job.payload;
+    if (!p || typeof p !== "object") return "";
+    var keys = ["text", "prompt", "task", "objective", "goal", "title", "question", "query", "message"];
+    for (var i = 0; i < keys.length; i++) {
+      var v = p[keys[i]];
+      if (typeof v === "string" && v.trim()) return clip(v, 70);
+    }
+    return "";
+  }
+  /* The durable presence (GET /presence) outlives one tab's turn stream, so it
+     still knows the goal and current step after a reload, in another tab, or
+     for turns started elsewhere. Only its busy states count as work. */
+  var PRESENCE_BUSY = { thinking: 1, working: 1, verifying: 1, learning: 1, waiting_approval: 1 };
+  function presenceNow() {
+    var body = data.presence && typeof data.presence === "object" ? data.presence.presence : null;
+    if (!body || typeof body !== "object") return null;
+    var state = String(body.state || "").toLowerCase();
+    if (!PRESENCE_BUSY[state]) return null;
+    return {
+      state: state,
+      goal: clip(body.active_goal || body.last_goal || "", 60),
+      detail: clip(body.detail || "", 60)
+    };
+  }
+  function stepText(detail) {
+    var d = clip(detail, 60);
+    if (!d) return "";
+    if (d === "thinking" || d === "listening" || d === "busy" || d === "ready" || d.indexOf("focusing on ") === 0) return "";
+    /* agent.py writes "working \u00b7 <tool>" (middle dot); older/other writers
+       may use a hyphen or dash. A bare step marker names no tool, so it is skipped. */
+    var m = /^working\s+[-\u2014\u2013\u00b7]\s+(.+)$/.exec(d);
+    if (m) {
+      var what = clip(m[1], 40);
+      if (what === "step started" || what === "tools expanded") return "";
+      return "using " + what;
+    }
+    return d;
+  }
+
   /* ------------------------------------------------------------ painting */
 
   function paintNow() {
@@ -87,23 +140,32 @@
     var comp = data.computer || {};
     var task = computerBusy();
     var br = data.browser || {};
-    var turn = data.turn || { active: false, doing: "" };
+    var turn = data.turn || { active: false, doing: "", goal: "" };
+    var pres = presenceNow();
     var mon = comp.monitor && comp.monitor.active ? comp.monitor : null;
     var monText = mon && mon.last_observation && mon.last_observation.text ? String(mon.last_observation.text) : "";
+    var running = jobs.filter(function (j) { return j.status === "running"; })[0] || null;
+    var job = running || jobs[0] || null;
+    /* The task in the person's own words: this tab's turn, else the running
+       job's payload, else what durable presence remembers. */
+    var goalText = clip((turn.active && turn.goal) || (running && jobText(running)) || (pres && pres.goal) || "", 64);
+    var step = pres ? stepText(pres.detail) : "";
+    var presenceOnly = !!(pres && pres.state !== "waiting_approval" && (pres.goal || step));
 
     var line = "";
-    if (turn.active && turn.doing) line = turn.doing;
-    else if (jobs.length) {
-      var running = jobs.filter(function (j) { return j.status === "running"; })[0] || jobs[0];
-      line = "working on " + String(running.kind || "a job") + " (" + String(running.status || "queued") + ")";
-    } else if (task) line = "using the computer: " + clip(task.task || "a task", 70);
+    if (turn.active && turn.doing) line = goalText ? "working on " + goalText + " - " + turn.doing : turn.doing;
+    else if (job) line = running
+      ? "working on " + (goalText || jobWords(running)) + (step ? " - " + step : "")
+      : "queued: " + (goalText || jobWords(job));
+    else if (task) line = "using the computer: " + clip(task.task || "a task", 70);
     else if (br.open && br.busy) line = "browsing: " + clip(br.title || br.url || "a page", 70);
     else if (br.open) line = "browser open: " + clip(br.title || br.url || "a page", 70);
     else if (waiting) line = "waiting for your approval";
+    else if (presenceOnly) line = "working on " + (pres.goal || "your request") + (step ? " - " + step : "");
     else if (mon) line = "watching your PC" + (monText ? ": " + clip(monText, 70) : "");
     else line = "Nothing running. Ask below and it shows up here.";
 
-    var busy = (turn.active && !!turn.doing) || jobs.length > 0 || !!task || (!!br.open && !!br.busy);
+    var busy = (turn.active && !!turn.doing) || jobs.length > 0 || !!task || (!!br.open && !!br.busy) || presenceOnly;
     var state = busy ? "working" : (waiting ? "waiting" : (mon ? "watching" : "idle"));
     pill.setAttribute("data-state", state);
     pill.textContent = state;
@@ -111,13 +173,14 @@
 
     var list = [];
     if (jobs.length) {
-      var kinds = [];
+      var words = [];
       jobs.forEach(function (j) {
-        var k = clip(j.kind || "job", 24);
-        if (kinds.indexOf(k) < 0) kinds.push(k);
+        var w = jobText(j) || jobWords(j);
+        if (words.indexOf(w) < 0) words.push(w);
       });
-      list.push(jobs.length + " active job" + (jobs.length === 1 ? "" : "s") + " - " + kinds.slice(0, 3).join(", "));
+      list.push(jobs.length + " active job" + (jobs.length === 1 ? "" : "s") + " - " + words.slice(0, 2).join("; "));
     }
+    if (step && (running || presenceOnly)) list.push("Step: " + step);
     if (task) list.push("Computer: " + clip(task.task || "a task", 50) + " (" + Math.round(Number(task.progress || 0)) + "%)");
     else if (comp.halted) list.push("Computer: halted");
     if (br.open) list.push("Browser: " + clip(br.title || br.url || "a page", 60) + (br.busy ? " (working)" : ""));
@@ -137,7 +200,7 @@
     if (nowListener) {
       try {
         nowListener({
-          state: state, line: line, busy: busy, waiting: waiting, jobs: jobs.length,
+          state: state, line: line, busy: busy, waiting: waiting, jobs: jobs.length, goal: goalText,
           task: !!task, browser: { open: !!br.open, busy: !!br.busy }, monitor: !!mon,
           turn: { active: !!turn.active, doing: String(turn.doing || "") }
         });
@@ -380,6 +443,7 @@
     if (t === "browser_navigated") return { label: "browser", text: "opened " + clip(d.url || d.title || "", 90) };
     if (t === "browser_action") return { label: "browser", text: clip((d.action || "action") + " " + (d.detail || ""), 90) };
     if (t === "browser_frame" || t === "browser_state") return null;
+    if (t === "presence.changed") return null;
     if (t.indexOf("avatar_") === 0) return null;
     if (t.indexOf("permission.approval.") === 0) {
       var pwhat = d.tool || (d.request && d.request.tool) || "an action";
@@ -466,6 +530,11 @@
       if (data.seenCount > 500) pruneSeen();
     }
     if (type.indexOf("browser_") === 0) handleBrowserEvent(ev);
+    if (type === "presence.changed" && ev.data && typeof ev.data === "object") {
+      /* Durable presence changed: paint at once, the trailing refresh confirms. */
+      data.presence = { presence: ev.data };
+      paintNow();
+    }
     var item = describeEvent(ev);
     if (item) {
       item.ts = ev.ts || "";
@@ -491,14 +560,16 @@
       getJSON("/permissions/pending"),
       getJSON("/missions/summary?limit=4"),
       getJSON("/computer/status"),
-      getJSON("/browser/status")
+      getJSON("/browser/status"),
+      getJSON("/presence")
     ]).then(function (res) {
-      var jobs = res[0], pending = res[1], goals = res[2], computer = res[3], browser = res[4];
+      var jobs = res[0], pending = res[1], goals = res[2], computer = res[3], browser = res[4], presence = res[5];
       if (jobs && Array.isArray(jobs.jobs)) { data.jobs = jobs.jobs; data.queue = jobs.queue || data.queue; }
       if (pending && Array.isArray(pending.pending)) data.pending = pending.pending;
       if (goals && Array.isArray(goals.missions)) data.goals = goals;
       if (computer && typeof computer === "object" && !Array.isArray(computer)) data.computer = computer;
       if (browser && typeof browser === "object" && !Array.isArray(browser)) data.browser = Object.assign({}, data.browser || {}, browser);
+      if (presence && typeof presence === "object" && presence.presence && typeof presence.presence === "object") data.presence = presence;
       paint();
     }).then(function () {
       refreshing = false;
@@ -521,7 +592,7 @@
     var value = clip(text, 90);
     var kind = String(type || "note");
     if (kind === "turn_start") {
-      data.turn = { active: true, doing: "thinking" };
+      data.turn = { active: true, doing: "thinking", goal: value };
       pushFeed({ ts: nowIso(), label: "you", text: value });
       paintFeed();
     } else if (kind === "tool") {
@@ -538,7 +609,7 @@
       data.turn.active = true;
       data.turn.doing = "step " + value;
     } else if (kind === "approval") {
-      data.turn = { active: false, doing: "" };
+      data.turn = { active: false, doing: "", goal: "" };
       pushFeed({ ts: nowIso(), label: "approval", text: value || "waiting for you" });
       paintFeed();
       refresh();
@@ -546,7 +617,7 @@
       data.turn.active = true;
       data.turn.doing = "writing the answer";
     } else if (kind === "turn_end") {
-      data.turn = { active: false, doing: "" };
+      data.turn = { active: false, doing: "", goal: "" };
       pushFeed({ ts: nowIso(), label: "turn", text: value || "finished" });
       paintFeed();
       refresh();

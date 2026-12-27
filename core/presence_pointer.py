@@ -448,6 +448,15 @@ def announce(action: str, args: dict[str, Any] | None = None, *, source: str = "
         bridge = get_presence_bridge()
         _ensure_visible()
         try:
+            from core import presence_notify
+
+            presence_notify.reveal_interaction(
+                "pointing at " + str(target.get("label") or target.get("action") or "the screen"),
+                ttl_s=POINT_TTL_MS / 1000.0,
+            )
+        except Exception:  # noqa: BLE001 - a reveal is best-effort
+            pass
+        try:
             snapshot = bridge.point(target["rect"], label=target["label"], ttl_ms=POINT_TTL_MS, space="physical", source=source)
         except PresencePayloadError as exc:
             logger.debug(f"[presence] dropped point for {action}: {exc}")

@@ -51,6 +51,18 @@ def test_the_renderer_drags_the_character_and_clicks_it():
     assert "customDock" in renderer
 
 
+def test_the_overlay_window_stays_hidden_until_the_renderer_asks_for_it():
+    main = _source("main.js")
+    renderer = (ROOT / "gateway" / "static" / "presence" / "app.js").read_text(encoding="utf-8")
+    bridge = (ROOT / "presence_app" / "bridge.py").read_text(encoding="utf-8")
+    assert "ready-to-show" not in main, "the shell never pops the window on launch"
+    assert "show: false" in main
+    assert "presence:hide" in main and "presence:show" in main
+    assert "visible: false" in renderer, "the renderer starts hidden like the window"
+    assert "if (PINNED) {\n      state.visible = true;\n      shell?.show?.();" in renderer, "pinned demo pages show themselves"
+    assert "self._visible = False" in bridge, "the bridge starts hidden"
+
+
 def test_the_launch_passes_the_install_data_dir_to_the_shell(monkeypatch, tmp_path):
     from presence_app import shell as shell_mod
 

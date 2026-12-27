@@ -7,6 +7,30 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-27 - Overlay only while watching or working, done popup with voice, NOW shows the real task
+
+* **The overlay stays hidden unless Rover is watching your PC or doing
+  something on it.** The bridge and renderer now start hidden and the
+  Electron shell no longer force-shows the window on launch. Real PC
+  interactions (a `ComputerAgent` run, pointer talk, cursor takeover,
+  a refused action) reveal it and hold it up; a presence-mirror state
+  change from plain chat never does. One-shot reveals (pointing/talking)
+  auto-hide on a timer, and `hide_overlay_if_idle` retries when a
+  spoken bubble is still on screen instead of cutting it off.
+* **Done popup with voice.** When a job finishes (or a computer task
+  started from `/computer/run`, `/computer/resume` or an approved
+  retry), Rover shows a small bubble with a short title, one summary
+  sentence and speaks it. Outcome words like `SUCCESS`/`FAILURE` are
+  never shown or spoken; failures report the reason. Dry runs stay
+  silent.
+* **NOW rail and Room thread show what Rover is actually doing.** The
+  live rail reads `presence.changed` mirrored onto the dashboard event
+  bus and polls `/presence`, prefers the turn's real goal text over raw
+  kinds (`runtime.turn`), maps kinds/tools to plain words, and shows
+  the current step, updating live as the step changes.
+
+---
+
 ## 2026-12-26 - Loop audit fixes, approval decisions never error, watching shown in Room and rail
 
 * **No duplicate monitor threads or restart replays.** `PcMonitor.start()`

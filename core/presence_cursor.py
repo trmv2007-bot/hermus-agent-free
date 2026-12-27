@@ -927,18 +927,24 @@ def takeover(
                 policy.REASON_NO_PARACHUTE, policy.REFUSAL_SENTENCES[policy.REASON_NO_PARACHUTE], "guard did not arm"
             )
             return _refused(refusal, bridge)
-        return _run_locked(
-            action,
-            to,
-            drag_to=drag_to,
-            label=label,
-            bridge=bridge,
-            backend_=backend_,
-            observation=observation,
-            interrupt_dep=interrupt_dep,
-            guard=guard,
-            started=started,
-        )
+        from core import presence_notify
+
+        presence_notify.begin_interaction("taking the pointer")
+        try:
+            return _run_locked(
+                action,
+                to,
+                drag_to=drag_to,
+                label=label,
+                bridge=bridge,
+                backend_=backend_,
+                observation=observation,
+                interrupt_dep=interrupt_dep,
+                guard=guard,
+                started=started,
+            )
+        finally:
+            presence_notify.end_interaction("cursor")
     finally:
         if guard is not None:
             guard.disarm()
@@ -1166,6 +1172,9 @@ def _refused(refusal: policy.Refusal, bridge: Any, *, elapsed_ms: int = 0) -> po
         try:
             bridge.say(refusal.sentence, ttl_ms=5_200)
             bridge.set_state("idle", rationale="refused: " + refusal.reason)
+            from core import presence_notify
+
+            presence_notify.reveal_interaction("refused: " + str(refusal.reason), ttl_s=5.2)
         except Exception:  # noqa: BLE001
             pass
     return policy.TakeoverResult(

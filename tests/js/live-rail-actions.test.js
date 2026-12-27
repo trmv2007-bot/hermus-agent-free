@@ -133,6 +133,7 @@ function routes(overrides) {
     '/computer/status': { active: true, halted: false, current_task: null, task_stats: { total: 0, running: 0, failed: 0 } },
     '/browser/status': { open: false },
     '/events/recent?limit=40': { events: [] },
+    '/presence': { presence: { state: 'idle', detail: 'ready', active_goal: null, last_goal: null } },
   }, overrides || {});
   return (url) => jsonResponse(table[url] === undefined ? {} : table[url]);
 }
@@ -366,4 +367,146 @@ test('source: the rail stays text-only, one timer, and the new card and CSS are 
   assert.ok(phone.includes('body.room > .live-rail { display: contents; }'));
   assert.ok(phone.includes('position: sticky;') && phone.includes('top: 0;'));
   assert.ok(phone.includes('.live-btn, .live-links a { min-height: 44px; }'));
+});
+
+/* ------------------------------------------- the task in the NOW line, live */
+
+const flush = async () => { for (let i = 0; i < 8; i += 1) await tick(); };
+/* Quiet base for the NOW-line cases: no pending approval and no computer task,
+   so the only thing that could make the rail busy is what the case sets up. */
+const quiet = (overrides) => routes(Object.assign({ '/permissions/pending': { pending: [] } }, overrides || {}));
+const wsEvent = (type, data, id) => JSON.stringify({ type, id: id || 'evt_live', ts: '2026-01-01T00:00:00Z', data });
+
+test('the NOW line names the request a running job carries, never its raw kind', async () => {
+  const { nodes, live, calls } = boot({
+    respond: quiet({
+      '/jobs': { jobs: [{ id: 'j1', kind: 'runtime.turn', status: 'running', payload: { text: 'open notepad and write hello world' } }] },
+    }),
+  });
+  const heard = [];
+  live.onNow((info) => heard.push(info));
+  live.refresh();
+  await flush();
+  assert.ok(calls.some((c) => c.url === '/presence'), 'the rail reads durable presence');
+  assert.equal(nodes.liveState.getAttribute('data-state'), 'working');
+  assert.ok(nodes.liveDoing.textContent.includes('open notepad and write hello world'), nodes.liveDoing.textContent);
+  assert.ok(!nodes.liveDoing.textContent.includes('runtime.turn'), 'raw job kind never reaches the line');
+  const facts = nodes.liveFacts.children.map((c) => c.textContent);
+  assert.ok(facts.some((f) => f.startsWith('1 active job - open notepad and write hello world')), facts.join(' | '));
+  assert.ok(!facts.some((f) => f.includes('runtime.turn')), 'raw job kind never reaches the facts');
+  const info = heard[heard.length - 1];
+  assert.ok(info && info.line.includes('open notepad and write hello world'), 'the thread listener hears the request');
+  assert.equal(info.goal, 'open notepad and write hello world');
+});
+
+test('a job without payload text falls back to plain words, never the kind', async () => {
+  const { nodes } = boot({
+    respond: quiet({
+      '/jobs': { jobs: [{ id: 'j2', kind: 'agent.computer', status: 'running', payload: {} }] },
+    }),
+  });
+  await flush();
+  assert.equal(nodes.liveDoing.textContent, 'working on a computer task');
+  const research = boot({
+    respond: quiet({ '/jobs': { jobs: [{ id: 'j3', kind: 'research.deep', status: 'running', payload: {} }] } }),
+  });
+  await flush();
+  assert.equal(research.nodes.liveDoing.textContent, 'working on research');
+  const queued = boot({
+    respond: quiet({ '/jobs': { jobs: [{ id: 'j4', kind: 'runtime.turn', status: 'queued', payload: {} }] } }),
+  });
+  await flush();
+  assert.equal(queued.nodes.liveDoing.textContent, 'queued: your request');
+});
+
+test('a live presence.changed event updates the NOW line with the current step and keeps the goal', async () => {
+  let presence = { presence: { state: 'idle', detail: 'ready', active_goal: null, last_goal: null } };
+  const base = quiet();
+  const { nodes, sockets, live } = boot({
+    respond: (url) => (url === '/presence' ? jsonResponse(presence) : base(url)),
+  });
+  await flush();
+  assert.equal(nodes.liveState.getAttribute('data-state'), 'idle');
+  assert.equal(nodes.liveDoing.textContent, 'Nothing running. Ask below and it shows up here.');
+
+  presence = { presence: { state: 'working', detail: 'working \u00b7 browser_navigate', active_goal: 'open notepad and write hello world' } };
+  sockets[0].onmessage({
+    data: wsEvent('presence.changed', { state: 'working', detail: 'working \u00b7 browser_navigate', active_goal: 'open notepad and write hello world' }),
+  });
+  assert.equal(nodes.liveState.getAttribute('data-state'), 'working', 'painted from the event itself, before any fetch');
+  assert.equal(nodes.liveDoing.textContent, 'working on open notepad and write hello world - using browser_navigate');
+  assert.equal(nodes.liveFeed.children.length, 0, 'a presence change does not spam the activity feed');
+  await flush();
+  assert.equal(nodes.liveDoing.textContent, 'working on open notepad and write hello world - using browser_navigate', 'the confirming refresh keeps the same line');
+  assert.ok(nodes.liveFacts.children.map((c) => c.textContent).includes('Step: using browser_navigate'));
+  const heard = [];
+  live.onNow((info) => heard.push(info));
+  live.refresh();
+  await flush();
+  assert.equal(heard[heard.length - 1].line, 'working on open notepad and write hello world - using browser_navigate');
+});
+
+test('durable presence alone carries the goal and the verifying step after a reload', async () => {
+  const { nodes, live } = boot({
+    respond: quiet({ '/presence': { presence: { state: 'working', detail: 'checking the result', active_goal: 'summarise report.pdf' } } }),
+  });
+  const heard = [];
+  live.onNow((info) => heard.push(info));
+  live.refresh();
+  await flush();
+  assert.equal(nodes.liveState.getAttribute('data-state'), 'working');
+  assert.equal(nodes.liveDoing.textContent, 'working on summarise report.pdf - checking the result');
+  const info = heard[heard.length - 1];
+  assert.equal(info.busy, true);
+  assert.equal(info.state, 'working');
+  assert.equal(info.jobs, 0);
+  assert.equal(info.goal, 'summarise report.pdf');
+  assert.ok(info.line.includes('summarise report.pdf'));
+});
+
+test('a thinking presence shows the request without echoing the focusing phrase as a step', async () => {
+  const { nodes } = boot({
+    respond: quiet({ '/presence': { presence: { state: 'thinking', detail: 'focusing on tidy the notes folder', active_goal: 'tidy the notes folder' } } }),
+  });
+  await flush();
+  assert.equal(nodes.liveDoing.textContent, 'working on tidy the notes folder');
+  assert.ok(!nodes.liveDoing.textContent.includes('focusing on'));
+});
+
+test('idle, sleeping, offline and error presence are not "working"', async () => {
+  for (const state of ['idle', 'sleeping', 'offline', 'error']) {
+    const { nodes } = boot({
+      respond: quiet({ '/presence': { presence: { state, detail: 'ready', active_goal: 'old goal', last_goal: 'old goal' } } }),
+    });
+    await flush();
+    assert.equal(nodes.liveState.getAttribute('data-state'), 'idle', state + ' is not busy');
+    assert.equal(nodes.liveDoing.textContent, 'Nothing running. Ask below and it shows up here.', state + ' shows the idle line');
+  }
+});
+
+test('a waiting-approval presence keeps the waiting line, not a working one', async () => {
+  const { nodes } = boot({
+    respond: quiet({
+      '/presence': { presence: { state: 'waiting_approval', detail: 'waiting for your approval', active_goal: 'send the invoice' } },
+      '/permissions/pending': { pending: PENDING },
+    }),
+  });
+  await flush();
+  assert.equal(nodes.liveDoing.textContent, 'waiting for your approval');
+  assert.equal(nodes.liveState.getAttribute('data-state'), 'waiting');
+});
+
+test('a running computer job shows the task text from its payload, not the kind', async () => {
+  const { nodes } = boot({
+    respond: quiet({
+      '/jobs': { jobs: [{ id: 'j5', kind: 'agent.computer', status: 'running', payload: { task: 'open notepad' } }] },
+      '/presence': { presence: { state: 'working', detail: 'working \u00b7 computer_action', active_goal: 'open notepad' } },
+    }),
+  });
+  await flush();
+  assert.equal(nodes.liveDoing.textContent, 'working on open notepad - using computer_action');
+  assert.ok(!nodes.liveDoing.textContent.includes('agent.computer'));
+  const facts = nodes.liveFacts.children.map((c) => c.textContent);
+  assert.ok(facts.includes('1 active job - open notepad'), facts.join(' | '));
+  assert.ok(facts.includes('Step: using computer_action'), facts.join(' | '));
 });

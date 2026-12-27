@@ -223,6 +223,28 @@ class ComputerAgent:
         resume: bool = False,
         start_state: str | None = None,
     ) -> dict[str, Any]:
+        """Run a task. A real run holds the floating overlay open while it works;
+        the done popup is the last thing it leaves on screen."""
+        if dry_run:
+            return self._run_impl(task, task_id, dry_run, plan, graph, resume, start_state)
+        from core import presence_notify
+
+        presence_notify.begin_interaction("working on your PC")
+        try:
+            return self._run_impl(task, task_id, dry_run, plan, graph, resume, start_state)
+        finally:
+            presence_notify.end_interaction("computer")
+
+    def _run_impl(
+        self,
+        task: str,
+        task_id: str | None = None,
+        dry_run: bool = False,
+        plan: list[dict[str, Any]] | None = None,
+        graph: dict[str, Any] | None = None,
+        resume: bool = False,
+        start_state: str | None = None,
+    ) -> dict[str, Any]:
         if dry_run:
             from .keyboard import DryRunKeyboard
             from .mouse import DryRunMouse

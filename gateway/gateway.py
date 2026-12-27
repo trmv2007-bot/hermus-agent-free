@@ -1425,6 +1425,14 @@ async def command_endpoint(request: Request):
                         bridge.end_turn()
                     except Exception:
                         pass
+                try:
+                    # Plain chat never shows the overlay; once the turn is over
+                    # anything that was only revealed for it goes back to sleep.
+                    from core import presence_notify
+
+                    presence_notify.hide_overlay_if_idle()
+                except Exception:
+                    pass
             if isinstance(out, dict):
                 out.setdefault("steps", out.get("steps", 0))
                 if autonomous:

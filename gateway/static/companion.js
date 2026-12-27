@@ -1208,6 +1208,7 @@
       else if (br.open && br.busy && info.line) text = name + " is " + String(info.line);
       else if (waiting) text = name + " is waiting for your approval";
       else if (monitor && info.line) text = name + " is " + String(info.line);
+      else if (info.busy && info.line) text = name + " is " + String(info.line);
     }
     if (!text) {
       if (row) row.hidden = true;

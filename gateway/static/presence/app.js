@@ -72,7 +72,10 @@
   const state = {
     name: "idle",
     weights: { idle: 1 },
-    visible: true,
+    // Hidden until the gateway snapshot says otherwise (or a pinned demo page
+    // asks to be shown): the window is created hidden and only the renderer
+    // calling shell.show() puts it on screen.
+    visible: false,
     point: null,
     cursor: null,
     say: null,
@@ -979,6 +982,13 @@
     if (sayParam) {
       state.say = { text: sayParam, expires_at: Date.now() / 1000 + 900 };
       state.inputIdleMs = 5000;
+    }
+    // A pinned page renders exactly what it was asked for: it is always shown
+    // and applySnapshot never touches it (so it cannot be hidden by the
+    // gateway's idle snapshot).
+    if (PINNED) {
+      state.visible = true;
+      shell?.show?.();
     }
   }
 

@@ -649,13 +649,28 @@ async def computer_run(payload: dict = None):
         return denied
 
     def _run() -> None:
+        result = None
+        failure = ""
         try:
             from core.computer import ComputerAgent
 
             agent = ComputerAgent()
-            agent.run(task, task_id=task_id, dry_run=dry_run)
+            result = agent.run(task, task_id=task_id, dry_run=dry_run)
         except Exception as exc:  # noqa: BLE001
-            publish("task_interrupted", {"task_id": task_id or task, "reason": f"run failed: {exc}"})
+            failure = f"run failed: {exc}"
+            publish("task_interrupted", {"task_id": task_id or task, "reason": failure})
+        if not dry_run:
+            # A route-started task is no queue job, so nothing else tells the
+            # person it finished: one short bubble + spoken summary, then hide.
+            try:
+                from core import presence_notify
+
+                presence_notify.notify_computer_result(
+                    result if isinstance(result, dict) else {"success": False, "error": failure, "task": task},
+                    task=task,
+                )
+            except Exception:  # noqa: BLE001 - a popup never breaks the task
+                pass
 
     threading.Thread(target=_run, daemon=True).start()
     return {
@@ -697,12 +712,25 @@ async def computer_resume(task_id: str, payload: dict = None):
         return denied
 
     def _run() -> None:
+        result = None
+        failure = ""
         try:
             from core.computer import ComputerAgent
 
-            ComputerAgent().resume(task_id, dry_run=dry_run)
+            result = ComputerAgent().resume(task_id, dry_run=dry_run)
         except Exception as exc:  # noqa: BLE001
-            publish("task_interrupted", {"task_id": task_id, "reason": f"resume failed: {exc}"})
+            failure = f"resume failed: {exc}"
+            publish("task_interrupted", {"task_id": task_id, "reason": failure})
+        if not dry_run:
+            try:
+                from core import presence_notify
+
+                presence_notify.notify_computer_result(
+                    result if isinstance(result, dict) else {"success": False, "error": failure, "task": checkpoint_task},
+                    task=checkpoint_task,
+                )
+            except Exception:  # noqa: BLE001 - a popup never breaks the task
+                pass
 
     threading.Thread(target=_run, daemon=True).start()
     return {
