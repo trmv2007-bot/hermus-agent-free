@@ -379,7 +379,14 @@ class SpeechEngine:
                     # its voice on every call (~2.4 s here), while an in-process
                     # voice stays loaded (~0.13 s cold, ~0.02 s warm).
                     if detail.get("module"):
-                        self._piper_in_process(spoken, Path(detail["model"]), path, voice)
+                        # Keep the four-argument call for the default speed: older
+                        # callers and test doubles patch _piper_in_process with
+                        # exactly (text, model, path, voice).
+                        clamped_rate = max(80, min(320, int(rate)))
+                        if clamped_rate == 165:
+                            self._piper_in_process(spoken, Path(detail["model"]), path, voice)
+                        else:
+                            self._piper_in_process(spoken, Path(detail["model"]), path, voice, rate=clamped_rate)
                     elif detail.get("executable"):
                         command = [
                             detail["executable"],
@@ -443,19 +450,31 @@ class SpeechEngine:
             _piper_voice_cache[key] = voice_obj
         return voice_obj
 
-    def _piper_in_process(self, text: str, model: Path, path: Path, voice: str | None) -> None:
+    def _piper_in_process(self, text: str, model: Path, path: Path, voice: str | None, *, rate: int = 165) -> None:
         """Speak with the ``piper-tts`` package when no ``piper`` binary is on PATH.
 
         The package ships the same models and needs no external process, so a
-        stock ``pip install piper-tts`` plus one voice file is enough.
+        stock ``pip install piper-tts`` plus one voice file is enough. The
+        speaking speed (``rate``, words per minute, 80-320) becomes Piper's
+        ``length_scale``: 165 wpm is Piper's own 1.0, a slower voice is longer.
         """
+        from core.voice.prefs import length_scale_for
+
         piper_voice = self._piper_voice(model)
-        rate = 22050
+        sample_rate = 22050
         frames = bytearray()
-        for chunk in piper_voice.synthesize(text):
+        syn_config = None
+        try:
+            from piper import SynthesisConfig
+
+            syn_config = SynthesisConfig(length_scale=length_scale_for(rate))
+        except Exception:  # noqa: BLE001 - an older piper package without SynthesisConfig
+            syn_config = None
+        chunks = piper_voice.synthesize(text, syn_config=syn_config) if syn_config is not None else piper_voice.synthesize(text)
+        for chunk in chunks:
             frames.extend(chunk.audio_int16_bytes)
-            rate = int(getattr(chunk, "sample_rate", rate) or rate)
-        path.write_bytes(wav_bytes(bytes(frames), rate))
+            sample_rate = int(getattr(chunk, "sample_rate", sample_rate) or sample_rate)
+        path.write_bytes(wav_bytes(bytes(frames), sample_rate))
 
     def warm(self) -> dict[str, Any]:
         """Load the selected local voice now, so the first sentence is not slow.

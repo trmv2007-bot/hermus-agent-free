@@ -1120,6 +1120,23 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
 .voice-row .voice-desc { font-size: 11px; line-height: 1.4; color: var(--dim); }
 .voice-row .voice-state { font-size: 11px; color: var(--dim); flex: none; }
 .voice-row .voice-state[data-installed="true"] { color: #34e08c; }
+/* Speaking speed: one quiet row in the Voice section (built by script). */
+.speed-row {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px;
+  padding: 4px 0 8px;
+}
+.speed-row .speed-label { font-size: 12.5px; color: var(--ink-2); flex: 1 1 auto; }
+.speed-row .speed-buttons { display: inline-flex; gap: 6px; }
+.speed-row .speed-btn {
+  font-family: var(--font); font-size: 12px; line-height: 1;
+  min-height: 32px; min-width: 44px; padding: 8px 10px;
+  color: var(--ink-2); background: none;
+  border: 1px solid var(--line); border-radius: 6px; cursor: pointer;
+}
+.speed-row .speed-btn[aria-pressed="true"] { color: var(--accent-ink); border-color: var(--accent-line); }
+.speed-row .speed-btn:disabled { opacity: 0.55; cursor: default; }
+.speed-row .speed-status { flex-basis: 100%; font-size: 11.5px; color: var(--bad); min-height: 0; }
+.speed-row .speed-status:empty { display: none; }
 .voice-get, .backup-restore {
   font-family: var(--font); font-size: 12px; letter-spacing: 0;
   color: var(--accent-ink); background: none;
