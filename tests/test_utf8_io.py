@@ -38,11 +38,15 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     # exposes a classmethod that builds a scope object rather than a stream.
     ("core/computer/recorder.py", "Image.open"): "PIL decodes an in-memory BytesIO buffer",
     ("core/document_ingest.py", "Image.open"): "PIL decodes an in-memory BytesIO buffer",
+    ("tools/ocr.py", "Image.open"): "PIL decodes an image file from disk; binary image, not text I/O",
+    # BrowserSession.open() navigates to a URL; it is not a filesystem open.
+    ("core/browser_session.py", "self.open"): "navigates the browser session to a URL; no file is read or written",
     ("core/mission.py", "MissionFileScope.open"): "classmethod building a scope, not a stream",
     # Not a stream either: this hands a URL to the platform's browser launcher.
     ("rover_cli/start.py", "webbrowser.open"): "launches the browser with a URL; no text is read or written",
     ("core/mic_selftest.py", "webbrowser.open"): "launches the self-test page in the browser; no text is read or written",
     ("tools/launcher.py", "webbrowser.open"): "launches the room in the browser with a URL; no text is read or written",
+    ("tools/browser.py", "webbrowser.open"): "launches a URL in the platform browser; no text is read or written",
     ("tools/tray.py", "webbrowser.open"): "launches the room in the browser with a URL; no text is read or written",
     # ZipFile.open() in its default read mode returns a binary stream (zip members
     # are bytes); restore_backup copies it into a "wb" target.
