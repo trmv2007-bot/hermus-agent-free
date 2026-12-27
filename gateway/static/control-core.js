@@ -342,7 +342,8 @@
       getJSON("/api/v1/harness/overview"),
       getJSON("/computer/status"),
       getJSON("/remote/approvals"),
-      getJSON("/presence")
+      getJSON("/presence"),
+      getJSON("/models/selected").catch(function () { return { ok: false }; })
     ]).then(function (out) {
       var ready = out[0];
       var jarvis = out[1].ok ? out[1].body : null;
@@ -350,6 +351,7 @@
       var computer = out[3].ok ? out[3].body : null;
       var remote = out[4].ok ? out[4].body : null;
       var presence = out[5].ok ? out[5].body : null;
+      var selected = out[6] && out[6].ok ? out[6].body : null;
 
       var counts = (jarvis && jarvis.counts) || {};
       var queue = (jarvis && jarvis.queue) || {};
@@ -378,6 +380,23 @@
         if (nameEl && identity.name) nameEl.textContent = String(identity.name).toUpperCase();
         if (identity.model) model = identity.model;
         requestDraw();
+      }
+      /* The NOW rail names the configured model the same way the Room badge
+         and the Home line do, and says when a backup is answering for it.
+         /presence identity has no model field, so this was permanently "--". */
+      var effective = (selected && selected.effective) || {};
+      var configuredModel = effective.configured || {};
+      var answeringModel = effective.answering || {};
+      var modelName = configuredModel.name || answeringModel.model || "";
+      if (modelName && model === "--") {
+        model = modelName;
+        if (modelEl) {
+          var onBackup = !!(effective.degraded && effective.degraded.active) ||
+            !!(configuredModel.ref && answeringModel.ref && configuredModel.ref !== answeringModel.ref);
+          modelEl.title = (configuredModel.ref || answeringModel.ref || modelName) +
+            (onBackup && (answeringModel.model || answeringModel.ref)
+              ? " · backup answering: " + (answeringModel.model || answeringModel.ref) : "");
+        }
       }
 
       if (queueEl) queueEl.textContent = String(active);

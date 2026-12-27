@@ -757,6 +757,29 @@
     return (row.provider_name || row.provider || 'provider') + ' / ' + (row.id || row.ref || 'unknown');
   }
 
+  /* What the ladder is really doing beside what the person picked: the saved
+   * selection is the configured model, and a backup answering for it is said
+   * out loud instead of being mistaken for a different configured model. */
+  function effectiveModel(){
+    const effective=(modelState.selected && modelState.selected.effective) || {};
+    const configured=effective.configured || {};
+    const resolved=effective.resolved || {};
+    const answering=effective.answering || {};
+    const degraded=effective.degraded || {};
+    const configuredRef=String(configured.ref || '');
+    const answeringRef=String(answering.ref || resolved.model || '');
+    const backup=!!(degraded.active || resolved.degraded || answering.degraded ||
+      (configuredRef && answeringRef && configuredRef !== answeringRef));
+    const backupName=String(answering.model || resolved.name || answeringRef || '');
+    return { configured:configured, resolved:resolved, answering:answering, degraded:degraded,
+      backup:backup, backupName:backupName, configuredRef:configuredRef, answeringRef:answeringRef };
+  }
+
+  function backupSuffix(){
+    const eff=effectiveModel();
+    return eff.backup && eff.backupName ? ' · backup answering: ' + eff.backupName : '';
+  }
+
   function renderModelSelect(){
     const role=currentModelRole();
     const select=$('#modelSelect');
@@ -809,7 +832,9 @@
         +'<button type="button" class="btn ghost" data-goto="systems">Show me how →</button></div>';
     }
 
-    if(pill) pill.textContent='Model · ' + (select.value==='auto' ? 'Auto' : select.value);
+    const defaultRole=role==='default';
+    const suffix=defaultRole ? backupSuffix() : '';
+    if(pill) pill.textContent='Model · ' + (select.value==='auto' ? 'Auto' : select.value) + suffix;
     /* Home keeps one plain model line; the full Models card sits in Diagnostics.
      * Until the first catalog answer (or while the first probe runs) the line
      * says it is checking instead of claiming no model is reachable. */
@@ -821,6 +846,7 @@
       homeModel.textContent = select.value==='auto'
         ? (models.length ? 'Auto, best available' : (checking ? 'Checking models…' : 'none reachable'))
         : (chosen ? modelLabel(chosen)+(chosen.reachable===false ? ' (offline)' : '') : select.value);
+      if(suffix) homeModel.textContent = homeModel.textContent + suffix;
     }
   }
 

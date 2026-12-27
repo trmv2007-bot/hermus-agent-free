@@ -28,6 +28,7 @@ Node is optional — like the existing JS tests these skip when Node is absent.
 
 from __future__ import annotations
 
+import json
 import shutil
 import textwrap
 from pathlib import Path
@@ -611,6 +612,31 @@ def test_context_budget_numbers_agree_with_words():
     });
     """,
     )
+
+
+def test_now_rail_names_the_configured_model_and_any_backup():
+    """The control room's NOW model KPI read identity.model, which presence never
+    emits, so it sat at "--" while the Room named a model. It now reads the same
+    effective summary the other model surfaces show."""
+    fixtures = CORE_FIXTURES.replace(
+        '"/presence": { identity: {} },',
+        '"/presence": { identity: {} },\n        "/models/selected": { selections: { default: "pooled/pooled-model" },'
+        ' effective: { configured: { ref: "pooled/pooled-model", name: "pooled-model", kind: "pooled" },'
+        ' answering: { ref: "pollinations/openai-fast", model: "openai-fast", degraded: true },'
+        ' degraded: { active: true } } },',
+    )
+    out = job(
+        CORE_JS,
+        fixtures
+        + """
+    await window.RoverCore.pollOnce();
+    const el = REGISTRY["#nowModel"];
+    JSON.stringify({ name: el.textContent, title: el.title });
+    """,
+    )
+    out = json.loads(out) if isinstance(out, str) else out
+    assert out["name"] == "pooled-model", "names the configured model, not a dash or the backup"
+    assert "backup answering: openai-fast" in out["title"]
 
 
 def test_queue_copy_never_fights_a_live_user_run():

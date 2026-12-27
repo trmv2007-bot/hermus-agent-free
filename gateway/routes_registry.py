@@ -91,27 +91,45 @@ async def models_catalog(probe: bool = False, refresh: bool = False):
     return await asyncio.to_thread(get_model_gateway().catalog, probe=probe, refresh=refresh)
 
 
+async def _with_effective(selected: dict) -> dict:
+    """Attach what is actually answering beside the saved selections."""
+    from . import routes_onboarding
+
+    payload = dict(selected)
+    try:
+        payload["effective"] = await asyncio.to_thread(routes_onboarding.effective_model_payload)
+    except Exception:  # noqa: BLE001 - the selections still answer without the summary
+        payload["effective"] = {}
+    return payload
+
+
 @router.get("/models/selected")
 async def models_selected():
-    """Persisted role-aware model selections."""
+    """Persisted role-aware model selections, plus what actually answers."""
     from core.models import get_model_gateway
 
-    return get_model_gateway().selected_models()
+    return await _with_effective(get_model_gateway().selected_models())
 
 
 @router.post("/models/select")
 async def models_select(payload: dict):
     """Persist an explicit model choice or reset a role to Auto."""
     from core.models import get_model_gateway
+    from . import routes_onboarding
 
     role = str(payload.get("role") or "default")
     model = payload.get("model")
     if model is None:
         model = "auto"
     try:
-        return get_model_gateway().select_preference(role, str(model))
+        result = get_model_gateway().select_preference(role, str(model))
     except ValueError as exc:
         return JSONResponse({"success": False, "error": str(exc)}, status_code=400)
+    if role.strip().lower() == "default":
+        # The Room reads the onboarding record; keep it naming the same model
+        # the dashboard just made authoritative for turns.
+        await asyncio.to_thread(routes_onboarding.mirror_default_selection, str(result.get("model") or ""))
+    return await _with_effective(result)
 
 
 @router.get("/models/health")

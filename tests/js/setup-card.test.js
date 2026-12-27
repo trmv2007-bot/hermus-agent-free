@@ -166,6 +166,9 @@ function boot(options) {
   slot('div', 'being');
   slot('div', 'homeNotice', { hidden: true });
   slot('div', 'thread');
+  slot('span', 'modelBadge', { hidden: true });
+  slot('span', 'modelBadgeName');
+  slot('span', 'modelBadgeKind');
 
   const calls = [];
   const timers = [];
@@ -681,4 +684,36 @@ test('a state change while preparing cancels the queued poll and hides the card'
   tick(timers);
   await flush();
   assert.equal(calls.length, before, 'the stale timer fetches nothing');
+});
+
+test('the header badge names the configured model and says when a backup answers', () => {
+  const { room, prebuilt } = boot({});
+  room.renderModelBadge({
+    resolved: { kind: 'keyless', name: 'openai-fast', model: 'pollinations/openai-fast', degraded: true },
+    configured: { ref: 'pooled/pooled-model', name: 'pooled-model', kind: 'pooled', chosen: true },
+    answering: { ref: 'pollinations/openai-fast', model: 'openai-fast', tier: 'keyless', degraded: true },
+    degraded: { active: true }
+  });
+  assert.equal(prebuilt.modelBadge.hidden, false);
+  assert.equal(prebuilt.modelBadgeName.textContent, 'pooled-model', 'still names what the person configured');
+  assert.equal(prebuilt.modelBadgeKind.textContent, 'backup: openai-fast');
+  assert.equal(prebuilt.modelBadge.attrs['data-kind'], 'cloud');
+  assert.match(prebuilt.modelBadge.title, /Configured pooled-model \(cloud\); backup answering: openai-fast/);
+
+  // Healthy: the same badge, no backup wording, title unchanged from before.
+  room.renderModelBadge({
+    resolved: { kind: 'pooled', name: 'pooled-model', model: 'pooled/pooled-model' },
+    configured: { ref: 'pooled/pooled-model', name: 'pooled-model', kind: 'pooled', chosen: true },
+    answering: { ref: 'pooled/pooled-model', model: 'pooled-model', tier: 'pooled', degraded: false },
+    degraded: { active: false }
+  });
+  assert.equal(prebuilt.modelBadgeName.textContent, 'pooled-model');
+  assert.equal(prebuilt.modelBadgeKind.textContent, 'cloud');
+  assert.equal(prebuilt.modelBadge.title, 'Answering with pooled-model (cloud)');
+
+  // Older payloads without configured/degraded still render the answered model.
+  room.renderModelBadge({ resolved: { kind: 'local', name: 'llama3.2:1b' } });
+  assert.equal(prebuilt.modelBadgeName.textContent, 'llama3.2:1b');
+  assert.equal(prebuilt.modelBadgeKind.textContent, 'on this machine');
+  assert.equal(prebuilt.modelBadge.attrs['data-kind'], 'local');
 });

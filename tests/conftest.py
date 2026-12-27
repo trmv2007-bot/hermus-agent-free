@@ -94,6 +94,34 @@ def no_model_backend(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolate_model_preferences(tmp_path_factory):
+    """Every test gets its own model preferences, in memory and on disk.
+
+    ``model_preferences`` is a process-wide singleton loaded once at import
+    time. A test that saves a default role (through ``/models/select`` or the
+    Room brain chooser) otherwise left that selection for every later test in the
+    session, so which model the state endpoint resolved depended on test order.
+    The product is unchanged; the store points at a test's own file and starts
+    empty, and the previous copy is put back afterwards.
+    """
+    import json
+
+    from core.models.model_preferences import model_preferences
+
+    previous_path = model_preferences.path
+    with model_preferences._lock:
+        saved = json.loads(json.dumps(model_preferences._data))
+        model_preferences.path = tmp_path_factory.mktemp("model-prefs") / "model_preferences.json"
+        model_preferences._data = {"version": 1, "selections": {}}
+    try:
+        yield
+    finally:
+        with model_preferences._lock:
+            model_preferences.path = previous_path
+            model_preferences._data = saved
+
+
+@pytest.fixture(autouse=True)
 def _isolate_permission_policy(tmp_path_factory, monkeypatch):
     """Every test gets its own tool policy, in memory and on disk.
 

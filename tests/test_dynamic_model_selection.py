@@ -81,6 +81,11 @@ def test_model_selection_route_is_runtime_validated(monkeypatch, tmp_path):
         },
     )
     monkeypatch.setattr(pref_mod.model_preferences, "_data", {"version": 1, "selections": {}})
+    # The default-role route now mirrors the selection into the Room's
+    # onboarding record; keep that write in this test's own home.
+    from core import onboarding
+
+    monkeypatch.setattr(onboarding, "state_path", lambda: tmp_path / "onboarding.json")
     client = TestClient(app)
 
     ok = client.post("/models/select", json={"role": "default", "model": "fake/tool-model"})

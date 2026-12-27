@@ -2544,25 +2544,40 @@
   }
 
   /* The header badge mirrors the Systems row, so the answering model is
-     visible without opening anything: name, and in words where it runs. */
+     visible without opening anything: the configured model's name and where it
+     runs. When a backup is answering for it, the badge keeps naming what the
+     person configured and says a backup is answering, so it agrees with the
+     control room instead of looking like a different choice. */
   function renderModelBadge(onboarding) {
     var badge = $("#modelBadge");
     if (!badge || !onboarding) return;
     var resolved = onboarding.resolved || {};
-    var name = resolved.name || "";
+    var configured = onboarding.configured || {};
+    var answering = onboarding.answering || {};
+    var degraded = onboarding.degraded || {};
+    var configuredName = String(configured.name || "");
+    var configuredRef = String(configured.ref || "");
+    var answeringRef = String(answering.ref || resolved.model || "");
+    var name = configuredName || resolved.name || "";
     if (!name && !resolved.kind) return;
-    var kind = resolved.kind === "local" ? "local"
-      : resolved.kind === "stub" ? "stub" : "cloud";
+    var kindSource = configured.kind || resolved.kind;
+    var kind = kindSource === "local" ? "local"
+      : kindSource === "stub" ? "stub" : "cloud";
     var words = kind === "local" ? "on this machine"
       : kind === "stub" ? "no model yet" : "cloud";
+    var backup = !!(degraded.active || resolved.degraded || answering.degraded ||
+      (configuredRef && answeringRef && configuredRef !== answeringRef));
+    var backupName = String(answering.model || resolved.name || answeringRef || "");
     badge.setAttribute("data-kind", kind);
     var nameEl = $("#modelBadgeName");
     var kindEl = $("#modelBadgeKind");
     if (nameEl) nameEl.textContent = name || "no model";
-    if (kindEl) kindEl.textContent = words;
-    badge.title = resolved.name
-      ? "Answering with " + resolved.name + " (" + words + ")"
-      : "No model is answering yet";
+    if (kindEl) kindEl.textContent = backup && backupName ? "backup: " + backupName : words;
+    badge.title = backup && backupName
+      ? "Configured " + name + " (" + words + "); backup answering: " + backupName
+      : (resolved.name
+        ? "Answering with " + resolved.name + " (" + words + ")"
+        : "No model is answering yet");
     badge.hidden = false;
   }
 
@@ -4016,6 +4031,7 @@
     localChoicePayload: localChoicePayload,
     setupKeyPayload: setupKeyPayload,
     safeSetupText: safeSetupText,
+    renderModelBadge: renderModelBadge,
     applyRoomState: applyRoomState
   };
 })();

@@ -72,19 +72,53 @@ def redirect_target() -> str:
     return "/control"
 
 
+def preferred_model(state: dict[str, Any] | None = None) -> tuple[str, bool]:
+    """The model turns try first, and whether a person chose it.
+
+    The dashboard's ``default`` role preference is authoritative: ``Agent`` and
+    the model gateway resolve it for every turn, so the state endpoint has to
+    resolve the same ref or the Room names a different model than the control
+    room. The onboarding record is the fallback for installs that never used
+    the Models card.
+    """
+    from core.models.model_preferences import model_preferences
+
+    pref = model_preferences.get("default")
+    if pref:
+        return str(pref), True
+    recorded = (state if state is not None else onboarding.load()).get("brain") or {}
+    return str(recorded.get("model") or ""), bool(recorded.get("chosen"))
+
+
+def _configured_payload(preferred: str, chosen: bool, resolved: dict[str, Any]) -> dict[str, Any]:
+    """The configured model as a surface names it, independent of any backup."""
+    ref = str(preferred or resolved.get("model") or "")
+    if preferred:
+        brain = brain_mod.configured_brain(preferred)
+        name = str(brain.get("name") or model_catalog.name_of(preferred))
+        provider = str(brain.get("provider") or model_catalog.provider_of(preferred))
+        kind = str(brain.get("kind") or "")
+    else:
+        name = str(resolved.get("name") or "")
+        provider = str(resolved.get("provider") or "")
+        kind = str(resolved.get("kind") or "")
+    return {"ref": ref, "name": name, "provider": provider, "kind": kind, "chosen": bool(chosen)}
+
+
 def state_payload() -> dict[str, Any]:
     state = onboarding.load()
     status = brain_mod.local_status()
     recorded = state.get("brain") or {}
     stored = recorded.get("model")
-    resolved = brain_mod.resolve_brain(preferred=stored, status=status, chosen=bool(recorded.get("chosen")))
+    preferred, chosen = preferred_model(state)
+    resolved = brain_mod.resolve_brain(preferred=preferred or None, status=status, chosen=chosen)
     # A local model someone picked in the room is a decision about the rung, and
     # the machine-wide set-aside is about the unasked default. Comparing their
     # model against a ladder that structurally cannot see a local one would
     # always find it below best and offer to move them off what they chose, so
     # the comparison runs with local allowed in that one case.
-    compare_local = True if (stored and model_catalog.is_local(str(stored)) and recorded.get("chosen")) else None
-    upgrade = brain_mod.upgrade_offer(recorded=stored, status=status, allow_local=compare_local)
+    compare_local = True if (preferred and model_catalog.is_local(str(preferred)) and chosen) else None
+    upgrade = brain_mod.upgrade_offer(recorded=preferred or stored, status=status, allow_local=compare_local)
     # The resolver plans what *should* answer; the ladder measured what did. A
     # dead pool is not a reason to keep naming it, so when the measured route is
     # a backup, the endpoint names the model that actually answered and the
@@ -164,6 +198,10 @@ def state_payload() -> dict[str, Any]:
             "tier": resolved.get("tier") or "",
             "degraded": bool(downgrade.get("active")),
         },
+        # What the person configured (the dashboard default turns try first, or
+        # the onboarding record), so a surface can still name the chosen model
+        # while a backup answers for it.
+        "configured": _configured_payload(preferred, chosen, resolved),
         "keyless": list(model_catalog.KEYLESS_PROVIDERS),
         "wait_notice": (free_tier.recent_notices(1) or [""])[0],
         "fix": fix,
@@ -182,6 +220,72 @@ def state_payload() -> dict[str, Any]:
         "smallest_model": brain_mod.SMALLEST_LOCAL_MODEL,
         "prepare": dict(_prepare),
     }
+
+
+def effective_model_payload() -> dict[str, Any]:
+    """One summary of configured versus answering for every model surface.
+
+    The control room (``/models/selected``) and the Room
+    (``/api/v1/onboarding/state``) read the same numbers from here, so the two
+    cannot name different models while the ladder is on a backup.
+    """
+    payload = state_payload()
+    resolved = payload.get("resolved") or {}
+    return {
+        "configured": payload.get("configured") or {},
+        "resolved": {
+            key: resolved[key]
+            for key in ("kind", "provider", "name", "model", "tier", "degraded", "degraded_from", "reason")
+            if key in resolved
+        },
+        "answering": payload.get("answering") or {},
+        "degraded": payload.get("degraded") or {"active": False},
+        "fix": payload.get("fix") or "",
+    }
+
+
+def remember_default_model(model: str) -> None:
+    """Keep the dashboard ``default`` in step with a model chosen in the Room.
+
+    Every turn resolves the dashboard default first, so a Room choice that never
+    lands there is shown and then ignored — and the control room keeps naming
+    the previous model.
+    """
+    ref = str(model or "").strip()
+    if not ref or "/" not in ref:
+        return
+    try:
+        from core.models.model_preferences import model_preferences
+
+        model_preferences.set("default", ref, validate=False)
+    except Exception:  # noqa: BLE001 - a preference write must not fail the choice
+        pass
+
+
+def forget_default_model() -> None:
+    """Clear the dashboard default when the Room declines every model."""
+    try:
+        from core.models.model_preferences import model_preferences
+
+        if model_preferences.get("default"):
+            model_preferences.set("default", "auto", validate=False)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def mirror_default_selection(model: str) -> None:
+    """Keep the Room's recorded brain in step with the dashboard default role."""
+    value = str(model or "").strip()
+    try:
+        if value and value.lower() != "auto":
+            brain_mod.record_configured(value, reason="chosen in the dashboard")
+        else:
+            state = onboarding.load()
+            if state.get("brain"):
+                state["brain"] = None
+                onboarding.save(state)
+    except Exception:  # noqa: BLE001 - the preference itself is already saved
+        pass
 
 
 # -- the first answer --------------------------------------------------------
@@ -318,6 +422,7 @@ async def set_brain(payload: dict[str, Any] | None = None):
         onboarding.record_brain(state, brain_mod.stub_brain("declined every free option"), chosen=True)
         state["declined_all"] = True
         onboarding.save(state)
+        forget_default_model()
         return {
             "ok": True,
             "brain": state["brain"],
@@ -345,6 +450,7 @@ async def set_brain(payload: dict[str, Any] | None = None):
         onboarding.record_brain(state, chosen, chosen=True)
         state.pop("declined_all", None)
         onboarding.save(state)
+        remember_default_model(str(chosen.get("model") or ""))
         return {
             "ok": True,
             "brain": state["brain"],
@@ -380,6 +486,7 @@ async def set_brain(payload: dict[str, Any] | None = None):
         onboarding.record_brain(state, resolved, chosen=True)
         state.pop("declined_all", None)
         onboarding.save(state)
+        remember_default_model(str(resolved.get("model") or ""))
         _warm_later(resolved["model"])
     return {
         "ok": resolved["kind"] == "local",
