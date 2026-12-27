@@ -42,7 +42,57 @@
   const labelEl = document.getElementById("point-label");
   const labelText = document.getElementById("point-label-text");
   const srEl = document.getElementById("sr");
+  const quick = document.getElementById("quick");
+  const quickSize = document.getElementById("quick-size");
+  const quickCaptions = document.getElementById("quick-captions");
   const shell = window.presenceShell || null;
+
+  // Pure look/placement helpers live in look.js so node tests share them; the
+  // inline fallback keeps the renderer self-sufficient if that file is missing.
+  const Look = window.PresenceLook || {
+    DEFAULTS: { scale: 1, opacity: 1, captions: true },
+    sanitizePrefs: (raw, base) => Object.assign({}, { scale: 1, opacity: 1, captions: true }, base || {}, raw || {}),
+    prefsFromQuery: () => ({}),
+    cycleScale: (scale) => (scale < 1 ? 1 : scale < 1.2 ? 1.25 : 0.8),
+    bubblePlacement: (cx, cy, r, size, vw, vh) => {
+      const w = size[0];
+      const h = size[1];
+      const above = cy - r * 1.9 - h - 12;
+      const below = cy + r * 1.9 + 12;
+      const placement = above >= 8 || below + h > vh - 8 ? "above" : "below";
+      return {
+        x: Math.round(Math.max(8, Math.min(Math.max(8, vw - w - 8), cx - w / 2))),
+        y: Math.round(Math.max(8, Math.min(Math.max(8, vh - h - 8), placement === "above" ? above : below))),
+        placement,
+      };
+    },
+    quickPositions: (cx, cy, r) => [
+      { x: Math.round(cx - r * 0.82), y: Math.round(cy - r * 0.42) },
+      { x: Math.round(cx + r * 0.82), y: Math.round(cy - r * 0.42) },
+    ],
+  };
+
+  // ------------------------------------------------------------------- look
+  // Size, opacity and captions. Precedence: URL params (pinned screenshots /
+  // CLI) > this profile's saved choice > the gateway snapshot. A change made
+  // here is saved locally so it survives a gateway restart, and pushed to
+  // /api/presence/prefs so every open overlay agrees.
+  const PREFS_KEY = "rover.presence.prefs.v1";
+  let prefs = Look.sanitizePrefs(null, Look.DEFAULTS);
+  let savedLocally = false;
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || "null");
+    if (saved && typeof saved === "object") {
+      prefs = Look.sanitizePrefs(saved, prefs);
+      savedLocally = true;
+    }
+  } catch (err) {
+    /* storage unavailable: defaults are fine */
+  }
+  const queryPrefs = Look.prefsFromQuery(params);
+  const prefsFromQuery = Object.keys(queryPrefs).length > 0;
+  if (prefsFromQuery) prefs = Look.sanitizePrefs(queryPrefs, prefs);
+  let prefsSynced = PINNED || prefsFromQuery;
 
   // HOLO palette: accent #22d3ee, strong #67e8f9, neon #2f7bff, warn #ffc35c,
   // bad #ff5d7a. The overlay is the same instrument as the dashboard, not a
@@ -146,6 +196,77 @@
 
   const rgba = (triple, a) => `rgba(${triple[0]},${triple[1]},${triple[2]},${a})`;
 
+  // ------------------------------------------------------------------- look
+  function savePrefs() {
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+      savedLocally = true;
+    } catch (err) {
+      /* private mode: the choice still applies for this tab */
+    }
+  }
+
+  function pushPrefs() {
+    if (STATIC || PINNED) return;
+    try {
+      const headers = { "Content-Type": "application/json" };
+      if (tokenValue) headers["X-Rover-Token"] = tokenValue;
+      fetch("/api/presence/prefs", { method: "POST", headers, body: JSON.stringify(prefs) }).catch(() => {});
+    } catch (err) {
+      /* the look stays local when the gateway is away */
+    }
+  }
+
+  function syncQuick() {
+    if (quickSize) {
+      const label = prefs.scale < 0.9 ? "S" : prefs.scale > 1.1 ? "L" : "M";
+      quickSize.textContent = label;
+      quickSize.title = `Character size ${Math.round(prefs.scale * 100)}% - click to change`;
+      quickSize.setAttribute("aria-label", quickSize.title);
+    }
+    if (quickCaptions) {
+      const title = prefs.captions ? "Captions on - click to hide" : "Captions off - click to show";
+      quickCaptions.setAttribute("aria-pressed", prefs.captions ? "true" : "false");
+      quickCaptions.title = title;
+      quickCaptions.setAttribute("aria-label", title);
+    }
+  }
+
+  function applyLook() {
+    document.documentElement.style.opacity = String(prefs.opacity);
+    document.body.dataset.captions = prefs.captions ? "on" : "off";
+    syncQuick();
+  }
+
+  function setPrefs(patch, push) {
+    const before = prefs;
+    const next = Look.sanitizePrefs(Object.assign({}, prefs, patch || {}), prefs);
+    const changed =
+      next.scale !== before.scale || next.opacity !== before.opacity || next.captions !== before.captions;
+    if (!changed) return false;
+    prefs = next;
+    savePrefs();
+    applyLook();
+    if (next.scale !== before.scale) resize();
+    if (push !== false) pushPrefs();
+    return true;
+  }
+
+  function placeQuick() {
+    if (!quick || quick.dataset.visible !== "true") return;
+    const spots = Look.quickPositions(char.x, char.y, char.r);
+    const buttons = quick.querySelectorAll(".quick__btn");
+    for (let i = 0; i < buttons.length && i < spots.length; i += 1) {
+      const width = Number(buttons[i].offsetWidth) || 22;
+      const height = Number(buttons[i].offsetHeight) || 22;
+      buttons[i].style.transform = `translate3d(${Math.round(spots[i].x - width / 2)}px, ${Math.round(spots[i].y - height / 2)}px, 0)`;
+    }
+  }
+
+  function showQuick(on) {
+    if (quick) quick.dataset.visible = on && !cursorLeg && !drag ? "true" : "false";
+  }
+
   // The shell polls the real cursor in its main process and takes the
   // hit-testing decision there. Forwarded mousemove is not reliable while
   // another app holds the foreground on Windows (Electron #33281), and the
@@ -189,7 +310,7 @@
       ? { x: primary.bounds.x - origin.x, y: primary.bounds.y - origin.y, w: primary.bounds.w, h: primary.bounds.h }
       : { x: 0, y: 0, w: viewport.w, h: viewport.h };
     const margin = viewport.w < 520 ? 44 : 62;
-    const radius = clamp(Math.min(home.w, home.h) * 0.052, 30, 50);
+    const radius = clamp(Math.min(home.w, home.h) * 0.052, 30, 50) * prefs.scale;
     charHome = home;
     if (customDock) {
       customDock = {
@@ -719,6 +840,10 @@
   }
 
   function updateBubble(now) {
+    if (typeof prefs !== "undefined" && prefs && prefs.captions === false) {
+      bubble.dataset.visible = "false";
+      return;
+    }
     const activeSay = state.say && Date.now() / 1000 < Number(state.say.expires_at || 0);
     let wanted = activeSay ? state.say.text : "";
     let wantedTitle = activeSay && state.say.title ? String(state.say.title) : "";
@@ -757,9 +882,16 @@
     if (bubbleState.text && !typingNow()) {
       const width = bubble.offsetWidth;
       const height = bubble.offsetHeight;
-      const x = clamp(char.x - width / 2, 8, Math.max(8, viewport.w - width - 8));
-      const y = clamp(char.y - char.r * 1.9 - height - 12, 8, Math.max(8, viewport.h - height - 8));
-      bubble.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+      const box =
+        typeof Look !== "undefined" && Look && Look.bubblePlacement
+          ? Look.bubblePlacement(char.x, char.y, char.r, [width, height], viewport.w, viewport.h)
+          : {
+              x: Math.round(clamp(char.x - width / 2, 8, Math.max(8, viewport.w - width - 8))),
+              y: Math.round(clamp(char.y - char.r * 1.9 - height - 12, 8, Math.max(8, viewport.h - height - 8))),
+              placement: "above",
+            };
+      bubble.dataset.placement = box.placement;
+      bubble.style.transform = `translate3d(${box.x}px, ${box.y}px, 0)`;
       bubble.dataset.visible = "true";
     } else {
       bubble.dataset.visible = "false";
@@ -860,6 +992,7 @@
     ctx.clearRect(0, 0, viewport.w, viewport.h);
     if (BARE) {
       updateBubble(now);
+      placeQuick();
       return;
     }
     const pal = mixPalette(state.weights);
@@ -885,6 +1018,7 @@
 
     updateBubble(now);
     char = { ...char, x: savedChar.x, y: savedChar.y, r: savedChar.r };
+    placeQuick();
   }
 
   function choreoCenterX() {
@@ -948,6 +1082,17 @@
     if (Array.isArray(snapshot.displays) && snapshot.displays.length !== state.displays.length) {
       state.displays = snapshot.displays;
       resize();
+    }
+    if (!prefsFromQuery && snapshot.prefs && typeof snapshot.prefs === "object") {
+      const server = Look.sanitizePrefs(snapshot.prefs, prefs);
+      if (savedLocally && !prefsSynced) {
+        // The person's saved choice wins over a freshly started gateway's defaults.
+        prefsSynced = true;
+        pushPrefs();
+      } else {
+        prefsSynced = true;
+        setPrefs(server, false);
+      }
     }
     state.say = snapshot.say || null;
     maybeSpeak(state.say);
@@ -1030,23 +1175,47 @@
     }
   }
 
+  // -------------------------------------------------------- hover + quick
+  const nearPointer = (event) => Math.hypot(event.clientX - char.x, event.clientY - char.y) < char.r * 1.35;
+  window.addEventListener("mousemove", (event) => {
+    if (cursorLeg || drag) return; // the character is the pointer or in the person's hand
+    const near = nearPointer(event);
+    if (near !== interactive) {
+      interactive = near;
+      showQuick(near);
+      shell?.setInteractive?.(near);
+    }
+  });
+  window.addEventListener("pointerleave", () => {
+    if (drag) return;
+    interactive = false;
+    showQuick(false);
+    shell?.setInteractive?.(false);
+  });
+  if (quickCaptions) {
+    quickCaptions.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setPrefs({ captions: !prefs.captions });
+    });
+  }
+  if (quickSize) {
+    quickSize.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setPrefs({ scale: Look.cycleScale(prefs.scale) });
+    });
+  }
+
   // ----------------------------------------------------------------- shell
   if (shell) {
     shell.ready?.();
     shell.onInputIdle?.((idleMs) => {
       state.inputIdleMs = typeof idleMs === "number" ? idleMs * 1000 : idleMs;
     });
-    const nearPointer = (event) => Math.hypot(event.clientX - char.x, event.clientY - char.y) < char.r * 1.35;
-    window.addEventListener("mousemove", (event) => {
-      if (cursorLeg || drag) return; // the character is the pointer or in the person's hand
-      const near = nearPointer(event);
-      if (near !== interactive) {
-        interactive = near;
-        shell.setInteractive?.(near);
-      }
-    });
     window.addEventListener("pointerdown", (event) => {
       if (event.button !== 0 || cursorLeg || !nearPointer(event)) return;
+      if (event.target && event.target.closest && event.target.closest("#quick")) return; // a quick button, not a drag
       drag = {
         id: event.pointerId,
         startX: event.clientX,
@@ -1056,6 +1225,7 @@
         moved: false,
       };
       interactive = true;
+      showQuick(false);
       shell.setInteractive?.(true);
       try {
         event.target.setPointerCapture?.(event.pointerId);
@@ -1091,14 +1261,17 @@
       else shell.openRoom?.();
       const near = nearPointer(event);
       interactive = near;
+      showQuick(near);
       shell.setInteractive?.(near);
     });
     window.addEventListener("pointercancel", () => {
       drag = null;
+      showQuick(interactive);
     });
   }
 
   window.addEventListener("resize", resize);
+  applyLook();
   resize();
   applyPinnedParams();
   if (STATIC) {

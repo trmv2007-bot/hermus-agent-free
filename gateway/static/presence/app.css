@@ -82,6 +82,12 @@ body {
   transform: translate3d(0, 0, 0) scale(1);
 }
 
+/* Captions off (quick button, ?captions=0 or /api/presence/prefs): the bubble
+   is gone, the character and its pointing label stay. */
+body[data-captions="off"] .bubble {
+  display: none;
+}
+
 .bubble__title {
   display: block;
   margin-bottom: 2px;
@@ -177,6 +183,62 @@ body {
 .point-label[data-tone="waiting"] .point-label__dot {
   background: var(--warn);
   box-shadow: 0 0 8px 1px rgba(255, 195, 92, 0.72);
+}
+
+/* ----------------------------------------------------------- quick controls
+   Two small buttons that appear only while the pointer is over the character
+   (the one spot the shell makes interactive). They sit on the character's
+   upper shoulders, inside the shell's 1.35 r hit circle, and stay out of the
+   tab order so the overlay never steals keyboard focus from the app you are in. */
+.quick {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.quick__btn {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--hairline);
+  background: var(--glass);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: rgba(232, 246, 255, 0.92);
+  font-family: var(--mono);
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms ease, border-color 160ms ease, color 160ms ease;
+  will-change: transform, opacity;
+}
+
+.quick[data-visible="true"] .quick__btn {
+  pointer-events: auto;
+  opacity: 1;
+}
+
+.quick__btn:hover,
+.quick__btn:focus-visible {
+  border-color: rgba(103, 232, 249, 0.7);
+  color: #b6f4ff;
+}
+
+.quick__btn[aria-pressed="false"] {
+  color: rgba(232, 246, 255, 0.45);
+  border-color: rgba(56, 189, 248, 0.16);
+}
+
+body[data-reduced="true"] .quick__btn {
+  transition: none;
 }
 
 /* ------------------------------------------------------------------ a11y */

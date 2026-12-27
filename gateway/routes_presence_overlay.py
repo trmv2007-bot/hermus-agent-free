@@ -111,7 +111,8 @@ async def presence_overlay_page():
 
     Query parameters drive it deterministically for screenshots and for the
     shell: ``state``, ``say``, ``point=x,y,w,h``, ``label``, ``dock``,
-    ``reduced=1``, ``static=1``.
+    ``reduced=1``, ``static=1``, plus the look overrides ``scale`` (0.6-1.6),
+    ``opacity`` (0.3-1) and ``captions=0|1``.
     """
     path = STATIC_DIR / "index.html"
     if not path.exists():
@@ -123,6 +124,12 @@ async def presence_overlay_page():
 @router.get("/presence/overlay/app.css")
 async def presence_overlay_css():
     return _serve("app.css", "text/css; charset=utf-8")
+
+
+@router.get("/presence/overlay/look.js")
+async def presence_overlay_look_js():
+    """Pure look/placement helpers, loaded by the renderer before app.js."""
+    return _serve("look.js", "application/javascript; charset=utf-8")
 
 
 @router.get("/presence/overlay/app.js")
@@ -316,6 +323,25 @@ async def presence_say(payload: dict[str, Any] | None = None):
             title=title,
             speak=bool(payload.get("speak")),
         )
+    except PresencePayloadError as exc:
+        return _bad(str(exc))
+
+
+@router.get("/api/presence/prefs")
+async def presence_prefs_read():
+    """The renderer's current look: ``{scale, opacity, captions}``."""
+    return {"ok": True, "prefs": get_presence_bridge().prefs()}
+
+
+@router.post("/api/presence/prefs")
+async def presence_prefs_set(payload: dict[str, Any] | None = None):
+    """Change the look live: ``{scale?, opacity?, captions?}`` (clamped, total)."""
+    if payload is None:
+        payload = {}
+    if not isinstance(payload, dict):
+        return _bad("prefs must be an object")
+    try:
+        return get_presence_bridge().set_prefs(payload)
     except PresencePayloadError as exc:
         return _bad(str(exc))
 

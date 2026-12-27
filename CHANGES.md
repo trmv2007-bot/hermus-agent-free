@@ -7,6 +7,35 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-27 - Presence overlay look controls, quick buttons, readable subtitles
+
+* **Size, opacity and captions.** `rover presence look --scale 0.8` (also
+  `--opacity 0.7`, `--captions off`) and `rover presence start
+  --scale/--opacity/--no-captions` change the overlay live through the new
+  `GET/POST /api/presence/prefs` endpoints. Scale clamps to 0.6-1.6, opacity
+  to 0.3-1.0; bad values return 400 and leave the old look intact. The
+  character radius and the shell's hit circle scale together, so a smaller
+  character stays clickable. `gateway/static/presence/look.js` is a pure UMD
+  helper module (no DOM) shared by the renderer and the node tests.
+* **Hover quick buttons.** Two small controls appear on the character's upper
+  shoulders only while the pointer is over it: size (S/M/L) and captions
+  (CC). They stay out of the tab order and click-through until hovered, sit
+  inside the 1.35 r interactive circle, and never start a drag.
+* **Captions can be turned off** without losing the character or its pointing
+  label; the bubble hides via `body[data-captions="off"] .bubble`. The choice
+  is saved in the profile's `localStorage` and pushed to the gateway so every
+  open overlay agrees; URL params (`?scale=`, `?opacity=`, `?captions=`) still
+  win for pinned screenshots, and a saved local choice beats a fresh gateway's
+  defaults.
+* **Subtitles linger by reading time.** A `say` without an explicit `ttl_ms`
+  keeps the 4.5 s hold for short lines but stretches to ~60 ms per character
+  for longer ones (bounded by the existing 60 s maximum), so a two-line
+  sentence can be read before it fades.
+* **The bubble keeps clear of the character and the screen edge.** Placement
+  now goes above, drops below when the character is docked at the top, and
+  clamps inside the viewport, via `look.js` with an inline fallback so the
+  sliced renderer tests still run.
+
 ## 2026-12-27 - Room tables and step paragraphs; honest failure detection
 
 * **Tables render in the Room.** GFM pipe tables (`| Area | Result |` plus a

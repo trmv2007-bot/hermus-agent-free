@@ -42,9 +42,21 @@ DEFAULT_POINT_TTL_MS = 4_200
 #: point that never meant anything.
 TURN_POINT_TTL_MS = 600_000
 DEFAULT_SAY_TTL_MS = 4_500
+#: Reading time: below ~55 characters a subtitle keeps the old fixed hold, past
+#: that it lingers ~60 ms per character so a two-line sentence can be read.
+SAY_MS_PER_CHAR = 60
+SAY_TTL_BASE_MS = 1_200
 DEFAULT_STATE_TTL_MS = 0  # 0 = the state stands until something replaces it
 MIN_TTL_MS = 300
 MAX_TTL_MS = 60_000
+
+#: Look preferences the renderer applies live: character size, page opacity,
+#: captions on/off. Validated here so a bad value can never reach the canvas.
+PREFS_SCALE_MIN = 0.6
+PREFS_SCALE_MAX = 1.6
+PREFS_OPACITY_MIN = 0.3
+PREFS_OPACITY_MAX = 1.0
+DEFAULT_PREFS: dict[str, Any] = {"scale": 1.0, "opacity": 1.0, "captions": True}
 #: A state set with a TTL decays back to this one (``error`` reads, then clears).
 DECAY_STATE = "idle"
 #: Kept for the control room and for tests; the stream only needs the latest.
@@ -53,6 +65,52 @@ HISTORY = 24
 
 def _now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S%z")
+
+
+def say_ttl_ms(text: str) -> int:
+    """How long a subtitle without an explicit TTL stays up, scaled to its length."""
+    length = len(text or "")
+    wanted = max(DEFAULT_SAY_TTL_MS, SAY_TTL_BASE_MS + SAY_MS_PER_CHAR * length)
+    return max(MIN_TTL_MS, min(MAX_TTL_MS, int(wanted)))
+
+
+def _pref_number(value: Any, field: str, lo: float, hi: float) -> float:
+    if isinstance(value, bool) or value is None:
+        raise PresencePayloadError(f"{field} must be a number")
+    if isinstance(value, str):
+        try:
+            value = float(value.strip())
+        except (TypeError, ValueError) as exc:
+            raise PresencePayloadError(f"{field} must be a number") from exc
+    if not isinstance(value, (int, float)) or value != value or value in (float("inf"), float("-inf")):
+        raise PresencePayloadError(f"{field} must be a finite number")
+    return round(max(lo, min(hi, float(value))), 2)
+
+
+def parse_prefs(payload: Any, base: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Merge a look preference payload over the current one; never raises anything else."""
+    current = dict(DEFAULT_PREFS)
+    if base:
+        current.update({k: base[k] for k in DEFAULT_PREFS if k in base})
+    if not isinstance(payload, dict):
+        raise PresencePayloadError("prefs must be an object")
+    out = dict(current)
+    if "scale" in payload:
+        out["scale"] = _pref_number(payload["scale"], "scale", PREFS_SCALE_MIN, PREFS_SCALE_MAX)
+    if "opacity" in payload:
+        out["opacity"] = _pref_number(payload["opacity"], "opacity", PREFS_OPACITY_MIN, PREFS_OPACITY_MAX)
+    if "captions" in payload:
+        captions = payload["captions"]
+        if isinstance(captions, str):
+            lowered = captions.strip().lower()
+            if lowered in ("on", "true", "yes", "1"):
+                captions = True
+            elif lowered in ("off", "false", "no", "0"):
+                captions = False
+        if not isinstance(captions, bool):
+            raise PresencePayloadError("captions must be true or false")
+        out["captions"] = captions
+    return out
 
 
 def _cursor_point(value: Any, field_name: str) -> tuple[float, float]:
@@ -85,6 +143,7 @@ class PresenceBridge:
         self._turn_depth = 0
         self._cursor: dict[str, Any] | None = None
         self._say: dict[str, Any] | None = None
+        self._prefs: dict[str, Any] = dict(DEFAULT_PREFS)
         self._input_idle_ms: int | None = None
         self._displays: list[dict[str, Any]] = []
         self._canvas: dict[str, float] = {"x": 0.0, "y": 0.0, "w": 0.0, "h": 0.0}
@@ -143,6 +202,7 @@ class PresenceBridge:
                 "point": dict(self._point) if self._point else None,
                 "cursor": dict(self._cursor) if self._cursor else None,
                 "say": dict(self._say) if self._say else None,
+                "prefs": dict(self._prefs),
                 "input_idle_ms": self._input_idle_ms,
                 "displays": [dict(d) for d in self._displays],
                 "canvas": dict(self._canvas),
@@ -343,7 +403,8 @@ class PresenceBridge:
                 self._touch()
                 return self.snapshot()
             now = self._clock()
-            ttl = max(MIN_TTL_MS, min(MAX_TTL_MS, int(ttl_ms or DEFAULT_SAY_TTL_MS)))
+            wanted = int(ttl_ms) if ttl_ms else say_ttl_ms(clean)
+            ttl = max(MIN_TTL_MS, min(MAX_TTL_MS, wanted))
             self._say = {
                 "id": uuid.uuid4().hex[:12],
                 "text": clean,
@@ -361,6 +422,22 @@ class PresenceBridge:
                 self._record("speaking", "wake:say")
             self._touch()
             return self.snapshot()
+
+    def set_prefs(self, payload: Any) -> dict[str, Any]:
+        """Update the renderer's look (size, opacity, captions); unknown keys ignored."""
+        with self._lock:
+            try:
+                merged = parse_prefs(payload, self._prefs)
+            except PresencePayloadError:
+                raise
+            if merged != self._prefs:
+                self._prefs = merged
+                self._touch()
+            return self.snapshot()
+
+    def prefs(self) -> dict[str, Any]:
+        with self._lock:
+            return dict(self._prefs)
 
     def retract(self) -> dict[str, Any]:
         """Drop the current point (keeps the character and any subtitle)."""
@@ -445,12 +522,19 @@ def iter_states() -> Iterable[str]:
 __all__ = [
     "DECAY_STATE",
     "DEFAULT_POINT_TTL_MS",
+    "DEFAULT_PREFS",
     "DEFAULT_SAY_TTL_MS",
+    "PREFS_OPACITY_MAX",
+    "PREFS_OPACITY_MIN",
+    "PREFS_SCALE_MAX",
+    "PREFS_SCALE_MIN",
     "TURN_POINT_TTL_MS",
     "MAX_LABEL_CHARS",
     "MAX_SAY_CHARS",
     "PresenceBridge",
     "PresencePayloadError",
     "get_presence_bridge",
+    "parse_prefs",
     "reset_presence_bridge",
+    "say_ttl_ms",
 ]

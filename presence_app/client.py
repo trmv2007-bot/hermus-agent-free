@@ -102,6 +102,13 @@ class PresenceClient:
     def say(self, text: str, ttl_ms: int | None = None) -> dict[str, Any]:
         return self._request("POST", "/api/presence/say", {"text": text, "ttl_ms": ttl_ms or 0, "source": "cli"})
 
+    def set_prefs(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Change the overlay's look (scale, opacity, captions) live."""
+        return self._request("POST", "/api/presence/prefs", payload)
+
+    def prefs(self) -> dict[str, Any]:
+        return self._request("GET", "/api/presence/prefs")
+
     def hide(self) -> dict[str, Any]:
         return self._request("POST", "/api/presence/hide")
 
