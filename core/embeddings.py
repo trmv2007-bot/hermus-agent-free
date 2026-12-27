@@ -13,6 +13,7 @@ import math
 import re
 import sqlite3
 import struct
+import time
 from pathlib import Path
 
 import requests
@@ -23,6 +24,12 @@ from .db_registry import using
 # Default free embedding model on Ollama
 DEFAULT_EMBED_MODEL = "nomic-embed-text"
 FALLBACK_DIM = 256
+#: Ollama can be cold-loading the embedding model on the first probe, and the
+#: daemon can restart (e.g. an app update) mid-session. Give the probe real
+#: headroom, and retry a failed probe after this cooldown instead of staying
+#: stuck on hash vectors for the life of the process.
+PROBE_TIMEOUT_SECONDS = 20.0
+PROBE_RETRY_SECONDS = 30.0
 
 
 def _tokenize(text: str) -> list[str]:
@@ -87,6 +94,7 @@ class EmbeddingStore:
         self.ollama_url = getattr(config, "ollama_base_url", "http://localhost:11434")
         self._backend = None  # "ollama" | "hash"
         self._dim = FALLBACK_DIM
+        self._probe_at = 0.0
         self._init_db()
 
     def _init_db(self):
@@ -125,20 +133,26 @@ class EmbeddingStore:
             "count": self.count(),
         }
 
-    def _ensure_backend(self):
-        if self._backend:
-            return
+    def _ensure_backend(self, force: bool = False):
         pref = str(getattr(config, "embedding_backend", "auto") or "auto").lower()
         if pref in ("hash", "none", "local", "off"):
             self._backend = "hash"
             self._dim = FALLBACK_DIM
             return
+        if self._backend == "ollama" and not force:
+            return
+        now = time.monotonic()
+        # A failed probe is not permanent: retry after a cooldown so the store
+        # recovers by itself when Ollama starts (or finishes an update).
+        if self._backend == "hash" and not force and (now - self._probe_at) < PROBE_RETRY_SECONDS:
+            return
+        self._probe_at = now
         # Probe Ollama embeddings
         try:
             resp = requests.post(
                 f"{self.ollama_url}/api/embeddings",
                 json={"model": self.model, "prompt": "ping"},
-                timeout=5,
+                timeout=PROBE_TIMEOUT_SECONDS,
             )
             if resp.status_code == 200:
                 data = resp.json()
@@ -169,8 +183,12 @@ class EmbeddingStore:
                     norm = math.sqrt(sum(x * x for x in emb)) or 1.0
                     return [x / norm for x in emb]
             except Exception:
-                # fall through to hash
-                pass
+                # Ollama dropped mid-flight: degrade honestly to hash dims and
+                # let the cooldown retry the probe instead of writing a hash
+                # vector under the ollama backend label.
+                self._backend = "hash"
+                self._dim = FALLBACK_DIM
+                self._probe_at = time.monotonic()
         return _hash_embed(text, self._dim)
 
     def count(self) -> int:

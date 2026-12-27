@@ -284,6 +284,49 @@ def _extract_zip_family(data: bytes, ext: str) -> tuple[str | None, str, str | N
 
 
 # ------------------------------------------------------------------------ pdf
+def _ocr_pdf_pages(data: bytes, max_pages: int = 20) -> tuple[str | None, str | None]:
+    """OCR scanned/image PDF pages via pypdfium2 rasterization + Tesseract."""
+    try:
+        import pypdfium2 as pdfium  # type: ignore
+    except Exception as exc:  # noqa: BLE001
+        return None, f"scanned/image PDF needs OCR (pypdfium2 not installed: {exc})"
+    try:
+        from tools.ocr import ocr_pil_image, tesseract_cmd  # type: ignore
+    except Exception as exc:  # noqa: BLE001
+        return None, f"scanned/image PDF needs OCR ({exc})"
+    if not tesseract_cmd():
+        return None, "scanned/image PDF needs OCR but Tesseract is not installed"
+    try:
+        pdf = pdfium.PdfDocument(data)
+    except Exception as exc:  # noqa: BLE001
+        return None, f"scanned/image PDF could not be opened for OCR: {exc}"
+    try:
+        pages: list[str] = []
+        total = len(pdf)
+        for index in range(min(total, max_pages)):
+            try:
+                page = pdf[index]
+                bitmap = page.render(scale=2.0)
+                image = bitmap.to_pil()
+                text = ocr_pil_image(image)
+                if text:
+                    pages.append(text)
+            except Exception:  # noqa: BLE001 - skip an unreadable page
+                continue
+        combined = _clean("\n\n".join(pages))
+        if combined:
+            note = "OCR read scanned PDF pages with Tesseract"
+            if total > max_pages:
+                note += f" (first {max_pages} of {total} pages)"
+            return combined, note
+        return None, "OCR found no text in the PDF pages"
+    finally:
+        try:
+            pdf.close()
+        except Exception:
+            pass
+
+
 def _extract_pdf(data: bytes) -> tuple[str | None, str, str | None]:
     try:
         from pypdf import PdfReader  # type: ignore
@@ -299,7 +342,14 @@ def _extract_pdf(data: bytes) -> tuple[str | None, str, str | None]:
         if text:
             capped, truncated = _cap(text)
             return capped, "pdf", ("truncated" if truncated else None)
-        return None, "pdf", "pypdf extracted no text (scanned/image PDF needs OCR)"
+        ocr_text, ocr_note = _ocr_pdf_pages(data)
+        if ocr_text:
+            capped, truncated = _cap(ocr_text)
+            note = ocr_note or "OCR read scanned PDF pages with Tesseract"
+            if truncated:
+                note += "; truncated"
+            return capped, "pdf+ocr", note
+        return None, "pdf", ocr_note or "pypdf extracted no text (scanned/image PDF needs OCR)"
     except ImportError:
         pass
     except Exception as e:
@@ -331,10 +381,28 @@ def _extract_image(data: bytes, filename: str) -> tuple[str | None, str, str | N
             meta.append(f"format={im.format} size={im.size[0]}x{im.size[1]} mode={im.mode}")
     except Exception:
         meta.append("image (metadata unavailable)")
+    meta_text = "; ".join(meta)
+    # Try local OCR first: readable text beats pixel metadata for attached images.
+    ocr_text = ""
+    ocr_problem = ""
+    try:
+        from tools.ocr import ocr_bytes  # type: ignore
+
+        outcome = ocr_bytes(data)
+        if outcome.get("success") and outcome.get("text"):
+            ocr_text = str(outcome["text"])
+        elif not outcome.get("success"):
+            ocr_problem = str(outcome.get("error") or "OCR failed")
+    except Exception as exc:  # noqa: BLE001 - OCR is best-effort
+        ocr_problem = str(exc)
+    if ocr_text:
+        return ocr_text, "image", f"OCR text extracted with Tesseract ({meta_text}); use vision_analyze for pixel description"
     note = (
-        "image bytes saved to workspace uploads; the model needs a vision/OCR tool or multimodal model to see the actual pixels"
+        "image bytes saved to workspace uploads; vision_analyze can describe the pixels, ocr_image can read text"
     )
-    return "; ".join(meta), "image", note
+    if ocr_problem:
+        note += f" (OCR unavailable: {ocr_problem})"
+    return meta_text, "image", note
 
 
 def _salvage_text(data: bytes) -> str | None:

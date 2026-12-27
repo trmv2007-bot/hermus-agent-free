@@ -288,7 +288,9 @@ class ScraplingBackend:
         started = time.monotonic()
         try:
             kwargs: dict[str, Any] = {
-                "timeout": timeout,
+                # Scrapling's browser fetchers take milliseconds (Playwright);
+                # Rover's budget is in seconds.
+                "timeout": timeout * 1000.0,
                 "network_idle": network_idle,
                 "headless": True,
                 "retries": 1,
@@ -342,7 +344,9 @@ class ScraplingBackend:
         started = time.monotonic()
         try:
             kwargs: dict[str, Any] = {
-                "timeout": timeout,
+                # Scrapling's browser fetchers take milliseconds (Playwright);
+                # Rover's budget is in seconds.
+                "timeout": timeout * 1000.0,
                 "headless": True,
                 "retries": 1,
                 "solve_cloudflare": bool(solve_cloudflare),
