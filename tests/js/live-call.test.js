@@ -27,6 +27,20 @@ function callBlock() {
   return JS.slice(start, end);
 }
 
+function earBlock() {
+  const start = JS.indexOf('var ear = {');
+  const end = JS.indexOf('/* the call button', start);
+  assert.ok(start !== -1 && end > start, 'the microphone block is present');
+  return JS.slice(start, end);
+}
+
+function speakBlock() {
+  const start = JS.indexOf('var speak = {');
+  const end = JS.indexOf('/* the microphone', start);
+  assert.ok(start !== -1 && end > start, 'the speech block is present');
+  return JS.slice(start, end);
+}
+
 test('the dock carries a live-call button after the microphone, disabled before any click', () => {
   const mic = HTML.indexOf('id="mic"');
   const call = HTML.indexOf('id="call"');
@@ -116,6 +130,100 @@ function makeHarness(over) {
       return pending.length;
     },
   };
+}
+
+function makeEarHarness(over) {
+  const o = over || {};
+  const sayInput = { value: o.sayValue || '' };
+  const calls = { under: [], micStates: [], moods: [], cancellations: [], chunks: [], stops: [], liveMiss: [], schedule: [], say: [] };
+  const network = [];
+  const fetch = (url, init) => {
+    if (url === '/voice/live/cancel') {
+      calls.cancellations.push(JSON.parse(init.body || '{}').id || '');
+      return Promise.resolve({ json: () => Promise.resolve({ success: true }) });
+    }
+    if (url === '/voice/live/chunk') calls.chunks.push({ init });
+    if (url === '/voice/live/stop') calls.stops.push({ init });
+    return new Promise((resolve, reject) => { network.push({ url, init, resolve, reject }); });
+  };
+  const sandbox = {
+    $: (sel) => (sel === '#say' ? sayInput : null),
+    under: (text, tone) => calls.under.push({ text, tone }),
+    micState: (state) => calls.micStates.push(state),
+    mood: (next) => calls.moods.push(next),
+    busy: false,
+    voice: o.voice || { stt: { available: true }, tts: { available: true } },
+    liveCall: {
+      on: o.liveOn !== false,
+      miss: (delay) => calls.liveMiss.push(delay),
+      markHeard: () => {},
+      schedule: (delay) => calls.schedule.push(delay),
+      spokeAt: 0,
+    },
+    player: { busy: () => !!o.playerBusy, reset: () => {} },
+    speak: { pending: o.speakPending || 0 },
+    fetch,
+    headers: (h) => h || {},
+    sessionId: 'sess-1',
+    concatBytes: (list) => {
+      const size = list.reduce((n, part) => n + part.length, 0);
+      const out = new Uint8Array(size);
+      let at = 0;
+      list.forEach((part) => { out.set(part, at); at += part.length; });
+      return out;
+    },
+    toPcm16: () => new Uint8Array(0),
+    barLevel: () => {},
+    interruptVoice: () => {},
+    stop: () => {},
+    say: (text) => calls.say.push(text),
+    navigator: { language: 'en-US', mediaDevices: {} },
+    window: {},
+    Date,
+    Promise,
+    Uint8Array,
+    setTimeout,
+    clearTimeout,
+  };
+  sandbox.window = sandbox;
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(earBlock(), ctx, { filename: 'companion.js' });
+  return {
+    ctx, ear: ctx.ear, sayInput, calls, network,
+    reply: (index, body) => {
+      const req = network[index];
+      assert.ok(req, 'expected network request ' + index + ' to exist');
+      req.resolve({ json: () => Promise.resolve(body) });
+    },
+    fail: (index, err) => {
+      const req = network[index];
+      assert.ok(req, 'expected network request ' + index + ' to exist');
+      req.reject(err || new Error('offline'));
+    },
+  };
+}
+
+function makeSpeakHarness() {
+  const asked = [];
+  const replyEl = { textContent: '' };
+  const sandbox = {
+    plain: (text) => String(text || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim(),
+    $: (sel) => (sel === '#thread .exchange:last-child .reply' ? replyEl : null),
+    voice: { tts: { available: true } },
+    player: { generation: 0, push: () => {}, busy: () => false },
+    liveCall: { fail: () => {}, schedule: () => {} },
+    under: () => {},
+    headers: (h) => h || {},
+    sessionId: 'sess-1',
+    fetch: (url, init) => {
+      asked.push(JSON.parse(init.body).text);
+      return Promise.resolve({ json: () => Promise.resolve({ success: true, clips: [] }) });
+    },
+  };
+  sandbox.window = sandbox;
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(speakBlock(), ctx, { filename: 'companion.js' });
+  return { ctx, speak: ctx.speak, asked, replyEl };
 }
 
 const settle = async () => { for (let i = 0; i < 6; i += 1) await new Promise((r) => setTimeout(r, 0)); };
@@ -379,4 +487,253 @@ test('the echo gate ignores Rover\'s own voice and needs a sustained louder barg
   sandbox.clock += 40; frame.call(ear, medium);
   sandbox.clock += 400; frame.call(ear, loud);
   assert.equal(ear.speechHeardAt, 0, 'a short loud blip must not confirm');
+});
+
+// --- ending a call invalidates every in-flight ear state -------------------
+
+test('ending a call aborts an opening or stop-in-flight ear, and fail() closes a listening mic', () => {
+  for (const state of ['opening', 'closed', 'listening', 'stopping']) {
+    const h = makeHarness({ earState: state });
+    h.ctx.liveCall.on = true;
+    h.ctx.liveCall.fail();
+    assert.equal(h.ctx.liveCall.on, false, state + ': the call ends');
+    assert.equal(h.calls.earAbort, 1, state + ': fail() aborts the ear');
+  }
+  for (const state of ['opening', 'closed']) {
+    const h = makeHarness({ earState: state });
+    h.ctx.liveCall.on = true;
+    h.ctx.liveCall.toggle();
+    assert.equal(h.ctx.liveCall.on, false, state + ': pressing end ends the call');
+    assert.equal(h.calls.earAbort, 1, state + ': pressing end aborts the ear');
+  }
+  const h = makeHarness({ earState: 'closed' });
+  h.ctx.liveCall.on = true;
+  for (let i = 0; i < 4; i += 1) h.ctx.liveCall.markEmpty();
+  assert.equal(h.calls.earAbort, 0, 'no abort before the call actually ends');
+  assert.equal(h.ctx.liveCall.markEmpty(), true);
+  assert.equal(h.calls.earAbort, 1, 'the fifth empty ends the call and aborts a closed ear');
+});
+
+test('ending a call for an approval card leaves the reason on the footer', async () => {
+  const h = makeHarness();
+  h.ctx.liveCall.refresh();
+  h.ctx.liveCall.toggle();
+  await settle();
+  h.sandbox.ear.state = 'closed';
+  h.sandbox.playerBusy = true;
+  h.ctx.liveCall.stop(true, 'live call ended — this action needs your approval');
+  assert.equal(h.ctx.liveCall.on, false);
+  assert.equal(h.calls.earAbort, 1);
+  assert.equal(h.calls.playerReset, 1, 'ending the call cuts a voice still playing');
+  assert.equal(h.calls.under[h.calls.under.length - 1].text, 'live call ended — this action needs your approval');
+  assert.equal(h.calls.under[h.calls.under.length - 1].tone, 'quiet');
+});
+
+test('a stop response arriving after the call ended is ignored', async () => {
+  const h = makeEarHarness();
+  const ear = h.ear;
+  ear.state = 'listening';
+  ear.listenId = 'L1';
+  ear.close();
+  await settle();
+  assert.equal(ear.state, 'closed');
+  assert.equal(h.calls.stops.length, 1);
+  ear.abort();  // the call ended while /voice/live/stop was in flight
+  h.reply(0, { success: true, text: 'late words' });
+  await settle();
+  assert.equal(ear.state, 'off');
+  assert.deepEqual(h.calls.say, [], 'a late transcript must not start a turn after the call ended');
+  assert.equal(h.sayInput.value, '');
+  assert.deepEqual(h.calls.liveMiss, []);
+
+  const quiet = makeEarHarness();
+  quiet.ear.state = 'listening';
+  quiet.ear.listenId = 'L1b';
+  quiet.ear.close();
+  await settle();
+  quiet.ear.abort();
+  quiet.reply(0, { success: false, error: 'no speech detected' });
+  await settle();
+  assert.deepEqual(quiet.calls.liveMiss, [], 'a late empty stop must not count as a miss after the call ended');
+});
+
+test('aborting while the server is opening a listen cancels the session it returned', async () => {
+  const h = makeEarHarness();
+  const pending = h.ear.start({ passive: true });
+  await settle();
+  assert.equal(h.ear.state, 'opening');
+  h.ear.abort();
+  h.reply(0, { success: true, id: 'L-open' });
+  await pending;
+  await settle();
+  assert.deepEqual(h.calls.cancellations, ['L-open']);
+  assert.equal(h.ear.state, 'off');
+});
+
+// --- one chunk in flight at a time, and no late partial after close --------
+
+test('a chunk in flight is never doubled and finish waits for it before closing', async () => {
+  const h = makeEarHarness();
+  const ear = h.ear;
+  ear.state = 'listening';
+  ear.listenId = 'L2';
+  ear.pending = [new Uint8Array([1])];
+  ear.send();
+  await settle();
+  assert.equal(h.calls.chunks.length, 1);
+  ear.finish();
+  await settle();
+  assert.equal(h.calls.chunks.length, 1, 'finish never sends a second chunk alongside the one in flight');
+  assert.equal(h.calls.stops.length, 0, 'close waits instead of letting the chunk partial land after close');
+  h.reply(0, { success: true, text: 'half' });
+  await settle();
+  assert.equal(h.calls.stops.length, 1, 'the stop request follows the final chunk');
+  assert.equal(ear.state, 'closed');
+  h.reply(1, { success: true, text: 'finished words' });
+  await settle();
+  assert.equal(ear.state, 'off');
+  assert.deepEqual(h.calls.say, ['finished words']);
+});
+
+test('finish during an in-flight chunk sends the queued tail once, then closes', async () => {
+  const h = makeEarHarness();
+  const ear = h.ear;
+  ear.state = 'listening';
+  ear.listenId = 'L3';
+  ear.pending = [new Uint8Array([1])];
+  ear.send();
+  await settle();
+  ear.pending.push(new Uint8Array([2]));
+  ear.finish();
+  await settle();
+  assert.equal(h.calls.chunks.length, 1);
+  h.reply(0, { success: true, text: 'one' });
+  await settle();
+  assert.equal(h.calls.chunks.length, 2, 'the queued tail is sent as the next chunk');
+  assert.equal(h.calls.stops.length, 0);
+  h.reply(1, { success: true, text: 'one two' });
+  await settle();
+  assert.equal(h.calls.stops.length, 1);
+  h.reply(2, { success: true, text: 'one two' });
+  await settle();
+  assert.equal(ear.state, 'off');
+  assert.deepEqual(h.calls.say, ['one two']);
+});
+
+test('an aborted listen ignores a late chunk partial', async () => {
+  const h = makeEarHarness();
+  const ear = h.ear;
+  ear.state = 'listening';
+  ear.listenId = 'L4';
+  ear.pending = [new Uint8Array([1])];
+  ear.send();
+  await settle();
+  ear.abort();
+  await settle();
+  h.reply(0, { success: true, text: 'late partial' });
+  await settle();
+  assert.equal(ear.state, 'off');
+  assert.equal(h.sayInput.value, '', 'the late partial must not repopulate #say');
+  assert.deepEqual(h.calls.liveMiss, []);
+});
+
+test('a chunk error response or dropped request ends the listen and lets the call move on', async () => {
+  const h = makeEarHarness();
+  const ear = h.ear;
+  ear.state = 'listening';
+  ear.listenId = 'L-unknown';
+  ear.pending = [new Uint8Array([1, 2])];
+  ear.send();
+  await settle();
+  h.reply(0, { success: false, error: 'unknown listen session' });
+  await settle();
+  assert.equal(ear.state, 'off');
+  assert.deepEqual(h.calls.cancellations, ['L-unknown']);
+  assert.deepEqual(h.calls.liveMiss, [600]);
+  assert.match(h.calls.under[h.calls.under.length - 1].text, /transcript did not come back/);
+  assert.equal(h.calls.under[h.calls.under.length - 1].tone, 'bad');
+
+  const dropped = makeEarHarness();
+  dropped.ear.state = 'listening';
+  dropped.ear.listenId = 'L-drop';
+  dropped.ear.pending = [new Uint8Array([3, 4])];
+  dropped.ear.send();
+  await settle();
+  dropped.fail(0);
+  await settle();
+  assert.equal(dropped.ear.state, 'off');
+  assert.deepEqual(dropped.calls.liveMiss, [600]);
+});
+
+// --- speech covers the tail, with one plain-text index ---------------------
+
+test('speak.flush speaks the trailing text after the last complete sentence', () => {
+  const h = makeSpeakHarness();
+  h.speak.stream('First sentence. Second half');
+  assert.deepEqual(h.asked, ['First sentence.']);
+  h.replyEl.textContent = 'First sentence. Second half of the answer.';
+  h.speak.flush();
+  assert.deepEqual(h.asked, ['First sentence.', 'Second half of the answer.']);
+  assert.equal(h.speak.spoken, h.replyEl.textContent.length);
+  assert.equal(h.speak.source, h.replyEl.textContent);
+  h.speak.flush();
+  assert.deepEqual(h.asked, ['First sentence.', 'Second half of the answer.'], 'a second flush never repeats speech');
+});
+
+test('speak.flush speaks a multi-sentence tail a delta-only stream never asked for', () => {
+  const h = makeSpeakHarness();
+  h.speak.stream('One. Two. Three');
+  assert.deepEqual(h.asked, ['One.']);
+  h.replyEl.textContent = 'One. Two. Three';
+  h.speak.flush();
+  assert.deepEqual(h.asked, ['One.', 'Two. Three']);
+});
+
+test('speak.remainder speaks a revised final answer by plain-text index', () => {
+  const h = makeSpeakHarness();
+  h.speak.stream('<think>secret plan</think>Visible opener. Tail still coming');
+  assert.deepEqual(h.asked, ['Visible opener.'], 'think blocks never reach speech');
+  const finalText = 'Visible opener. Tail still coming, now complete.';
+  h.speak.remainder(finalText);
+  assert.deepEqual(h.asked, ['Visible opener.', 'Tail still coming, now complete.']);
+  assert.equal(h.speak.spoken, finalText.length, 'spoken is a plain-text length, not a raw delta length');
+  assert.equal(h.speak.source, finalText);
+  h.replyEl.textContent = finalText;
+  h.speak.flush();
+  assert.deepEqual(h.asked, ['Visible opener.', 'Tail still coming, now complete.'], 'flush does not repeat what remainder already spoke');
+});
+
+test('speak.remainder on a changed answer speaks the whole final text instead of bailing silently', () => {
+  const h = makeSpeakHarness();
+  h.speak.stream('Draft opening. Cut-off tail');
+  assert.deepEqual(h.asked, ['Draft opening.']);
+  const finalText = 'Different final answer.';
+  h.speak.remainder(finalText);
+  assert.deepEqual(h.asked, ['Draft opening.', finalText]);
+  assert.equal(h.speak.spoken, finalText.length);
+  h.replyEl.textContent = finalText;
+  h.speak.flush();
+  assert.deepEqual(h.asked, ['Draft opening.', finalText]);
+});
+
+// --- turn paths that can strand a live call --------------------------------
+
+test('first contact, an approval card and the terminal catch each re-arm or end the call', () => {
+  const lookStart = JS.indexOf('function firstLook(');
+  const lookEnd = JS.indexOf('/* ----------------------------------------------------------------- setup */', lookStart);
+  assert.ok(lookStart !== -1 && lookEnd > lookStart, 'firstLook is present');
+  const firstLook = JS.slice(lookStart, lookEnd);
+  assert.match(firstLook, /setBusy\(false\);[\s\S]*if \(liveCall\.on\) liveCall\.schedule\(250\);/,
+    'first contact re-arms the call once the card turn has finished');
+
+  assert.ok(JS.includes('if (liveCall.on && sawApproval) liveCall.stop(true, "live call ended'),
+    'the normal approval path ends the call instead of skipping schedule()');
+  const catchStart = JS.indexOf('live("turn_end", "turn failed");');
+  const catchEnd = JS.indexOf('function stop()', catchStart);
+  assert.ok(catchStart !== -1 && catchEnd > catchStart, 'the terminal turn catch is present');
+  const terminalCatch = JS.slice(catchStart, catchEnd);
+  assert.ok(terminalCatch.includes('liveCall.schedule(250)'), 'the terminal catch reschedules the call');
+  assert.ok(terminalCatch.includes('sawApproval) liveCall.stop(true, "live call ended'), 'and ends it cleanly for an approval card');
+  assert.ok(JS.includes('if (liveCall.on) liveCall.stop(true, "live call ended'),
+    'the no-model early return ends the call cleanly');
 });

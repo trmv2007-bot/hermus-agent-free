@@ -129,17 +129,22 @@ async def voice_live_chunk(request: Request):
         return JSONResponse({"success": False, "error": "chunk exceeds 2 MB"}, status_code=413)
     try:
         accepted = listen_manager.append(listen_id, body)
+        partial = await asyncio.to_thread(listen_manager.partial, listen_id)
     except KeyError:
         return JSONResponse({"success": False, "error": "unknown listen session"}, status_code=404)
+    except Exception as exc:  # noqa: BLE001 - a decode failure must still be JSON
+        return JSONResponse(
+            {"success": False, "stage": "partial", "error": f"{type(exc).__name__}: {exc}"},
+            status_code=500,
+        )
 
-    partial = await asyncio.to_thread(listen_manager.partial, listen_id)
     return {"success": True, "accepted": accepted, **partial}
 
 
 @router.post("/voice/live/stop")
 async def voice_live_stop(payload: dict | None = None):
     """Close the utterance and return the transcript the turn is built from."""
-    from core.voice.listen import listen_manager
+    from core.voice.listen import ListenDecodeError, listen_manager
 
     payload = payload or {}
     listen_id = str(payload.get("id") or "")
@@ -147,6 +152,16 @@ async def voice_live_stop(payload: dict | None = None):
         result = await asyncio.to_thread(listen_manager.finish, listen_id, payload.get("language"))
     except KeyError:
         return JSONResponse({"success": False, "error": "unknown listen session"}, status_code=404)
+    except ListenDecodeError as exc:
+        return JSONResponse(
+            {"success": False, "stage": "transcribe", "error": str(exc)},
+            status_code=500,
+        )
+    except Exception as exc:  # noqa: BLE001 - a decode failure must still be JSON
+        return JSONResponse(
+            {"success": False, "stage": "transcribe", "error": f"{type(exc).__name__}: {exc}"},
+            status_code=500,
+        )
     if result.get("silent"):
         return JSONResponse(
             {"success": False, "stage": "transcribe", "error": "no speech detected", **result},

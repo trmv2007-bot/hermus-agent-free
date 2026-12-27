@@ -34,6 +34,19 @@ def frames(pcm: bytes, ms: int = 100) -> list[bytes]:
     return [pcm[i : i + step] for i in range(0, len(pcm), step)]
 
 
+def stub_listen_manager(monkeypatch, transcribe=None):
+    """A ListenManager whose model availability, warm-up and decoder are stubs."""
+    import core.voice.listen as listen_mod
+
+    monkeypatch.setattr(listen_mod, "_whisper_installed", lambda: True)
+    monkeypatch.setattr(listen_mod, "warm_models", lambda names=None: None)
+    if transcribe is not None:
+        monkeypatch.setattr(listen_mod, "_transcribe", transcribe)
+    manager = listen_mod.ListenManager()
+    monkeypatch.setattr(listen_mod, "listen_manager", manager)
+    return listen_mod, manager
+
+
 def whisper_ready(model: str | None = None) -> bool:
     pytest.importorskip("faster_whisper", reason="faster-whisper is an optional local install")
     from core.voice.listen import _model_cached, partial_model_name
@@ -137,6 +150,107 @@ def test_a_chunk_for_an_unknown_listen_is_refused(gateway):
 def test_chunks_need_the_listen_header(gateway):
     response = gateway.post("/voice/live/chunk", content=b"\x00\x00" * 10)
     assert response.status_code == 400
+
+
+def test_finish_is_idempotent_and_removes_the_session(monkeypatch):
+    """A retried stop returns the same transcript instead of 404."""
+    calls: list[str] = []
+
+    def fake_transcribe(pcm, model_name, language):
+        calls.append(model_name)
+        return "the transcript"
+
+    _, manager = stub_listen_manager(monkeypatch, fake_transcribe)
+    opened = manager.start("s1", "")
+    manager.append(opened["id"], b"\x01\x02" * 16000)
+    first = manager.finish(opened["id"])
+    second = manager.finish(opened["id"])
+    assert first["text"] == second["text"] == "the transcript"
+    assert first == second
+    assert len(calls) == 1, "a retry reads the cached outcome, not the decoder"
+    assert manager.get(opened["id"]) is None, "the finished listen is never left in the session map"
+
+
+def test_finish_is_idempotent_for_silence(monkeypatch):
+    _, manager = stub_listen_manager(monkeypatch, lambda *a: pytest.fail("silence must not reach the decoder"))
+    opened = manager.start("s1", "")
+    manager.append(opened["id"], b"\x00\x00" * 16000)
+    first = manager.finish(opened["id"])
+    second = manager.finish(opened["id"])
+    assert first["silent"] is True and first["text"] == ""
+    assert second == first
+    assert manager.get(opened["id"]) is None
+
+
+def test_finish_decode_error_clears_the_session_and_retries_as_json(gateway, monkeypatch):
+    """A decoder exception is removed from the map, reported as JSON, and stable on retry."""
+    calls: list[int] = []
+
+    def broken_transcribe(pcm, model_name, language):
+        calls.append(1)
+        raise RuntimeError("decode exploded")
+
+    listen_mod, manager = stub_listen_manager(monkeypatch, broken_transcribe)
+    opened = manager.start("s1", "")
+    manager.append(opened["id"], b"\x01\x02" * 16000)
+    with pytest.raises(listen_mod.ListenDecodeError) as caught:
+        manager.finish(opened["id"])
+    assert "decode exploded" in str(caught.value)
+    assert manager.get(opened["id"]) is None, "a failed finish must not leave the session in the map"
+    assert len(calls) == 1
+
+    first = gateway.post("/voice/live/stop", json={"id": opened["id"]})
+    second = gateway.post("/voice/live/stop", json={"id": opened["id"]})
+    assert first.status_code == 500
+    assert second.status_code == 500
+    assert first.json() == second.json()
+    assert first.json()["success"] is False
+    assert first.json()["stage"] == "transcribe"
+    assert "decode exploded" in first.json()["error"]
+    assert len(calls) == 1, "a retried stop must return the cached failure, not decode again"
+
+
+def test_a_partial_decode_failure_returns_json_and_keeps_the_session(gateway, monkeypatch):
+    calls: list[int] = []
+
+    def broken_transcribe(pcm, model_name, language):
+        calls.append(1)
+        raise RuntimeError("partial decode exploded")
+
+    _, manager = stub_listen_manager(monkeypatch, broken_transcribe)
+    opened = manager.start("s1", "")
+    response = gateway.post(
+        "/voice/live/chunk",
+        content=b"\x01\x02" * 16000,
+        headers={"X-Rover-Listen": opened["id"]},
+    )
+    assert response.status_code == 500
+    body = response.json()
+    assert body["success"] is False
+    assert body["stage"] == "partial"
+    assert "partial decode exploded" in body["error"]
+    assert len(calls) == 1
+    assert manager.get(opened["id"]) is not None, "a partial failure keeps the active listen for finish or cancel"
+
+
+def test_a_chunk_whose_session_vanishes_during_partial_returns_404_json(gateway, monkeypatch):
+    """The session can be cancelled between append() and partial(); that is a JSON 404."""
+    _, manager = stub_listen_manager(monkeypatch, lambda *a: "unused")
+    opened = manager.start("s1", "")
+
+    def vanished(listen_id, language=None, force=False):
+        raise KeyError(listen_id)
+
+    monkeypatch.setattr(manager, "partial", vanished)
+    response = gateway.post(
+        "/voice/live/chunk",
+        content=b"\x01\x02" * 16000,
+        headers={"X-Rover-Listen": opened["id"]},
+    )
+    assert response.status_code == 404
+    body = response.json()
+    assert body["success"] is False
+    assert body["error"] == "unknown listen session"
 
 
 # --------------------------------------------------------------------------- #

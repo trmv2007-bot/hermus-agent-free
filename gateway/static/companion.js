@@ -1907,6 +1907,7 @@
       under("no model - nothing was sent", "bad");
       live("turn_end", "no model reachable");
       doingEnd(work, "failed");
+      if (liveCall.on) liveCall.stop(true, "live call ended \u2014 no model is reachable");
       $("#say").focus();
       return;
     }
@@ -2109,6 +2110,9 @@
       $("#under").title = degradedNow ? String(degradedNow.notice || "")
         : [modelRef, privacyFull || (routed ? String(routingNow.reason || "") : ""),
            telemetryTitle(telemetryNow)].filter(Boolean).join(" · ");
+      /* A hands-free call cannot press an approval card. End it cleanly here
+         instead of leaving the call on with no microphone and no turn. */
+      if (liveCall.on && sawApproval) liveCall.stop(true, "live call ended \u2014 this action needs your approval");
       $("#say").focus();
       loadSurvey();
     }).catch(function () {
@@ -2116,6 +2120,12 @@
       live("turn_end", "turn failed");
       doingEnd(work, "failed");
       searchRefresh();
+      /* The terminal catch must not strand a live call: reschedule, or end it
+         cleanly if the turn was waiting on an approval card. */
+      if (liveCall.on) {
+        if (sawApproval) liveCall.stop(true, "live call ended \u2014 this action needs your approval");
+        else liveCall.schedule(250);
+      }
     });
   }
 
@@ -2234,16 +2244,31 @@
   }
 
   var speak = {
-    spoken: 0,       /* characters of the current answer already handed to the gateway */
-    source: "",      /* the text those characters came from */
+    spoken: 0,       /* plain-text characters of the current answer already handed to the gateway */
+    source: "",      /* plain text those characters came from; never raw markup */
     off: false,      /* set once when there is no local voice at all */
     generation: 0,
     pending: 0,      /* clips still being fetched; a live call waits for these */
 
+    /* The unspoken part of one plain-text body. Both the delta stream and the
+       final answer are reduced with plain() first, so one index means the same
+       thing in stream, remainder and flush. */
+    tail: function (body) {
+      var text = plain(body || "");
+      if (!text) return "";
+      if (!this.spoken) return text;
+      var src = plain(this.source || "");
+      if (src && text.indexOf(src) === 0) return text.slice(src.length).trim();
+      /* The final answer can differ from the deltas. The answer on screen is
+         authoritative, so speak all of it rather than silently skipping the
+         tail just because the streamed prefix no longer matches. */
+      return text;
+    },
+
     /* Speak whatever complete sentences have arrived, and nothing twice. */
     stream: function (text) {
       if (this.off || !voice.tts || !voice.tts.available) return;
-      var body = String(text || "");
+      var body = plain(text || "");
       if (body.length <= this.spoken) return;
       var pending = body.slice(this.spoken);
       var cut = -1;
@@ -2255,32 +2280,33 @@
       }
       if (cut === -1) return;
       var sentence = pending.slice(0, cut).trim();
-      if (!sentence) { this.spoken += cut; return; }
       this.spoken += cut;
       this.source = body.slice(0, this.spoken);
-      this.ask(sentence);
+      if (sentence) this.ask(sentence);
     },
 
     /* The final answer can differ from the deltas; speak only what is new. */
     remainder: function (finalText) {
       if (this.off || !voice.tts || !voice.tts.available) return;
-      var body = String(finalText || "");
       if (!this.spoken) return;
-      var heard = plain(this.source || "").slice(-24);
-      if (!heard) return;
-      if (body.indexOf(heard) === -1) return;
-      var tail = plain(body).slice(plain(this.source).length).trim();
-      if (tail) this.ask(tail);
+      var body = plain(finalText || "");
+      if (!body) return;
+      var tail = this.tail(body);
+      this.source = body;
       this.spoken = body.length;
+      if (tail) this.ask(tail);
     },
 
     /* Anything still unspoken when the turn ends is worth saying. */
     flush: function () {
       if (this.off || !voice.tts || !voice.tts.available) return;
-      if (this.spoken) return;
       var text = $("#thread .exchange:last-child .reply");
-      var body = text ? text.textContent : "";
-      if (body) this.ask(body);
+      var body = plain(text ? text.textContent : "");
+      if (!body) return;
+      var tail = this.tail(body);
+      this.source = body;
+      this.spoken = body.length;
+      if (tail) this.ask(tail);
     },
 
     ask: function (text) {
@@ -2365,7 +2391,19 @@
            spares the transcriber a detection pass on every partial. */
         body: JSON.stringify({ session_id: sessionId, language: (navigator.language || "") })
       }).then(function (r) { return r.json(); }).then(function (body) {
-        if (seq !== self.openSeq) return null;
+        if (seq !== self.openSeq) {
+          /* The call ended while the server was opening this listen. Cancel the
+             session we just learned about so an aborted press leaves nothing
+             waiting on the gateway. */
+          if (body && body.id) {
+            fetch("/voice/live/cancel", {
+              method: "POST",
+              headers: headers({ "Content-Type": "application/json" }),
+              body: JSON.stringify({ id: body.id })
+            }).catch(function () {});
+          }
+          return null;
+        }
         if (!body || !body.success) throw new Error(body && (body.error || body.fix) || "the microphone could not open");
         self.listenId = body.id;
         return navigator.mediaDevices.getUserMedia({
@@ -2471,9 +2509,21 @@
       else if (now - this.startedAt > 30000) this.finish();
     },
 
+    /* A chunk or partial that failed ends this listen. The server session is
+       cancelled if it still exists, the footer says what happened unless an
+       answer is playing, and the live call moves on instead of posting into a
+       dead listen forever. */
+    lost: function () {
+      if (this.state === "off") return;
+      this.abort();
+      if (!(liveCall.on && (busy || player.busy() || speak.pending > 0))) under("the transcript did not come back", "bad");
+      liveCall.miss(600);
+    },
+
     send: function () {
       var self = this;
-      if (!this.pending.length) return;
+      if (!this.pending.length || this.inFlight) return;
+      var seq = this.openSeq;
       var blob = concatBytes(this.pending);
       this.pending = [];
       this.sentSamples = this.totalSamples;
@@ -2482,16 +2532,28 @@
         method: "POST",
         headers: headers({ "X-Rover-Listen": this.listenId, "Content-Type": "application/octet-stream" }),
         body: blob
-      }).then(function (r) { return r.json(); }).then(function (body) {
+      }).then(function (r) {
+        return r.json().catch(function () { return null; });
+      }).then(function (body) {
+        /* The listen was aborted or replaced while this chunk was in flight:
+           its late partial must not touch the input line. */
+        if (seq !== self.openSeq) return;
         self.inFlight = false;
-        if (body && body.text && body.text !== self.text) {
+        if (!body || body.success === false) { self.lost(); return; }
+        if (body.text && body.text !== self.text) {
           self.text = body.text;
           $("#say").value = self.text;
         }
-        if (self.state === "stopping") self.close();
+        if (self.state === "stopping") {
+          /* finish() waits for the chunk in flight; send the tail one chunk at
+             a time, then ask for the final transcript. */
+          if (self.pending.length) self.send();
+          else self.close();
+        }
       }).catch(function () {
+        if (seq !== self.openSeq) return;
         self.inFlight = false;
-        if (self.state === "stopping") self.close();
+        self.lost();
       });
     },
 
@@ -2500,6 +2562,11 @@
       this.state = "stopping";
       micState("transcribing");
       mood(busy ? "busy" : "idle");
+      /* Never start a second chunk alongside the one in flight. Its completion
+         sends any queued tail, then closes; if nothing is in flight, do that
+         now. Closing while a chunk is in flight let its late partial overwrite
+         the next utterance. */
+      if (this.inFlight) return;
       if (this.pending.length) this.send();
       else this.close();
     },
@@ -2509,12 +2576,16 @@
       var id = this.listenId;
       this.state = "closed";
       this.teardown();
+      var seq = this.openSeq;
       fetch("/voice/live/stop", {
         method: "POST",
         headers: headers({ "Content-Type": "application/json" }),
         body: JSON.stringify({ id: id })
       }).then(function (r) { return r.json().catch(function () { return {}; }); })
         .then(function (body) {
+          /* The call ended (or another listen began) while stop was in flight:
+             a late transcript must not start a turn or count as a miss. */
+          if (seq !== self.openSeq || self.state !== "closed") return;
           self.state = "off";
           micState("off");
           /* A silent passive listen during a running turn or answer is not a
@@ -2540,6 +2611,7 @@
           if (liveCall.on) liveCall.schedule(300);
         })
         .catch(function () {
+          if (seq !== self.openSeq || self.state !== "closed") return;
           self.state = "off";
           micState("off");
           if (!(liveCall.on && (busy || player.busy() || speak.pending > 0))) under("the transcript did not come back", "bad");
@@ -2608,7 +2680,9 @@
       this.on = false;
       this.emptyStreak = 0;
       this.refresh();
-      if (ear.state === "listening" || ear.state === "transcribing" || ear.state === "opening") ear.abort();
+      /* opening, stopping and closed (a /voice/live/stop in flight) all own a
+         pending result that must be invalidated when the call ends. */
+      if (ear.state !== "off") ear.abort();
       under("live call ended \u2014 nothing was heard for a while", "quiet");
       return true;
     },
@@ -2683,14 +2757,19 @@
       this.listen();
     },
 
-    stop: function (tell) {
+    stop: function (tell, message) {
       if (this.timer) { clearTimeout(this.timer); this.timer = 0; }
       var was = this.on;
       this.on = false;
       this.emptyStreak = 0;
       this.refresh();
-      if (ear.state === "listening" || ear.state === "transcribing" || ear.state === "opening") ear.abort();
-      if (was && tell) {
+      /* Abort every non-off state, including closed: a stop response still in
+         flight must not be allowed to run say()/miss() after the call ended. */
+      if (ear.state !== "off") ear.abort();
+      if (message) {
+        if (player.busy()) player.reset();
+        under(message, "quiet");
+      } else if (was && tell) {
         if (player.busy()) player.reset();
         under("live call ended", "quiet");
       }
@@ -2700,6 +2779,10 @@
       if (this.timer) { clearTimeout(this.timer); this.timer = 0; }
       var was = this.on;
       this.on = false;
+      this.emptyStreak = 0;
+      /* A voice failure ends the call and must close an open or opening mic,
+         not leave it listening behind an off button. */
+      if (ear.state !== "off") ear.abort();
       this.refresh();
       if (was) under("live call ended \u2014 the voice stopped answering", "quiet");
     }
@@ -4131,6 +4214,9 @@
       .then(function () {
         setBusy(false);
         mood("idle");
+        /* First contact returns from say() before the stream path exists; the
+           card still ends the turn, so a live call must re-open its mic here. */
+        if (liveCall.on) liveCall.schedule(250);
         follow = true;
         toBottom(true);
         searchRefresh();
