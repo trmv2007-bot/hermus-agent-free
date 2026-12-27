@@ -1165,6 +1165,17 @@ Periodic Nudges:
                         "error": str(claim.get("error") or "the approval is no longer active"),
                         "error_code": "APPROVED_NOT_ACTIVE",
                     }
+            else:
+                # A malformed claim result is not "unknown request": fail closed
+                # instead of running the approved action without a claim/record.
+                return {
+                    "approved": True,
+                    "error": (
+                        "could not claim the approved action: unexpected approval claim result "
+                        f"({type(claim).__name__})"
+                    ),
+                    "error_code": "APPROVED_CLAIM_FAILED",
+                }
         return self._execute_tool(tool_name, tool_args)
 
     def _record_approved_observation(

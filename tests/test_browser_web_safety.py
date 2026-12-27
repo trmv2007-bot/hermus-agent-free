@@ -1311,6 +1311,8 @@ class TestScraplingBackendGuard:
         class _Live:
             def __init__(self):
                 self.calls = []
+                # A raw Scrapling session defaults to allowing service workers.
+                self._context_options = {"service_workers": "allow"}
 
             def fetch(self, url, **kwargs):
                 self.calls.append((url, kwargs))
@@ -1327,6 +1329,12 @@ class TestScraplingBackendGuard:
         kwargs = live.calls[0][1]
         assert callable(kwargs.get("page_setup")), "dynamic fetch must install the request guard via page_setup"
         assert kwargs.get("capture_xhr") == "json" and kwargs.get("retries") == 1
+        assert kwargs.get("additional_args") == {"service_workers": "block"}, (
+            "service-worker traffic bypasses route guards, so the context must block it"
+        )
+        assert live._context_options["service_workers"] == "block", (
+            "a raw reused session must be patched before its context is created"
+        )
         page = _FakeRoutePage()
         kwargs["page_setup"](page)
         assert len(page.routes) == 1 and page.routes[0][0] == "**/*"
@@ -1341,6 +1349,9 @@ class TestScraplingBackendGuard:
         assert len(live.calls) == 2
         stealth_kwargs = live.calls[1][1]
         assert callable(stealth_kwargs.get("page_setup")), "stealth fetch must install the request guard via page_setup"
+        assert stealth_kwargs.get("additional_args") == {"service_workers": "block"}, (
+            "stealth sets service_workers='allow'; additional_args must override it"
+        )
         stealth_page = _FakeRoutePage()
         stealth_kwargs["page_setup"](stealth_page)
         stealth_guard = stealth_page.routes[0][1]
@@ -1640,13 +1651,259 @@ class TestScraplingContextGuard:
         setup = _make_page_setup(WebSecurityPolicy(blocked_domains=("evil.example",)))
         page = _PageWithContext()
         setup(page)
-        assert page.page_routes == [], "a page-level route only would leave popups unguarded"
         assert len(page.context.routes) == 1 and page.context.routes[0][0] == "**/*"
-        guard = page.context.routes[0][1]
-        assert _dispatch(guard, "https://93.184.216.34/").continued
-        assert _dispatch(guard, "http://127.0.0.1:8000/").aborted
-        assert _dispatch(guard, "https://evil.example/").aborted
+        assert len(page.page_routes) == 1 and page.page_routes[0][0] == "**/*", (
+            "context routing alone leaves popups unguarded; page routing alone can be shadowed"
+        )
+        # Page routes run first on the opened page; the context copy (same
+        # guard) covers popups and new tabs that have no page route yet.
+        for guard in (page.page_routes[0][1], page.context.routes[0][1]):
+            assert _dispatch(guard, "https://93.184.216.34/").continued
+            assert _dispatch(guard, "http://127.0.0.1:8000/").aborted
+            assert _dispatch(guard, "https://evil.example/").aborted
+        assert page.page_routes[0][1] is page.context.routes[0][1]
         assert len(page.context.ws_routes) == 1 and page.context.ws_routes[0][0] == "**"
         ws = _FakeWsRoute("ws://127.0.0.1:8000/ws")
         page.context.ws_routes[0][1](ws)
         assert not ws.connected and ws.closed is not None
+
+    def test_page_setup_closes_the_page_when_the_guard_cannot_be_installed(self, monkeypatch):
+        _fake_dns(monkeypatch)
+        from core.web.scrapling_backend import _make_page_setup
+        from core.web.security import WebSecurityPolicy
+
+        class _BrokenPage:
+            def __init__(self):
+                self.closed = False
+
+            def route(self, pattern, handler):
+                raise RuntimeError("routing unavailable")
+
+            def close(self):
+                self.closed = True
+
+        page = _BrokenPage()
+        with pytest.raises(RuntimeError, match="routing unavailable"):
+            _make_page_setup(WebSecurityPolicy())(page)
+        assert page.closed is True, "Scrapling swallows page_setup errors; the page must not navigate unguarded"
+
+    def test_scrapling_sessions_apply_the_service_worker_block_last(self):
+        pytest.importorskip("scrapling")
+        from scrapling.engines._browsers._controllers import DynamicSession
+        from scrapling.engines._browsers._stealth import StealthySession
+        from core.web.scrapling_backend import _SERVICE_WORKER_BLOCK
+
+        dynamic = DynamicSession(additional_args=dict(_SERVICE_WORKER_BLOCK))
+        stealth = StealthySession(additional_args=dict(_SERVICE_WORKER_BLOCK))
+        assert dynamic._context_options["service_workers"] == "block"
+        assert stealth._context_options["service_workers"] == "block", (
+            "Scrapling's stealth session sets service_workers='allow'; additional_args must override it"
+        )
+
+    def test_raw_running_session_with_service_workers_allowed_is_refused(self, monkeypatch):
+        _no_full_access(monkeypatch)
+        _fake_dns(monkeypatch)
+        from core.web.errors import StrategyUnavailableError
+        from core.web.scrapling_backend import ScraplingBackend
+        from core.web.security import WebSecurityPolicy
+
+        class _Running:
+            def __init__(self):
+                self._context_options = {"service_workers": "allow"}
+                self.context = object()
+                self.calls = 0
+
+            def fetch(self, url, **kwargs):
+                self.calls += 1
+                raise AssertionError("a running unguarded session must not be fetched")
+
+        live = _Running()
+        monkeypatch.setattr("core.web.scrapling_backend._ensure", lambda strategy: None)
+        monkeypatch.setattr("core.web.scrapling_backend._scrapling_session", lambda session, strategy: live)
+        backend = ScraplingBackend()
+        with pytest.raises(StrategyUnavailableError, match="service workers"):
+            backend.fetch_dynamic(PUBLIC_IP_URL, policy=WebSecurityPolicy(), session=live)
+        with pytest.raises(StrategyUnavailableError, match="service workers"):
+            backend.fetch_stealth(PUBLIC_IP_URL, policy=WebSecurityPolicy(), session=live)
+        assert live.calls == 0
+
+    def test_raw_running_session_that_blocks_service_workers_is_allowed(self, monkeypatch):
+        _no_full_access(monkeypatch)
+        _fake_dns(monkeypatch)
+        from core.web.scrapling_backend import ScraplingBackend
+        from core.web.security import WebSecurityPolicy
+
+        class _Resp:
+            def __init__(self, url):
+                self.url = url
+                self.body = b"<html><body>ok</body></html>"
+                self.status = 200
+                self.reason = "OK"
+                self.headers = {"content-type": "text/html"}
+                self.history = []
+
+        class _Running:
+            def __init__(self):
+                self._context_options = {"service_workers": "block"}
+                self.context = object()
+                self.calls = []
+
+            def fetch(self, url, **kwargs):
+                self.calls.append(kwargs)
+                return _Resp(url)
+
+        live = _Running()
+        monkeypatch.setattr("core.web.scrapling_backend._ensure", lambda strategy: None)
+        monkeypatch.setattr("core.web.scrapling_backend._scrapling_session", lambda session, strategy: live)
+        raw = ScraplingBackend().fetch_dynamic(PUBLIC_IP_URL, policy=WebSecurityPolicy(), session=live)
+        assert raw.url == PUBLIC_IP_URL and len(live.calls) == 1
+
+
+class _RoutingContext:
+    """Minimal Playwright context double recording installed routes."""
+
+    def __init__(self):
+        self.routes = []
+        self.unrouted = 0
+
+    def unroute_all(self, **kwargs):
+        self.unrouted += 1
+
+    def route(self, pattern, handler):
+        self.routes.append((pattern, handler))
+
+
+class TestBlockedNoticeConsumption:
+    def test_blocked_tracker_during_back_fails_that_action_only(self, monkeypatch):
+        _no_full_access(monkeypatch)
+        _fake_dns(monkeypatch)
+
+        other = "https://93.184.216.35/"
+        holder = {}
+
+        class _Page(_FakePage):
+            def go_back(self, **kwargs):
+                self.calls.append(("go_back",))
+                # The recorded neighbour loads, but a tracker subresource on it
+                # is refused by the guard during the move.
+                _dispatch(holder["guard"], "http://127.0.0.1:8000/tracker.js")
+                self.url = PUBLIC_IP_URL
+
+        page = _Page(url=other)
+        session = _open_session(page, history=[PUBLIC_IP_URL, other])
+        context = _RoutingContext()
+        session._context = context
+        session._install_request_guard()
+        holder["guard"] = context.routes[0][1]
+        try:
+            back = session.action("back")
+            assert back["success"] is False and back.get("blocked") is True
+            assert "private/reserved" in back["error"]
+            assert session.status()["url"] == PUBLIC_IP_URL and session._index == 0
+            after = session.action("reload")
+        finally:
+            _stop_worker(session)
+        assert after["success"] is True, "the notice from back must not fail the next action"
+        assert not after.get("blocked") and "private/reserved" not in str(after.get("error") or "")
+
+    def test_blocked_tracker_during_text_is_reported_then_cleared(self, monkeypatch):
+        _no_full_access(monkeypatch)
+        _fake_dns(monkeypatch)
+
+        page = _FakePage(url=PUBLIC_IP_URL, text="readable")
+        session = _open_session(page)
+        context = _RoutingContext()
+        session._context = context
+        session._install_request_guard()
+        guard = context.routes[0][1]
+        try:
+            assert _dispatch(guard, "http://127.0.0.1:8000/tracker.js").aborted
+            first = session.action("text")
+            assert first["success"] is False and first.get("blocked") is True
+            assert "text" not in first
+            second = session.action("text")
+        finally:
+            _stop_worker(session)
+        assert second["success"] is True and second["text"] == "readable"
+
+
+class TestScopedPolicyPerCall:
+    def test_scoped_open_policy_is_bound_to_its_own_worker_call_under_a_race(self, monkeypatch):
+        import threading
+        import time
+
+        _no_full_access(monkeypatch)
+        _fake_dns(monkeypatch)
+        from core.browser_session import BrowserSession, _worker_policy, scoped_browser_policy
+        from core.web.security import WebSecurityPolicy
+
+        custom = WebSecurityPolicy(allow_private_addresses=True)
+        session = BrowserSession()
+        seen = {}
+
+        def fake_open(url):
+            seen[url] = _worker_policy.get()
+            return {"success": True, "url": url}
+
+        session._open_sync = fake_open
+        worker_busy = threading.Event()
+        release_worker = threading.Event()
+
+        def hold_worker():
+            worker_busy.set()
+            release_worker.wait(5)
+            return {"success": True}
+
+        holder = threading.Thread(target=lambda: session._submit(hold_worker, timeout=6))
+        holder.start()
+        assert worker_busy.wait(5)
+
+        out = {}
+
+        def scoped_caller():
+            with scoped_browser_policy(custom):
+                out["scoped"] = session.open("http://127.0.0.1:9/loopback")
+
+        caller = threading.Thread(target=scoped_caller)
+        caller.start()
+        deadline = time.time() + 5
+        while session._pending < 2 and time.time() < deadline:
+            time.sleep(0.005)
+        assert session._pending >= 2, "the scoped open must be queued behind the busy worker"
+        # A normal open queued by another thread while the scoped open waits.
+        out["normal"] = session.open(PUBLIC_IP_URL)
+        release_worker.set()
+        caller.join(10)
+        holder.join(10)
+        _stop_worker(session)
+        assert out["scoped"]["success"] is True and out["normal"]["success"] is True
+        assert seen["http://127.0.0.1:9/loopback"] is custom
+        assert seen[PUBLIC_IP_URL] is not custom, "a normal open must never borrow a scoped thread's policy"
+        assert getattr(seen[PUBLIC_IP_URL], "allow_private_addresses", False) is False
+
+    def test_action_uses_the_callers_current_policy_not_the_opens_policy(self, monkeypatch):
+        _no_full_access(monkeypatch)
+        _fake_dns(monkeypatch)
+        from core.browser_session import scoped_browser_policy
+        from core.web.security import WebSecurityPolicy
+
+        page = _FakePage(url=PUBLIC_IP_URL, text="hello")
+        session = _open_session(page)
+        context = _RoutingContext()
+        session._context = context
+        custom = WebSecurityPolicy(allow_private_addresses=True)
+        try:
+            with scoped_browser_policy(custom):
+                inside = session.action("text")
+                assert inside["success"] is True
+                assert session._page_policy is custom
+                guard = context.routes[-1][1]
+                assert _dispatch(guard, "http://127.0.0.1:8000/x").continued
+            outside = session.action("text")
+        finally:
+            _stop_worker(session)
+        assert outside["success"] is True
+        assert session._page_policy is not custom, "the scoped policy must stop applying after its scope exits"
+        assert getattr(session._page_policy, "allow_private_addresses", False) is False
+        guard = context.routes[-1][1]
+        assert _dispatch(guard, "http://127.0.0.1:8000/x").aborted

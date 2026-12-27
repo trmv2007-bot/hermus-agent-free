@@ -1,4 +1,4 @@
-﻿"""The receipt: a turn that changed something has to prove it, or say it could not."""
+"""The receipt: a turn that changed something has to prove it, or say it could not."""
 
 from __future__ import annotations
 

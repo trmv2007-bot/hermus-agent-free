@@ -237,3 +237,35 @@ def test_a_stored_retry_result_is_returned_without_re_running():
     }
     assert agent._approved_tool_result(outcome, "run_shell", {}) == {"success": True, "n": 1}
     assert executed == []
+
+
+def test_a_malformed_claim_result_fails_closed_instead_of_running_unclaimed(monkeypatch):
+    from core import permissions as permissions_mod
+
+    for bogus in (None, "oops", 0, True, []):
+        executed: list = []
+        agent = _bare_agent(executed)
+
+        class _Store:
+            def claim_retry(self, request_id):
+                return bogus
+
+        monkeypatch.setattr(permissions_mod, "permission_manager", SimpleNamespace(approvals=_Store()))
+        outcome = {"state": "approved", "request": {"id": "req-1", "retry_state": "none"}, "retry": None}
+        result = agent._approved_tool_result(outcome, "run_shell", {"command": "echo hi"})
+        assert executed == [], f"a {type(bogus).__name__} claim result must not fall through to execution"
+        assert result["error_code"] == "APPROVED_CLAIM_FAILED", result
+        assert result["approved"] is True
+
+    # The legacy fall-through is only for a store that says the request is unknown.
+    executed = []
+    agent = _bare_agent(executed)
+
+    class _UnknownStore:
+        def claim_retry(self, request_id):
+            return {"claimed": False, "already_retried": False, "error": "approval request not found", "request": None}
+
+    monkeypatch.setattr(permissions_mod, "permission_manager", SimpleNamespace(approvals=_UnknownStore()))
+    outcome = {"state": "approved", "request": {"id": "req-2", "retry_state": "none"}, "retry": None}
+    result = agent._approved_tool_result(outcome, "run_shell", {"command": "echo hi"})
+    assert executed == [("run_shell", {"command": "echo hi"})] and result == {"ok": True}

@@ -17,20 +17,36 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
   matching `APPROVED_RETRY_*` / `APPROVED_RESULT_UNAVAILABLE` answer and an
   unclaimable store fails closed (`APPROVED_CLAIM_FAILED`). Requests the
   store does not know still take the legacy direct path once.
-* **WebSockets, service workers, popups and DNS rebinding are covered by the
-  browser guard.** The browser context is created with
+* **WebSockets, service workers, popups and repeated lookups are covered by
+  the browser guard.** The browser context is created with
   `service_workers="block"`; WebSocket handshakes go through a new
   `make_websocket_guard` (ws→http / wss→https policy check, internal or
   non-ws schemes closed with 1008) installed on the session context and on
-  Scrapling's page context; Scrapling's request guard now routes at context
-  level so popups and new tabs are checked too. Only denied origins are
-  cached — allowed origins are re-resolved on every request so a DNS rebind
-  cannot ride a cached pass. The emergency stop is checked inside both
-  guards per request, so open pages with timers/XHR stop when the brake
-  engages. A blocked subresource now stays visible on the action result
-  instead of being wiped, and `scoped_browser_policy` uses a ContextVar and
-  is captured per open, so diagnostics' loopback policy never leaks to
-  another thread or into the browser worker.
+  Scrapling's page context; Scrapling's request guard now routes at page and
+  context level so popups and new tabs are checked too. Only denied origins
+  are cached — allowed origins are re-resolved on every request, so a host
+  whose next lookup returns a private address is refused instead of riding a
+  cached pass. The pre-connection check uses Python's resolver; Chromium
+  resolves again when it connects and the checked address is not pinned, so
+  a DNS rebind between the check and the connect is a documented limit, not
+  a claim. The emergency stop is checked inside both guards per request, so
+  open pages with timers/XHR stop when the brake engages. A blocked
+  subresource now stays visible on the action result instead of being wiped,
+  and `scoped_browser_policy` is captured on the calling thread and bound to
+  each queued open/action call, so diagnostics' loopback policy never leaks
+  to another thread, another queued call, or past the end of its scope.
+* **Adversarial review fixes:** Scrapling's dynamic and stealth fetches pass
+  `additional_args={"service_workers": "block"}` (the stealth session
+  otherwise set `service_workers="allow"`, and worker requests bypass route
+  guards); a raw reused session is patched the same way, or refused when its
+  context is already running. The Scrapling page setup registers the guard on
+  the page and its context and closes the page if registration fails
+  (Scrapling would otherwise swallow the error and navigate unguarded). The
+  blocked-subresource notice is consumed by history moves and text reads, so
+  a tracker refused during `back` cannot fail the next unrelated action. A
+  non-dict `claim_retry` result fails closed with `APPROVED_CLAIM_FAILED`
+  instead of falling through to unclaimed execution. The stray UTF-8 BOM on
+  a test file that broke the harness source scan is removed.
 * **Full-access follow-ups:** the council's per-member wait cap lifts from
   600 s to 900 s to match the lifted member timeout; the browser `type`
   action accepts 60k chars instead of 2k; `_stream_run` lifts only its

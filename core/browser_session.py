@@ -151,9 +151,10 @@ _policy_override: ContextVar[Any] = ContextVar("rover_browser_policy_override", 
 def scoped_browser_policy(policy: Any) -> Iterator[Any]:
     """Temporarily use 'policy' for browser navigation in this scope only.
 
-    The production policy is rebuilt from config on every navigation once the
-    scope exits; nothing global or persisted is changed, and other threads
-    keep the production policy throughout.
+    Callers capture the policy on their own thread when an open() or action()
+    is queued, and the browser worker runs that one call under the captured
+    value. Other threads keep the production policy, and the scoped policy
+    stops applying as soon as the scope exits.
     """
     token = _policy_override.set(policy)
     try:
@@ -171,6 +172,32 @@ def _web_policy() -> Any:
     from core.web.security import WebSecurityPolicy
 
     return WebSecurityPolicy.from_config(_config)
+
+
+#: The calling thread's policy, bound to one queued browser-worker call via
+#: _policy_bound(). The worker never reads scoped state from its own thread.
+_worker_policy: ContextVar[Any] = ContextVar("rover_browser_worker_policy", default=None)
+
+
+def _captured_policy() -> Any:
+    """The current thread's browser policy, or None when it cannot be read."""
+    try:
+        return _web_policy()
+    except Exception:  # noqa: BLE001 - the worker re-checks and fails closed
+        return None
+
+
+def _policy_bound(policy: Any, fn: Callable[[], Any]) -> Callable[[], Any]:
+    """Wrap 'fn' so the browser worker runs it under 'policy' only."""
+
+    def _run() -> Any:
+        token = _worker_policy.set(policy)
+        try:
+            return fn()
+        finally:
+            _worker_policy.reset(token)
+
+    return _run
 
 
 def check_navigation(
@@ -256,7 +283,6 @@ class BrowserSession:
         self._index = -1
         self._updated_at = 0.0
         self._page_policy: Any = None
-        self._next_policy: Any = None
         self._blocked_notice = ""
 
     # ------------------------------------------------------------ read side
@@ -571,6 +597,13 @@ class BrowserSession:
             self._updated_at = time.time()
         _ = before
 
+    def _take_blocked_notice(self) -> str:
+        """Read and clear the pending blocked-subresource notice."""
+        with self._lock:
+            notice = self._blocked_notice
+            self._blocked_notice = ""
+        return notice
+
     def _settle(self, action: str, detail: str, wait_ms: int = 300) -> dict[str, Any]:
         page = self._page
         if page is not None:
@@ -586,9 +619,7 @@ class BrowserSession:
                 with self._lock:
                     self._blocked_notice = ""
                 return self._fail(blocked, blocked=True, error_code="WEB_SECURITY_BLOCKED")
-            with self._lock:
-                notice = self._blocked_notice
-                self._blocked_notice = ""
+            notice = self._take_blocked_notice()
             if notice:
                 # A subresource or socket of this action was refused: keep the
                 # refusal visible instead of reporting an untroubled success.
@@ -604,7 +635,7 @@ class BrowserSession:
     # ------------------------------------------------------------- opening
     def _open_sync(self, url: str) -> dict[str, Any]:
         self._launch()
-        policy = self._install_request_guard(getattr(self, "_next_policy", None))
+        policy = self._install_request_guard(_worker_policy.get())
         page = self._page
         page.goto(url, wait_until="domcontentloaded", timeout=_t(30000))
         page.wait_for_timeout(200)
@@ -652,12 +683,11 @@ class BrowserSession:
             return emergency
         # Capture the policy on the calling thread: a scoped diagnostics policy
         # lives in this thread's context and the browser worker cannot see it.
+        # It travels with this one queued call (never through shared instance
+        # state), so a concurrent open() on another thread keeps its own.
+        policy = _captured_policy()
         try:
-            self._next_policy = _web_policy()
-        except Exception:  # noqa: BLE001 - the worker re-checks and fails closed
-            self._next_policy = None
-        try:
-            return self._submit(lambda: self._open_sync(str(url)), timeout=75.0)
+            return self._submit(_policy_bound(policy, lambda: self._open_sync(str(url))), timeout=75.0)
         except Exception as exc:
             return self._fail(self._clean(exc))
 
@@ -672,8 +702,17 @@ class BrowserSession:
             return emergency
         if not self._is_open():
             return self._fail("No page is open yet - open an address first.")
+        # Capture this caller's policy for this one action: requests and URL
+        # checks triggered by it use the caller's current policy, not whatever
+        # was active when the page was opened.
+        policy = _captured_policy()
+
+        def _run() -> dict[str, Any]:
+            self._page_policy = self._install_request_guard(policy)
+            return handler(**params)
+
         try:
-            return self._submit(lambda: handler(**params), timeout=45.0)
+            return self._submit(_policy_bound(policy, _run), timeout=45.0)
         except Exception as exc:
             return self._fail(self._clean(exc))
 
@@ -751,7 +790,13 @@ class BrowserSession:
                 after = page.url or target
             except Exception:
                 after = ""
+        # Consume any blocked-subresource notice raised while moving, so it
+        # is reported by this action (or dropped after the move succeeded)
+        # and can never fail a later, unrelated action.
+        notice = self._take_blocked_notice()
         if not after or after == before:
+            if notice:
+                return self._fail(notice, blocked=True, error_code="WEB_SECURITY_BLOCKED")
             return self._result({"action": name, "detail": "could not move " + ("back" if direction < 0 else "forward"), "changed": False})
         blocked = self._enforce_page_url()
         if blocked:
@@ -770,6 +815,9 @@ class BrowserSession:
         self._publish_state()
         self._publish("browser_action", {"action": name, "detail": after, "url": self._url, "title": self._title})
         self._publish("browser_navigated", {"url": self._url, "title": self._title})
+        if notice:
+            # The page did move; the refusal stays visible on this result.
+            return self._fail(notice, blocked=True, error_code="WEB_SECURITY_BLOCKED")
         return self._result({"action": name, "detail": after, "changed": True})
 
     def _act_back(self, **_: Any) -> dict[str, Any]:
@@ -801,6 +849,9 @@ class BrowserSession:
         blocked = self._enforce_page_url()
         if blocked:
             return self._fail(blocked, blocked=True, error_code="WEB_SECURITY_BLOCKED")
+        notice = self._take_blocked_notice()
+        if notice:
+            return self._fail(notice, blocked=True, error_code="WEB_SECURITY_BLOCKED")
         from core.web.sanitize import sanitize_text
 
         with self._lock:
@@ -820,8 +871,14 @@ class BrowserSession:
     def _tool(self, fn: Callable[[], dict[str, Any]], timeout: float = 45.0) -> dict[str, Any]:
         if not self._is_open():
             return {"success": False, "error": "No page is open. Navigate to a URL first."}
+        policy = _captured_policy()
+
+        def _run() -> dict[str, Any]:
+            self._page_policy = self._install_request_guard(policy)
+            return fn()
+
         try:
-            return self._submit(fn, timeout=timeout)
+            return self._submit(_policy_bound(policy, _run), timeout=timeout)
         except Exception as exc:
             return {"success": False, "error": self._clean(exc)}
 

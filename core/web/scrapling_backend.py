@@ -106,6 +106,37 @@ def _full_timeout(timeout: float) -> float:
     return float(timeout)
 
 
+#: Playwright context option that keeps service-worker traffic out of the
+#: browser. Request routing (route / route_web_socket) never sees requests a
+#: service worker makes, so a worker would bypass the page guard entirely.
+_SERVICE_WORKER_BLOCK = {"service_workers": "block"}
+
+
+def _block_service_workers(session: Any) -> None:
+    """Force service workers off on a raw Scrapling session before fetching.
+
+    Scrapling's stealth session explicitly allows service workers, the dynamic
+    session leaves the Playwright default (allow), and the option is only read
+    when the browser context is created. Rover's own one-off fetches pass
+    ``additional_args={"service_workers": "block"}``; a raw session handed in
+    by a caller is patched here while it is still unstarted. An already
+    running raw context cannot change the option anymore, so it is refused
+    instead of being fetched unguarded.
+    """
+    options = getattr(session, "_context_options", None)
+    if not isinstance(options, dict):
+        return  # test double / foreign client: the kwarg and page guard apply
+    if getattr(session, "context", None) is not None:
+        if options.get("service_workers") != "block":
+            raise StrategyUnavailableError(
+                "a running raw browser session may allow service workers, which bypass the request guard; "
+                "start it with additional_args={'service_workers': 'block'}",
+                strategy="browser",
+            )
+        return
+    options["service_workers"] = "block"
+
+
 def _make_page_setup(policy: WebSecurityPolicy):
     """Return a Scrapling page_setup callback installing the request guard.
 
@@ -114,31 +145,46 @@ def _make_page_setup(policy: WebSecurityPolicy):
     iframes, scripts and XHR/fetch calls - is checked against the policy. This
     closes the redirect/subresource TOCTOU that a post-hoc final-URL check
     alone cannot cover.
+
+    The guard is registered on the page as well as its context: page routes
+    take precedence over context routes, so a page-level interceptor Scrapling
+    may add for blocked_domains/disable_resources cannot shadow the policy
+    check, while the context-level copy still covers popups and new tabs.
+    Service workers are blocked at context creation because Playwright request
+    routing never sees service-worker traffic (see ``_block_service_workers``).
     """
     guard = make_request_guard(policy, purpose="browser-request")
     ws_guard = make_websocket_guard(policy, purpose="browser-websocket")
 
-    def _setup(page: Any) -> None:
-        # Prefer context-level routing: it covers every page in the context,
-        # including popups and new tabs a page opens for itself. Page-level
-        # routing stays as the fallback for page doubles without a context.
-        context = getattr(page, "context", None)
-        if context is not None and callable(getattr(context, "route", None)):
-            context.route("**/*", guard)
-            ws_route = getattr(context, "route_web_socket", None)
-            if callable(ws_route):
-                try:
-                    ws_route("**", ws_guard)
-                except Exception:  # noqa: BLE001 - older Playwright has no socket routing
-                    pass
-            return
-        page.route("**/*", guard)
-        ws_route = getattr(page, "route_web_socket", None)
+    def _register(target: Any) -> None:
+        target.route("**/*", guard)
+        ws_route = getattr(target, "route_web_socket", None)
         if callable(ws_route):
             try:
                 ws_route("**", ws_guard)
             except Exception:  # noqa: BLE001 - older Playwright has no socket routing
                 pass
+
+    def _setup(page: Any) -> None:
+        # Context-level routing covers popups and new tabs; page-level routing
+        # runs first for this page and keeps a page interceptor from shadowing
+        # the policy check. Page-only routing stays possible for doubles
+        # without a context.
+        context = getattr(page, "context", None)
+        try:
+            if context is not None and callable(getattr(context, "route", None)):
+                _register(context)
+            if callable(getattr(page, "route", None)):
+                _register(page)
+        except Exception:
+            # Scrapling logs and swallows page_setup errors and then navigates
+            # anyway. Close the page so the fetch fails instead of loading the
+            # target without a guard.
+            try:
+                page.close()
+            except Exception:
+                pass
+            raise
 
     return _setup
 
@@ -247,6 +293,7 @@ class ScraplingBackend:
                 "headless": True,
                 "retries": 1,
                 "page_setup": _make_page_setup(policy),
+                "additional_args": dict(_SERVICE_WORKER_BLOCK),
             }
             if wait_selector:
                 kwargs["wait_selector"] = wait_selector
@@ -256,6 +303,7 @@ class ScraplingBackend:
                 kwargs["extra_headers"] = dict(extra_headers)
             live_session = _scrapling_session(session, FetchStrategy.DYNAMIC)
             if live_session is not None:
+                _block_service_workers(live_session)
                 response = live_session.fetch(url, **kwargs)
             else:
                 from scrapling.fetchers import DynamicFetcher  # lazy: optional dependency
@@ -299,9 +347,11 @@ class ScraplingBackend:
                 "retries": 1,
                 "solve_cloudflare": bool(solve_cloudflare),
                 "page_setup": _make_page_setup(policy),
+                "additional_args": dict(_SERVICE_WORKER_BLOCK),
             }
             live_session = _scrapling_session(session, FetchStrategy.STEALTH)
             if live_session is not None:
+                _block_service_workers(live_session)
                 response = live_session.fetch(url, **kwargs)
             else:
                 from scrapling.fetchers import StealthyFetcher  # lazy: optional dependency

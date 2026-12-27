@@ -257,10 +257,13 @@ def make_request_guard(
     (including meta-refresh / JS redirects), iframes, scripts, XHR/fetch calls
     and every other subresource pass through the same WebSecurityPolicy used
     for web acquisition. Only refusals are cached per origin: an allowed
-    origin is re-checked (DNS included) on every request, so a host that
-    resolves publicly and is then rebound to loopback cannot ride a cached
-    pass. block_reason is consulted per request (the global emergency stop)
-    and can refuse even under full access.
+    origin is re-checked (DNS included) on every request, so a hostname whose
+    next lookup returns a private address is refused instead of riding a
+    cached pass. The host check uses Python's resolver when the handler runs;
+    Chromium resolves again when it connects and the checked address is not
+    pinned to that connection, so a DNS rebind between the check and the
+    connect is out of scope for this guard. block_reason is consulted per
+    request (the global emergency stop) and can refuse even under full access.
 
     Non-network schemes in BROWSER_LOCAL_SCHEMES pass through; any other scheme
     (file:, chrome:, javascript:, ws:, ftp:, ...) is aborted. Under
@@ -364,7 +367,10 @@ def make_websocket_guard(
     installed. Every socket URL is checked against the same WebSecurityPolicy
     (ws maps to http, wss to https); an allowed socket connects to the real
     server, anything else is closed before data flows. Every connection is
-    checked fresh (no cache) so DNS rebinding cannot ride an earlier approval.
+    checked fresh (no cache), so an earlier allowed lookup never carries over
+    to a later socket; as with HTTP requests, the address is checked with
+    Python's resolver and is not pinned to Chromium's own connection, so a
+    DNS rebind between the check and the connect is out of scope.
     block_reason is consulted first and applies even under full access.
     """
 
