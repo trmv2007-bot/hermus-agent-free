@@ -137,3 +137,27 @@ test('streamed model steps get a paragraph break between them', () => {
   assert.ok(src.includes('raw = kept + "\\n\\n";'), 'next delta starts a new paragraph');
   assert.ok(src.indexOf('if (deltaBreak)') < src.indexOf('raw += d.text;'), 'break applied before appending');
 });
+
+test('a renderer fault falls back to the plain answer instead of blanking it', () => {
+  const from = JS.indexOf('function answer(reply, text, tone) {');
+  const to = JS.indexOf('/* -------------------------------------------------------------- verdicts */', from);
+  assert.ok(from > 0 && to > from, 'answer + splitNote slice exists');
+  const reply = makeNode('div');
+  reply.dataset = {};
+  const ctx = {
+    clearVerdict: () => {},
+    renderMarkdown: () => { throw new ReferenceError('FENCE is not defined'); },
+  };
+  vm.runInNewContext(JS.slice(from, to) + '\nthis.answer = answer;', ctx);
+  const text = 'Yes — running healthy.\n\n| Area | Result |\n|---|---|\n| Brain | ok |\n\nVerified: all green';
+  assert.doesNotThrow(() => ctx.answer(reply, text, undefined));
+  assert.ok(reply.textContent.includes('running healthy'), 'answer body stays visible');
+  assert.ok(reply.textContent.includes('| Brain | ok |'), 'plain table text kept');
+  assert.equal(reply.dataset.note, 'Verified: all green');
+  assert.equal(reply.dataset.streaming, 'false');
+  // Once the renderer works again the reply draws normally.
+  ctx.renderMarkdown = (host, body) => { host.textContent = 'rendered:' + body.length; };
+  ctx.answer(reply, 'short answer', undefined);
+  assert.equal(reply.textContent, 'rendered:12');
+});
+

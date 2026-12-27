@@ -513,8 +513,17 @@
   function answer(reply, text, tone) {
     var split = splitNote(text);
     reply.removeAttribute("data-ack");
-    if (tone === "quiet" || tone === "error") reply.textContent = split.body;
-    else renderMarkdown(reply, split.body);
+    if (tone === "quiet" || tone === "error") {
+      reply.textContent = split.body;
+    } else {
+      /* A fault in the markdown renderer must never hide the answer: it
+         clears the host before drawing, so fall back to the plain text. */
+      try {
+        renderMarkdown(reply, split.body);
+      } catch (err) {
+        reply.textContent = split.body;
+      }
+    }
     reply.dataset.streaming = "false";
     if (split.note) reply.dataset.note = split.note;
     else reply.removeAttribute("data-note");
