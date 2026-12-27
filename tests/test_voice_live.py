@@ -266,6 +266,21 @@ def test_status_is_honest_about_both_directions(gateway, monkeypatch):
     assert body["truth"]["mic"] and body["truth"]["speech"]
 
 
+def test_status_advertises_barge_in_and_the_room_reads_it(gateway, monkeypatch):
+    """The Room only listens over Rover's own voice when the gateway says the
+    barge-in setting is on; off keeps the half-duplex wait."""
+    import core.config as config_mod
+
+    body = gateway.get("/voice/live/status").json()
+    assert body["barge_in"] is bool(getattr(config_mod.config, "voice_barge_in", True))
+
+    monkeypatch.setattr(config_mod.config, "voice_barge_in", False)
+    assert gateway.get("/voice/live/status").json()["barge_in"] is False
+
+    monkeypatch.setattr(config_mod.config, "voice_barge_in", True)
+    assert gateway.get("/voice/live/status").json()["barge_in"] is True
+
+
 def test_missing_voice_reports_the_one_command_that_installs_one(monkeypatch, tmp_path):
     """No voice on disk: the status names the command, not an error code."""
     import core.speech as speech_mod

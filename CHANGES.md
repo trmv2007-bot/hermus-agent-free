@@ -7,6 +7,43 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-27 - Live call barge-in: talk over Rover
+
+* **Talking over Rover now works in a live call.** When the gateway's
+  `voice_barge_in` setting is on (`/voice/live/status` now reports it as
+  `barge_in`), the call keeps a passive microphone open while Rover thinks or
+  speaks, so a person can cut in at any moment instead of waiting for the
+  answer to finish. The passive open does not stop playback; a real
+  transcript does: a running turn is cancelled, any queued or playing voice
+  is dropped, `/voice/speak/stop` marks the gateway's output stale so later
+  clips never play, and the person's words become the next turn.
+* **Rover no longer interrupts itself.** While a turn is running or a voice
+  clip is queued/playing (plus a 600 ms tail after playback), the microphone
+  raises its gate from the 0.012 speech floor to 0.045 RMS and needs 320 ms
+  of sustained louder speech before counting as a person talking, so speaker
+  bleed without strong browser echo cancellation is ignored. Normal speech
+  outside that window is heard immediately, as before.
+* **An empty listen during an answer is not a missed turn.** Silent or lost
+  transcripts while Rover is still working or speaking keep listening without
+  incrementing the empty-turn counter or flashing "heard nothing" under the
+  answer; five empty listens once idle still end the call. With
+  `voice_barge_in` off (or an older gateway that does not report it) the
+  call keeps the old half-duplex wait and nothing changes.
+* **Microphone opens can no longer race.** `ear.start` takes an `opening`
+  state and a sequence token, so two scheduled listens can never open two
+  microphones at once; a stop/abort while the microphone permission prompt is
+  still pending discards the stream when it resolves instead of capturing
+  audio after the call ended.
+* Tests: `tests/js/live-call.test.js` (5 new tests: passive reopen while
+  busy, half-duplex fallback off, silent listen during an answer, source
+  pins, VM-sliced echo gate) and `tests/test_voice_live.py`
+  (`test_status_advertises_barge_in_and_the_room_reads_it`). Verified: JS
+  288/288, voice Python suites 58 passed. The Electron shell and a physical
+  microphone were not exercised here, so the echo gate's real-world
+  threshold is unverified on hardware.
+
+---
+
 ## 2026-12-27 - Room tables and step paragraphs; honest failure detection
 
 * **Tables render in the Room.** GFM pipe tables (`| Area | Result |` plus a

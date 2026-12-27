@@ -1799,7 +1799,7 @@
   function stop() {
     if (!busy) return;
     if (abort) abort.abort();
-    player.reset();
+    interruptVoice();
     /* A stopped turn is no longer working through a step: the rail keeps what
        was proved and stops claiming a step is in progress. */
     if (plan.live) {
@@ -1832,7 +1832,13 @@
                  or a ScriptProcessor, with live partial text on the way.
   */
 
-  var voice = { stt: null, tts: null, reason: "", note: "" };
+  var voice = { stt: null, tts: null, bargeIn: false, reason: "", note: "" };
+
+  /* Barge-in tuning: while Rover is audible the person must be clearly louder
+     (0.045 RMS vs the 0.012 speech floor) for 320 ms before it counts. */
+  var ECHO_LEVEL = 0.045;
+  var ECHO_TAIL_MS = 600;
+  var BARGE_CONFIRM_MS = 320;
 
   var player = (function () {
     var el = null;
@@ -1890,6 +1896,18 @@
       headers: headers({ "Content-Type": "application/json" }),
       body: JSON.stringify({ session_id: sessionId, playing: !!playing })
     }).catch(function () { /* the mood is cosmetic; never a failure */ });
+  }
+
+  /* Cut Rover's voice off now: stop the local queue and tell the gateway this
+     session's output generation is stale, so clips still being synthesized
+     never play after the person has started talking. */
+  function interruptVoice() {
+    player.reset();
+    fetch("/voice/speak/stop", {
+      method: "POST",
+      headers: headers({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ session_id: sessionId })
+    }).catch(function () { /* the local queue is already silent */ });
   }
 
   var speak = {
@@ -1994,23 +2012,28 @@
     startedAt: 0,
     latched: false,
     text: "",
+    bargeAt: 0,      /* first loud frame of a possible barge-in over Rover's voice */
+    openSeq: 0,      /* invalidates a microphone open/teardown that is still in flight */
 
     supported: function () {
       return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia &&
         (window.AudioContext || window.webkitAudioContext));
     },
 
-    start: function () {
+    start: function (opts) {
+      var passive = !!(opts && opts.passive);
       var self = this;
       if (this.state !== "off") return Promise.resolve();
       if (!voice.stt || !voice.stt.available) return Promise.reject(new Error(voice.reason || "no local speech-to-text"));
-      /* Speaking first, listening second: the person interrupting is the point. */
-      player.reset();
-      fetch("/voice/speak/stop", {
-        method: "POST",
-        headers: headers({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ session_id: sessionId })
-      }).catch(function () {});
+      /* Mark the open synchronously so two scheduled checks can never open two
+         microphones at once while getUserMedia is still pending. */
+      this.state = "opening";
+      this.openSeq += 1;
+      var seq = this.openSeq;
+      /* Pressing the microphone is an interruption: speak first, listen second.
+         The live call's own passive re-open while an answer is playing must NOT
+         cut that answer off, so only a person's press resets the player. */
+      if (!passive) interruptVoice();
 
       return fetch("/voice/live/start", {
         method: "POST",
@@ -2019,12 +2042,17 @@
            spares the transcriber a detection pass on every partial. */
         body: JSON.stringify({ session_id: sessionId, language: (navigator.language || "") })
       }).then(function (r) { return r.json(); }).then(function (body) {
+        if (seq !== self.openSeq) return null;
         if (!body || !body.success) throw new Error(body && (body.error || body.fix) || "the microphone could not open");
         self.listenId = body.id;
         return navigator.mediaDevices.getUserMedia({
           audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
         });
       }).then(function (stream) {
+        if (seq !== self.openSeq || !stream) {
+          if (stream) { try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} }
+          return false;
+        }
         self.stream = stream;
         var Ctx = window.AudioContext || window.webkitAudioContext;
         var ctx;
@@ -2050,13 +2078,18 @@
         self.startedAt = Date.now();
         self.speechHeardAt = 0;
         self.lastVoiceAt = 0;
+        self.bargeAt = 0;
         self.state = "listening";
         micState("listening");
         mood("listening");
-        $("#say").value = "";
-        under("listening — hold, or talk and pause", "");
+        if (!passive) {
+          $("#say").value = "";
+          under("listening — hold, or talk and pause", "");
+        }
         return true;
       }).catch(function (err) {
+        if (seq !== self.openSeq) return false;   /* stopped or aborted while opening */
+        self.state = "off";
         self.teardown();
         var message = err && err.name === "NotAllowedError"
           ? "microphone permission was refused — allow it in the address bar to talk"
@@ -2075,10 +2108,25 @@
       for (var i = 0; i < samples.length; i++) level += samples[i] * samples[i];
       level = Math.sqrt(level / samples.length);
       barLevel(level);
-      /* The tail of Rover's own voice is not the person talking: ignore
-         sound for a moment after playback ended so it cannot answer itself. */
-      var echo = !!(liveCall && liveCall.on && now - liveCall.spokeAt < 600);
-      if (level > 0.012 && !echo) {
+      /* Barge-in: while Rover may be audible (a clip queued/playing, or the
+         tail of its own voice) the microphone stays open but only a louder,
+         sustained voice counts as the person talking over it. Browser echo
+         cancellation handles most of the speaker bleed; this second gate
+         keeps Rover from interrupting itself when cancellation is weak. */
+      var guarding = !!(liveCall && liveCall.on &&
+        (player.busy() || (liveCall.spokeAt && now - liveCall.spokeAt < ECHO_TAIL_MS)));
+      var loud = level > (guarding ? ECHO_LEVEL : 0.012);
+      if (guarding) {
+        if (loud) {
+          if (!this.bargeAt) this.bargeAt = now;
+          if (now - this.bargeAt < BARGE_CONFIRM_MS) loud = false;
+        } else {
+          this.bargeAt = 0;
+        }
+      } else {
+        this.bargeAt = 0;
+      }
+      if (loud) {
         if (!this.speechHeardAt) this.speechHeardAt = now;
         this.lastVoiceAt = now;
       }
@@ -2087,7 +2135,7 @@
         this.pending.push(pcm);
         this.pendingSamples += pcm.length / 2;
         this.totalSamples += pcm.length / 2;
-        if (level > 0.012 && !echo) this.voicedSamples += pcm.length / 2;
+        if (loud) this.voicedSamples += pcm.length / 2;
       }
       /* Partial cadence: the first request leaves as soon as there is enough
          voiced audio to be words rather than a breath, the rest follow at a
@@ -2146,30 +2194,38 @@
         .then(function (body) {
           self.state = "off";
           micState("off");
+          /* A silent passive listen during a running turn or answer is not a
+             missed turn: keep listening without flashing an error under the
+             answer the person is listening to. */
+          var waiting = liveCall.on && (busy || player.busy() || speak.pending > 0);
           if (!body || !body.success) {
-            under(body && body.error === "no speech detected" ? "heard nothing — try again" : (body && body.error) || "nothing was heard", "quiet");
-            if (!liveCall.markEmpty()) liveCall.schedule(450);
+            if (!waiting) under(body && body.error === "no speech detected" ? "heard nothing — try again" : (body && body.error) || "nothing was heard", "quiet");
+            liveCall.miss(450);
             return;
           }
           var text = String(body.text || self.text || "").trim();
           $("#say").value = "";
-          if (!text) { under("heard nothing", "quiet"); if (!liveCall.markEmpty()) liveCall.schedule(450); return; }
+          if (!text) { if (!waiting) under("heard nothing", "quiet"); liveCall.miss(450); return; }
           under("");
-          /* Talking over an answer is an interruption: end the turn first so the
-             person's words become the next turn instead of being dropped. */
+          /* Talking over an answer is an interruption: cut the voice first, then
+             end the turn so the person's words become the next turn instead of
+             being dropped. */
           if (busy) stop();
+          else if (player.busy() || speak.pending > 0) interruptVoice();
           liveCall.markHeard();
           say(text);
+          if (liveCall.on) liveCall.schedule(300);
         })
         .catch(function () {
           self.state = "off";
           micState("off");
-          under("the transcript did not come back", "bad");
-          if (!liveCall.markEmpty()) liveCall.schedule(600);
+          if (!(liveCall.on && (busy || player.busy() || speak.pending > 0))) under("the transcript did not come back", "bad");
+          liveCall.miss(600);
         });
     },
 
     teardown: function () {
+      this.openSeq += 1;
       if (this.node) { try { this.node.disconnect(); } catch (e) {} this.node.onaudioprocess = null; }
       if (this.source) { try { this.source.disconnect(); } catch (e) {} }
       if (this.sink) { try { this.sink.disconnect(); } catch (e) {} }
@@ -2178,6 +2234,7 @@
       this.node = this.source = this.sink = this.stream = this.ctx = null;
       this.inFlight = false;
       this.speechHeardAt = 0;
+      this.bargeAt = 0;
       this.listenId = "";
       barLevel(0);
     },
@@ -2228,9 +2285,17 @@
       this.on = false;
       this.emptyStreak = 0;
       this.refresh();
-      if (ear.state === "listening" || ear.state === "transcribing") ear.abort();
+      if (ear.state === "listening" || ear.state === "transcribing" || ear.state === "opening") ear.abort();
       under("live call ended \u2014 nothing was heard for a while", "quiet");
       return true;
+    },
+
+    /* No usable speech this listen: during an active turn or answer just keep
+       listening (a silent 30 s window must not count toward ending the call);
+       when the room is genuinely idle, five empty turns in a row end the call. */
+    miss: function (delay) {
+      if (this.on && (busy || player.busy() || speak.pending > 0)) { this.schedule(120); return; }
+      if (!this.markEmpty()) this.schedule(delay || 450);
     },
 
     canTalk: function () {
@@ -2271,10 +2336,13 @@
     },
 
     listen: function () {
-      if (!this.on || busy || ear.state !== "off") return;
+      if (!this.on || ear.state !== "off") return;
+      /* Half-duplex fallback: unless barge-in is on, never listen over a
+         running turn or a voice that is still being fetched or played. */
+      if (!voice.bargeIn && (busy || player.busy() || speak.pending > 0)) return;
       var self = this;
       if (!this.canTalk()) { this.fail(); return; }
-      ear.start().catch(function () { self.fail(); });
+      ear.start({ passive: true }).catch(function () { self.fail(); });
     },
 
     /* Wait for the answer to finish being fetched and spoken, then listen. */
@@ -2286,8 +2354,9 @@
     },
 
     resume: function () {
-      if (!this.on || busy || ear.state !== "off") return;
-      if (player.busy() || speak.pending > 0) { this.schedule(200); return; }
+      if (!this.on || ear.state !== "off") return;
+      if (!this.canTalk()) { this.fail(); return; }
+      if (!voice.bargeIn && (busy || player.busy() || speak.pending > 0)) { this.schedule(200); return; }
       this.listen();
     },
 
@@ -2297,7 +2366,7 @@
       this.on = false;
       this.emptyStreak = 0;
       this.refresh();
-      if (ear.state === "listening" || ear.state === "transcribing") ear.abort();
+      if (ear.state === "listening" || ear.state === "transcribing" || ear.state === "opening") ear.abort();
       if (was && tell) {
         if (player.busy()) player.reset();
         under("live call ended", "quiet");
@@ -2371,6 +2440,9 @@
       .then(function (body) {
         voice.stt = (body && body.stt) || { available: false };
         voice.tts = (body && body.tts) || { available: false };
+        /* Barge-in is only on when the gateway says so; anything else keeps
+           the half-duplex open-mic-after-answer behaviour. */
+        voice.bargeIn = !!(body && body.barge_in);
         liveCall.refresh();
         var mic = $("#mic");
         if (!mic) return body;

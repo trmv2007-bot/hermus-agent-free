@@ -84,6 +84,7 @@ async def voice_live_status():
         "enabled": bool(getattr(config, "voice_enabled", True)),
         "stt": stt,
         "tts": tts,
+        "barge_in": bool(getattr(config, "voice_barge_in", True)),
         "speaking": speech_director.speaking(),
         "truth": {
             "mic": None if stt["available"] else stt["fix"],

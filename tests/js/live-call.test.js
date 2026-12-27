@@ -63,8 +63,8 @@ test('the call hooks into turn end, playback end, voice fetch, silence and stop'
     'playback ending opens the microphone again');
   assert.ok(JS.includes('if (liveCall.on && !sawApproval) liveCall.schedule(250);'),
     'a finished turn with no approval card re-listens');
-  assert.ok(JS.includes('liveCall.schedule(450)'), 'silence or no speech re-listens');
-  assert.ok(JS.includes('liveCall.schedule(600)'), 'a lost transcript re-listens');
+  assert.ok(JS.includes('liveCall.miss(450)'), 'silence or no speech re-listens (or keeps listening during an answer)');
+  assert.ok(JS.includes('liveCall.miss(600)'), 'a lost transcript re-listens');
   assert.ok(JS.includes('if (liveCall.on) liveCall.schedule(300);'), 'pressing stop during a call re-listens');
   assert.ok(JS.includes('if (!sawApproval) speak.flush();'), 'a call with no voice still ends the turn normally');
   assert.ok(JS.includes('liveCall.refresh();'), 'voice status refreshes the call gate');
@@ -91,7 +91,7 @@ function makeHarness(over) {
     ear: {
       state: o.earState || 'off',
       supported: () => (o.supported === undefined ? true : o.supported),
-      start: () => { calls.earStart += 1; return o.startResult || Promise.resolve(true); },
+      start: (opts) => { calls.earStart += 1; sandbox.ear.lastOpts = opts; return o.startResult || Promise.resolve(true); },
       abort: () => { calls.earAbort += 1; },
     },
     playerBusy: !!o.playerBusy,
@@ -250,4 +250,133 @@ test('a real transcript resets the empty counter and starts the echo window', ()
   for (let i = 0; i < 4; i += 1) {
     assert.equal(h.ctx.liveCall.markEmpty(), false, 'the streak starts over after a real turn');
   }
+});
+
+test('with barge-in on the microphone reopens while the answer is busy or playing', async () => {
+  const h = makeHarness({ voice: { stt: { available: true }, tts: { available: true }, reason: '', bargeIn: true } });
+  h.ctx.liveCall.refresh();
+  h.ctx.liveCall.toggle();
+  await settle();
+  assert.equal(h.calls.earStart, 1);
+
+  // A running turn (thinking) and a voice still being fetched no longer block
+  // the passive listener when barge-in is enabled.
+  h.sandbox.busy = true;
+  h.sandbox.speak.pending = 1;
+  h.ctx.liveCall.schedule(250);
+  h.runTimers();
+  assert.equal(h.calls.earStart, 2, 'listens over the running turn/voice');
+  assert.equal(h.sandbox.ear.lastOpts && h.sandbox.ear.lastOpts.passive, true, 'the call reopens the mic passively');
+});
+
+test('barge-in off keeps the half-duplex wait for speech and turn to finish', async () => {
+  const h = makeHarness({ voice: { stt: { available: true }, tts: { available: true }, reason: '', bargeIn: false }, busy: true });
+  h.ctx.liveCall.refresh();
+  h.ctx.liveCall.on = true;
+  h.ctx.liveCall.schedule(250);
+  h.runTimers();
+  assert.equal(h.calls.earStart, 0, 'no listening while busy');
+  h.sandbox.busy = false;
+  h.sandbox.speak.pending = 1;
+  h.runTimers();
+  assert.equal(h.calls.earStart, 0, 'no listening while speech is pending');
+  h.sandbox.speak.pending = 0;
+  h.runTimers();
+  assert.equal(h.calls.earStart, 1, 'listens once idle');
+});
+
+test('an empty listen during an answer keeps listening without counting toward ending the call', async () => {
+  const h = makeHarness({ voice: { stt: { available: true }, tts: { available: true }, reason: '', bargeIn: true } });
+  h.ctx.liveCall.refresh();
+  h.ctx.liveCall.on = true;
+  h.sandbox.busy = true;
+  for (let i = 0; i < 7; i += 1) {
+    h.ctx.liveCall.miss(450);
+    assert.equal(h.ctx.liveCall.emptyStreak, 0);
+    h.runTimers();
+  }
+  assert.equal(h.ctx.liveCall.on, true, 'a long answer never ends the call');
+  h.sandbox.busy = false;
+  for (let i = 0; i < 5; i += 1) {
+    h.ctx.liveCall.miss(450);
+    h.runTimers();
+  }
+  assert.equal(h.ctx.liveCall.on, false, 'five empty listens when idle still end the call');
+});
+
+test('source: barge-in cuts the voice, stays passive when reopening and reads the server flag', () => {
+  assert.ok(JS.includes('voice.bargeIn = !!(body && body.barge_in);'), 'reads barge_in from /voice/live/status');
+  assert.ok(JS.includes('if (!passive) interruptVoice();'), 'only a person pressing the mic cuts speech');
+  assert.ok(JS.includes('ear.start({ passive: true })'), 'the call reopens the mic passively');
+  assert.ok(JS.includes('if (!voice.bargeIn && (busy || player.busy() || speak.pending > 0)) return;'),
+    'half-duplex fallback when barge-in is off');
+  assert.ok(JS.includes('else if (player.busy() || speak.pending > 0) interruptVoice();'),
+    'interrupting a spoken answer (turn already ended) cuts playback');
+  assert.ok(JS.includes('if (busy) stop();'), 'interrupting a running turn cancels it');
+  assert.ok(JS.includes('fetch("/voice/speak/stop"'), 'tells the gateway its output is stale');
+});
+
+test('the echo gate ignores Rover\'s own voice and needs a sustained louder barge', () => {
+  const start = JS.indexOf('frame: function (samples) {');
+  assert.ok(start !== -1, 'ear.frame is present');
+  let depth = 0;
+  let end = -1;
+  for (let i = JS.indexOf('{', start); i < JS.length; i += 1) {
+    if (JS[i] === '{') depth += 1;
+    else if (JS[i] === '}') { depth -= 1; if (depth === 0) { end = i + 1; break; } }
+  }
+  assert.ok(end > start);
+  const src = JS.slice(start, end);
+  const num = (name) => Number(new RegExp('var ' + name + ' = ([0-9.]+);').exec(JS)[1]);
+  const sandbox = {
+    clock: 1000,
+    Date: { now: () => sandbox.clock },
+    ECHO_LEVEL: num('ECHO_LEVEL'),
+    ECHO_TAIL_MS: num('ECHO_TAIL_MS'),
+    BARGE_CONFIRM_MS: num('BARGE_CONFIRM_MS'),
+    liveCall: { on: true, spokeAt: 0 },
+    player: { busy: () => sandbox.guarding },
+    guarding: false,
+    toPcm16: () => new Uint8Array(0),
+    barLevel: () => {},
+    calls: { send: 0, finish: 0 },
+  };
+  sandbox.window = sandbox;
+  const ctx = vm.createContext(sandbox);
+  const frame = vm.runInContext('({' + src + '})', ctx).frame;
+  const ear = {
+    speechHeardAt: 0, lastVoiceAt: 0, bargeAt: 0, startedAt: 1000,
+    totalSamples: 0, sentSamples: 0, voicedSamples: 0, pending: [],
+    pendingSamples: 0, inFlight: false, rate: 16000,
+    send: () => {}, finish: () => { sandbox.calls.finish += 1; },
+  };
+  const loud = new Float32Array(2048).fill(0.08);
+  const medium = new Float32Array(2048).fill(0.025);
+
+  // Not guarding: one normal-level frame is speech (0.025 > 0.012).
+  frame.call(ear, medium);
+  assert.ok(ear.speechHeardAt > 0, 'normal speech is heard immediately');
+  ear.speechHeardAt = 0; ear.lastVoiceAt = 0;
+
+  // Guarding (Rover audible): the same/typical echo level is ignored.
+  sandbox.guarding = true;
+  for (let i = 0; i < 20; i += 1) { sandbox.clock += 40; frame.call(ear, medium); }
+  assert.equal(ear.speechHeardAt, 0, 'echo below the barge level never counts');
+  assert.equal(ear.lastVoiceAt, 0);
+
+  // A real barge: loud, but only after the sustained confirmation window.
+  sandbox.clock += 40; frame.call(ear, loud);
+  assert.equal(ear.speechHeardAt, 0, 'one loud frame is not a barge yet');
+  sandbox.clock += 100; frame.call(ear, loud);
+  assert.equal(ear.speechHeardAt, 0, 'still inside the confirmation window');
+  sandbox.clock += 400; frame.call(ear, loud);
+  assert.ok(ear.speechHeardAt > 0, 'sustained louder speech becomes a barge');
+  assert.equal(ear.lastVoiceAt, sandbox.clock);
+
+  // A short blip followed by quiet resets the confirmation.
+  ear.speechHeardAt = 0; ear.lastVoiceAt = 0; ear.bargeAt = 0;
+  frame.call(ear, loud);
+  sandbox.clock += 40; frame.call(ear, medium);
+  sandbox.clock += 400; frame.call(ear, loud);
+  assert.equal(ear.speechHeardAt, 0, 'a short loud blip must not confirm');
 });
