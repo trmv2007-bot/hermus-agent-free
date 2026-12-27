@@ -1,6 +1,7 @@
 """Self-Improving Agent - When given work is done as it goes idle, it should go through reflections and see what mistakes it did during the work, search how to improve itself, fix itself in background - Free"""
 
 import json
+import re
 import threading
 import time
 from datetime import datetime, timedelta
@@ -10,6 +11,133 @@ from core.log import get_logger
 from .config import config
 
 logger = get_logger(__name__)
+
+_TOOL_RESULT = re.compile(r"^(?:Tool\s+)?([A-Za-z0-9_.\-]+)\s+(?:result|returned)\s*:\s*(.*)$", re.DOTALL | re.IGNORECASE)
+_TOOL_FAILED = re.compile(r"^(?:Tool\s+)?([A-Za-z0-9_.\-]+)\s+failed\s*:\s*(.*)$", re.DOTALL | re.IGNORECASE)
+_PLAIN_FAILURE = re.compile(r"^(?:error|failed|failure)\s*:", re.IGNORECASE)
+_FAILED_STATUS = frozenset({"error", "failed", "failure", "timeout", "cancelled", "canceled", "denied", "blocked"})
+_HEAD_ERROR = re.compile(r'"(?:error|error_message)"\s*:\s*(?:"([^"]*)"|true)', re.IGNORECASE)
+_HEAD_FALSE = re.compile(r'"(?:success|ok)"\s*:\s*false\b', re.IGNORECASE)
+_HEAD_BAD_STATUS = re.compile(
+    r'"status"\s*:\s*"(?:error|failed|failure|timeout|cancelled|canceled|denied|blocked)"', re.IGNORECASE
+)
+_CORRECTION = re.compile(
+    r"(?:\bwrong\b|\bincorrect\b|that'?s not (?:right|what)|that is not (?:right|what)|"
+    r"no,?\s+not\b|not what i (?:asked|meant|wanted)|"
+    r"you (?:misunderstood|made a mistake|were wrong|are wrong|got (?:that|this) wrong)|"
+    r"\bi (?:meant|said)\b|don'?t do that|stop doing that)",
+    re.IGNORECASE,
+)
+
+
+def _payload_failed(payload: dict) -> bool:
+    """Read the structured failure fields a tool result carries.
+
+    Never searches free text: a successful result may quote the words
+    "error" or "failed" in its output (logs, docs, a grep hit) without
+    being a failure.
+    """
+    if payload.get("error") or payload.get("error_message"):
+        return True
+    if payload.get("success") is False or payload.get("ok") is False:
+        return True
+    status = str(payload.get("status") or "").strip().lower()
+    if status in _FAILED_STATUS:
+        return True
+    code = str(payload.get("error_code") or "").strip().lower()
+    if code and code not in {"ok", "success", "none"}:
+        return True
+    for key in ("returncode", "exit_code", "exitcode"):
+        if key in payload:
+            val = payload.get(key)
+            if isinstance(val, (int, float)) and not isinstance(val, bool) and val != 0:
+                return True
+    if payload.get("timed_out") is True or payload.get("cancelled") is True:
+        return True
+    return False
+
+
+def _tool_name_from(turn: dict, content: str) -> str:
+    explicit = str(turn.get("tool") or "").strip()
+    if explicit and explicit.lower() not in {"unknown", "tool", "none"}:
+        return explicit
+    for tc in turn.get("tool_calls") or []:
+        if not isinstance(tc, dict):
+            continue
+        fn = tc.get("function")
+        cand = tc.get("name") or (fn.get("name") if isinstance(fn, dict) else "")
+        if cand:
+            return str(cand).strip()
+    stripped = content.strip()
+    for pattern in (_TOOL_RESULT, _TOOL_FAILED):
+        match = pattern.match(stripped)
+        if match:
+            return match.group(1)
+    return "unknown"
+
+
+def tool_turn_failure(turn: dict) -> tuple[bool, str, str]:
+    """Return (failed, tool_name, detail) for one trajectory tool turn.
+
+    Uses explicit flags when the trajectory carries them (failed, is_error,
+    ok, success, a result dict) and otherwise reads the structured JSON
+    result. A stray "error"/"failed" substring in successful output is not a
+    failure.
+    """
+    if not isinstance(turn, dict):
+        return False, "unknown", ""
+    content = str(turn.get("content") or "")
+    tool_name = _tool_name_from(turn, content)
+    explicit = None
+    for key in ("failed", "is_error"):
+        if isinstance(turn.get(key), bool):
+            explicit = bool(turn.get(key))
+            break
+    if explicit is None and isinstance(turn.get("ok"), bool):
+        explicit = not turn["ok"]
+    if explicit is None and isinstance(turn.get("success"), bool):
+        explicit = not turn["success"]
+
+    result_obj = turn.get("result")
+    if isinstance(result_obj, dict):
+        detail = json.dumps(result_obj, default=str, ensure_ascii=False)
+        return (explicit if explicit is not None else _payload_failed(result_obj)), tool_name, detail
+
+    stripped = content.strip()
+    failed_match = _TOOL_FAILED.match(stripped)
+    if failed_match:
+        if tool_name == "unknown":
+            tool_name = failed_match.group(1)
+        detail = failed_match.group(2).strip() or stripped
+        return (explicit if explicit is not None else True), tool_name, detail
+
+    result_match = _TOOL_RESULT.match(stripped)
+    body = result_match.group(2).strip() if result_match else stripped
+    if result_match and tool_name == "unknown":
+        tool_name = result_match.group(1)
+    if explicit is not None:
+        return explicit, tool_name, body or stripped
+
+    if body.startswith("{") or body.startswith("["):
+        try:
+            payload = json.loads(body)
+        except Exception:
+            # Clipped/truncated JSON: trust only top-level markers near the start.
+            head = body[:400]
+            failed = bool(_HEAD_FALSE.search(head) or _HEAD_BAD_STATUS.search(head))
+            if not failed:
+                for hit in _HEAD_ERROR.finditer(head):
+                    value = (hit.group(1) or "").strip().lower()
+                    if value not in {"", "false", "none", "null", "ok", "success"}:
+                        failed = True
+                        break
+            return failed, tool_name, body or stripped
+        if isinstance(payload, dict):
+            return _payload_failed(payload), tool_name, body or stripped
+        return False, tool_name, body or stripped
+
+    return bool(_PLAIN_FAILURE.match(body)), tool_name, body or stripped
+
 
 
 class SelfImprovement:
@@ -51,30 +179,32 @@ class SelfImprovement:
         user_corrections = []
 
         for turn in trajectory:
+            if not isinstance(turn, dict):
+                continue
             role = turn.get("role", "")
-            content = turn.get("content", "")
+            content = str(turn.get("content") or "")
             tool_calls = turn.get("tool_calls", [])
 
-            # Detect mistakes via tool failures
+            # Detect mistakes via structured tool failure fields, never by
+            # searching successful output for the words "error"/"failed".
             if role == "tool":
-                # Check if tool result has error
-                if "error" in content.lower() or "failed" in content.lower():
+                failed, tool_name, detail = tool_turn_failure(turn)
+                if failed:
                     tool_failures.append(
-                        {"tool": turn.get("tool", "unknown"), "content": content[:200], "timestamp": turn.get("timestamp", "")}
+                        {"tool": tool_name, "content": detail[:200], "timestamp": turn.get("timestamp", "")}
                     )
-                    mistakes.append(f"Tool {turn.get('tool', 'unknown')} failed: {content[:100]}")
+                    mistakes.append(f"Tool {tool_name} failed: {detail[:100]}")
 
-            # Detect user corrections
-            if role == "user":
-                lower = content.lower()
-                if any(word in lower for word in ["wrong", "incorrect", "no, not", "that's wrong", "fix", "mistake", "error"]):
+            # Detect user corrections (only direct correction phrasing, not any
+            # task that happens to mention a bug, fix or error).
+            if role == "user" and not content.startswith("Recent memory:"):
+                if _CORRECTION.search(content):
                     user_corrections.append({"user_said": content[:200], "timestamp": turn.get("timestamp", "")})
                     mistakes.append(f"User correction: {content[:100]}")
 
             # Detect successes
-            if role == "assistant" and len(content) > 20 and "error" not in content.lower():
-                if len(tool_calls) > 0:
-                    successes.append(f"Successful tool use: {tool_calls}")
+            if role == "assistant" and len(content) > 20 and len(tool_calls) > 0:
+                successes.append(f"Successful tool use: {tool_calls}")
 
         # Analyze patterns
         reflection = {
@@ -288,10 +418,10 @@ class SelfImprovement:
                         {"role": "user", "content": f"Recent memory: {m['key']}: {m['value'][:100]}"} for m in recent_sessions
                     ]
                     if not trajectory:
-                        trajectory = [
-                            {"role": "user", "content": "No recent trajectory, checking recent tool failures"},
-                            {"role": "tool", "content": "Tool web_search failed: timeout", "tool": "web_search"},
-                        ]
+                        # Nothing to reflect on is not a failure. The old
+                        # placeholder injected a fake "Tool web_search failed:"
+                        # entry, which became a bogus lesson on idle passes.
+                        trajectory = []
                 except Exception:
                     trajectory = [{"role": "user", "content": "Test trajectory for reflection"}]
 

@@ -902,6 +902,7 @@ class CouncilSession:
             ]
             observations = []
             step_failed = False
+            step_tool_failed = False
             self._emit(
                 "council_progress",
                 {
@@ -939,6 +940,7 @@ class CouncilSession:
                             targs = json.loads(targs)
                         except Exception:
                             targs = {}
+                    tool_failed = False
                     try:
                         logger.info(f"[⚙️ {tname}({json.dumps(targs)[:120]})]")
                         if tname == EXPAND_TOOL_NAME:
@@ -957,13 +959,20 @@ class CouncilSession:
                         cres = get_tool_gateway().execute(tname, targs, actor="counsel")
                         result = gateway_result_dict(cres)
                         text = json.dumps(result, default=str, ensure_ascii=False)[:600]
+                        tool_failed = not bool(getattr(cres, "ok", True))
+                        if tool_failed:
+                            step_tool_failed = True
                     except Exception as e:
                         result = {"error": str(e)}
                         text = f"error: {e}"
                         failures += 1
-                    # Lessons loop (Phase 3): council tool failures feed the prompt lessons
+                        tool_failed = True
+                        step_tool_failed = True
+                    # Lessons loop (Phase 3): only a failed tool call becomes a
+                    # lesson; the words "error"/"failed" inside successful
+                    # output are not a failure.
                     try:
-                        if "error" in text[:300].lower() or "failed" in text[:300].lower():
+                        if tool_failed:
                             from ..reasoning.lessons import lessons_store
 
                             lessons_store.distill_tool_failure(
@@ -998,8 +1007,10 @@ class CouncilSession:
                 break
 
             result_text = observations[-1][:800] if observations else "no tools used"
-            low = result_text.lower()
-            if step_failed or "error" in low[:120] or "failed" in low[:120]:
+            # A step fails on an executor error or a tool call that actually
+            # failed (structured flag), not on the words "error"/"failed"
+            # appearing inside successful output.
+            if step_failed or step_tool_failed:
                 step.status = "failed"
                 failures += 1
                 self.step_results.append({"step": idx + 1, "goal": step.goal, "status": "failed", "evidence": step.evidence})

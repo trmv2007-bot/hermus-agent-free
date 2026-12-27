@@ -1257,6 +1257,8 @@ Periodic Nudges:
             {
                 "role": "tool",
                 "content": f"{tool_name} result: {json.dumps(result, default=str)[:_traj_clip]}",
+                "tool": tool_name,
+                "failed": bool(_result_failed(result)),
                 "tool_calls": [tc],
             }
         )
@@ -1961,7 +1963,9 @@ Periodic Nudges:
                 # Lessons loop (Phase 3): tool failures become lessons immediately
                 try:
                     rtext = json.dumps(result, default=str)
-                    if "error" in rtext[:300].lower() or "failed" in rtext[:300].lower():
+                    # Only a real tool failure becomes a lesson: the words
+                    # "error"/"failed" inside successful output are not one.
+                    if _result_failed(result):
                         from .reasoning.lessons import lessons_store
 
                         lessons_store.distill_tool_failure(tool_name, rtext[:160], args=tool_args, task=user_message)
@@ -1983,6 +1987,8 @@ Periodic Nudges:
                     {
                         "role": "tool",
                         "content": f"{tool_name} result: {json.dumps(result, default=str)[:_traj_clip]}",
+                        "tool": tool_name,
+                        "failed": bool(_result_failed(result)),
                         "tool_calls": [tc],
                     }
                 )
@@ -2314,7 +2320,7 @@ Periodic Nudges:
         try:
             import threading
 
-            from .self_improvement import self_improvement
+            from .self_improvement import self_improvement, tool_turn_failure
 
             if not self_improvement.background_thread or not self_improvement.background_thread.is_alive():
                 self_improvement.start_background_idle_checker()
@@ -2324,7 +2330,9 @@ Periodic Nudges:
                     tool_failures = sum(
                         1
                         for turn in self.trajectory
-                        if "error" in turn.get("content", "").lower() or "failed" in turn.get("content", "").lower()
+                        if isinstance(turn, dict)
+                        and turn.get("role") == "tool"
+                        and tool_turn_failure(turn)[0]
                     )
                     if len(self.trajectory) >= 3 or tool_failures > 0:
                         self_improvement.run_idle_reflection(trajectory=self.trajectory[-20:])

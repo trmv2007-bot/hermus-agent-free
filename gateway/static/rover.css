@@ -1951,6 +1951,8 @@ body[data-said="true"] .being::before { inset: -20%; }
 .reply pre { border: 1px solid var(--line); border-radius: 3px; background: rgba(3, 10, 20, 0.72); }
 .reply blockquote { border-left: 2px solid var(--accent-line); color: var(--muted); }
 .reply .md-h { font-family: var(--font-display); letter-spacing: 0.05em; color: var(--accent-ink); }
+.reply .md-table th { color: var(--accent-ink); border-bottom-color: var(--accent-line); background: var(--holo-chip); }
+.reply .md-table-wrap { border-radius: 3px; }
 .receipt { font-family: var(--mono); font-size: 10px; letter-spacing: 0.08em; color: var(--muted); }
 .card-inline {
   background: linear-gradient(90deg, var(--warn-soft), transparent 70%), var(--holo-chip);

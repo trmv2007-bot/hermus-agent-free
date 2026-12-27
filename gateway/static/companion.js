@@ -293,18 +293,104 @@
     flush();
   }
 
+  /* GitHub-style pipe tables: a header row with |, a delimiter row whose
+     cells are :?-+:?, then body rows. Cells split on unescaped | outside
+     inline code; every cell's text still goes through mdInline/textContent. */
+  function mdSplitRow(line) {
+    var s = String(line || "").trim();
+    if (s.charAt(0) === "|") s = s.slice(1);
+    if (s.length && s.charAt(s.length - 1) === "|" && s.charAt(s.length - 2) !== "\\") s = s.slice(0, -1);
+    var cells = [];
+    var cur = "";
+    var code = false;
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      if (ch === "\\" && s.charAt(i + 1) === "|") { cur += "|"; i++; continue; }
+      if (ch === "`") { code = !code; cur += ch; continue; }
+      if (ch === "|" && !code) { cells.push(cur.trim()); cur = ""; continue; }
+      cur += ch;
+    }
+    cells.push(cur.trim());
+    return cells;
+  }
+
+  function mdTableAlign(line) {
+    if (!line || line.indexOf("-") === -1 || line.indexOf("|") === -1) return null;
+    if (!/^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$/.test(line)) return null;
+    return mdSplitRow(line).map(function (cell) {
+      var left = cell.charAt(0) === ":";
+      var right = cell.charAt(cell.length - 1) === ":";
+      return left && right ? "center" : (right ? "right" : (left ? "left" : ""));
+    });
+  }
+
+  function mdStartsTable(lines, at) {
+    if (at + 1 >= lines.length || lines[at].indexOf("|") === -1) return null;
+    var align = mdTableAlign(lines[at + 1]);
+    if (!align) return null;
+    return mdSplitRow(lines[at]).length === align.length ? align : null;
+  }
+
+  var MD_FENCE = /^\s*(```|~~~)/;
+  var MD_HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
+  var MD_RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
+  var MD_QUOTE = /^\s{0,3}>\s?/;
+  var MD_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+  function mdBlockStart(line) {
+    return MD_FENCE.test(line) || MD_HEADING.test(line) || MD_RULE.test(line) ||
+      MD_QUOTE.test(line) || MD_ITEM.test(line);
+  }
+
+  function mdTable(frag, lines, start, align) {
+    var headers = mdSplitRow(lines[start]);
+    var table = document.createElement("table");
+    table.className = "md-table";
+    var thead = document.createElement("thead");
+    var htr = document.createElement("tr");
+    for (var h = 0; h < headers.length; h++) {
+      var th = document.createElement("th");
+      if (align[h]) th.style.textAlign = align[h];
+      mdInline(th, headers[h]);
+      htr.appendChild(th);
+    }
+    thead.appendChild(htr);
+    table.appendChild(thead);
+    var tbody = document.createElement("tbody");
+    var i = start + 2;
+    while (i < lines.length) {
+      var row = lines[i];
+      if (/^\s*$/.test(row) || row.indexOf("|") === -1) break;
+      if (mdBlockStart(row)) break;
+      var cells = mdSplitRow(row);
+      var tr = document.createElement("tr");
+      for (var c = 0; c < headers.length; c++) {
+        var td = document.createElement("td");
+        if (align[c]) td.style.textAlign = align[c];
+        mdInline(td, cells[c] || "");
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+      i++;
+    }
+    table.appendChild(tbody);
+    var wrap = document.createElement("div");
+    wrap.className = "md-table-wrap";
+    wrap.appendChild(table);
+    frag.appendChild(wrap);
+    return i;
+  }
+
   function mdBlocks(text) {
     var frag = document.createDocumentFragment();
     var lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
     var i = 0;
-    var FENCE = /^\s*(```|~~~)/;
-    var HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
-    var RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
-    var QUOTE = /^\s{0,3}>\s?/;
-    var ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+    var FENCE = MD_FENCE;
+    var HEADING = MD_HEADING;
+    var RULE = MD_RULE;
+    var QUOTE = MD_QUOTE;
+    var ITEM = MD_ITEM;
     function isBlockStart(line) {
-      return FENCE.test(line) || HEADING.test(line) || RULE.test(line) ||
-        QUOTE.test(line) || ITEM.test(line);
+      return mdBlockStart(line);
     }
     while (i < lines.length) {
       var line = lines[i];
@@ -348,6 +434,11 @@
         var bq = document.createElement("blockquote");
         bq.appendChild(mdBlocks(quoted.join("\n")));
         frag.appendChild(bq);
+        continue;
+      }
+      var align = mdStartsTable(lines, i);
+      if (align) {
+        i = mdTable(frag, lines, i, align);
         continue;
       }
       var item = ITEM.exec(line);
@@ -399,7 +490,7 @@
       }
       var para = [line];
       i++;
-      while (i < lines.length && !/^\s*$/.test(lines[i]) && !isBlockStart(lines[i])) {
+      while (i < lines.length && !/^\s*$/.test(lines[i]) && !isBlockStart(lines[i]) && !mdStartsTable(lines, i)) {
         para.push(lines[i]); i++;
       }
       var p = document.createElement("p");
@@ -1498,6 +1589,7 @@
     var seen = false;
     var sawApproval = false;
     var raw = "";
+    var deltaBreak = false;
     var failed = "";
 
     fetch("/stream/command", {
@@ -1532,6 +1624,13 @@
         try { payload = JSON.parse(data); } catch (e) { return; }
         var d = payload.data || payload;
         doingEvent(work, ev, d);
+        /* Each model call in a tool turn is its own answer segment. Mark a
+           paragraph boundary so the next streamed text is not glued onto the
+           previous sentence ("...now.Fresh state is in..."). */
+        if (ev === "step_started" || ev === "fast_turn_fallback" || ev === "tool_call" ||
+            ev === "tool_result" || ev === "result_nudge" || ev === "steer_applied") {
+          deltaBreak = true;
+        }
 
         if (ev === "approval_resolved") {
           /* Resolved while the turn was still streaming: the turn carries on,
@@ -1542,6 +1641,11 @@
         }
         if (ev === "llm_delta" && d.text) {
           seen = true;
+          if (deltaBreak) {
+            var kept = raw.replace(/\s+$/, "");
+            if (kept) raw = kept + "\n\n";
+            deltaBreak = false;
+          }
           raw += d.text;
           answer(reply, plain(raw));
           speak.stream(raw);

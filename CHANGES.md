@@ -7,6 +7,31 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-27 - Room tables and step paragraphs; honest failure detection
+
+* **Tables render in the Room.** GFM pipe tables (`| Area | Result |` plus a
+  `|---|` delimiter row) used to show as raw pipes. They now render as real
+  tables with a header, body rows, column alignment (`:---`, `:---:`, `---:`),
+  inline code/emphasis in cells and `\\|` escapes, wrapped for horizontal
+  scroll; every cell still goes through the text-only markdown path, so no
+  markup is injected.
+* **Streamed model steps no longer glue together.** The Room concatenated
+  every `llm_delta` in a tool turn without a boundary, so narration from
+  successive steps ran together ("...now.Fresh state..."). A step/tool/steer
+  event now marks a paragraph break before the next streamed text.
+* **Self-improvement no longer invents tool failures.** Reflection and the
+  lesson loops treated any tool output containing the words "error" or
+  "failed" as a failure, logged it as `Tool unknown failed: ...` and wrote
+  bogus lessons (successful `rover_state`/`mcp_list_servers`/`shell_execute`
+  results were flagged). Failure detection now reads explicit flags
+  (`failed`/`is_error`/`ok`/`success`), structured result fields (`error`,
+  `status`, `returncode`, `error_code`...) or an explicit `Tool X failed:` /
+  `Error:` prefix — never a substring — and keeps the real tool name from the
+  trajectory entry or its `tool_calls`. An idle pass with an empty trajectory
+  no longer injects a fake `Tool web_search failed: timeout` entry. The agent's
+  lesson trigger, background-reflection counter and council lessons/step
+  status use the same structured checks.
+
 ## 2026-12-27 - Council caps, cancel and Room progress; answers marked when cut, turn telemetry
 
 * **The council stops looping under full access.** Full access used to switch

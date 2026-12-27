@@ -467,6 +467,36 @@ body[data-busy="true"] .being { width: 104px; height: 104px; }
   border-left: 2px solid var(--line);
   color: var(--muted);
 }
+.reply .md-table-wrap {
+  margin: 0 0 0.9em;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.reply .md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.94em;
+  line-height: 1.5;
+}
+.reply .md-table th,
+.reply .md-table td {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.reply .md-table th {
+  font-weight: 650;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.05);
+}
+.reply .md-table tbody tr:nth-child(even) td {
+  background: rgba(255, 255, 255, 0.02);
+}
+.reply .md-table code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .reply hr {
   border: 0;
   border-top: 1px solid var(--line);

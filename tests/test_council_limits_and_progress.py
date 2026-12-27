@@ -364,3 +364,81 @@ def test_council_usage_is_folded_and_reported(monkeypatch):
     summary = session.summary()
     assert summary["usage"] == {"prompt_tokens": 150, "completion_tokens": 30, "total_tokens": 180}
     assert summary["model_calls"] == 3
+
+
+def _wire_single_tool_step(session, monkeypatch, gateway_result):
+    """Fake the executor to call one tool (alpha) on step 1, then stop."""
+    member = SimpleNamespace(name="chair", role="chair", model="mock/mock", persona="p", llm=lambda: None)
+    session.members = [member]
+    session.debaters = [member]
+    session.plan = Plan(goal=GOAL, steps=[PlanStep(goal="first")], strategy="council", session_id=session.session_id)
+    monkeypatch.setattr(tool_registry, "load", lambda *a, **k: None)
+    monkeypatch.setattr(tool_registry, "get_definitions", lambda *a, **k: [])
+    tool_calls = {"n": 0}
+
+    class _Gateway:
+        def execute(self, name, args, actor=""):
+            return gateway_result
+
+    import core.tools as tools_mod
+
+    monkeypatch.setattr(tools_mod, "get_tool_gateway", lambda: _Gateway())
+    rounds = {"n": 0}
+
+    def fake_chat(member_, messages, user_text="", *, strict=False, tools=None):
+        rounds["n"] += 1
+        if rounds["n"] == 1:
+            return SimpleNamespace(
+                content="", tool_calls=[{"name": "alpha", "arguments": {}}], model="mock/mock"
+            )
+        return SimpleNamespace(content="DONE: looked", tool_calls=[], model="mock/mock")
+
+    monkeypatch.setattr(session, "_chat", fake_chat)
+    return tool_calls
+
+
+def test_executor_success_quoting_error_is_not_a_failed_step_or_lesson(monkeypatch):
+    from core.reasoning import lessons as lessons_mod
+
+    _full_access(monkeypatch, True)
+    _reset_counsel(monkeypatch)
+    session = _session()
+    ok_result = SimpleNamespace(ok=True, output={"ok": True, "note": "error handler fixed; 0 failed tests"})
+    _wire_single_tool_step(session, monkeypatch, ok_result)
+    distilled = []
+    monkeypatch.setattr(
+        lessons_mod.lessons_store,
+        "distill_tool_failure",
+        lambda *a, **k: distilled.append((a, k)),
+        raising=False,
+    )
+
+    session.execute()
+
+    assert [r["status"] for r in session.step_results] == ["done"]
+    assert distilled == [], "successful output mentioning error/failed is not a lesson"
+
+
+def test_executor_failed_tool_marks_step_failed_and_records_lesson(monkeypatch):
+    from core.reasoning import lessons as lessons_mod
+
+    _full_access(monkeypatch, True)
+    _reset_counsel(monkeypatch)
+    session = _session()
+    bad_result = SimpleNamespace(
+        ok=False, output=None, error_message="permission denied", error_code="PERMISSION_DENIED", evidence_refs=[], duration_ms=1
+    )
+    _wire_single_tool_step(session, monkeypatch, bad_result)
+    distilled = []
+    monkeypatch.setattr(
+        lessons_mod.lessons_store,
+        "distill_tool_failure",
+        lambda *a, **k: distilled.append((a, k)),
+        raising=False,
+    )
+
+    session.execute()
+
+    assert [r["status"] for r in session.step_results] == ["failed"]
+    assert len(distilled) == 1
+    assert distilled[0][0][0] == "alpha"
