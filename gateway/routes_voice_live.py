@@ -75,6 +75,7 @@ async def voice_live_status():
     """What the microphone and the speaker will actually do on this install."""
     from core.config import config
     from core.voice.listen import stt_status
+    from core.voice.prefs import voice_rate
     from core.voice.speak import speech_director
 
     _warm_in_background()
@@ -85,6 +86,7 @@ async def voice_live_status():
         "stt": stt,
         "tts": tts,
         "barge_in": bool(getattr(config, "voice_barge_in", True)),
+        "rate": voice_rate(),
         "speaking": speech_director.speaking(),
         "truth": {
             "mic": None if stt["available"] else stt["fix"],
@@ -171,11 +173,21 @@ async def voice_speak(payload: dict | None = None):
     text = str(payload.get("text") or "")
     if not text.strip():
         return JSONResponse({"success": False, "error": "text required"}, status_code=400)
+    requested_rate = payload.get("rate", payload.get("speech_rate"))
+    extra: dict = {}
+    if requested_rate not in (None, ""):
+        from core.voice.prefs import VoicePrefsError, clamp_rate
+
+        try:
+            extra["rate"] = clamp_rate(requested_rate)
+        except VoicePrefsError as exc:
+            return JSONResponse({"success": False, "error": str(exc)}, status_code=400)
     result = await asyncio.to_thread(
         speech_director.speak,
         text,
         session_id=str(payload.get("session_id") or ""),
         voice=payload.get("voice"),
+        **extra,
     )
     if not result.get("spoken"):
         return JSONResponse({"success": False, "error": result.get("error"), **result}, status_code=503)

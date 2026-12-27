@@ -84,8 +84,9 @@ def synthesize_speech(text: str) -> dict:
         return {"spoken": False, "text": "", "audio_url": None, "error": "empty text"}
     try:
         from core.speech import speech_engine
+        from core.voice.prefs import voice_rate
 
-        result = speech_engine.synthesize(text)
+        result = speech_engine.synthesize(text, rate=voice_rate())
     except Exception as exc:
         return {"spoken": False, "text": text, "audio_url": None, "error": f"{type(exc).__name__}: {exc}"[:200]}
     if not isinstance(result, dict) or not result.get("success"):
@@ -280,6 +281,7 @@ async def voice_status():
             "max_utterance_ms": int(config.voice_max_utterance_ms),
             "barge_in": bool(config.voice_barge_in),
         },
+        "rate": _voice_rate(),
         "queue_ready": bool(getattr(_job_queue, "enabled", False) and getattr(_job_queue, "_started", False)),
         # Hands-free is only as real as the microphone the browser can open; the
         # room says so before a person presses arm, not after a silent failure.
@@ -288,6 +290,41 @@ async def voice_status():
         "tts": tts,
         "stt": stt,
     }
+
+
+def _voice_rate() -> int:
+    try:
+        from core.voice.prefs import voice_rate
+
+        return voice_rate()
+    except Exception:  # noqa: BLE001 - status must still answer if prefs are unreadable
+        return 165
+
+
+@router.get("/voice/prefs")
+async def voice_prefs_read():
+    """The spoken-reply preference: ``{ok, prefs: {rate}}`` in words per minute."""
+    from core.voice.prefs import voice_prefs
+
+    return {"ok": True, "prefs": voice_prefs()}
+
+
+@router.post("/voice/prefs")
+async def voice_prefs_set(payload: dict | None = None):
+    """Change speaking speed live: ``{rate}`` (80-320 wpm; out-of-range clamps)."""
+    from core.voice.prefs import VoicePrefsError, set_voice_prefs
+
+    if payload is None:
+        payload = {}
+    if not isinstance(payload, dict):
+        return JSONResponse({"ok": False, "error": "prefs must be an object"}, status_code=400)
+    try:
+        prefs = set_voice_prefs(payload)
+    except VoicePrefsError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    except OSError as exc:
+        return JSONResponse({"ok": False, "error": f"could not save voice prefs: {exc}"}, status_code=500)
+    return {"ok": True, "prefs": prefs}
 
 
 @router.post("/voice/ack")

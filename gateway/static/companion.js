@@ -1954,7 +1954,7 @@
                  or a ScriptProcessor, with live partial text on the way.
   */
 
-  var voice = { stt: null, tts: null, bargeIn: false, reason: "", note: "" };
+  var voice = { stt: null, tts: null, bargeIn: false, rate: 165, reason: "", note: "" };
 
   /* Barge-in tuning: while Rover is audible the person must be clearly louder
      (0.045 RMS vs the 0.012 speech floor) for 320 ms before it counts. */
@@ -2565,6 +2565,9 @@
         /* Barge-in is only on when the gateway says so; anything else keeps
            the half-duplex open-mic-after-answer behaviour. */
         voice.bargeIn = !!(body && body.barge_in);
+        /* Speaking speed in words per minute; the picker shows it as 1x = 165. */
+        voice.rate = Number(body && body.rate) || voice.rate || 165;
+        paintSpeedRow();
         liveCall.refresh();
         var mic = $("#mic");
         if (!mic) return body;
@@ -3078,6 +3081,87 @@
     return li;
   }
 
+  /* Speaking speed: script-built in Diagnostics so the page keeps its single
+     input line. Rates are words per minute; 1x is Piper's own 165 wpm. */
+  var VOICE_SPEEDS = [
+    { label: "0.8×", rate: 132 },
+    { label: "1×", rate: 165 },
+    { label: "1.25×", rate: 206 },
+    { label: "1.5×", rate: 248 }
+  ];
+
+  function speedButtons() {
+    var row = $("#voicePicker") ? $("#voicePicker").querySelector(".speed-row") : null;
+    return row ? row.querySelectorAll(".speed-btn") : [];
+  }
+
+  function paintSpeedRow() {
+    var buttons = speedButtons();
+    for (var i = 0; i < buttons.length; i++) {
+      var btn = buttons[i];
+      btn.setAttribute("aria-pressed", String(Number(btn.getAttribute("data-rate")) === Number(voice.rate)));
+    }
+  }
+
+  function pickSpeed(rate, status) {
+    var buttons = speedButtons();
+    for (var i = 0; i < buttons.length; i++) buttons[i].disabled = true;
+    if (status) status.textContent = "";
+    fetch("/voice/prefs", {
+      method: "POST",
+      headers: headers({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ rate: rate })
+    }).then(function (r) { return r.json().catch(function () { return {}; }); })
+      .then(function (body) {
+        if (body && body.ok && body.prefs) {
+          voice.rate = Number(body.prefs.rate) || voice.rate;
+        } else if (status) {
+          status.textContent = (body && body.error) || "Could not save the speed.";
+        }
+        for (var j = 0; j < buttons.length; j++) buttons[j].disabled = false;
+        paintSpeedRow();
+      })
+      .catch(function () {
+        for (var j = 0; j < buttons.length; j++) buttons[j].disabled = false;
+        if (status) status.textContent = "Could not reach Rover.";
+      });
+  }
+
+  function installSpeedRow() {
+    var section = $("#voicePicker");
+    if (!section) return null;
+    var existing = section.querySelector(".speed-row");
+    if (existing) { paintSpeedRow(); return existing; }
+    var row = document.createElement("div");
+    row.className = "speed-row";
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", "Speaking speed");
+    var label = document.createElement("span");
+    label.className = "speed-label";
+    label.textContent = "Speaking speed";
+    row.appendChild(label);
+    var group = document.createElement("span");
+    group.className = "speed-buttons";
+    var status = document.createElement("span");
+    status.className = "speed-status";
+    status.setAttribute("role", "status");
+    VOICE_SPEEDS.forEach(function (speed) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "speed-btn";
+      btn.setAttribute("data-rate", String(speed.rate));
+      btn.setAttribute("aria-pressed", String(Number(voice.rate) === speed.rate));
+      btn.textContent = speed.label;
+      btn.addEventListener("click", function () { pickSpeed(speed.rate, status); });
+      group.appendChild(btn);
+    });
+    row.appendChild(group);
+    row.appendChild(status);
+    if (typeof section.insertBefore === "function") section.insertBefore(row, section.firstChild);
+    else section.appendChild(row);
+    return row;
+  }
+
   function renderVoices() {
     var section = $("#voicePicker");
     var list = $("#voiceList");
@@ -3104,7 +3188,8 @@
       more.open = false;
       more.hidden = true;
     }
-    section.hidden = !(installed.length || available.length);
+    installSpeedRow();
+    section.hidden = !(installed.length || available.length || section.querySelector(".speed-row"));
   }
 
   function backupItem(row) {
@@ -3188,6 +3273,7 @@
     /* The answer is read when the surface opens and kept for a minute, so
        reopening is instant and nothing probes in the background. */
     if (!systems.data || Date.now() - systems.at > 60000) checkSystems();
+    installSpeedRow();
     loadPicker();
     if (typeof sheet.showModal === "function") {
       if (!sheet.open) sheet.showModal();
@@ -4477,6 +4563,9 @@
     exportConversation: exportConversation,
     paletteItems: paletteItems,
     runPaletteAction: runPaletteAction,
-    paletteGo: paletteGo
+    paletteGo: paletteGo,
+    installSpeedRow: installSpeedRow,
+    pickSpeed: pickSpeed,
+    voiceSpeeds: VOICE_SPEEDS
   };
 })();

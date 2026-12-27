@@ -97,10 +97,17 @@ class SpeechDirector:
         session = self._presence().get(str(session_id or ""))
         return int(getattr(session, "output_generation", 0) or 0)
 
-    def speak(self, text: str, *, session_id: str = "", voice: str | None = None, rate: int = 178) -> dict[str, Any]:
-        """Synthesize every clip for this text, or say honestly why it cannot."""
-        from core.speech import prepare_speech_text, speech_engine
+    def speak(self, text: str, *, session_id: str = "", voice: str | None = None, rate: int | None = None) -> dict[str, Any]:
+        """Synthesize every clip for this text, or say honestly why it cannot.
 
+        ``rate`` is words per minute; when left out the person's saved
+        speaking speed is used, so the Room's speed picker reaches every clip.
+        """
+        from core.speech import prepare_speech_text, speech_engine
+        from core.voice.prefs import voice_rate
+
+        if rate is None:
+            rate = voice_rate()
         started = time.monotonic()
         prepared = prepare_speech_text(text)
         spoken_text, redacted = redact_for_speech(prepared)

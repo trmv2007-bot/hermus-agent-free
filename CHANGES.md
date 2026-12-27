@@ -7,6 +7,37 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-28 - Speaking speed: Piper honours it and the Room has a picker
+
+* **Piper reads the speed.** `core/speech.py` `_piper_in_process` ignored the
+  `rate` argument, so every in-process Piper voice spoke at one pace. The
+  rate (words per minute, 80-320, 165 default) now becomes Piper's
+  `length_scale` (165/rate, so 1x is Piper's own default) through
+  `SynthesisConfig`; a piper package without `SynthesisConfig` still speaks.
+  The four-argument call is kept for the default speed so existing callers and
+  test doubles keep working.
+* **One saved preference.** `core/voice/prefs.py` stores `{"rate": wpm}` in
+  `data/voice_prefs.json` (`ROVER_VOICE_RATE` is the default when nothing is
+  saved). `GET /voice/prefs` reads it, `POST /voice/prefs` validates it:
+  out-of-range numbers clamp to 80-320, anything that is not a finite number
+  returns 400 and leaves the old rate in place. Spoken replies
+  (`/voice/speak`, SpeechDirector), voice acks and `/voice/speak`'s optional
+  per-request `rate`/`speech_rate` all go through it, and
+  `/voice/status` + `/voice/live/status` report `rate`.
+* **Room picker.** The Diagnostics Voice section gets a script-built
+  "Speaking speed" row (0.8× / 1× / 1.25× / 1.5× = 132/165/206/248 wpm) drawn
+  from `textContent` only, so `companion.html` keeps its single input line.
+  The pressed button follows the saved rate; pressing one posts to
+  `/voice/prefs`, disables the buttons while saving and shows the server's
+  sentence if it refuses.
+* Tests: new `tests/test_voice_rate.py` (clamping, parsing, persistence,
+  Piper length_scale with a fake piper, endpoints, Room source pins) and
+  `tests/js/room-speed.test.js` (6 tests). Verified: JS 314/314,
+  `tests/test_voice_rate.py` + voice suites 51 passed. Real Piper audio
+  playback and the browser Diagnostics sheet were not run here.
+
+---
+
 ## 2026-12-27 - Live call barge-in: talk over Rover
 
 * **Talking over Rover now works in a live call.** When the gateway's
