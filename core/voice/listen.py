@@ -296,6 +296,10 @@ def _language_hint(value: Any) -> str:
 # --------------------------------------------------------------------------- #
 # sessions
 # --------------------------------------------------------------------------- #
+class ListenDecodeError(RuntimeError):
+    """The final transcript could not be decoded."""
+
+
 @dataclass
 class ListenSession:
     id: str
@@ -328,6 +332,9 @@ class ListenManager:
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._sessions: dict[str, ListenSession] = {}
+        #: Outcomes of finish() keyed by listen id, kept briefly so a retry
+        #: returns the same transcript (or decode error) instead of a 404.
+        self._finished: dict[str, tuple[float, dict[str, Any]]] = {}
         self._warming = False
         self._final_warm = False
 
@@ -440,37 +447,76 @@ class ListenManager:
             "silent": False,
         }
 
+    def _recall_finish(self, listen_id: str) -> dict[str, Any] | None:
+        """Outcome of an earlier finish(), or None. Caller holds self._lock."""
+        entry = self._finished.get(listen_id)
+        if entry is None:
+            return None
+        outcome = entry[1]
+        if "error" in outcome:
+            raise ListenDecodeError(str(outcome["error"]))
+        return dict(outcome.get("result") or {})
+
     def finish(self, listen_id: str, language: str | None = None) -> dict[str, Any]:
-        """The transcript the turn is built from, and how long the waiting cost."""
-        session = self.get(listen_id)
-        if session is None:
-            raise KeyError(listen_id)
-        with session.lock:
-            pcm = bytes(session.pcm)
-        started = time.monotonic()
-        trimmed = trim_silence(pcm)
-        if not trimmed:
-            with self._lock:
-                self._sessions.pop(listen_id, None)
-            return {"text": "", "ms": 0, "audio_ms": duration_ms(pcm), "silent": True}
-        text = _transcribe(trimmed, final_model_name(), _language_hint(language) or session.language or None)
-        elapsed = int((time.monotonic() - started) * 1000)
-        with session.lock:
-            session.final_text = text
-            session.touched_at = time.monotonic()
+        """The transcript the turn is built from, and how long the waiting cost.
+
+        Idempotent: a retry returns the first outcome (a transcript, silence, or
+        the same decode error) instead of 404. The session always leaves the
+        active map, whether transcription succeeds or raises.
+        """
+        key = str(listen_id or "")
+        self._evict()
         with self._lock:
-            self._sessions.pop(listen_id, None)
-        if not self._final_warm:
-            self._final_warm = True
-            threading.Thread(target=self._warm, args=((final_model_name(),),), name="rover-voice-final-warm", daemon=True).start()
-        return {
-            "text": text,
-            "ms": elapsed,
-            "audio_ms": duration_ms(pcm),
-            "partial": session.partial_text,
-            "first_partial_ms": session.first_partial_ms,
-            "silent": not bool(text),
-        }
+            cached = self._recall_finish(key)
+            if cached is not None:
+                return cached
+            session = self._sessions.get(key)
+            if session is None:
+                raise KeyError(listen_id)
+        with session.lock:
+            # Another finish for the same listen may have completed while this
+            # thread waited for the session lock.
+            with self._lock:
+                cached = self._recall_finish(key)
+                if cached is not None:
+                    return cached
+                pcm = bytes(session.pcm)
+            started = time.monotonic()
+            outcome: dict[str, Any] = {"error": "the transcript could not be decoded"}
+            try:
+                trimmed = trim_silence(pcm)
+                if not trimmed:
+                    result = {"text": "", "ms": 0, "audio_ms": duration_ms(pcm), "silent": True}
+                    outcome = {"result": result}
+                    return dict(result)
+                text = _transcribe(trimmed, final_model_name(), _language_hint(language) or session.language or None)
+                elapsed = int((time.monotonic() - started) * 1000)
+                session.final_text = text
+                session.touched_at = time.monotonic()
+                result = {
+                    "text": text,
+                    "ms": elapsed,
+                    "audio_ms": duration_ms(pcm),
+                    "partial": session.partial_text,
+                    "first_partial_ms": session.first_partial_ms,
+                    "silent": not bool(text),
+                }
+                outcome = {"result": result}
+                if not self._final_warm:
+                    self._final_warm = True
+                    threading.Thread(target=self._warm, args=((final_model_name(),),), name="rover-voice-final-warm", daemon=True).start()
+                return dict(result)
+            except ListenDecodeError as exc:
+                outcome = {"error": str(exc) or type(exc).__name__}
+                raise
+            except Exception as exc:  # noqa: BLE001 - the route turns this into JSON
+                message = str(exc) or type(exc).__name__
+                outcome = {"error": message}
+                raise ListenDecodeError(message) from exc
+            finally:
+                with self._lock:
+                    self._sessions.pop(key, None)
+                    self._finished[key] = (time.monotonic(), outcome)
 
     def cancel(self, listen_id: str) -> bool:
         with self._lock:
@@ -482,11 +528,15 @@ class ListenManager:
             for key, session in list(self._sessions.items()):
                 if session.touched_at < cutoff:
                     self._sessions.pop(key, None)
+            for key, (finished_at, _outcome) in list(self._finished.items()):
+                if finished_at < cutoff:
+                    self._finished.pop(key, None)
 
 
 listen_manager = ListenManager()
 
 __all__ = [
+    "ListenDecodeError",
     "ListenManager",
     "ListenSession",
     "PCM_RATE",

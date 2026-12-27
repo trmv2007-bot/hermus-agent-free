@@ -7,6 +7,41 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-28 - Live call: no stranded turns, late speech or leaked listens
+
+* **Ending a call invalidates every in-flight ear.** `liveCall.stop()`,
+  `markEmpty()` and `fail()` now abort the ear in `opening`, `stopping` and
+  `closed` as well as `listening`, so `fail()` cannot leave a mic open and a
+  `/voice/live/stop` response arriving after the call ended is ignored instead
+  of running `say()` or `miss()`. An abort during `/voice/live/start` cancels
+  the returned listen id when the open response arrives.
+* **One chunk in flight at a time.** `ear.finish()` waits for the active
+  `/voice/live/chunk`, sends any queued tail next, then closes. A
+  `success:false` response or dropped request ends the listen through
+  `ear.lost()` (cancel, footer sentence, `liveCall.miss(600)`), and stale chunk
+  partials are ignored after an abort or teardown.
+* **No turn path hangs the call.** An approval card ends the call cleanly with
+  the reason on the footer; the terminal turn `.catch` reschedules (or ends it
+  for an approval card); first contact and the no-model early return re-arm or
+  end the call instead of leaving it on with no microphone.
+* **Speech reaches the tail.** `speak.stream`, `remainder` and `flush` now
+  index plain text only. `flush()` speaks the unspoken tail after the last
+  complete sentence, a revised final answer is spoken from its plain-text
+  remainder (the whole final answer when the deltas no longer prefix-match),
+  and a second flush never repeats what was already asked for.
+* **Server listens are idempotent and fail as JSON.** `ListenManager.finish()`
+  caches its outcome for the retry window (transcript, silence, or decode
+  error) and always removes the active session, including when `_transcribe`
+  raises (`ListenDecodeError`). `/voice/live/stop` and `/voice/live/chunk`
+  convert decode failures to JSON, and chunk catches `KeyError` both at append
+  and at partial.
+* Tests: `tests/js/live-call.test.js` 31/31 (13 new: pending ear states, late
+  stop/chunk partials, chunk errors, tail speech, revised final answer,
+  turn-path hooks); full JS suite 355/355. `tests/test_voice_live.py` 31
+  passed (5 new for idempotent finish, decode errors and chunk JSON errors);
+  `tests/test_voice_mode.py` 28 passed. Real browser microphone/speaker flows
+  and live Whisper/Piper audio were not exercised in this run.
+
 ## 2026-12-28 - Speaking speed: Piper honours it and the Room has a picker
 
 * **Piper reads the speed.** `core/speech.py` `_piper_in_process` ignored the
