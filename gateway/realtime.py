@@ -1571,7 +1571,11 @@ async def self_improvement_reflect(payload: dict[str, Any] = None):
     from core.self_improvement import self_improvement
 
     trajectory = payload.get("trajectory")
-    result = self_improvement.run_idle_reflection(
+    # Reflection does web searches and model calls; keep them off the event loop.
+    import asyncio
+
+    result = await asyncio.to_thread(
+        self_improvement.run_idle_reflection,
         trajectory=trajectory if isinstance(trajectory, list) else None,
         force=bool(payload.get("force", True)),
     )

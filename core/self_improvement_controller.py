@@ -9,6 +9,7 @@ rewritten by this module.
 from __future__ import annotations
 
 import json
+import logging
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,6 +17,8 @@ from typing import Any
 
 from .config import config
 from .evolution import ChangeDecision, ChangeProposal, EvolutionLedger, EvolutionPolicy
+
+logger = logging.getLogger(__name__)
 
 
 class SelfImprovementController:
@@ -60,13 +63,29 @@ class SelfImprovementController:
     def record_reflection(self, reflection: dict[str, Any], improvements: list[dict[str, Any]]) -> dict[str, Any]:
         mistakes = reflection.get("mistakes", [])[:5]
         proposed = []
+        skipped = 0
+        try:
+            known_titles = {
+                str((row.get("proposal") or {}).get("title") or "")
+                for row in self.history(100)
+                if isinstance(row, dict)
+            }
+        except Exception:
+            known_titles = set()
         for improvement in improvements[:5]:
             mistake = str(improvement.get("mistake") or "observed failure")
             fix = str(improvement.get("suggested_fix") or "")
+            title = f"Improve recovery: {mistake[:100]}"
+            if title in known_titles:
+                # The same mistake reflected again must not mint a duplicate
+                # proposal and ledger row.
+                skipped += 1
+                continue
+            known_titles.add(title)
             files = self._infer_files(mistake)
             proposed.append(
                 self.propose(
-                    title=f"Improve recovery: {mistake[:100]}",
+                    title=title,
                     description=f"Observed: {mistake}. Suggested improvement: {fix[:700]}",
                     files=files,
                     tests=["add regression test for the observed failure", "run targeted test suite"],
@@ -77,6 +96,7 @@ class SelfImprovementController:
             "mistakes": len(mistakes),
             "improvements": len(improvements),
             "proposals": len(proposed),
+            "skipped_duplicates": skipped,
             "auto_allowed": sum(p["assessment"]["decision"] == ChangeDecision.ALLOW.value for p in proposed),
             "review_required": sum(p["assessment"]["decision"] == ChangeDecision.REVIEW.value for p in proposed),
             "denied": sum(p["assessment"]["decision"] == ChangeDecision.DENY.value for p in proposed),
@@ -125,8 +145,18 @@ class SelfImprovementController:
         try:
             with self._history_path.open("a", encoding="utf-8") as stream:
                 stream.write(json.dumps(record, sort_keys=True) + "\n")
-        except OSError:
-            pass
+            # Keep the log bounded: past ~600 rows, drop the oldest half.
+            try:
+                lines = self._history_path.read_text(encoding="utf-8").splitlines()
+                if len(lines) > 600:
+                    keep = lines[-500:]
+                    tmp = self._history_path.with_suffix(".json.tmp")
+                    tmp.write_text("\n".join(keep) + "\n", encoding="utf-8")
+                    tmp.replace(self._history_path)
+            except OSError:
+                pass
+        except OSError as exc:
+            logger.warning(f"[Self-Improvement] could not append controller history: {exc}")
 
 
 self_improvement_controller = SelfImprovementController()

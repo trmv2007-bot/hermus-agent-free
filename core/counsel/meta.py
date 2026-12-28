@@ -181,8 +181,17 @@ class MetaCounsel:
         if not mistakes:
             return {"proposed": 0}
         proposed = []
-        text = " ".join(mistakes).lower()
-        if any(k in text for k in ("correction", "wrong", "incorrect")):
+        # Branch on the structured reflection fields, never on substrings of
+        # mistake text: a tool error quoting "wrong" is not a user correction.
+        if "user_corrections" in reflection:
+            has_correction = bool(reflection.get("user_corrections"))
+        else:
+            has_correction = any(str(m).startswith("User correction:") for m in mistakes)
+        if "tool_failures" in reflection or "tool_failures_count" in reflection:
+            has_tool_failure = bool(reflection.get("tool_failures")) or bool(reflection.get("tool_failures_count"))
+        else:
+            has_tool_failure = any(str(m).startswith("Tool ") and " failed:" in str(m) for m in mistakes)
+        if has_correction:
             proposed.append(
                 {
                     "target": "member_prompt",
@@ -197,7 +206,7 @@ class MetaCounsel:
                     "reason": "User corrections detected in reflection; critic must verify corrected areas and demand evidence.",
                 }
             )
-        if any(k in text for k in ("tool", "failed", "timeout", "error")):
+        if has_tool_failure:
             proposed.append(
                 {
                     "target": "rule",
@@ -209,7 +218,7 @@ class MetaCounsel:
         results = []
         for a in proposed:
             results.append(constitution.propose(a, source="reflection"))
-        applied = [r for r in results if r.get("success")]
+        applied = [r for r in results if r.get("success") and not r.get("unchanged")]
         self._append_log(
             {
                 "source": "reflection",

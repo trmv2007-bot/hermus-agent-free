@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import os
 import re
 import uuid
 from collections.abc import Iterable
@@ -208,9 +209,11 @@ class EvolutionPolicy:
 class EvolutionLedger:
     """Append-only proposal ledger, kept outside the repository by default."""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, max_lines: int = 2000):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        # Bounded: reflection retries must not grow the ledger without limit.
+        self.max_lines = max(20, int(max_lines))
 
     def append(self, proposal: ChangeProposal, assessment: ChangeAssessment) -> None:
         record = {
@@ -220,6 +223,15 @@ class EvolutionLedger:
         }
         with self.path.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(record, sort_keys=True) + "\n")
+        try:
+            lines = self.path.read_text(encoding="utf-8").splitlines()
+            if len(lines) > self.max_lines:
+                keep = lines[-(self.max_lines * 4 // 5):]
+                tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+                tmp.write_text("\n".join(keep) + "\n", encoding="utf-8")
+                os.replace(tmp, self.path)
+        except OSError:
+            pass
 
 
 __all__ = [

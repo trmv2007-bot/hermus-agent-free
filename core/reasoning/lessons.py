@@ -23,27 +23,6 @@ from ..config import config
 from ..db_registry import using
 from ..sqlite_compat import journal_mode
 
-_CORRECTION_WORDS = (
-    "wrong",
-    "incorrect",
-    "that's not",
-    "thats not",
-    "that is not",
-    "not what i",
-    "no,",
-    "not that",
-    "fix it",
-    "fix this",
-    "stop",
-    "don't do that",
-    "dont do that",
-    "actually",
-    "you missed",
-    "you forgot",
-    "i meant",
-    "never mind that",
-)
-
 _STOPWORDS = {
     "the",
     "a",
@@ -319,9 +298,15 @@ class LessonsStore:
     # ---------------------------------------------------------------- distillers
 
     def distill_user_correction(self, user_message: str) -> dict[str, Any] | None:
-        """User pushed back on the previous answer -> lesson."""
-        low = (user_message or "").lower()
-        if not any(w in low for w in _CORRECTION_WORDS):
+        """User pushed back on the previous answer -> lesson.
+
+        Only directed correction phrasing counts ("you were wrong", "that's
+        incorrect", "I meant ..."). An ordinary request that happens to
+        mention "wrong", "incorrect", "actually" or "fix this" is not one.
+        """
+        from ..reflection_signals import is_directed_correction
+
+        if not is_directed_correction(user_message):
             return None
         keywords = " ".join(self._tokens(user_message)[:10])
         return self.add(
@@ -393,7 +378,7 @@ class LessonsStore:
         """
         if not error_text:
             return None
-        err = str(error_text).strip()[:160]
+        err = str(error_text).strip()[:300]
         hint = self._error_hint(err)
         arg_text = self._short_args(args)
         task_snip = re.sub(r"\s+", " ", str(task or "")).strip()[:100]
