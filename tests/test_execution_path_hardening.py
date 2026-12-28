@@ -786,8 +786,21 @@ def _wait_job(client, job_id, timeout=60.0):
     return {"status": "timeout"}
 
 
-def test_queued_turn_is_pollable_end_to_end(client):
-    """Queue-first: submit → job → poll status → fetch result (no SSE needed)."""
+def test_queued_turn_is_pollable_end_to_end(no_model_backend, monkeypatch, client):
+    """Queue-first: submit → job → poll status → fetch result (no SSE needed).
+
+    The queued runtime turn is stubbed: without this the worker ran the real
+    agent (live model + tool calls) and the poll deadline timed out. The test
+    pins the queue plumbing, not the agent loop.
+    """
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    def fake_runtime_execute(text, **kwargs):
+        calls.append((text, kwargs))
+        return {"run_kind": "chat", "response": "queued reply", "steps": 0}
+
+    monkeypatch.setattr("core.runtime.execute", fake_runtime_execute)
+
     r = client.post(
         "/command",
         json={
@@ -815,7 +828,12 @@ def test_queued_turn_is_pollable_end_to_end(client):
 
     res = client.get(f"/jobs/{job_id}/result").json()["result"]
     assert res["run_kind"] == "chat"  # a question is never promoted
-    assert res["response"]
+    assert res["response"] == "queued reply"
+    assert calls, "queued worker never reached the runtime"
+    assert calls[0][0] == "Can you explain how to fix my app?"
+    assert calls[0][1]["platform"] == "dashboard"
+    assert calls[0][1]["user_id"] == "q1"
+    assert res["job_id"] == job_id
 
     # unknown jobs are still 404
     assert client.get("/jobs/job_nope").status_code == 404

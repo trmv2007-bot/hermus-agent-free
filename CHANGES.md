@@ -7,6 +7,19 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-28 - Queued-turn end-to-end test is actually offline
+
+* **`test_queued_turn_is_pollable_end_to_end` no longer runs a live agent.**
+  The test posted an async `/command` without stubbing the runtime, so the
+  worker picked the keyless hosted model
+  (`pollinations/openai-fast`), ran real tool calls and the 60 s poll timed
+  out. It now takes `no_model_backend` (gateway starts with no reachable
+  model) and monkeypatches `core.runtime.execute` with a fake chat result;
+  assertions also pin the queued text, platform, user id and job id returned
+  in the result.
+* Tests: `tests/test_execution_path_hardening.py` 45 passed (26.7 s, including
+  the previously 60 s-timeout test). No product code changed.
+
 ## 2026-12-28 - Voice mode switch: ROVER_VOICE_ENABLED=0 refuses listens and speech, Room gates both controls
 
 * **The voice switch now gates the pipeline, not just the status line.**
