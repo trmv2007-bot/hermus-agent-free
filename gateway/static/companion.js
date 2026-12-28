@@ -121,6 +121,7 @@
 
   function under(text, tone) {
     var el = $("#under");
+    if (!el) return;
     el.textContent = text || "";
     if (tone) el.setAttribute("data-tone", tone);
     else el.removeAttribute("data-tone");
@@ -896,6 +897,10 @@
     lines.push("task: and note: at the start of a line save without sending.");
     answer(made.reply, lines.join(" · "), "quiet");
     under("These commands stay on this machine.", "");
+    /* The command list is closed now: replace its "Enter runs /help ..."
+       hint with the idle line, and keep an open find bar current. */
+    paintHint(idleHint(), "");
+    searchRefresh();
     var input = $("#say");
     if (input) input.focus();
   }
@@ -912,6 +917,7 @@
     closeSearch();
     interruptVoice();
     speak.reset();
+    closeSlashMenu();
     restoreSeq += 1;
     sessionId = "room_" + Math.random().toString(36).slice(2, 12);
     try { localStorage.setItem("cato_room_session", sessionId); } catch (err) {}
@@ -926,6 +932,13 @@
     clearPlan();
     markSaid();
     hello();
+    /* The fresh conversation carries none of the old turn's facts: its
+       footer line, its hover detail and its mood go back to rest. */
+    if (modelInfo.kind === "stub") under("no model yet — Diagnostics explains what to install", "bad");
+    else under("");
+    var underEl = $("#under");
+    if (underEl) underEl.title = privacyFull || "";
+    mood("idle");
     paintHint(idleHint(), "");
     var input = $("#say");
     if (input) {
@@ -1011,14 +1024,18 @@
     return "Enter runs " + slashMatches[slashActive].name + ". Tab completes, Esc closes the list.";
   }
 
-  function runSlash(name) {
-    var cmd = findSlash(name);
-    var input = $("#say");
+  function closeSlashMenu() {
     slashOpen = false;
     slashActive = 0;
     slashTyped = null;
     slashMatches = [];
     paintSlash();
+  }
+
+  function runSlash(name) {
+    var cmd = findSlash(name);
+    var input = $("#say");
+    closeSlashMenu();
     if (input) input.value = "";
     if (!cmd) {
       paintHint("Unknown command " + String(name || "") + ". Try /help.", "bad");
@@ -1040,6 +1057,9 @@
       return;
     }
     input.value = "";
+    /* A question chip sends straight away: drop any half-typed command list
+       or capture hint left in the line first. */
+    syncCapture();
     say(chip.label);
   }
 
@@ -1886,6 +1906,7 @@
   function say(text) {
     if (!text || busy) return;
     lastSaid = String(text);
+    closeSlashMenu();
     var firstContact = restored && !hadTurns && saidCount() === 0 && looksLikeFirstContact(text);
     var made = exchange(text);
     var reply = made.reply;
@@ -1930,6 +1951,8 @@
       under("no model - nothing was sent", "bad");
       live("turn_end", "no model reachable");
       doingEnd(work, "failed");
+      /* This turn also ends here: an open find bar must see its new row. */
+      searchRefresh();
       if (liveCall.on) liveCall.stop(true, "live call ended \u2014 no model is reachable");
       $("#say").focus();
       return;
@@ -3698,7 +3721,8 @@
       paletteActive = 0;
       renderPalette("");
       paletteInput().value = "";
-      setTimeout(function () { paletteInput().focus(); }, 0);
+      /* A palette closed before this timer fires must not take focus back. */
+      setTimeout(function () { if (host.classList.contains("open")) paletteInput().focus(); }, 0);
     } else {
       var back = paletteReturn && paletteReturn.focus ? paletteReturn : $("#systemsBtn");
       paletteReturn = null;
@@ -4109,6 +4133,13 @@
            last few - older messages stay reachable by scrolling the stage. */
         turns.forEach(function (t) {
           if (t.role === "user") {
+            /* Two questions in a row mean the first never got an answer
+               (stopped or failed): keep it with its quiet note instead of
+               letting the next question overwrite it. */
+            if (lastQ) {
+              var unanswered = exchange(lastQ, lastRun);
+              answer(unanswered.reply, "No answer was recorded for this turn.", "quiet");
+            }
             lastQ = t.text || "";
             lastRun = validRunId(t.run_id) ? t.run_id : "";
             return;
@@ -4143,11 +4174,16 @@
   }
 
   function hello() {
-    if (saidCount() || $("#thread .hello")) return;
-    var p = document.createElement("p");
-    p.className = "hello";
+    if (saidCount()) return;
+    var p = $("#thread .hello");
+    if (!p) {
+      p = document.createElement("p");
+      p.className = "hello";
+      $("#thread").appendChild(p);
+    }
+    /* The onboarding state can arrive after restore() already greeted the
+       room: rewrite the greeting so a custom companion name is not lost. */
     p.textContent = name === "Rover" ? "Ask me anything." : "I am " + name + ". Ask me anything.";
-    $("#thread").appendChild(p);
   }
 
   /* ------------------------------------------------------- the first contact */
@@ -5027,7 +5063,11 @@
         return;
       }
       if (e.key === "Escape") {
+        /* Closing the command list is all this Esc does: it must not reach
+           the room's handler and also dismiss the brief, close the find bar
+           or stop a running turn. */
         e.preventDefault();
+        if (typeof e.stopPropagation === "function") e.stopPropagation();
         slashOpen = false;
         slashActive = 0;
         slashTyped = null;
@@ -5191,7 +5231,10 @@
 
     window.addEventListener("keydown", function (e) {
       var open = $("#palette").classList.contains("open");
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "p") {
+      /* Ctrl+P never opens the palette behind the Diagnostics dialog (inert
+         and invisible, where Esc would close the wrong layer) and AltGr
+         layouts (Ctrl+Alt+P) are left as typing, like Ctrl+Alt+F below. */
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "p" && !$("#systems").open) {
         e.preventDefault();
         showPalette(!open);
         return;

@@ -7,6 +7,33 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-28 - Room QoL follow-up: Esc from the command list, stale menus and history gaps
+
+* **Esc that closes the slash list stays there.** `sayKeydown` now stops
+  propagation in its Escape branch (as the find field already did), so closing
+  the command list no longer bubbles to the room's Esc and also dismisses the
+  brief, closes the find bar or stops a running turn.
+* **No stale command list or hints.** `/help` replaces its "Enter runs /help …
+  Tab completes, Esc closes the list" hint with the idle line and refreshes an
+  open find bar; a question quick chip, `say()` ("Ask again", live call) and
+  "New conversation" from the palette (or `/new`) close any half-typed list.
+  `/new` also clears the old turn's footer text, hover detail, tone and mood,
+  and a greeting drawn before onboarding state arrives now picks up a custom
+  companion name instead of staying generic.
+* **Ctrl+P guards.** Ctrl+Alt+P (AltGr typing) no longer opens the palette, and
+  Ctrl+P is ignored while the Diagnostics dialog is open instead of opening an
+  inert palette behind it that swallowed the first Esc. A palette closed before
+  its open timer fires no longer moves focus into the hidden field.
+* **History keeps every unanswered question.** When the stored conversation has
+  two questions in a row (the first stopped/failed before an answer), restore
+  now draws the first with its quiet "No answer was recorded for this turn."
+  note instead of letting the next question overwrite it. The no-model early
+  return also refreshes an open find bar like every other turn ending.
+* Tests: `tests/js/room-slash.test.js` +6, `tests/js/room-history.test.js` +1,
+  `tests/js/room-search.test.js` +2, `tests/js/room-qol.test.js` +1. Verified:
+  `node --check gateway/static/companion.js` clean; `node --test tests/js/*.test.js`
+  379 passed / 0 failed (was 369). Not checked in a real browser/Electron.
+
 ## 2026-12-28 - Self-improvement pipeline: structured failure reads, no fabricated fixes, no duplicate proposals
 
 * **One shared failure/correction predicate** (`core/reflection_signals.py`).
