@@ -67,6 +67,14 @@ TOOLS = [
             "parameters": {"type": "object", "properties": {}, "required": []},
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "stop_self_improvement_background_checker",
+            "description": "Stop the background idle checker that triggers self-improvement reflection",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
 ]
 
 TOOL_MAP = {

@@ -7,6 +7,45 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-28 - Self-improvement pipeline: structured failure reads, no fabricated fixes, no duplicate proposals
+
+* **One shared failure/correction predicate** (`core/reflection_signals.py`).
+  Tool results are read from their structured fields (`error`, `error_message`,
+  `ok`/`success` false, failed `status`, non-ok `error_code`, nonzero exit
+  codes, timeouts). Approval and policy pauses (`approval_required`,
+  `acknowledgement_required`, `POLICY_DENIED`) are normal flow, not failures,
+  and successful output that quotes "error" or "failed" is not one either.
+  `ToolRegistry._looks_like_error` and the agent's `_result_failed` use the
+  same predicate. A stale explicit `failed: false` no longer hides a strong
+  structured failure, while it still beats a bare quoted `error` key.
+* **Directed corrections only** in `lessons.distill_user_correction` (shares
+  `is_directed_correction` with reflection): "what went wrong with the build?"
+  and "as I said, run the tests" no longer become lessons.
+* **A failed model call is not a suggested fix.** `search_how_to_improve` puts
+  LLM errors in `errors` instead of fabricating an "Add error handling for …"
+  improvement that then became a governance proposal, memory row and skill
+  failure. The old "mark three random skills failed" loop is removed; curated
+  memory rows use a stable per-mistake key so repeats update instead of pile up.
+* **Repeated reflections are deduped.** Mistakes processed by an earlier
+  reflection are fingerprinted in `data/self_improvement_seen.json` and skipped
+  before search, fixes, governance proposals, meta-counsel, lessons and history
+  append. Mistake/tool-failure/correction lists are deduped per trajectory.
+* **No-op constitution amendments** return `unchanged: True` without bumping
+  the version, writing a snapshot or logging another change; meta-counsel
+  reflection amendments branch on structured `user_corrections` /
+  `tool_failures` fields instead of substrings, and `applied` excludes no-ops.
+* **Bounded, durable logs and one reflection at a time.** Controller history
+  dedupes proposal titles and trims past 600 rows; the evolution ledger trims
+  past its cap (default 2000); reflection history is written atomically with
+  warnings on failure; `last_reflection` is restored from history on startup;
+  `run_idle_reflection` takes a non-blocking lock even with `force=True`; the
+  `/self-improvement/reflect` route runs it via `asyncio.to_thread`; the
+  `stop_self_improvement_background_checker` tool is now in the tool schema
+  list; failure details in lessons keep 600/300 chars instead of 160.
+* Tests: `tests/test_reflection_pipeline_audit.py` (13 tests) plus the existing
+  reflection, counsel, approval, evolution, learning-loop and deepthink suites
+  (149 passed).
+
 ## 2026-12-28 - Self-improvement: stop treating ordinary words as user corrections
 
 * **Only directed correction phrasing counts.** `_CORRECTION` in

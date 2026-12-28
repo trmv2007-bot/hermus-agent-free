@@ -1968,7 +1968,7 @@ Periodic Nudges:
                     if _result_failed(result):
                         from .reasoning.lessons import lessons_store
 
-                        lessons_store.distill_tool_failure(tool_name, rtext[:160], args=tool_args, task=user_message)
+                        lessons_store.distill_tool_failure(tool_name, rtext[:600], args=tool_args, task=user_message)
                 except Exception:
                     pass
                 obs = self._format_tool_result(tool_name, result)

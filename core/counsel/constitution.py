@@ -229,6 +229,18 @@ class ConstitutionManager:
         doc = self.load()
         old_version = doc["version"]
         target = amendment["target"]
+        # No-op guard: re-proposing a value the constitution already has must
+        # not bump the version, write another snapshot or log another change.
+        if target == "member_prompt":
+            member = next((m for m in doc.get("members", []) if m.get("role") == amendment.get("member")), None)
+            if member is not None and member.get("persona") == amendment.get("change"):
+                return {"success": True, "version": old_version, "unchanged": True, "amendment": amendment}
+        elif target == "rule":
+            if (doc.get("rules") or {}).get(amendment.get("rule_key")) == amendment.get("change"):
+                return {"success": True, "version": old_version, "unchanged": True, "amendment": amendment}
+        elif target == "strategy":
+            if doc.get("default_strategy") == str(amendment.get("change", "")).strip().lower():
+                return {"success": True, "version": old_version, "unchanged": True, "amendment": amendment}
         if target == "member_prompt":
             for m in doc["members"]:
                 if m["role"] == amendment["member"]:

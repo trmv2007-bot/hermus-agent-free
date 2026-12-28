@@ -1038,10 +1038,18 @@ class ToolRegistry:
 
     @staticmethod
     def _looks_like_error(result: Any) -> bool:
-        if isinstance(result, dict):
-            err = result.get("error")
-            return bool(err) or str(result.get("success", "")).lower() == "false"
-        return False
+        # One shared structured predicate: error/error_message, ok/success false,
+        # failed status, non-ok error_code, nonzero exit code, timeout. Approval
+        # and policy pauses waiting for the person are not tool failures.
+        try:
+            from .reflection_signals import result_failed
+
+            return result_failed(result)
+        except Exception:
+            if isinstance(result, dict):
+                err = result.get("error")
+                return bool(err) or str(result.get("success", "")).lower() == "false"
+            return False
 
     def _walk_fallback(self, name: str, args: dict, original: Any) -> dict | None:
         """Walk the fallback chain for a failed tool. Returns result with trail or None."""

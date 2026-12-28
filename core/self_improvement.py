@@ -1,6 +1,8 @@
 """Self-Improving Agent - When given work is done as it goes idle, it should go through reflections and see what mistakes it did during the work, search how to improve itself, fix itself in background - Free"""
 
+import hashlib
 import json
+import os
 import re
 import threading
 import time
@@ -12,56 +14,17 @@ from .config import config
 
 logger = get_logger(__name__)
 
+from .reflection_signals import (
+    _CORRECTION,
+    head_failed,
+    is_directed_correction,
+    payload_failed,
+    payload_strong_failed,
+)
+
 _TOOL_RESULT = re.compile(r"^(?:Tool\s+)?([A-Za-z0-9_.\-]+)\s+(?:result|returned)\s*:\s*(.*)$", re.DOTALL | re.IGNORECASE)
 _TOOL_FAILED = re.compile(r"^(?:Tool\s+)?([A-Za-z0-9_.\-]+)\s+failed\s*:\s*(.*)$", re.DOTALL | re.IGNORECASE)
 _PLAIN_FAILURE = re.compile(r"^(?:error|failed|failure)\s*:", re.IGNORECASE)
-_FAILED_STATUS = frozenset({"error", "failed", "failure", "timeout", "cancelled", "canceled", "denied", "blocked"})
-_HEAD_ERROR = re.compile(r'"(?:error|error_message)"\s*:\s*(?:"([^"]*)"|true)', re.IGNORECASE)
-_HEAD_FALSE = re.compile(r'"(?:success|ok)"\s*:\s*false\b', re.IGNORECASE)
-_HEAD_BAD_STATUS = re.compile(
-    r'"status"\s*:\s*"(?:error|failed|failure|timeout|cancelled|canceled|denied|blocked)"', re.IGNORECASE
-)
-_CORRECTION = re.compile(
-    r"(?:"
-    r"\byou(?:'re| are| were)\s+(?:wrong|incorrect|mistaken)\b|"
-    r"\b(?:that|this)(?:'s| is| was)\s+(?:wrong|incorrect)\b|"
-    r"\b(?:that|this)(?:'s| is| was) not (?:right|what)\b|"
-    r"\b(?:answer|response|result|output|code|edit|fix)\s+(?:is|was)\s+(?:wrong|incorrect)\b|"
-    r"\bnot what i (?:asked|meant|wanted)\b|"
-    r"\bno,?\s+not\b(?!\s+(?:sure|now|yet|only|just|really)\b)|"
-    r"\bi meant\b|"
-    r"\byou (?:misunderstood|made a mistake|got (?:that|this) wrong)\b|"
-    r"\bdon'?t do that\b|\bstop doing that\b"
-    r")",
-    re.IGNORECASE,
-)
-
-
-def _payload_failed(payload: dict) -> bool:
-    """Read the structured failure fields a tool result carries.
-
-    Never searches free text: a successful result may quote the words
-    "error" or "failed" in its output (logs, docs, a grep hit) without
-    being a failure.
-    """
-    if payload.get("error") or payload.get("error_message"):
-        return True
-    if payload.get("success") is False or payload.get("ok") is False:
-        return True
-    status = str(payload.get("status") or "").strip().lower()
-    if status in _FAILED_STATUS:
-        return True
-    code = str(payload.get("error_code") or "").strip().lower()
-    if code and code not in {"ok", "success", "none"}:
-        return True
-    for key in ("returncode", "exit_code", "exitcode"):
-        if key in payload:
-            val = payload.get(key)
-            if isinstance(val, (int, float)) and not isinstance(val, bool) and val != 0:
-                return True
-    if payload.get("timed_out") is True or payload.get("cancelled") is True:
-        return True
-    return False
 
 
 def _tool_name_from(turn: dict, content: str) -> str:
@@ -86,10 +49,12 @@ def _tool_name_from(turn: dict, content: str) -> str:
 def tool_turn_failure(turn: dict) -> tuple[bool, str, str]:
     """Return (failed, tool_name, detail) for one trajectory tool turn.
 
-    Uses explicit flags when the trajectory carries them (failed, is_error,
-    ok, success, a result dict) and otherwise reads the structured JSON
-    result. A stray "error"/"failed" substring in successful output is not a
-    failure.
+    Reads the structured result fields. An explicit failed flag can mark a
+    turn failed, but a stale failed:false never hides a clear structured
+    failure (ok/success false, failed status, non-ok error code, nonzero
+    exit code, timeout). A policy pause waiting for the person is not a
+    failure, and a stray "error"/"failed" substring in successful output is
+    not one either.
     """
     if not isinstance(turn, dict):
         return False, "unknown", ""
@@ -108,7 +73,13 @@ def tool_turn_failure(turn: dict) -> tuple[bool, str, str]:
     result_obj = turn.get("result")
     if isinstance(result_obj, dict):
         detail = json.dumps(result_obj, default=str, ensure_ascii=False)
-        return (explicit if explicit is not None else _payload_failed(result_obj)), tool_name, detail
+        if explicit is True:
+            failed = True
+        elif explicit is False:
+            failed = payload_strong_failed(result_obj)
+        else:
+            failed = payload_failed(result_obj)
+        return failed, tool_name, detail
 
     stripped = content.strip()
     failed_match = _TOOL_FAILED.match(stripped)
@@ -122,29 +93,32 @@ def tool_turn_failure(turn: dict) -> tuple[bool, str, str]:
     body = result_match.group(2).strip() if result_match else stripped
     if result_match and tool_name == "unknown":
         tool_name = result_match.group(1)
-    if explicit is not None:
-        return explicit, tool_name, body or stripped
 
     if body.startswith("{") or body.startswith("["):
         try:
             payload = json.loads(body)
         except Exception:
             # Clipped/truncated JSON: trust only top-level markers near the start.
-            head = body[:400]
-            failed = bool(_HEAD_FALSE.search(head) or _HEAD_BAD_STATUS.search(head))
-            if not failed:
-                for hit in _HEAD_ERROR.finditer(head):
-                    value = (hit.group(1) or "").strip().lower()
-                    if value not in {"", "false", "none", "null", "ok", "success"}:
-                        failed = True
-                        break
+            if explicit is True:
+                failed = True
+            elif explicit is False:
+                failed = head_failed(body[:400], strong_only=True)
+            else:
+                failed = head_failed(body[:400])
             return failed, tool_name, body or stripped
         if isinstance(payload, dict):
-            return _payload_failed(payload), tool_name, body or stripped
+            if explicit is True:
+                failed = True
+            elif explicit is False:
+                failed = payload_strong_failed(payload)
+            else:
+                failed = payload_failed(payload)
+            return failed, tool_name, body or stripped
         return False, tool_name, body or stripped
 
+    if explicit is not None:
+        return explicit, tool_name, body or stripped
     return bool(_PLAIN_FAILURE.match(body)), tool_name, body or stripped
-
 
 
 class SelfImprovement:
@@ -159,6 +133,12 @@ class SelfImprovement:
         self.reflection_log_path.parent.mkdir(parents=True, exist_ok=True)
         if not self.reflection_log_path.exists():
             self.reflection_log_path.write_text("[]", encoding="utf-8")
+        self._seen_path = self.reflection_log_path.parent / "self_improvement_seen.json"
+        self._run_lock = threading.Lock()
+        # The last reflection survives restarts (the idle checker reads it to
+        # honour its cooldown) instead of firing again right after every boot.
+        history = self._load_history()
+        self.last_reflection = history[-1] if history else None
 
         # Background thread for idle reflection
         self.idle_check_interval = 30  # Check every 30 sec if idle
@@ -174,9 +154,74 @@ class SelfImprovement:
 
     def _save_history(self, history: list[dict]):
         try:
-            self.reflection_log_path.write_text(json.dumps(history[-20:], indent=2), encoding="utf-8")  # Keep last 20
-        except Exception:
-            pass
+            tmp = self.reflection_log_path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(history[-20:], indent=2), encoding="utf-8")  # Keep last 20
+            os.replace(tmp, self.reflection_log_path)
+        except Exception as exc:
+            logger.warning(f"[Self-Improvement] could not save reflection history: {exc}")
+
+    # -- mistakes already reflected on (so re-sending the same trajectory
+    #    on every turn never re-proposes or re-curates the same mistake) ----
+    @staticmethod
+    def _fingerprint(mistake: str) -> str:
+        norm = " ".join(str(mistake or "").lower().split())
+        return hashlib.sha1(norm.encode("utf-8", "ignore")).hexdigest()[:16]
+
+    def _load_seen(self) -> set[str]:
+        try:
+            data = json.loads(self._seen_path.read_text(encoding="utf-8"))
+            return set(data) if isinstance(data, list) else set()
+        except FileNotFoundError:
+            return set()
+        except Exception as exc:
+            logger.warning(f"[Self-Improvement] could not read processed-mistake list: {exc}")
+            return set()
+
+    def _save_seen(self, seen: set[str]):
+        try:
+            tmp = self._seen_path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(sorted(seen)[-500:]), encoding="utf-8")
+            os.replace(tmp, self._seen_path)
+        except Exception as exc:
+            logger.warning(f"[Self-Improvement] could not save processed-mistake list: {exc}")
+
+    def _fresh_reflection(self, reflection: dict) -> tuple[dict, list[str]]:
+        """Drop mistakes that an earlier reflection already acted on."""
+        mistakes = [str(m) for m in reflection.get("mistakes", [])]
+        if not mistakes:
+            return reflection, []
+        seen = self._load_seen()
+        fresh_mistakes = []
+        fresh_fps = []
+        for mistake in mistakes:
+            fp = self._fingerprint(mistake)
+            if fp in seen or fp in fresh_fps:
+                continue
+            fresh_fps.append(fp)
+            fresh_mistakes.append(mistake)
+        if len(fresh_mistakes) == len(mistakes):
+            return reflection, fresh_fps
+        fresh_set = set(fresh_mistakes)
+
+        def tool_line(item: dict) -> str:
+            return f"Tool {item.get('tool', 'unknown')} failed: {str(item.get('content', ''))[:100]}"
+
+        def corr_line(item: dict) -> str:
+            return f"User correction: {str(item.get('user_said', ''))[:100]}"
+
+        tool_failures = [f for f in reflection.get("tool_failures", []) if tool_line(f) in fresh_set]
+        user_corrections = [c for c in reflection.get("user_corrections", []) if corr_line(c) in fresh_set]
+        filtered = dict(reflection)
+        filtered["mistakes"] = fresh_mistakes
+        filtered["mistakes_count"] = len(fresh_mistakes)
+        filtered["tool_failures"] = tool_failures
+        filtered["tool_failures_count"] = len(tool_failures)
+        filtered["user_corrections"] = user_corrections
+        filtered["reflection"] = (
+            f"Analyzed {reflection.get('trajectory_length', 0)} turns: {len(fresh_mistakes)} new mistakes, "
+            f"{len(tool_failures)} tool failures, {len(user_corrections)} user corrections"
+        )
+        return filtered, fresh_fps
 
     def reflect_on_trajectory(self, trajectory: list[dict]) -> dict:
         """Go through reflections and see what mistakes it did during the work"""
@@ -205,13 +250,34 @@ class SelfImprovement:
             # Detect user corrections (only direct correction phrasing, not any
             # task that happens to mention a bug, fix or error).
             if role == "user" and not content.startswith("Recent memory:"):
-                if _CORRECTION.search(content):
+                if is_directed_correction(content):
                     user_corrections.append({"user_said": content[:200], "timestamp": turn.get("timestamp", "")})
                     mistakes.append(f"User correction: {content[:100]}")
 
             # Detect successes
             if role == "assistant" and len(content) > 20 and len(tool_calls) > 0:
                 successes.append(f"Successful tool use: {tool_calls}")
+
+        # The same failure repeated in one trajectory is one mistake.
+        mistakes = list(dict.fromkeys(mistakes))
+        seen_tool = set()
+        unique_tool_failures = []
+        for item in tool_failures:
+            key = (item.get("tool"), str(item.get("content", ""))[:100])
+            if key in seen_tool:
+                continue
+            seen_tool.add(key)
+            unique_tool_failures.append(item)
+        tool_failures = unique_tool_failures
+        seen_corr = set()
+        unique_corrections = []
+        for item in user_corrections:
+            key = str(item.get("user_said", ""))[:100]
+            if key in seen_corr:
+                continue
+            seen_corr.add(key)
+            unique_corrections.append(item)
+        user_corrections = unique_corrections
 
         # Analyze patterns
         reflection = {
@@ -236,6 +302,7 @@ class SelfImprovement:
             return {"improvements_searched": [], "message": "No mistakes found, no need to improve"}
 
         improvements = []
+        errors = []
         try:
             from tools.web_search import web_search
 
@@ -274,82 +341,54 @@ class SelfImprovement:
                         }
                     )
                 except Exception as e:
-                    improvements.append(
-                        {
-                            "mistake": mistake,
-                            "search_query": query,
-                            "error": str(e)[:200],
-                            "suggested_fix": f"Add error handling for {mistake}",
-                        }
-                    )
+                    # A failed model call is not a suggested fix: never feed a
+                    # fabricated "improvement" into governance, memory or skills.
+                    logger.warning(f"[Self-Improvement] improvement search failed for one mistake: {e}")
+                    errors.append({"mistake": mistake, "error": str(e)[:200]})
 
         except Exception as e:
             return {"improvements_searched": [], "error": str(e)}
 
-        return {
+        result = {
             "mistakes_count": len(mistakes),
             "improvements_searched": improvements,
             "improvements_count": len(improvements),
             "message": f"Searched how to improve {len(mistakes)} mistakes, found {len(improvements)} improvements",
         }
+        if errors:
+            result["errors"] = errors
+        return result
 
     def fix_itself_in_background(self, improvements: list[dict], task_id: str = None) -> dict:
         """Fix itself in background based on improvements searched"""
         fixes_applied = []
 
         try:
-            from core.skill_manager import skill_manager
             from core.task_tracker import task_tracker
 
             for improvement in improvements:
-                mistake = improvement.get("mistake", "")
-                suggested_fix = improvement.get("suggested_fix", "")
-
-                # Try to apply fix - for free version, we create or improve a skill that handles this mistake better
-                # Example: If tool failed, improve skill or add error handling
-
-                # For demo, we create a skill that avoids this mistake
+                mistake = str(improvement.get("mistake", ""))
+                suggested_fix = str(improvement.get("suggested_fix", ""))
                 try:
-                    # Create a skill that describes how to avoid this mistake
-                    skill_name = (
-                        f"avoid_{mistake[:20].replace(' ', '_').replace(':', '').lower()}_{datetime.now().strftime('%H%M%S')}"
-                    )
-                    skill_name = "".join(c for c in skill_name if c.isalnum() or c == "_")[:30]
-
                     from .memory import memory
 
-                    # Curate memory about this mistake and fix
+                    # One stable row per distinct mistake: re-reflecting the same
+                    # mistake must not add another curated-memory entry.
+                    fingerprint = hashlib.sha1(
+                        " ".join(mistake.lower().split()).encode("utf-8", "ignore")
+                    ).hexdigest()[:12]
                     memory.curate_memory(
-                        key=f"self_improvement_fix_{skill_name}",
+                        key=f"self_improvement_fix_{fingerprint}",
                         value=f"Mistake: {mistake} | Fix: {suggested_fix}",
                         source_session="self_improvement",
                         importance=7,
                     )
 
-                    # Try to improve existing skill if relevant
-                    # For example, if tool failure, improve that tool's skill
-                    if "Tool" in mistake:
-                        # Extract tool name
-                        import re
-
-                        tool_match = re.search(r"Tool (\w+) failed", mistake)
-                        if tool_match:
-                            # Try to improve skill for that tool
-                            # Find skill that uses this tool
-                            skills = skill_manager.list_skills()
-                            for skill in skills[:3]:
-                                # Log that this skill should be improved to avoid this mistake
-                                skill_manager.log_skill_usage(
-                                    skill["name"],
-                                    success=False,
-                                    feedback=f"Failed due to {mistake}, suggested fix: {suggested_fix}",
-                                )
-
                     fixes_applied.append(
                         {
                             "mistake": mistake[:100],
                             "fix": suggested_fix[:200],
-                            "action": f"Curated memory and logged for skill improvement: {skill_name}",
+                            "action": f"Curated memory for this mistake: self_improvement_fix_{fingerprint}",
                             "timestamp": datetime.now().isoformat(),
                         }
                     )
@@ -380,6 +419,10 @@ class SelfImprovement:
     def run_idle_reflection(self, trajectory: list[dict] = None, force: bool = False) -> dict:
         """Run reflection when idle - goes through reflections, sees mistakes, searches how to improve, fixes in background"""
         if self.is_reflecting and not force:
+            return {"status": "already_reflecting", "message": "Already reflecting, please wait"}
+        # One reflection at a time, force or not: concurrent runs would lose
+        # history entries, collide task ids and interleave ledger writes.
+        if not self._run_lock.acquire(blocking=False):
             return {"status": "already_reflecting", "message": "Already reflecting, please wait"}
 
         self.is_reflecting = True
@@ -433,65 +476,76 @@ class SelfImprovement:
                     trajectory = [{"role": "user", "content": "Test trajectory for reflection"}]
 
             reflection = self.reflect_on_trajectory(trajectory)
+            reflection, fresh_fps = self._fresh_reflection(reflection)
             self.current_reflection["stage"] = "reflection_done"
             self.current_reflection["reflection"] = reflection
             self.current_reflection["mistakes_found"] = reflection["mistakes_count"]
 
             task_tracker.update_task(
                 task_id,
-                progress=f"Reflection done: found {reflection['mistakes_count']} mistakes, {reflection['tool_failures_count']} tool failures",
+                progress=f"Reflection done: found {reflection['mistakes_count']} new mistakes, {reflection['tool_failures_count']} tool failures",
             )
 
-            # Stage 2: Search how to improve itself
-            self.current_reflection["stage"] = "searching_improvements"
-            self.current_reflection["message"] = (
-                f"Found {reflection['mistakes_count']} mistakes, searching how to improve itself..."
-            )
+            improvements_result = {"improvements_searched": [], "message": "No new mistakes in this trajectory"}
+            improvements = []
+            fixes_result = {"fixes_applied": []}
+            if fresh_fps:
+                # Stage 2: Search how to improve itself
+                self.current_reflection["stage"] = "searching_improvements"
+                self.current_reflection["message"] = (
+                    f"Found {reflection['mistakes_count']} mistakes, searching how to improve itself..."
+                )
 
-            task_tracker.update_task(task_id, progress=f"Searching how to improve {reflection['mistakes_count']} mistakes...")
+                task_tracker.update_task(task_id, progress=f"Searching how to improve {reflection['mistakes_count']} mistakes...")
 
-            improvements_result = self.search_how_to_improve(reflection)
-            improvements = improvements_result.get("improvements_searched", [])
+                improvements_result = self.search_how_to_improve(reflection)
+                improvements = improvements_result.get("improvements_searched", [])
 
-            self.current_reflection["stage"] = "search_done"
-            self.current_reflection["improvements"] = improvements
-            self.current_reflection["improvements_count"] = len(improvements)
+                self.current_reflection["stage"] = "search_done"
+                self.current_reflection["improvements"] = improvements
+                self.current_reflection["improvements_count"] = len(improvements)
 
-            task_tracker.update_task(task_id, progress=f"Search done: found {len(improvements)} improvements")
+                task_tracker.update_task(task_id, progress=f"Search done: found {len(improvements)} improvements")
 
-            # Stage 3: Fix itself in background
-            self.current_reflection["stage"] = "fixing"
-            self.current_reflection["message"] = f"Found {len(improvements)} improvements, fixing itself in background..."
+                # Stage 3: Fix itself in background
+                self.current_reflection["stage"] = "fixing"
+                self.current_reflection["message"] = f"Found {len(improvements)} improvements, fixing itself in background..."
 
-            task_tracker.update_task(task_id, progress=f"Fixing itself in background: {len(improvements)} fixes...")
+                task_tracker.update_task(task_id, progress=f"Fixing itself in background: {len(improvements)} fixes...")
 
-            fixes_result = self.fix_itself_in_background(improvements, task_id=task_id)
+                fixes_result = self.fix_itself_in_background(improvements, task_id=task_id)
+            else:
+                self.current_reflection["improvements"] = []
+                self.current_reflection["improvements_count"] = 0
 
-            # Phase 16: turn reflection into governed, auditable improvement proposals.
-            try:
-                from core.self_improvement_controller import self_improvement_controller
+            if fresh_fps:
+                # Phase 16: turn reflection into governed, auditable improvement proposals.
+                try:
+                    from core.self_improvement_controller import self_improvement_controller
 
-                governance = self_improvement_controller.record_reflection(reflection, improvements)
-                self.current_reflection["governance"] = governance
-            except Exception as e:
-                logger.error(f"[Self-Improvement] governance proposal failed: {e}")
+                    governance = self_improvement_controller.record_reflection(reflection, improvements)
+                    self.current_reflection["governance"] = governance
+                except Exception as e:
+                    logger.error(f"[Self-Improvement] governance proposal failed: {e}")
 
-            # Counsel System (Phase 2): reflection mistakes also become constitution
-            # amendments so the council upgrades itself from yesterday's errors.
-            try:
-                from core.counsel.meta import meta_counsel
+                # Counsel System (Phase 2): reflection mistakes also become constitution
+                # amendments so the council upgrades itself from yesterday's errors.
+                try:
+                    from core.counsel.meta import meta_counsel
 
-                meta_counsel.propose_from_reflection(reflection, improvements_result)
-            except Exception as e:
-                logger.error(f"[Counsel] amendment proposal from reflection failed: {e}")
+                    meta_counsel.propose_from_reflection(reflection, improvements_result)
+                except Exception as e:
+                    logger.error(f"[Counsel] amendment proposal from reflection failed: {e}")
 
-            # Lessons loop (Phase 3): reflection mistakes also become prompt lessons
-            try:
-                from core.reasoning.lessons import lessons_store
+                # Lessons loop (Phase 3): reflection mistakes also become prompt lessons
+                try:
+                    from core.reasoning.lessons import lessons_store
 
-                lessons_store.distill_reflection(reflection)
-            except Exception as e:
-                logger.error(f"[Lessons] reflection distillation failed: {e}")
+                    lessons_store.distill_reflection(reflection)
+                except Exception as e:
+                    logger.error(f"[Lessons] reflection distillation failed: {e}")
+
+                self._save_seen(self._load_seen() | set(fresh_fps))
 
             self.current_reflection["stage"] = "fixed"
             self.current_reflection["fixes"] = fixes_result.get("fixes_applied", [])
@@ -515,9 +569,10 @@ class SelfImprovement:
                 "message": f"Self-improvement completed: {reflection['mistakes_count']} mistakes -> {len(improvements)} improvements -> {len(fixes_result.get('fixes_applied', []))} fixes in background",
             }
 
-            history = self._load_history()
-            history.append(final_reflection)
-            self._save_history(history)
+            if fresh_fps:
+                history = self._load_history()
+                history.append(final_reflection)
+                self._save_history(history)
 
             self.last_reflection = final_reflection
             self.current_reflection = {
@@ -548,6 +603,10 @@ class SelfImprovement:
             return error_result
         finally:
             self.is_reflecting = False
+            try:
+                self._run_lock.release()
+            except RuntimeError:
+                pass
 
     def check_if_idle_and_reflect(self) -> bool:
         """Check if agent is idle and trigger reflection if idle - for background thread"""
