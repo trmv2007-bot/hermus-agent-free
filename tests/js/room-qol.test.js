@@ -287,3 +287,40 @@ test('slash focuses the line from outside a field, Esc stops a running turn, Up 
   assert.ok(JS.includes('if (e.key !== "ArrowUp" || e.ctrlKey || e.metaKey || e.altKey) return;'));
   assert.ok(JS.includes('input.value = lastSaid;'));
 });
+
+function balanced(name) {
+  const start = JS.indexOf('function ' + name + '(');
+  assert.ok(start !== -1, name + ' exists');
+  let depth = 0;
+  for (let i = JS.indexOf('{', start); i < JS.length; i += 1) {
+    if (JS[i] === '{') depth += 1;
+    else if (JS[i] === '}') { depth -= 1; if (depth === 0) return JS.slice(start, i + 1); }
+  }
+  throw new Error('unbalanced ' + name);
+}
+
+test('closing the palette before its open timer fires never moves focus into the hidden box', () => {
+  const box = { calls: 0, focus() { this.calls += 1; } };
+  let pending = null;
+  const host = {
+    open: false,
+    classList: { toggle(cls, on) { host.open = !!on; }, contains(cls) { return cls === 'open' && host.open; } },
+    setAttribute() {}
+  };
+  const sandbox = {
+    $: (sel) => sel === '#palette' ? host : null,
+    document: { activeElement: null },
+    renderPalette() {},
+    paletteInput() { return box; },
+    setTimeout(fn) { pending = fn; },
+    clearTimeout() {}
+  };
+  vm.createContext(sandbox);
+  vm.runInContext('var paletteReturn = null;\n' + balanced('showPalette') + '\nshowPalette(true); showPalette(false);', sandbox);
+  pending();
+  assert.equal(box.calls, 0, 'a palette closed before its timer fired does not steal focus');
+  vm.runInContext('showPalette(true);', sandbox);
+  pending();
+  assert.equal(box.calls, 1, 'a palette left open still focuses its field');
+});
+

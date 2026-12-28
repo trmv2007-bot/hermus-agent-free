@@ -147,7 +147,7 @@ function boot(over) {
     document,
     location: { search: '' },
     localStorage: { getItem(k) { return store[k] || null; }, setItem(k, v) { store[k] = String(v); } },
-    navigator: {}, URLSearchParams,
+    navigator: {}, URLSearchParams, AbortController, TextDecoder,
     URL: { createObjectURL() { return 'blob:test'; }, revokeObjectURL() {} },
     Blob: FakeBlob,
     Audio: audio.FakeAudio,
@@ -478,3 +478,104 @@ test('/new ignores a stored-conversation redraw that resolves after the fresh se
   assert.equal(thread.querySelectorAll('.exchange').length, 0, 'old turns were not drawn into the new session');
   assert.ok(thread.querySelector('.hello'), 'only the fresh greeting is there');
 });
+
+/* ------------------------------------------- Esc, hints and stale menus --- */
+
+test('Esc that closes the command list stops there and does not also reach the room', () => {
+  const { room, dock, sayInput } = boot();
+  room.installLineHelpers();
+  const hint = dock.querySelector('.capture-hint');
+  sayInput.value = '/';
+  room.syncCapture();
+  assert.equal(dock.querySelector('.slash-menu').hidden, false);
+  let stopped = false;
+  const e = {
+    key: 'Escape',
+    preventDefault() { e.defaultPrevented = true; },
+    stopPropagation() { stopped = true; }
+  };
+  room.sayKeydown(e);
+  assert.equal(e.defaultPrevented, true, 'the field keeps its own Escape');
+  assert.equal(stopped, true, 'the same Escape must not bubble on to dismiss the brief or stop a turn');
+  assert.equal(dock.querySelector('.slash-menu').hidden, true);
+  assert.match(hint.textContent, /Start with "task:"/);
+  const keydown = JS.slice(JS.indexOf('function sayKeydown(e)'), JS.indexOf('function submitLine(e)'));
+  assert.ok(keydown.indexOf('e.stopPropagation') !== -1 && keydown.indexOf('e.stopPropagation') < keydown.indexOf('slashOpen = false'),
+    'propagation stops in the slash Escape branch before the list closes');
+});
+
+test('/help replaces the command-list hint with the idle line', () => {
+  const { room, dock, sayInput } = boot();
+  room.installLineHelpers();
+  const hint = dock.querySelector('.capture-hint');
+  sayInput.value = '/h';
+  room.syncCapture();
+  assert.match(hint.textContent, /Enter runs \/help\. Tab completes/);
+  room.runSlash('/help');
+  assert.ok(!/Tab completes|Esc closes the list/.test(hint.textContent), 'the closed list no longer promises its keys: ' + hint.textContent);
+  assert.match(hint.textContent, /Start with "task:"/);
+});
+
+test('New conversation from the palette clears a half-typed command list too', () => {
+  const { room, dock, sayInput } = boot();
+  room.installLineHelpers();
+  sayInput.value = '/ex';
+  room.syncCapture();
+  assert.equal(dock.querySelector('.slash-menu').hidden, false);
+  room.runPaletteAction('new');
+  const menu = dock.querySelector('.slash-menu');
+  assert.equal(menu.hidden, true, 'the old list is gone with the old conversation');
+  assert.equal(menu.children.length, 0);
+  sayInput.value = '/';
+  room.syncCapture();
+  const active = menu.querySelectorAll('.slash-item').filter((item) => /\bactive\b/.test(item.className));
+  assert.equal(active.length, 1);
+  assert.equal(active[0].getAttribute('data-command'), '/new', 'reopening starts fresh on the first match');
+});
+
+test('a question chip clears a half-typed command list before sending', async () => {
+  const { room, dock, sayInput } = boot();
+  room.installLineHelpers();
+  sayInput.value = '/ex';
+  room.syncCapture();
+  assert.equal(dock.querySelector('.slash-menu').hidden, false);
+  const chips = byClass(dock, 'quick-chips')[0].querySelectorAll('.quick-chip');
+  chips[0].click();
+  assert.equal(dock.querySelector('.slash-menu').hidden, true, 'no stale list survives the chip');
+  assert.equal(sayInput.value, '');
+  await settle();
+});
+
+test('/new resets the old turn footer: text, hover detail, tone and mood', () => {
+  const { room, underEl, thread, store } = boot();
+  room.applyRoomState({ name: 'Rover', resolved: { kind: 'cloud' }, brain: { kind: 'cloud' } });
+  underEl.textContent = 'words leave this machine · 1.2s';
+  underEl.title = 'old routing reason';
+  underEl.setAttribute('data-tone', 'bad');
+  assert.equal(room.startFreshConversation(), true);
+  assert.equal(underEl.textContent, '', 'no telemetry from the old conversation');
+  assert.equal(underEl.title, '', 'no old routing detail on hover');
+  assert.equal(underEl.getAttribute('data-tone'), null);
+  assert.notEqual(store.cato_room_session, undefined);
+
+  room.applyRoomState({ name: 'Rover', resolved: { kind: 'stub' }, brain: { kind: 'stub' } });
+  assert.match(underEl.textContent, /no model yet/);
+  room.startFreshConversation();
+  assert.match(underEl.textContent, /no model yet/, 'a fresh conversation still says there is no model');
+  assert.equal(underEl.getAttribute('data-tone'), 'bad');
+  assert.ok(thread.querySelector('.hello'));
+});
+
+test('a greeting drawn before onboarding state arrives picks up the companion name', async () => {
+  const { room, thread } = boot();
+  room.restore();
+  await settle();
+  const first = thread.querySelector('.hello');
+  assert.ok(first, 'restore greeted the room');
+  assert.equal(first.textContent, 'Ask me anything.');
+  room.applyRoomState({ name: 'Nova', resolved: { kind: 'cloud' }, brain: { kind: 'cloud' } });
+  const hello = thread.querySelector('.hello');
+  assert.equal(hello.textContent, 'I am Nova. Ask me anything.', 'the late onboarding state renames the greeting');
+  assert.equal(thread.querySelectorAll('.hello').length, 1, 'no second greeting is appended');
+});
+

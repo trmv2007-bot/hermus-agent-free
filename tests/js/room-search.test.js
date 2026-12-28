@@ -759,3 +759,74 @@ test('/new closes the find bar and drops hits that point at detached rows', () =
   assert.equal(count.textContent, '', 'stepping cannot resurrect a detached hit');
   assert.equal(ctx.doc.activeElement, ctx.sayInput, 'focus lands on the fresh line');
 });
+
+test('/help keeps an open find bar current', () => {
+  const ctx = boot();
+  addRow(ctx, 'alpha', 'beta');
+  ctx.room.openSearch();
+  type(ctx, 'commands');
+  assert.equal(marksIn(ctx).length, 0);
+  assert.equal(visibleRows(ctx).length, 0);
+  ctx.room.runSlash('/help');
+  assert.ok(marksIn(ctx).length >= 1, 'the new help exchange is marked');
+  assert.equal(visibleRows(ctx).length, 1, 'the old non-matching row stays hidden');
+  const sayBody = JS.slice(JS.indexOf('  function say(text) {'), JS.indexOf('  function stop() {'));
+  assert.ok(sayBody.includes('/* This turn also ends here: an open find bar must see its new row. */\n      searchRefresh();'),
+    'the no-model turn also refreshes an open search');
+});
+
+test('Ctrl+P ignores AltGr combos and never opens an inert palette behind Diagnostics', () => {
+  const start = JS.indexOf('window.addEventListener("keydown", function (e) {', JS.indexOf('window.addEventListener("DOMContentLoaded"'));
+  let depth = 0;
+  let end = -1;
+  for (let i = JS.indexOf('{', start); i < JS.length; i += 1) {
+    if (JS[i] === '{') depth += 1;
+    else if (JS[i] === '}') { depth -= 1; if (depth === 0) { end = i + 1; break; } }
+  }
+  const handlerSrc = 'window.addEventListener("keydown", ' + JS.slice(JS.indexOf('function (e)', start), end) + ');';
+  const calls = [];
+  const state = { paletteOpen: false, systemsOpen: false };
+  const sandbox = {
+    window: { addEventListener(type, fn) { sandbox.handler = fn; } },
+    $: (sel) => ({
+      '#palette': { classList: { contains: () => state.paletteOpen } },
+      '#systems': { get open() { return state.systemsOpen; } },
+      '#briefCard': { hidden: true },
+      '#say': { focus() { calls.push('say.focus'); } }
+    }[sel] || null),
+    showPalette: (on) => { state.paletteOpen = !!on; calls.push('palette:' + !!on); },
+    openSearch: () => calls.push('openSearch'),
+    closeSearch: () => {}, dismissBrief: () => {}, closeSystems: () => {}, stop: () => {},
+    busy: false
+  };
+  Object.defineProperty(sandbox, 'finder', { get() { return { open: false }; } });
+  vm.createContext(sandbox);
+  vm.runInContext(handlerSrc, sandbox);
+  const press = (key, mods) => {
+    const e = Object.assign({
+      key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, target: {},
+      preventDefault() { e.defaultPrevented = true; }
+    }, mods || {});
+    sandbox.handler(e);
+    return e;
+  };
+
+  calls.length = 0;
+  state.systemsOpen = true;
+  let e = press('p', { ctrlKey: true });
+  assert.ok(!e.defaultPrevented, 'with Diagnostics open Ctrl+P is not hijacked');
+  assert.deepEqual(calls, []);
+  state.systemsOpen = false;
+
+  calls.length = 0;
+  e = press('p', { ctrlKey: true, altKey: true });
+  assert.ok(!e.defaultPrevented && calls.length === 0, 'Ctrl+Alt+P (AltGr) is left as typing');
+  e = press('p', { metaKey: true, altKey: true });
+  assert.ok(!e.defaultPrevented && calls.length === 0);
+
+  calls.length = 0;
+  e = press('P', { ctrlKey: true });
+  assert.equal(e.defaultPrevented, true);
+  assert.deepEqual(calls, ['palette:true']);
+});
+

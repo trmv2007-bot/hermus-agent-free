@@ -104,3 +104,19 @@ test('a plan attached to the newest turn is redrawn on restore', async () => {
   assert.equal(calls.plans.length, 1);
   assert.deepEqual(calls.plans[0], steps);
 });
+
+test('an earlier unanswered question is kept when another question follows it', async () => {
+  const turns = [
+    turn('user', 'stopped question', 0),
+    turn('user', 'second question', 2),
+    turn('assistant', 'second answer', 3),
+  ];
+  const { calls } = await runRestore(turns);
+  assert.deepEqual(calls.exchanges.map((e) => e[0]), ['stopped question', 'second question']);
+  assert.equal(calls.answers.length, 2, 'both questions get their reply');
+  assert.equal(calls.answers[0][2], 'quiet');
+  assert.match(calls.answers[0][1], /no answer/i);
+  assert.equal(calls.answers[1][2], undefined, 'the real answer is not turned into a note');
+  assert.equal(calls.answers[1][1], 'second answer');
+});
+
