@@ -94,7 +94,7 @@ function makeHarness(over) {
     getAttribute: (k) => (k in attrs ? attrs[k] : null),
     addEventListener: (type, fn) => { listeners[type] = fn; },
   };
-  const calls = { earStart: 0, earAbort: 0, playerReset: 0, under: [], timers: [], cleared: [] };
+  const calls = { earStart: 0, earAbort: 0, playerReset: 0, interrupts: 0, muted: 0, under: [], timers: [], cleared: [] };
   const timers = new Map();
   let nextTimer = 1;
   const sandbox = {
@@ -113,7 +113,12 @@ function makeHarness(over) {
       busy: () => !!sandbox.playerBusy,
       reset: () => { calls.playerReset += 1; },
     },
-    speak: { pending: o.speakPending || 0 },
+    interruptVoice: () => { calls.interrupts += 1; calls.playerReset += 1; },
+    speak: {
+      pending: o.speakPending || 0,
+      muted: false,
+      mute: () => { sandbox.speak.muted = true; calls.muted += 1; },
+    },
     setTimeout: (fn, delay) => { const id = nextTimer++; timers.set(id, { fn, delay }); calls.timers.push(delay); return id; },
     clearTimeout: (id) => { calls.cleared.push(id); timers.delete(id); },
   };
@@ -205,27 +210,30 @@ function makeEarHarness(over) {
   };
 }
 
-function makeSpeakHarness() {
+function makeSpeakHarness(over) {
+  const o = over || {};
   const asked = [];
+  const failures = [];
+  const notes = [];
   const replyEl = { textContent: '' };
   const sandbox = {
     plain: (text) => String(text || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim(),
     $: (sel) => (sel === '#thread .exchange:last-child .reply' ? replyEl : null),
     voice: { tts: { available: true } },
     player: { generation: 0, push: () => {}, busy: () => false },
-    liveCall: { fail: () => {}, schedule: () => {} },
-    under: () => {},
+    liveCall: { fail: (why) => { failures.push(why); }, schedule: () => {} },
+    under: (text, tone) => { notes.push({ text, tone }); },
     headers: (h) => h || {},
     sessionId: 'sess-1',
-    fetch: (url, init) => {
+    fetch: o.fetch || ((url, init) => {
       asked.push(JSON.parse(init.body).text);
       return Promise.resolve({ json: () => Promise.resolve({ success: true, clips: [] }) });
-    },
+    }),
   };
   sandbox.window = sandbox;
   const ctx = vm.createContext(sandbox);
   vm.runInContext(speakBlock(), ctx, { filename: 'companion.js' });
-  return { ctx, speak: ctx.speak, asked, replyEl };
+  return { ctx, speak: ctx.speak, asked, failures, notes, replyEl };
 }
 
 const settle = async () => { for (let i = 0; i < 6; i += 1) await new Promise((r) => setTimeout(r, 0)); };
@@ -890,4 +898,137 @@ test('play() rejection and the error event for the same clip only advance once',
   h.player.element().fire('ended');
   assert.equal(h.player.busy(), false);
   assert.deepEqual(h.scheduled, [300]);
+});
+
+// --- ending a call silences the rest of the answer, not just the playing clip
+
+test('speak.mute silences stream, remainder and flush, and reset() unmutes', () => {
+  const h = makeSpeakHarness();
+  h.speak.stream('First sentence. Second');
+  assert.deepEqual(h.asked, ['First sentence.']);
+  h.speak.pending = 2;
+  h.speak.mute();
+  assert.equal(h.speak.muted, true);
+  assert.equal(h.speak.pending, 0, 'clips still being fetched are no longer owed');
+  const gen = h.speak.generation;
+  assert.ok(gen > 0, 'late /voice/speak responses become stale');
+  h.replyEl.textContent = 'First sentence. Second half. Third one.';
+  h.speak.flush();
+  h.speak.remainder('First sentence. Second half. Third one.');
+  h.speak.stream('First sentence. Second half. Third one. More text.');
+  h.speak.remainder('A revised answer.');
+  assert.deepEqual(h.asked, ['First sentence.'], 'nothing more is asked once muted');
+  h.speak.reset();
+  assert.equal(h.speak.muted, false, 'a fresh conversation speaks again');
+  assert.ok(h.speak.generation > gen);
+  h.replyEl.textContent = 'Fresh answer.';
+  h.speak.flush();
+  assert.deepEqual(h.asked, ['First sentence.', 'Fresh answer.']);
+});
+
+test('ending a live call cuts the voice even when only synthesis is pending', () => {
+  const h = makeHarness({ speakPending: 1 });
+  h.ctx.liveCall.refresh();
+  h.ctx.liveCall.toggle();
+  assert.equal(h.sandbox.playerBusy, false, 'no clip is playing yet');
+  h.ctx.liveCall.stop(true);
+  assert.equal(h.ctx.liveCall.on, false);
+  assert.equal(h.calls.interrupts, 1, 'ending the call tells the gateway to drop the voice');
+  assert.equal(h.calls.muted, 1, 'and refuses to speak the rest of the answer');
+  assert.equal(h.sandbox.speak.muted, true);
+  assert.equal(h.calls.under[h.calls.under.length - 1].text, 'live call ended');
+
+  const approval = makeHarness({ speakPending: 1 });
+  approval.ctx.liveCall.on = true;
+  approval.ctx.liveCall.stop(true, 'live call ended \u2014 this action needs your approval');
+  assert.equal(approval.calls.interrupts, 1, 'an approval card ending the call silences pending speech too');
+  assert.equal(approval.sandbox.speak.muted, true);
+  assert.equal(approval.calls.under[approval.calls.under.length - 1].text,
+    'live call ended \u2014 this action needs your approval');
+});
+
+test('a failed /voice/speak keeps its own reason on the footer during a call', async () => {
+  const h = makeSpeakHarness({
+    fetch: () => Promise.resolve({ json: () => Promise.resolve({ success: false, error: 'piper is not installed' }) }),
+  });
+  h.speak.ask('Hello there.');
+  await settle();
+  assert.deepEqual(h.failures, ['speech stays on screen \u2014 piper is not installed'],
+    'the call is handed the specific reason, not nothing');
+  assert.equal(h.notes[h.notes.length - 1].text, 'speech stays on screen \u2014 piper is not installed');
+  assert.equal(h.notes[h.notes.length - 1].tone, 'bad');
+  assert.equal(h.speak.pending, 0);
+
+  const c = makeHarness();
+  c.ctx.liveCall.refresh();
+  c.ctx.liveCall.toggle();
+  c.ctx.liveCall.fail('speech stays on screen \u2014 piper is not installed');
+  const last = c.calls.under[c.calls.under.length - 1];
+  assert.equal(last.text, 'live call ended \u2014 speech stays on screen \u2014 piper is not installed');
+  assert.equal(last.tone, 'bad');
+  assert.ok(!/voice stopped answering/.test(last.text), 'the generic sentence never replaces a known reason');
+});
+
+test('microphone errors other than a refusal become sentences the person can act on', async () => {
+  const cases = [
+    ['NotFoundError', 'Requested device not found', /no microphone was found/],
+    ['NotReadableError', 'Could not start audio source', /microphone is busy or could not be read/],
+    ['SecurityError', 'The operation is insecure.', /microphone is blocked on this page/],
+  ];
+  for (const [name, raw, want] of cases) {
+    const err = new Error(raw);
+    err.name = name;
+    const h = makeEarHarness({ mediaDevices: { getUserMedia: () => Promise.reject(err) } });
+    h.ear.start().catch(() => {});
+    await settle();
+    h.reply(0, { success: true, id: 'L-' + name });
+    await settle();
+    assert.equal(h.ear.state, 'off', name + ': back to off');
+    assert.match(h.ear.failure, want, name + ': the footer gets a fixable sentence, not the raw browser text');
+    assert.ok(!h.ear.failure.includes(raw), name + ': raw browser message is not shown');
+    assert.deepEqual(h.calls.cancellations, ['L-' + name], name + ': the opened listen is cancelled');
+    assert.match(h.calls.under[h.calls.under.length - 1].text, want);
+  }
+
+  const offline = makeEarHarness({ mediaDevices: { getUserMedia: () => Promise.reject(new Error('never reached')) } });
+  offline.ear.start().catch(() => {});
+  await settle();
+  offline.fail(0, new TypeError('Failed to fetch'));
+  await settle();
+  assert.equal(offline.ear.state, 'off');
+  assert.equal(offline.ear.failure, 'Rover did not answer \u2014 check the connection, then try again');
+  assert.deepEqual(offline.calls.cancellations, [], 'nothing was opened, so nothing is cancelled');
+});
+
+test('a typed turn releases an open microphone and unmutes speech before it starts', () => {
+  const start = JS.indexOf('function say(text) {');
+  const end = JS.indexOf('if (firstContact) {', start);
+  assert.ok(start !== -1 && end > start, 'the head of say() is present');
+  const head = JS.slice(start, end);
+  assert.ok(head.includes('if (ear.state !== "off") ear.abort();'),
+    'a listening microphone is closed before the typed turn starts');
+  assert.ok(head.indexOf('ear.abort()') > head.indexOf('if (!text || busy) return;'));
+  assert.ok(head.indexOf('ear.abort()') < head.indexOf('setBusy(true)'),
+    'the mic is released before the turn becomes busy');
+  assert.ok(head.includes('speak.muted = false;'), 'a new turn speaks again even after a call ended muted');
+  /* close() sets ear.state to "off" before say(), so the voice path never
+     aborts the listen it just finished. */
+  const closeAt = JS.indexOf('    close: function () {');
+  assert.ok(closeAt > 0, 'ear.close is present');
+  const closeCall = JS.indexOf('say(text);', closeAt);
+  assert.ok(closeCall > closeAt);
+  assert.ok(JS.indexOf('self.state = "off";', closeAt) < closeCall,
+    'close() marks the ear off before submitting its transcript');
+});
+
+test('/new drops the old microphone listen and re-arms a live call for the new conversation', () => {
+  const start = JS.indexOf('function startFreshConversation() {');
+  const end = JS.indexOf('if (liveCall.on) liveCall.schedule(250);', start);
+  assert.ok(start !== -1 && end > start, 'startFreshConversation is present');
+  const body = JS.slice(start, end + 'if (liveCall.on) liveCall.schedule(250);'.length);
+  assert.ok(body.includes('if (ear.state !== "off") ear.abort();'),
+    'an open listen from the old conversation is cancelled, so no late partial refills the cleared line');
+  assert.ok(body.indexOf('ear.abort()') > body.indexOf('interruptVoice();'));
+  assert.ok(body.indexOf('if (liveCall.on) liveCall.schedule(250);') > body.indexOf('input.focus();'),
+    'a live call left on opens a fresh listen after the new conversation is in place');
 });

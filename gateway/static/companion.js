@@ -916,6 +916,10 @@
        still in flight. */
     closeSearch();
     interruptVoice();
+    /* The microphone belongs to the old conversation too: drop the listen in
+       progress (its late partial must not refill the cleared line) and let a
+       live call open a fresh one on the new conversation below. */
+    if (ear.state !== "off") ear.abort();
     speak.reset();
     closeSlashMenu();
     restoreSeq += 1;
@@ -945,6 +949,7 @@
       input.value = "";
       input.focus();
     }
+    if (liveCall.on) liveCall.schedule(250);
     return true;
   }
 
@@ -1905,6 +1910,10 @@
 
   function say(text) {
     if (!text || busy) return;
+    /* A typed turn takes the room: a microphone left open by the live call
+       would otherwise hand its next transcript to close() while this turn is
+       busy, cancelling it via stop() and submitting the overheard words. */
+    if (ear.state !== "off") ear.abort();
     lastSaid = String(text);
     closeSlashMenu();
     var firstContact = restored && !hadTurns && saidCount() === 0 && looksLikeFirstContact(text);
@@ -1920,6 +1929,7 @@
     player.reset();
     speak.spoken = 0;
     speak.source = "";
+    speak.muted = false;
 
     /* "What can you help me with?" on first contact is answered from the
        product's own measured state, not from the model. The model used to
@@ -2326,6 +2336,7 @@
     spoken: 0,       /* plain-text characters of the current answer already handed to the gateway */
     source: "",      /* plain text those characters came from; never raw markup */
     off: false,      /* set once when there is no local voice at all */
+    muted: false,    /* a live call ended mid-answer: do not speak the rest of it */
     generation: 0,
     pending: 0,      /* clips still being fetched; a live call waits for these */
 
@@ -2346,7 +2357,7 @@
 
     /* Speak whatever complete sentences have arrived, and nothing twice. */
     stream: function (text) {
-      if (this.off || !voice.tts || !voice.tts.available) return;
+      if (this.off || this.muted || !voice.tts || !voice.tts.available) return;
       var body = plain(text || "");
       if (body.length <= this.spoken) return;
       var pending = body.slice(this.spoken);
@@ -2366,7 +2377,7 @@
 
     /* The final answer can differ from the deltas; speak only what is new. */
     remainder: function (finalText) {
-      if (this.off || !voice.tts || !voice.tts.available) return;
+      if (this.off || this.muted || !voice.tts || !voice.tts.available) return;
       if (!this.spoken) return;
       var body = plain(finalText || "");
       if (!body) return;
@@ -2378,7 +2389,7 @@
 
     /* Anything still unspoken when the turn ends is worth saying. */
     flush: function () {
-      if (this.off || !voice.tts || !voice.tts.available) return;
+      if (this.off || this.muted || !voice.tts || !voice.tts.available) return;
       var text = $("#thread .exchange:last-child .reply");
       var body = plain(text ? text.textContent : "");
       if (!body) return;
@@ -2386,6 +2397,18 @@
       this.source = body;
       this.spoken = body.length;
       if (tail) this.ask(tail);
+    },
+
+    /* Ending a live call silences the rest of the answer: whatever is queued
+       or still being fetched is dropped (the generation bump makes late
+       /voice/speak responses stale) and stream/remainder/flush stay quiet
+       until the next turn or a fresh conversation. */
+    mute: function () {
+      this.muted = true;
+      this.spoken = 0;
+      this.source = "";
+      this.pending = 0;
+      this.generation += 1;
     },
 
     ask: function (text) {
@@ -2402,12 +2425,15 @@
           if (sgen !== self.generation) return;   /* a new conversation let this speech go */
           if (body && body.redacted) under("kept a secret out of speech", "");
           if (!body || !body.success) {
-            if (body && body.error && !self.off) {
+            var why = body && body.error ? "speech stays on screen — " + body.error : "";
+            if (why && !self.off) {
               self.off = true;
-              under("speech stays on screen — " + body.error, "bad");
+              under(why, "bad");
             }
             self.pending = Math.max(0, self.pending - 1);
-            liveCall.fail();
+            /* Keep the reason on the footer: fail() would otherwise replace it
+               with the generic "the voice stopped answering" sentence. */
+            liveCall.fail(why);
             return;
           }
           (body.clips || []).forEach(function (clip) { player.push(clip, gen); });
@@ -2428,6 +2454,7 @@
       this.spoken = 0;
       this.source = "";
       this.pending = 0;
+      this.muted = false;
       this.generation += 1;
     }
   };
@@ -2556,9 +2583,18 @@
         var orphan = self.listenId;
         self.teardown();
         self.cancelListen(orphan);
-        var message = err && err.name === "NotAllowedError"
+        var name = err && err.name;
+        var message = name === "NotAllowedError"
           ? "microphone permission was refused — allow it in the address bar to talk"
-          : (err && err.message) || "the microphone could not open";
+          : (name === "NotFoundError" || name === "DevicesNotFoundError")
+            ? "no microphone was found — connect one, or type instead"
+            : (name === "NotReadableError" || name === "TrackStartError")
+              ? "the microphone is busy or could not be read — close any other app using it, or type instead"
+              : name === "SecurityError"
+                ? "the microphone is blocked on this page — open the room on localhost or https"
+                : name === "TypeError"
+                  ? "Rover did not answer — check the connection, then try again"
+                  : (err && err.message) || "the microphone could not open";
         self.failure = message;
         under(message, "bad");
         micState("off");
@@ -2867,12 +2903,13 @@
       /* Abort every non-off state, including closed: a stop response still in
          flight must not be allowed to run say()/miss() after the call ended. */
       if (ear.state !== "off") ear.abort();
-      if (message) {
-        if (player.busy()) player.reset();
-        under(message, "quiet");
-      } else if (was && tell) {
-        if (player.busy()) player.reset();
-        under("live call ended", "quiet");
+      if (message || (was && tell)) {
+        /* Ending the call cuts the voice for good: the clip playing now, any
+           clip still being synthesized, and the rest of an answer that is
+           still streaming in after the microphone has been put down. */
+        interruptVoice();
+        speak.mute();
+        under(message || "live call ended", "quiet");
       }
     },
 
