@@ -99,7 +99,7 @@ test('the hint is built by script with no new focusable control and no input', (
 });
 
 test('a prefix is captured before say() runs and the button says what Enter will do', () => {
-  const start = JS.indexOf('$("#line").addEventListener("submit"');
+  const start = JS.indexOf('function submitLine(e) {');
   const end = JS.indexOf('$("#go").addEventListener("click"', start);
   assert.ok(start !== -1 && end > start);
   const submit = JS.slice(start, end);

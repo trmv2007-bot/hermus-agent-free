@@ -33,6 +33,7 @@ function runRestore(turns) {
   const sandbox = {
     sessionId: 'room_test',
     restored: false,
+    restoreSeq: 0,
     hadTurns: false,
     follow: false,
     headers: () => ({}),

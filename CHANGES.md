@@ -70,6 +70,51 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
   processes saving 40 times each: both exited 0 and left only a valid
   `voice_prefs.json`. No live Piper audio synthesis was run.
 
+## 2026-12-28 - Room script audit: slash Enter, /new cleanup, live-call mic and clip recovery
+
+* **Enter runs the highlighted slash command.** Submitting a typed prefix such
+  as `/ex` used to call `runSlash("/ex")` and answer "Unknown command" even
+  while the hint promised "Enter runs /export". The line's submit handler
+  (`submitLine`) now runs `slashMatches[slashActive].name` while the menu is
+  open. `slashActive` also resets on Esc, on every prefix change and after a
+  command runs, so closing the list and reopening it starts on the first match
+  instead of the row that was highlighted before. The keydown and submit
+  handlers are named functions exposed on `window.RoverRoom` so the Node tests
+  drive the real handlers.
+* **`/new` lets go of the old conversation.** `startFreshConversation()` now
+  closes the find bar (`closeSearch()`) so stale hits pointing at detached rows
+  are dropped, stops speech the same way an interruption does
+  (`interruptVoice()` posts `/voice/speak/stop` for the old session and clears
+  the player queue) and resets `speak` (spoken index, pending count and a
+  generation so a late `/voice/speak` response cannot queue old clips).
+  `restore()` is guarded by a generation counter (`restoreSeq`) so a stored
+  conversation snapshot that resolves after `/new` is ignored instead of being
+  redrawn into the fresh session.
+* **A refused microphone cancels the listen it opened.** When
+  `/voice/live/start` succeeds but `getUserMedia` fails, `ear.start`'s catch
+  now posts `/voice/live/cancel` for the `listenId` it received before
+  teardown drops the id (previously the server listen session leaked for its
+  300 s timeout). The specific reason ("microphone permission was refused ...")
+  is stored on `ear.failure` and passed to `liveCall.fail(reason)`, which now
+  keeps that reason on the footer instead of overwriting it with the generic
+  "the voice stopped answering" sentence.
+* **A failed audio clip no longer wedges the player.** `player` advances to the
+  next clip when `audio.play()` rejects or the element fires `error` (with a
+  token guard so play-rejection plus error for the same clip advances once).
+  A 404, missing clip or refused autoplay drains the queue and lets
+  `liveCall.schedule` reopen the microphone instead of rescheduling forever.
+* **Call while busy tells the truth.** Pressing Call during a running turn
+  still does not arm anything; the footer now says the call can't start during
+  a turn and to press Stop or Esc then the phone, instead of promising a call
+  that would never start.
+* Tests: `tests/js/room-slash.test.js` adds Enter-on-prefix, arrow-selected
+  Enter, highlight reset on Esc/reopen and `/new` stopping speech plus ignoring
+  late speech and stale restore (with a normal-restore control);
+  `tests/js/room-search.test.js` covers the find bar closing on `/new`;
+  `tests/js/live-call.test.js` covers the refused-mic cancel and preserved
+  reason, the busy-call message and failed-clip recovery. Existing harnesses
+  were updated for the new `restoreSeq` and `submitLine` locations.
+
 ## 2026-12-28 - Self-improvement: stop treating ordinary words as user corrections
 
 * **Only directed correction phrasing counts.** `_CORRECTION` in

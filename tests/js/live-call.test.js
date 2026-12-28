@@ -177,7 +177,8 @@ function makeEarHarness(over) {
     interruptVoice: () => {},
     stop: () => {},
     say: (text) => calls.say.push(text),
-    navigator: { language: 'en-US', mediaDevices: {} },
+    navigator: { language: 'en-US', mediaDevices: o.mediaDevices || {} },
+    AudioContext: o.audioContext ? function FakeCtx() {} : undefined,
     window: {},
     Date,
     Promise,
@@ -188,8 +189,9 @@ function makeEarHarness(over) {
   sandbox.window = sandbox;
   const ctx = vm.createContext(sandbox);
   vm.runInContext(earBlock(), ctx, { filename: 'companion.js' });
+  if (o.withCall) vm.runInContext(callBlock(), ctx, { filename: 'companion.js' });
   return {
-    ctx, ear: ctx.ear, sayInput, calls, network,
+    ctx, ear: ctx.ear, sayInput, calls, network, liveCall: ctx.liveCall,
     reply: (index, body) => {
       const req = network[index];
       assert.ok(req, 'expected network request ' + index + ' to exist');
@@ -312,12 +314,53 @@ test('a microphone that refuses to open ends the call and leaves the reason on t
   assert.equal(h.attrs['aria-disabled'], 'false');
 });
 
-test('the call does not open while a typed turn is busy', () => {
+test('the call does not open while a typed turn is busy and says to end the turn first', () => {
   const h = makeHarness({ busy: true });
   h.ctx.liveCall.refresh();
   h.ctx.liveCall.toggle();
   assert.equal(h.ctx.liveCall.on, false);
   assert.equal(h.calls.earStart, 0);
+  const last = h.calls.under[h.calls.under.length - 1];
+  assert.match(last.text, /can't start during a turn/);
+  assert.match(last.text, /Stop or Esc/);
+  assert.ok(!/starts when this answer finishes/.test(last.text), 'never promises a call that will not start on its own');
+  assert.equal(h.calls.timers.length, 0, 'no timer was armed while the call is off');
+});
+
+test('a microphone that fails after the server opened a listen cancels that listen and keeps the reason', async () => {
+  const refused = new Error('Permission denied');
+  refused.name = 'NotAllowedError';
+  const h = makeEarHarness({
+    withCall: true,
+    audioContext: true,
+    mediaDevices: { getUserMedia: () => Promise.reject(refused) }
+  });
+  assert.equal(h.liveCall.canTalk(), true);
+  h.liveCall.on = true;
+  h.liveCall.listen();
+  await settle();
+  assert.equal(h.calls.under.length, 0, 'the server has not answered yet');
+  h.reply(0, { success: true, id: 'L-mic' });
+  await settle();
+  assert.deepEqual(h.calls.cancellations, ['L-mic'], 'the opened listen session is cancelled instead of leaking');
+  assert.equal(h.ear.state, 'off');
+  assert.equal(h.ear.failure, '', 'the reason was handed to the call and cleared');
+  assert.equal(h.liveCall.on, false, 'the call ends');
+  const last = h.calls.under[h.calls.under.length - 1];
+  assert.match(last.text, /microphone permission was refused/, 'the specific microphone reason stays on the footer');
+  assert.match(last.text, /live call ended/);
+  assert.equal(last.tone, 'bad');
+  assert.ok(!/voice stopped answering/.test(last.text), 'the generic sentence does not overwrite the specific reason');
+});
+
+test('a generic voice failure still ends the call with the fallback sentence', () => {
+  const h = makeHarness();
+  h.ctx.liveCall.refresh();
+  h.ctx.liveCall.toggle();
+  h.ctx.liveCall.fail();
+  const last = h.calls.under[h.calls.under.length - 1];
+  assert.match(last.text, /live call ended/);
+  assert.match(last.text, /voice stopped answering/);
 });
 
 test('a browser without microphone support keeps the call disabled', () => {
@@ -736,4 +779,115 @@ test('first contact, an approval card and the terminal catch each re-arm or end 
   assert.ok(terminalCatch.includes('sawApproval) liveCall.stop(true, "live call ended'), 'and ends it cleanly for an approval card');
   assert.ok(JS.includes('if (liveCall.on) liveCall.stop(true, "live call ended'),
     'the no-model early return ends the call cleanly');
+});
+
+// --- a failed clip must never wedge the player ------------------------------
+
+function playerBlock() {
+  const start = JS.indexOf('var player = (function () {');
+  const end = JS.indexOf('function notePlaying(', start);
+  assert.ok(start !== -1 && end > start, 'the player block is present');
+  return JS.slice(start, end);
+}
+
+function makePlayerHarness() {
+  const played = [];
+  const scheduled = [];
+  const moods = [];
+  const speechStops = { count: 0 };
+  const bad = new Set();
+  class FakeAudio {
+    constructor() {
+      this.listeners = {};
+      this._src = '';
+      this.error = null;
+      this.preload = '';
+    }
+    set src(value) { this._src = String(value); this.error = null; }
+    get src() { return this._src; }
+    addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
+    fire(type) { (this.listeners[type] || []).slice().forEach((fn) => fn()); }
+    play() {
+      played.push(this._src);
+      if (bad.has(this._src)) return Promise.reject(Object.assign(new Error('cannot play'), { name: 'NotSupportedError' }));
+      return Promise.resolve();
+    }
+    pause() {}
+    removeAttribute() { this._src = ''; }
+    load() {}
+  }
+  const sandbox = {
+    Audio: FakeAudio,
+    busy: false,
+    activeAudio: null,
+    mood: (next) => moods.push(next),
+    notePlaying: () => {},
+    liveCall: {
+      spokeAt: 0,
+      schedule: (delay) => scheduled.push(delay),
+    },
+  };
+  sandbox.window = sandbox;
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(playerBlock(), ctx, { filename: 'companion.js' });
+  return {
+    player: ctx.player, played, scheduled, moods, bad,
+    failWithError() {
+      const el = ctx.player.element();
+      el.error = { code: 4, message: 'broken clip' };
+      el.fire('error');
+    }
+  };
+}
+
+test('a clip whose play() rejects advances to the next clip and the queue drains', async () => {
+  const h = makePlayerHarness();
+  h.bad.add('/bad');
+  h.bad.add('/bad2');
+  h.player.push({ audio_url: '/bad' }, 0);
+  h.player.push({ audio_url: '/bad2' }, 0);
+  h.player.push({ audio_url: '/good' }, 0);
+  assert.deepEqual(h.played, ['/bad'], 'the broken clip was attempted first');
+  await settle();
+  assert.deepEqual(h.played, ['/bad', '/bad2', '/good'], 'each rejected clip is skipped and the next one starts');
+  assert.equal(h.player.busy(), true, 'the good clip is still queued while it plays');
+  assert.deepEqual(h.scheduled, [], 'the call is not reopened while a good clip is still pending');
+  h.player.element().fire('ended');
+  assert.equal(h.player.busy(), false, 'the queue drains');
+  assert.deepEqual(h.scheduled, [300], 'the live call is scheduled to listen again');
+});
+
+test('a 404-style error event advances past the clip once and reopens the live call', () => {
+  const h = makePlayerHarness();
+  h.player.push({ audio_url: '/missing' }, 0);
+  h.player.push({ audio_url: '/next' }, 0);
+  assert.deepEqual(h.played, ['/missing']);
+  h.failWithError();
+  assert.deepEqual(h.played, ['/missing', '/next'], 'the error event advances to the next clip');
+  assert.equal(h.player.busy(), true);
+  // A stale error event from the failed clip (the new load has no error) is ignored.
+  h.player.element().fire('error');
+  assert.deepEqual(h.played, ['/missing', '/next'], 'no double advance on a stale error');
+  assert.equal(h.player.busy(), true);
+  h.failWithError();
+  assert.equal(h.player.busy(), false, 'the queue drains once every clip has failed');
+  assert.deepEqual(h.scheduled, [300], 'the live call is scheduled to listen again');
+  assert.equal(h.moods[h.moods.length - 1], 'idle');
+});
+
+test('play() rejection and the error event for the same clip only advance once', async () => {
+  const h = makePlayerHarness();
+  h.bad.add('/bad');
+  h.player.push({ audio_url: '/bad' }, 0);
+  h.player.push({ audio_url: '/good' }, 0);
+  // The error event arrives first; then the rejected play() promise settles.
+  h.failWithError();
+  assert.deepEqual(h.played, ['/bad', '/good']);
+  await settle();
+  assert.deepEqual(h.played, ['/bad', '/good'], 'the late rejection of the failed clip must not skip the next clip');
+  assert.equal(h.player.busy(), true, 'the next clip is still playing/queued');
+  // The same clip reporting failure twice (error plus rejection) also advances once.
+  h.player.element().fire('ended');
+  assert.equal(h.player.busy(), false);
+  assert.deepEqual(h.scheduled, [300]);
 });
