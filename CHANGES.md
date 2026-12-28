@@ -7,6 +7,47 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-28 - Live call: ending a call silences it, typed turns release the mic, honest mic errors
+
+* **Ending a live call now silences the rest of the answer.** `liveCall.stop()`
+  used to reset the player only when a clip happened to be playing at that
+  instant, so clips still being synthesized (`speak.pending`) and every later
+  sentence of an answer that was still streaming kept playing after the phone
+  was pressed or an approval card ended the call. Ending the call (user press or
+  a reason message) now calls `interruptVoice()` and `speak.mute()`: the
+  current clip stops, the gateway marks the output stale, in-flight
+  `/voice/speak` responses are dropped by the bumped generation, pending count
+  resets, and `stream`/`remainder`/`flush` stay quiet until the next turn
+  (`say()` clears the flag) or a fresh conversation (`speak.reset()`).
+* **A typed turn releases an open microphone.** `say()` now aborts any ear that
+  is not off before it starts, so typing a message while a live call (or the
+  mic button) has the microphone open no longer lets the next transcript reach
+  `close()` and cancel the typed turn via `stop()` while submitting the
+  overheard words. The voice path is unaffected: `close()` marks the ear off
+  before it calls `say()`.
+* **`/new` lets go of the old listen too.** `startFreshConversation()` aborts
+  an open or opening ear (a late chunk partial could otherwise refill the line
+  it just cleared) and re-arms `liveCall.schedule(250)` so a call left on opens
+  a fresh listen on the new conversation instead of sitting on with no mic.
+* **A failed `/voice/speak` keeps its reason.** `speak.ask` hands
+  "speech stays on screen — <error>" to `liveCall.fail(reason)` instead of
+  overwriting it with the generic "the voice stopped answering" sentence.
+* **Microphone failures other than a refusal are sentences, not browser text.**
+  `ear.start` maps `NotFoundError` ("no microphone was found — connect one, or
+  type instead"), `NotReadableError` ("the microphone is busy or could not be
+  read …"), `SecurityError` (blocked on this page) and a failed
+  `/voice/live/start` request (`TypeError`: "Rover did not answer — check the
+  connection, then try again"); the listen opened before the failure is still
+  cancelled and `NotAllowedError` keeps its existing sentence.
+* Tests: `tests/js/live-call.test.js` adds 6 tests (mute/unmute through
+  stream/remainder/flush/reset, ending a call with only pending speech or an
+  approval card, the speech-failure reason reaching the footer, the mic-error
+  sentences with listen cancellation, and the `say()`/`close()`/`/new`
+  release ordering). Verified in the worktree: `node --check
+  gateway/static/companion.js` clean; `node --test tests/js/*.test.js` 375/375.
+  No Python changed. Not verified: real browser microphone/speaker, live
+  audio, Electron.
+
 ## 2026-12-28 - Self-improvement pipeline: structured failure reads, no fabricated fixes, no duplicate proposals
 
 * **One shared failure/correction predicate** (`core/reflection_signals.py`).
