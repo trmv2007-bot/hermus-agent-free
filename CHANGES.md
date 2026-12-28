@@ -7,6 +7,30 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-28 - Voice speed: Piper CLI honours it and concurrent saves stop racing
+
+* **Piper CLI fallback passes the saved speed.** In `core/speech.py` the
+  `piper` executable branch (binary on PATH, no `piper-tts` package) never
+  sent the speaking speed, while `estimated_duration` reported as if it had.
+  It now passes `--length-scale <length_scale_for(rate)>` whenever the
+  clamped rate differs from 165; the default rate keeps the old command
+  untouched. The flag was confirmed against the installed `piper` 1.8.0 CLI
+  (`piper --help`), not just the docs. The in-process path is unchanged.
+* **Concurrent speed saves no longer 500.** `core/voice/prefs.py`
+  `set_voice_prefs` wrote every save to one fixed `voice_prefs.json.tmp`
+  and replaced it, so two simultaneous `POST /voice/prefs` could collide on
+  the rename; on Windows two simultaneous replaces could also fail with
+  WinError 5 even with distinct temp files. Each save now uses its own
+  `tempfile.mkstemp` file in the same directory, saves are serialized by a
+  module lock, a transient `PermissionError` on `os.replace` is retried,
+  and the temp file is deleted if the save still fails. The previous
+  `voice_prefs.json` stays intact on failure.
+* Tests: `tests/test_voice_rate.py` adds Piper-CLI speed/default/failure and
+  unavailable-backend cases, a 25-round two-thread save race, and a
+  retry/cleanup case. Voice suites: 106 passed. Also checked with two separate
+  processes saving 40 times each: both exited 0 and left only a valid
+  `voice_prefs.json`. No live Piper audio synthesis was run.
+
 ## 2026-12-28 - Self-improvement: stop treating ordinary words as user corrections
 
 * **Only directed correction phrasing counts.** `_CORRECTION` in

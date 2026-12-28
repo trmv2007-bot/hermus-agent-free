@@ -11,6 +11,9 @@ from __future__ import annotations
 import json
 import math
 import os
+import tempfile
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +21,10 @@ DEFAULT_RATE = 165
 MIN_RATE = 80
 MAX_RATE = 320
 PREFS_FILENAME = "voice_prefs.json"
+# Saves in one process are serialized: on Windows two simultaneous os.replace
+# calls onto the same destination can fail with WinError 5 (Access is denied)
+# even though each uses its own temp file.
+_SAVE_LOCK = threading.Lock()
 
 
 class VoicePrefsError(ValueError):
@@ -84,13 +91,33 @@ def parse_voice_prefs(payload: Any, base: dict[str, int] | None = None) -> dict[
 
 def set_voice_prefs(payload: Any) -> dict[str, int]:
     """Validate, remember and persist. Raises VoicePrefsError on a bad payload."""
-    merged = parse_voice_prefs(payload)
-    path = prefs_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(merged, sort_keys=True), encoding="utf-8")
-    os.replace(tmp, path)
-    return merged
+    with _SAVE_LOCK:
+        merged = parse_voice_prefs(payload)
+        path = prefs_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # A unique temp name per save: two concurrent POSTs sharing one fixed
+        # "voice_prefs.tmp" would race, and the loser's os.replace would raise
+        # FileNotFoundError after the winner already renamed it.
+        fd, tmp_name = tempfile.mkstemp(prefix=f"{path.name}.", suffix=".tmp", dir=str(path.parent))
+        tmp = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(merged, sort_keys=True))
+            # Another process (or a reader on Windows) can still hold the target
+            # briefly; replacing a file that is open elsewhere is a transient
+            # PermissionError there, so retry a few times before giving up.
+            for attempt in range(6):
+                try:
+                    os.replace(tmp, path)
+                    break
+                except PermissionError:
+                    if attempt == 5:
+                        raise
+                    time.sleep(0.01 * (attempt + 1))
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+        return merged
 
 
 def length_scale_for(rate: int) -> float:

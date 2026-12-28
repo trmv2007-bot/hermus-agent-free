@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import types
 from pathlib import Path
@@ -220,3 +221,153 @@ def test_room_reads_the_rate_and_builds_the_speed_control_without_markup():
     assert "voice.rate = Number(body && body.rate)" in script
     assert "installSpeedRow" in script
     assert ".speed-row .speed-btn" in css
+
+
+# --------------------------------------------------------------------------- #
+# Piper CLI fallback passes the speed flag too
+# --------------------------------------------------------------------------- #
+def _fake_piper_cli(monkeypatch, tmp_path, *, fail=False):
+    """Patch _discover to a binary-only Piper and capture the subprocess call."""
+    import subprocess
+
+    import core.speech as speech_mod
+
+    calls: list[list[str]] = []
+
+    def fake_run(command, **kwargs):
+        calls.append(list(command))
+        if fail:
+            raise subprocess.CalledProcessError(1, command)
+        out = Path(command[command.index("--output_file") + 1])
+        out.write_bytes(speech_mod.wav_bytes(b"\x00\x00" * 64))
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(speech_mod.subprocess, "run", fake_run)
+    engine = speech_mod.SpeechEngine(root=tmp_path / "speech")
+    monkeypatch.setattr(
+        engine,
+        "_discover",
+        lambda requested=None, needs_advanced=False: (
+            "piper",
+            {"executable": str(tmp_path / "piper.exe"), "model": str(tmp_path / "voice.onnx"), "module": False},
+        ),
+    )
+    return engine, calls
+
+
+def test_piper_cli_fallback_passes_length_scale_when_rate_differs_from_default(tmp_path, monkeypatch):
+    engine, calls = _fake_piper_cli(monkeypatch, tmp_path)
+
+    result = engine.synthesize("hello there friend", rate=206)
+    assert result["success"] is True, result
+    assert result["backend"] == "piper"
+    command = calls[-1]
+    assert "--length-scale" in command, command
+    scale = command[command.index("--length-scale") + 1]
+    assert float(scale) == voice_prefs_mod.length_scale_for(206)
+    # estimated_duration used the requested rate, and now the CLI actually got it.
+    assert result["estimated_duration"] == round(3 / 206 * 60, 2)
+
+    slower = engine.synthesize("hello there friend", rate=132)
+    assert slower["success"] is True
+    slower_cmd = calls[-1]
+    assert float(slower_cmd[slower_cmd.index("--length-scale") + 1]) == voice_prefs_mod.length_scale_for(132)
+
+
+def test_piper_cli_fallback_keeps_the_plain_command_at_default_rate(tmp_path, monkeypatch):
+    engine, calls = _fake_piper_cli(monkeypatch, tmp_path)
+
+    result = engine.synthesize("hello there friend", rate=165)
+    assert result["success"] is True, result
+    command = calls[-1]
+    assert "--length-scale" not in command, "165 wpm is Piper's own 1.0; no flag needed"
+    assert command[:5] == [
+        str(tmp_path / "piper.exe"),
+        "--model",
+        str(tmp_path / "voice.onnx"),
+        "--output_file",
+        command[4],
+    ]
+    assert command[4].endswith(".wav")
+
+
+def test_piper_cli_fallback_still_degrades_when_the_binary_fails(tmp_path, monkeypatch):
+    engine, _ = _fake_piper_cli(monkeypatch, tmp_path, fail=True)
+
+    result = engine.synthesize("hello there", rate=206)
+    assert result["success"] is False
+    assert result["backend"] == "piper"
+    assert "Speech synthesis failed" in result["error"]
+    assert not list((tmp_path / "speech").glob("*.wav")), "a failed clip must not be left behind"
+
+
+def test_unavailable_piper_reports_no_backend(tmp_path, monkeypatch):
+    import core.speech as speech_mod
+
+    engine = speech_mod.SpeechEngine(root=tmp_path / "speech")
+    monkeypatch.setattr(engine, "_discover", lambda requested=None, needs_advanced=False: (None, {}))
+    result = engine.synthesize("hello there", rate=206)
+    assert result == {
+        "success": False,
+        "error": "No local TTS backend is configured",
+        "status": engine.status(),
+    }
+
+
+# --------------------------------------------------------------------------- #
+# concurrent saves do not race on one temp file
+# --------------------------------------------------------------------------- #
+def test_concurrent_saves_each_succeed_and_leave_valid_json(data_home):
+    import threading
+
+    errors: list[BaseException] = []
+    rates = (200, 240)
+    for _ in range(25):
+        barrier = threading.Barrier(2)
+
+        def save(rate):
+            try:
+                barrier.wait(timeout=5)
+                assert voice_prefs_mod.set_voice_prefs({"rate": rate}) == {"rate": rate}
+            except BaseException as exc:  # noqa: BLE001 - surfaced through the assert below
+                errors.append(exc)
+
+        threads = [threading.Thread(target=save, args=(rate,)) for rate in rates]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+            assert not thread.is_alive(), "a save thread hung"
+
+        assert not errors, errors
+        stored = json.loads((data_home / voice_prefs_mod.PREFS_FILENAME).read_text(encoding="utf-8"))
+        assert stored == {"rate": stored["rate"]}
+        assert stored["rate"] in rates
+        assert voice_prefs_mod.voice_prefs() == stored
+        leftovers = list(data_home.glob("*.tmp"))
+        assert leftovers == [], f"temp files left behind: {leftovers}"
+
+
+def test_save_retries_a_transient_permission_error_and_cleans_up_on_failure(data_home, monkeypatch):
+    real_replace = os.replace
+    attempts = {"n": 0}
+
+    def flaky(src, dst):
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise PermissionError(13, "another process holds the target")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(voice_prefs_mod.os, "replace", flaky)
+    assert voice_prefs_mod.set_voice_prefs({"rate": 200}) == {"rate": 200}
+    assert attempts["n"] == 2
+    assert voice_prefs_mod.voice_prefs() == {"rate": 200}
+
+    def always_busy(src, dst):
+        raise PermissionError(13, "still busy")
+
+    monkeypatch.setattr(voice_prefs_mod.os, "replace", always_busy)
+    with pytest.raises(PermissionError):
+        voice_prefs_mod.set_voice_prefs({"rate": 240})
+    assert voice_prefs_mod.voice_prefs() == {"rate": 200}, "a failed save keeps the previous file"
+    assert list(data_home.glob("*.tmp")) == [], "the temp file is cleaned up after a failed replace"

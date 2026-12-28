@@ -400,6 +400,14 @@ class SpeechEngine:
                                 command.extend(["--speaker", str(int(voice))])
                             except (TypeError, ValueError):
                                 pass
+                        # The CLI loads the voice per call, so the saved speed has
+                        # to travel with the command. 165 wpm is Piper's own 1.0,
+                        # so the flag is only added when the person changed it.
+                        clamped_rate = max(80, min(320, int(rate)))
+                        if clamped_rate != 165:
+                            from core.voice.prefs import length_scale_for
+
+                            command.extend(["--length-scale", str(length_scale_for(clamped_rate))])
                         # External-tool output is bytes, not the locale's text: decode UTF-8, replace undecodable bytes.
                         subprocess.run(
                             command,
