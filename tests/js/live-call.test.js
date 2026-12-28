@@ -1021,6 +1021,33 @@ test('a typed turn releases an open microphone and unmutes speech before it star
     'close() marks the ear off before submitting its transcript');
 });
 
+test('voice mode disabled gates the call and mic before either can open', () => {
+  const h = makeHarness({
+    voice: {
+      enabled: false,
+      stt: { available: true },
+      tts: { available: true },
+      reason: 'voice mode enabled (set ROVER_VOICE_ENABLED=1)',
+    },
+  });
+  h.ctx.liveCall.refresh();
+  assert.equal(h.ctx.liveCall.canTalk(), false, 'a disabled voice mode never opens a call, even with models installed');
+  assert.equal(h.attrs['aria-disabled'], 'true');
+  h.ctx.liveCall.toggle();
+  assert.equal(h.ctx.liveCall.on, false);
+  const last = h.calls.under[h.calls.under.length - 1];
+  assert.match(last.text, /ROVER_VOICE_ENABLED/, 'the footer names the switch that turns voice back on');
+
+  assert.ok(JS.includes('voice.enabled = !(body && body.enabled === false)'),
+    'voiceStatus reads the gateway enabled flag');
+  assert.ok(JS.includes('if (!voice.enabled) voice.reason = "voice mode enabled (set ROVER_VOICE_ENABLED=1)"'),
+    'the disabled reason is set before liveCall.refresh() so both controls explain it');
+  assert.ok(JS.includes('if (!voice.enabled) {\n          mic.setAttribute("aria-disabled", "true");'),
+    'the mic button stays disabled when voice mode is off');
+  assert.ok(JS.includes('if (voice.enabled === false) {\n        fillRow("voice", "off", "Off: voice mode is disabled (set ROVER_VOICE_ENABLED=1).");'),
+    'the Systems row says voice mode is disabled');
+});
+
 test('/new drops the old microphone listen and re-arms a live call for the new conversation', () => {
   const start = JS.indexOf('function startFreshConversation() {');
   const end = JS.indexOf('if (liveCall.on) liveCall.schedule(250);', start);

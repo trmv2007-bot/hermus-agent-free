@@ -7,6 +7,26 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-28 - Voice mode switch: ROVER_VOICE_ENABLED=0 refuses listens and speech, Room gates both controls
+
+* **The voice switch now gates the pipeline, not just the status line.**
+  `/voice/live/start` and `/voice/speak` return 503
+  "voice mode disabled (set ROVER_VOICE_ENABLED=1)" when
+  `config.voice_enabled` is false, matching `/voice/ack` and
+  `/voice/command`, instead of only reporting `enabled: false` on
+  `/voice/live/status`.
+* **The Room reads the switch.** `voiceStatus()` records `enabled`; when
+  false the microphone stays disabled with "voice needs voice mode enabled (set
+  ROVER_VOICE_ENABLED=1)", `liveCall.canTalk()` refuses to open a call even
+  with models installed, and the Systems row reads "Off: voice mode is disabled
+  (set ROVER_VOICE_ENABLED=1)." A failed status fetch also marks voice off so a
+  stale "available" cannot re-enable the call.
+* Tests: `tests/test_voice_live.py` adds one disabled-mode test;
+  `tests/js/live-call.test.js` adds one. Verified: `tests/test_voice_live.py`
+  + `tests/test_voice_mode.py` + `tests/test_voice_rate.py` 87 passed;
+  `node --check gateway/static/companion.js` clean; `node --test
+  tests/js/*.test.js` 386 passed. No browser or live audio check.
+
 ## 2026-12-28 - Room QoL follow-up: Esc from the command list, stale menus and history gaps
 
 * **Esc that closes the slash list stays there.** `sayKeydown` now stops

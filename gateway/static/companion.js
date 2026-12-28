@@ -2221,7 +2221,7 @@
                  or a ScriptProcessor, with live partial text on the way.
   */
 
-  var voice = { stt: null, tts: null, bargeIn: false, rate: 165, reason: "", note: "" };
+  var voice = { enabled: true, stt: null, tts: null, bargeIn: false, rate: 165, reason: "", note: "" };
 
   /* Barge-in tuning: while Rover is audible the person must be clearly louder
      (0.045 RMS vs the 0.012 speech floor) for 320 ms before it counts. */
@@ -2831,7 +2831,7 @@
     },
 
     canTalk: function () {
-      return !!(ear.supported() && voice.stt && voice.stt.available);
+      return !!(voice.enabled !== false && ear.supported() && voice.stt && voice.stt.available);
     },
 
     refresh: function () {
@@ -2987,6 +2987,10 @@
     return fetch("/voice/live/status", { headers: headers() })
       .then(function (r) { return r.json(); })
       .then(function (body) {
+        /* The gateway's voice switch is the outer gate: a disabled install
+           refuses both the microphone and the speaker, so neither control may
+           look ready. */
+        voice.enabled = !(body && body.enabled === false);
         voice.stt = (body && body.stt) || { available: false };
         voice.tts = (body && body.tts) || { available: false };
         /* Barge-in is only on when the gateway says so; anything else keeps
@@ -2995,12 +2999,19 @@
         /* Speaking speed in words per minute; the picker shows it as 1x = 165. */
         voice.rate = Number(body && body.rate) || voice.rate || 165;
         paintSpeedRow();
+        if (!voice.enabled) voice.reason = "voice mode enabled (set ROVER_VOICE_ENABLED=1)";
         liveCall.refresh();
         var mic = $("#mic");
         if (!mic) return body;
         if (!ear.supported()) {
           mic.setAttribute("aria-disabled", "true");
           mic.title = "This browser cannot open a microphone";
+          return body;
+        }
+        if (!voice.enabled) {
+          mic.setAttribute("aria-disabled", "true");
+          mic.title = "Voice is off: " + voice.reason;
+          under("voice needs " + voice.reason, "");
           return body;
         }
         if (!voice.stt.available) {
@@ -3035,6 +3046,7 @@
         return body;
       })
       .catch(function () {
+        voice.enabled = false;
         liveCall.refresh();
         var mic = $("#mic");
         if (mic) { mic.setAttribute("aria-disabled", "true"); mic.title = "Voice is off: Rover did not answer"; }
@@ -3314,7 +3326,9 @@
     } else {
       var stt = voice.stt || {};
       var tts = voice.tts || {};
-      if (!stt.available) {
+      if (voice.enabled === false) {
+        fillRow("voice", "off", "Off: voice mode is disabled (set ROVER_VOICE_ENABLED=1).");
+      } else if (!stt.available) {
         fillRow("voice", "off", "Off: " + clause(stt.reason || "local speech-to-text is not installed") + ".", stt.fix);
       } else if (micInv && Array.isArray(micInv.openable) && !micInv.openable.length) {
         /* the speech model is installed but no capture device on this PC can be

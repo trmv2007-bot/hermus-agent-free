@@ -358,6 +358,24 @@ def test_the_gateway_refuses_a_listen_with_the_command_that_would_work(gateway, 
     assert body["error"]
 
 
+def test_voice_mode_disabled_refuses_listen_and_speech(gateway, monkeypatch):
+    """ROVER_VOICE_ENABLED=0 turns the whole voice pipeline off, not just the
+    status line: neither a listen nor a spoken reply may start."""
+    import core.config as config_mod
+
+    monkeypatch.setattr(config_mod.config, "voice_enabled", False)
+    assert gateway.get("/voice/live/status").json()["enabled"] is False
+
+    started = gateway.post("/voice/live/start", json={"session_id": "s1"})
+    assert started.status_code == 503
+    assert "ROVER_VOICE_ENABLED" in started.json()["error"]
+
+    spoken = gateway.post("/voice/speak", json={"text": "Hello there."})
+    assert spoken.status_code == 503
+    assert "ROVER_VOICE_ENABLED" in spoken.json()["error"]
+    assert gateway.engine.spoken == []
+
+
 def test_status_is_honest_about_both_directions(gateway, monkeypatch):
     import core.voice.listen as listen_mod
     import gateway.routes_voice_live as live_mod

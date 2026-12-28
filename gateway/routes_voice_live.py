@@ -98,8 +98,14 @@ async def voice_live_status():
 @router.post("/voice/live/start")
 async def voice_live_start(payload: dict | None = None):
     """Open one utterance. The status told the room whether this would work."""
+    from core.config import config
     from core.voice.listen import SpeechToTextUnavailableError, listen_manager, stt_status
 
+    if not getattr(config, "voice_enabled", True):
+        return JSONResponse(
+            {"success": False, "stage": "start", "error": "voice mode disabled (set ROVER_VOICE_ENABLED=1)"},
+            status_code=503,
+        )
     payload = payload or {}
     try:
         session = listen_manager.start(str(payload.get("session_id") or ""), str(payload.get("language") or ""))
@@ -182,8 +188,11 @@ async def voice_live_cancel(payload: dict | None = None):
 @router.post("/voice/speak")
 async def voice_speak(payload: dict | None = None):
     """Turn one sentence of the answer into audio, or say why it cannot."""
+    from core.config import config
     from core.voice.speak import speech_director
 
+    if not getattr(config, "voice_enabled", True):
+        return JSONResponse({"success": False, "error": "voice mode disabled (set ROVER_VOICE_ENABLED=1)"}, status_code=503)
     payload = payload or {}
     text = str(payload.get("text") or "")
     if not text.strip():
