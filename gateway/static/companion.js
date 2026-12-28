@@ -50,6 +50,7 @@
      conversation the room has actually read, so a reload with history never
      turns a real question into a brochure. */
   var restored = false;
+  var restoreSeq = 0;
   var hadTurns = false;
 
   /* The gateway token, when the person set one. Same convention as the Control
@@ -84,7 +85,10 @@
     } catch (e) { /* a failure in the rail never touches the turn */ }
   }
 
-  function mood(next) { $("#being").setAttribute("data-mood", next); }
+  function mood(next) {
+    var being = $("#being");
+    if (being) being.setAttribute("data-mood", next);
+  }
 
   /* A reasoning model streams its scratchpad as tokens. The room shows the
      answer, so anything inside a think block is dropped before it renders —
@@ -877,6 +881,7 @@
   var slashOpen = false;
   var slashActive = 0;
   var slashMatches = [];
+  var slashTyped = null;
 
   function slashExport() {
     var file = exportConversation();
@@ -900,6 +905,14 @@
       paintHint("Stop the current turn before starting a new conversation.", "bad");
       return false;
     }
+    /* The old conversation must let go of everything attached to it: an open
+       find bar (its hits point at rows about to be removed), a voice still
+       speaking or fetching speech, and a stored-conversation redraw that is
+       still in flight. */
+    closeSearch();
+    interruptVoice();
+    speak.reset();
+    restoreSeq += 1;
     sessionId = "room_" + Math.random().toString(36).slice(2, 12);
     try { localStorage.setItem("cato_room_session", sessionId); } catch (err) {}
     hadTurns = false;
@@ -978,9 +991,17 @@
     var q = slashQuery(value);
     if (q === null) {
       slashOpen = false;
+      slashActive = 0;
+      slashTyped = null;
       slashMatches = [];
       paintSlash();
       return "";
+    }
+    if (q !== slashTyped) {
+      /* A new prefix is a new list: start on its first match, never on the
+         row the last prefix happened to be highlighting. */
+      slashActive = 0;
+      slashTyped = q;
     }
     slashMatches = slashMatchesFor(q);
     if (slashActive >= slashMatches.length) slashActive = 0;
@@ -994,6 +1015,8 @@
     var cmd = findSlash(name);
     var input = $("#say");
     slashOpen = false;
+    slashActive = 0;
+    slashTyped = null;
     slashMatches = [];
     paintSlash();
     if (input) input.value = "";
@@ -2177,7 +2200,20 @@
     var el = null;
     var queue = [];
     var generation = 0;
-    return {
+    var clipSeq = 0;
+    var active = 0;          /* token of the clip the element is meant to play */
+    var api = null;
+
+    /* One failed clip must never wedge the queue: a play() rejection and the
+       element's error event can both report the same broken clip, so only the
+       clip that is still active may advance, and it advances exactly once. */
+    function fail(token) {
+      if (!token || token !== active) return;
+      active = 0;
+      api.next();
+    }
+
+    api = {
       element: function () {
         if (!el) {
           el = new Audio();
@@ -2186,7 +2222,15 @@
             mood("speaking");
             notePlaying(true);
           });
-          el.addEventListener("ended", function () { next(); });
+          el.addEventListener("ended", function () {
+            if (!active) return;
+            active = 0;
+            api.next();
+          });
+          el.addEventListener("error", function () {
+            if (!active || !el.error) return;
+            fail(active);
+          });
           el.addEventListener("pause", function () { notePlaying(false); });
         }
         return el;
@@ -2202,11 +2246,21 @@
         var clip = queue[0];
         if (!clip) return;
         var audio = this.element();
+        clipSeq += 1;
+        var token = clipSeq;
+        active = token;
         audio.src = clip.audio_url;
-        var played = audio.play();
-        if (played && played.catch) played.catch(function () { /* autoplay refused; text remains */ });
+        var played;
+        try {
+          played = audio.play();
+        } catch (err) {
+          fail(token);
+          return;
+        }
+        if (played && played.catch) played.catch(function () { fail(token); });
       },
       next: function () {
+        active = 0;
         queue.shift();
         if (!queue.length) liveCall.spokeAt = Date.now();
         if (!queue.length) { mood(busy ? "busy" : "idle"); liveCall.schedule(300); return; }
@@ -2214,12 +2268,14 @@
       },
       reset: function () {
         queue = [];
+        active = 0;
         generation += 1;
         if (el) { el.pause(); el.removeAttribute("src"); el.load(); }
         mood(busy ? "busy" : "idle");
       },
       busy: function () { return queue.length > 0; }
     };
+    return api;
   })();
 
   function notePlaying(playing) {
@@ -2312,6 +2368,7 @@
     ask: function (text) {
       var self = this;
       var gen = player.generation;
+      var sgen = this.generation;
       this.pending += 1;
       fetch("/voice/speak", {
         method: "POST",
@@ -2319,6 +2376,7 @@
         body: JSON.stringify({ text: text, session_id: sessionId })
       }).then(function (r) { return r.json().catch(function () { return {}; }); })
         .then(function (body) {
+          if (sgen !== self.generation) return;   /* a new conversation let this speech go */
           if (body && body.redacted) under("kept a secret out of speech", "");
           if (!body || !body.success) {
             if (body && body.error && !self.off) {
@@ -2334,9 +2392,20 @@
           if (!self.pending && !player.busy()) liveCall.schedule(250);
         })
         .catch(function () {
+          if (sgen !== self.generation) return;
           self.pending = Math.max(0, self.pending - 1);
           liveCall.fail();
         });
+    },
+
+    /* Drop everything this voice still believes about the old conversation:
+       no more speech is asked for, late replies are ignored, and a live call
+       is not left waiting on clips that will never arrive. */
+    reset: function () {
+      this.spoken = 0;
+      this.source = "";
+      this.pending = 0;
+      this.generation += 1;
     }
   };
 
@@ -2345,6 +2414,18 @@
   var ear = {
     state: "off",
     listenId: "",
+    failure: "",
+
+    /* Tell the gateway a listen session is no longer wanted. Safe to call
+       with an empty id: a listen that never opened has nothing to cancel. */
+    cancelListen: function (id) {
+      if (!id) return;
+      fetch("/voice/live/cancel", {
+        method: "POST",
+        headers: headers({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ id: id })
+      }).catch(function () {});
+    },
     ctx: null,
     node: null,
     sink: null,
@@ -2377,6 +2458,7 @@
       /* Mark the open synchronously so two scheduled checks can never open two
          microphones at once while getUserMedia is still pending. */
       this.state = "opening";
+      this.failure = "";
       this.openSeq += 1;
       var seq = this.openSeq;
       /* Pressing the microphone is an interruption: speak first, listen second.
@@ -2395,13 +2477,7 @@
           /* The call ended while the server was opening this listen. Cancel the
              session we just learned about so an aborted press leaves nothing
              waiting on the gateway. */
-          if (body && body.id) {
-            fetch("/voice/live/cancel", {
-              method: "POST",
-              headers: headers({ "Content-Type": "application/json" }),
-              body: JSON.stringify({ id: body.id })
-            }).catch(function () {});
-          }
+          if (body && body.id) self.cancelListen(body.id);
           return null;
         }
         if (!body || !body.success) throw new Error(body && (body.error || body.fix) || "the microphone could not open");
@@ -2440,6 +2516,7 @@
         self.speechHeardAt = 0;
         self.lastVoiceAt = 0;
         self.bargeAt = 0;
+        self.failure = "";
         self.state = "listening";
         micState("listening");
         mood("listening");
@@ -2451,10 +2528,15 @@
       }).catch(function (err) {
         if (seq !== self.openSeq) return false;   /* stopped or aborted while opening */
         self.state = "off";
+        /* The server already opened a listen session for this press: cancel it
+           before teardown drops the id, or it sits waiting on the gateway. */
+        var orphan = self.listenId;
         self.teardown();
+        self.cancelListen(orphan);
         var message = err && err.name === "NotAllowedError"
           ? "microphone permission was refused — allow it in the address bar to talk"
           : (err && err.message) || "the microphone could not open";
+        self.failure = message;
         under(message, "bad");
         micState("off");
         mood("idle");
@@ -2640,13 +2722,7 @@
       this.teardown();
       micState("off");
       mood(busy ? "busy" : "idle");
-      if (id) {
-        fetch("/voice/live/cancel", {
-          method: "POST",
-          headers: headers({ "Content-Type": "application/json" }),
-          body: JSON.stringify({ id: id })
-        }).catch(function () {});
-      }
+      this.cancelListen(id);
     }
   };
 
@@ -2721,7 +2797,9 @@
         return;
       }
       if (busy || ear.state !== "off") {
-        under(busy ? "live call starts when this answer finishes" : "live call is still finishing the last thing it heard", "quiet");
+        under(busy
+          ? "live call can't start during a turn — press Stop or Esc, then press the phone"
+          : "live call is still finishing the last thing it heard — press the phone again in a moment", "quiet");
         return;
       }
       this.on = true;
@@ -2739,7 +2817,7 @@
       if (!voice.bargeIn && (busy || player.busy() || speak.pending > 0)) return;
       var self = this;
       if (!this.canTalk()) { this.fail(); return; }
-      ear.start({ passive: true }).catch(function () { self.fail(); });
+      ear.start({ passive: true }).catch(function () { self.fail(ear.failure); });
     },
 
     /* Wait for the answer to finish being fetched and spoken, then listen. */
@@ -2775,7 +2853,7 @@
       }
     },
 
-    fail: function () {
+    fail: function (reason) {
       if (this.timer) { clearTimeout(this.timer); this.timer = 0; }
       var was = this.on;
       this.on = false;
@@ -2784,7 +2862,12 @@
          not leave it listening behind an off button. */
       if (ear.state !== "off") ear.abort();
       this.refresh();
-      if (was) under("live call ended \u2014 the voice stopped answering", "quiet");
+      /* A specific reason (a refused microphone, a missing recognizer) is more
+         useful than the generic "stopped answering" sentence, so keep it. */
+      var why = String(reason || ear.failure || "");
+      ear.failure = "";
+      if (was && why) under("live call ended \u2014 " + why, "bad");
+      else if (was) under("live call ended \u2014 the voice stopped answering", "quiet");
     }
   };
 
@@ -4004,9 +4087,14 @@
 
   function restore() {
     if (!sessionId) { restored = true; return; }
+    restoreSeq += 1;
+    var seq = restoreSeq;
     fetch("/conversation/" + encodeURIComponent(sessionId), { headers: headers() })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (snap) {
+        /* A new conversation started while this snapshot was in flight: the
+           old turns must not be drawn into the fresh session. */
+        if (seq !== restoreSeq) return;
         var turns = (snap && snap.turns) || [];
         hadTurns = turns.length > 0;
         restored = true;
@@ -4048,7 +4136,10 @@
         /* A reload can finish after Ctrl+F was already pressed. */
         searchRefresh();
       })
-      .catch(function () { restored = true; hello(); });
+      .catch(function () {
+        if (seq !== restoreSeq) return;
+        restored = true; hello();
+      });
   }
 
   function hello() {
@@ -4916,6 +5007,75 @@
       .catch(function () { /* no card when Rover cannot be reached */ });
   }
 
+  /* Slash commands: arrows walk the list, Tab completes, Esc closes. Esc and
+     every new prefix drop the old highlight so reopening the list starts on
+     the first match again. */
+  function sayKeydown(e) {
+    if (slashOpen && slashMatches.length) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        slashActive = (slashActive + (e.key === "ArrowDown" ? 1 : -1) + slashMatches.length) % slashMatches.length;
+        paintSlash();
+        paintHint("Enter runs " + slashMatches[slashActive].name + ". Tab completes, Esc closes the list.", "");
+        return;
+      }
+      if (e.key === "Tab") {
+        e.preventDefault();
+        var box = $("#say");
+        box.value = slashMatches[slashActive].name;
+        syncCapture();
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        slashOpen = false;
+        slashActive = 0;
+        slashTyped = null;
+        slashMatches = [];
+        paintSlash();
+        paintHint(idleHint(), "");
+        return;
+      }
+    }
+    /* Up arrow in an empty line brings back the last question, like a shell. */
+    if (e.key !== "ArrowUp" || e.ctrlKey || e.metaKey || e.altKey) return;
+    var input = $("#say");
+    if (!lastSaid || input.value) return;
+    e.preventDefault();
+    input.value = lastSaid;
+    try { input.setSelectionRange(lastSaid.length, lastSaid.length); } catch (err) {}
+  }
+
+  /* The line's submit: Enter runs the highlighted slash command even when only
+     a prefix was typed (/ex runs /export, as the hint promises), and otherwise
+     handles capture shortcuts or sends the message as a turn. */
+  function submitLine(e) {
+    e.preventDefault();
+    var input = $("#say");
+    if (busy) { stop(); return; }
+    var text = (input.value || "").trim();
+    if (!text) return;
+    /* Slash commands are answered in the room: never sent to a model. */
+    if (text.charAt(0) === "/") {
+      var name = text.split(/\s+/)[0];
+      if (slashOpen && slashMatches.length) {
+        var picked = slashMatches[slashActive] || slashMatches[0];
+        if (picked) name = picked.name;
+      }
+      runSlash(name);
+      return;
+    }
+    var kind = captureKind(text);
+    if (kind) {
+      var content = text.slice(CAPTURE[kind].prefix.length).trim();
+      if (!content) { paintHint(CAPTURE[kind].empty, "bad"); return; }
+      if (!captureBusy) saveCapture(kind, content);
+      return;
+    }
+    input.value = "";
+    say(text);
+  }
+
   window.addEventListener("DOMContentLoaded", function () {
     wireTheme();
     installSearchDoor();
@@ -4937,41 +5097,7 @@
     var briefDismiss = $("#briefDismiss");
     if (briefDismiss) briefDismiss.addEventListener("click", dismissBrief);
     $("#say").addEventListener("input", syncCapture);
-    /* Slash commands: arrows walk the list, Tab completes, Esc closes. */
-    $("#say").addEventListener("keydown", function (e) {
-      if (slashOpen && slashMatches.length) {
-        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-          e.preventDefault();
-          slashActive = (slashActive + (e.key === "ArrowDown" ? 1 : -1) + slashMatches.length) % slashMatches.length;
-          paintSlash();
-          paintHint("Enter runs " + slashMatches[slashActive].name + ". Tab completes, Esc closes the list.", "");
-          return;
-        }
-        if (e.key === "Tab") {
-          e.preventDefault();
-          var box = $("#say");
-          box.value = slashMatches[slashActive].name;
-          syncCapture();
-          return;
-        }
-        if (e.key === "Escape") {
-          e.preventDefault();
-          slashOpen = false;
-          slashMatches = [];
-          paintSlash();
-          paintHint(idleHint(), "");
-          return;
-        }
-      }
-      /* Up arrow in an empty line brings back the last question, like a shell. */
-      if (e.key !== "ArrowUp" || e.ctrlKey || e.metaKey || e.altKey) return;
-      var input = $("#say");
-      if (!lastSaid || input.value) return;
-      e.preventDefault();
-      input.value = lastSaid;
-      try { input.setSelectionRange(lastSaid.length, lastSaid.length); } catch (err) {}
-    });
-
+    $("#say").addEventListener("keydown", sayKeydown);
     fetch("/api/v1/onboarding/state", { headers: headers() })
       .then(function (r) { return r.json(); })
       .then(function (s) { applyRoomState(s); })
@@ -4979,27 +5105,7 @@
 
     restore();
 
-    $("#line").addEventListener("submit", function (e) {
-      e.preventDefault();
-      var input = $("#say");
-      if (busy) { stop(); return; }
-      var text = (input.value || "").trim();
-      if (!text) return;
-      /* Slash commands are answered in the room: never sent to a model. */
-      if (text.charAt(0) === "/") {
-        runSlash(text.split(/\s+/)[0]);
-        return;
-      }
-      var kind = captureKind(text);
-      if (kind) {
-        var content = text.slice(CAPTURE[kind].prefix.length).trim();
-        if (!content) { paintHint(CAPTURE[kind].empty, "bad"); return; }
-        if (!captureBusy) saveCapture(kind, content);
-        return;
-      }
-      input.value = "";
-      say(text);
-    });
+    $("#line").addEventListener("submit", submitLine);
 
     $("#go").addEventListener("click", function (e) {
       if (busy) { e.preventDefault(); stop(); }
@@ -5225,6 +5331,11 @@
     useChip: useChip,
     runSlash: runSlash,
     slashMatchesFor: slashMatchesFor,
+    submitLine: submitLine,
+    sayKeydown: sayKeydown,
+    restore: restore,
+    speak: speak,
+    player: player,
     startFreshConversation: startFreshConversation,
     quickChips: QUICK_CHIPS,
     slashCommands: SLASH

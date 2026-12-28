@@ -56,7 +56,38 @@ function makeNode(tag) {
   return node;
 }
 
-function boot() {
+function fakeAudio() {
+  const state = { created: [], played: [], paused: 0 };
+  class FakeAudio {
+    constructor() {
+      this.listeners = {};
+      this._src = '';
+      this.error = null;
+      this.preload = '';
+      state.created.push(this);
+    }
+    set src(value) { this._src = String(value); this.error = null; }
+    get src() { return this._src; }
+    addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
+    fire(type) { (this.listeners[type] || []).slice().forEach((fn) => fn()); }
+    play() { state.played.push(this._src); return Promise.resolve(); }
+    pause() { state.paused += 1; }
+    removeAttribute() { this._src = ''; }
+    load() {}
+  }
+  return { FakeAudio, state };
+}
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+function boot(over) {
+  const o = over || {};
+  const audio = o.audio || fakeAudio();
   const blobs = [];
   const clicked = [];
   const rows = [];
@@ -119,14 +150,15 @@ function boot() {
     navigator: {}, URLSearchParams,
     URL: { createObjectURL() { return 'blob:test'; }, revokeObjectURL() {} },
     Blob: FakeBlob,
-    fetch() { return Promise.reject(new Error('offline')); },
+    Audio: audio.FakeAudio,
+    fetch: o.fetch || function () { return Promise.reject(new Error('offline')); },
     console: { log() {}, warn() {}, error() {} }
   };
   vm.createContext(sandbox);
   vm.runInContext(JS, sandbox, { filename: 'companion.js' });
   const room = sandbox.window.RoverRoom;
   room.installCaptureHint();
-  return { room, dock, line, sayInput, thread, underEl, rows, clicked, blobs, store };
+  return { room, dock, line, sayInput, thread, underEl, rows, clicked, blobs, store, audio: audio.state };
 }
 
 function turnRow(question, answerText) {
@@ -268,4 +300,181 @@ test('typing a slash command opens the list and Tab completes it', () => {
   sayInput.value = 'hello';
   room.syncCapture();
   assert.equal(dock.querySelector('.slash-menu').hidden, true, 'a plain message closes the list');
+});
+
+/* ------------------------------------------- Enter and highlight state --- */
+
+const settle = async () => { for (let i = 0; i < 8; i += 1) await new Promise((r) => setTimeout(r, 0)); };
+
+test('Enter on a typed slash prefix runs the highlighted command, not the literal prefix', () => {
+  const { room, dock, sayInput, clicked } = boot();
+  room.installLineHelpers();
+  const hint = dock.querySelector('.capture-hint');
+  sayInput.value = '/ex';
+  room.syncCapture();
+  assert.match(hint.textContent, /Enter runs \/export/);
+  room.submitLine({ preventDefault() {} });
+  assert.equal(clicked.length, 1, 'Enter ran /export (a download happened), not an unknown /ex');
+  assert.equal(sayInput.value, '');
+  assert.equal(dock.querySelector('.slash-menu').hidden, true);
+});
+
+test('Enter runs whichever slash command the arrows highlighted, matching the hint', () => {
+  const { room, dock, sayInput, clicked, thread } = boot();
+  room.installLineHelpers();
+  const hint = dock.querySelector('.capture-hint');
+  sayInput.value = '/';
+  room.syncCapture();
+  assert.match(hint.textContent, /Enter runs \/new/);
+  room.sayKeydown({ key: 'ArrowDown', preventDefault() {} });
+  assert.match(hint.textContent, /Enter runs \/export/);
+  room.submitLine({ preventDefault() {} });
+  assert.equal(clicked.length, 1, 'the highlighted /export ran');
+  assert.equal(thread.querySelectorAll('.exchange').length, 0, '/help did not run');
+
+  sayInput.value = '/';
+  room.syncCapture();
+  room.sayKeydown({ key: 'ArrowUp', preventDefault() {} });
+  assert.match(hint.textContent, /Enter runs \/help/);
+  room.submitLine({ preventDefault() {} });
+  assert.equal(thread.querySelectorAll('.exchange').length, 1, 'the highlighted /help ran');
+  assert.equal(clicked.length, 1, '/export did not run a second time');
+});
+
+test('closing the slash menu resets the highlight, so reopening starts on the first match', () => {
+  const { room, dock, sayInput, thread } = boot();
+  room.installLineHelpers();
+  const hint = dock.querySelector('.capture-hint');
+  sayInput.value = '/';
+  room.syncCapture();
+  room.sayKeydown({ key: 'ArrowDown', preventDefault() {} });
+  room.sayKeydown({ key: 'ArrowDown', preventDefault() {} });
+  assert.match(hint.textContent, /Enter runs \/help/);
+  room.sayKeydown({ key: 'Escape', preventDefault() {} });
+  assert.equal(dock.querySelector('.slash-menu').hidden, true);
+
+  sayInput.value = '';
+  room.syncCapture();
+  sayInput.value = '/';
+  room.syncCapture();
+  assert.match(hint.textContent, /Enter runs \/new/, 'reopening the list highlights its first match again');
+  const items = dock.querySelector('.slash-menu').querySelectorAll('.slash-item');
+  const active = items.filter((item) => /\bactive\b/.test(item.className));
+  assert.equal(active.length, 1);
+  assert.equal(active[0].getAttribute('data-command'), '/new');
+  room.submitLine({ preventDefault() {} });
+  assert.equal(thread.querySelectorAll('.exchange').length, 0, 'Enter ran /new, not the old /help highlight');
+  assert.ok(thread.querySelector('.hello'));
+});
+
+test('typing a new prefix after arming the menu re-highlights from the top', () => {
+  const { room, dock, sayInput } = boot();
+  room.installLineHelpers();
+  const hint = dock.querySelector('.capture-hint');
+  sayInput.value = '/';
+  room.syncCapture();
+  room.sayKeydown({ key: 'ArrowDown', preventDefault() {} });
+  assert.match(hint.textContent, /Enter runs \/export/);
+  sayInput.value = '/e';
+  room.syncCapture();
+  assert.match(hint.textContent, /Enter runs \/export/);
+  room.runSlash('/export');
+  sayInput.value = '/h';
+  room.syncCapture();
+  assert.match(hint.textContent, /Enter runs \/help/);
+});
+
+/* ------------------------------------------- /new releases old state ---- */
+
+test('/new stops the voice: queued clips are dropped and the old session is told to stop', async () => {
+  const fetches = [];
+  const fetch = (url, init) => {
+    fetches.push({ url, init });
+    if (url === '/voice/speak') {
+      return Promise.resolve({ json: () => Promise.resolve({ success: true, clips: [{ audio_url: '/clip-1' }, { audio_url: '/clip-2' }] }) });
+    }
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true }) });
+  };
+  const { room, store, audio } = boot({ fetch });
+  const oldSession = store.cato_room_session;
+  assert.match(oldSession, /^room_/);
+  room.speak.ask('The old answer is still being spoken.');
+  await settle();
+  assert.deepEqual(audio.played, ['/clip-1'], 'the first clip started playing');
+  assert.equal(room.player.busy(), true, 'another clip is still queued');
+  assert.equal(room.startFreshConversation(), true);
+  const stop = fetches.find((f) => f.url === '/voice/speak/stop');
+  assert.ok(stop, 'the gateway is told the old voice is stale');
+  assert.equal(JSON.parse(stop.init.body).session_id, oldSession, 'stopped for the old session, not the new one');
+  assert.notEqual(store.cato_room_session, oldSession);
+  assert.equal(room.player.busy(), false, 'queued clips from the old reply are dropped');
+  assert.equal(audio.paused, 1, 'the clip that was playing is paused');
+  assert.equal(room.speak.pending, 0);
+});
+
+test('/new drops a late /voice/speak response from the old conversation', async () => {
+  const speech = deferred();
+  const fetch = (url) => {
+    if (url === '/voice/speak') return speech.promise;
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true }) });
+  };
+  const { room, audio } = boot({ fetch });
+  room.speak.ask('Late old answer.');
+  assert.equal(room.speak.pending, 1);
+  room.startFreshConversation();
+  assert.equal(room.speak.pending, 0, 'the new conversation owes no speech');
+  speech.resolve({ json: () => Promise.resolve({ success: true, clips: [{ audio_url: '/old-clip' }] }) });
+  await settle();
+  assert.equal(room.speak.pending, 0, 'the late reply must not change the new pending count');
+  assert.equal(room.player.busy(), false, 'no old clip is queued into the new conversation');
+  assert.deepEqual(audio.played, []);
+});
+
+test('control: a restore that is not superseded still redraws the stored turns', async () => {
+  const fetch = (url) => {
+    if (String(url).indexOf('/conversation/') === 0) {
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({
+          turns: [
+            { role: 'user', text: 'kept question', run_id: '', ts: 1 },
+            { role: 'assistant', text: 'kept answer', run_id: '', ts: 2 }
+          ]
+        })
+      });
+    }
+    return Promise.reject(new Error('offline'));
+  };
+  const { room, thread } = boot({ fetch });
+  room.restore();
+  await settle();
+  assert.equal(thread.querySelectorAll('.exchange').length, 1, 'the stored turn was drawn');
+  assert.equal(byClass(thread, 'reply')[0].textContent, 'kept answer');
+});
+
+test('/new ignores a stored-conversation redraw that resolves after the fresh session started', async () => {
+  const snap = deferred();
+  const urls = [];
+  const fetch = (url) => {
+    urls.push(String(url));
+    if (String(url).indexOf('/conversation/') === 0) return snap.promise;
+    return Promise.reject(new Error('offline'));
+  };
+  const { room, thread, store } = boot({ fetch });
+  const oldSession = store.cato_room_session;
+  room.restore();
+  assert.ok(urls.some((u) => u.indexOf('/conversation/' + oldSession) === 0), 'the old snapshot was requested');
+  assert.equal(room.startFreshConversation(), true);
+  snap.resolve({
+    ok: true,
+    json: () => Promise.resolve({
+      turns: [
+        { role: 'user', text: 'old question', run_id: '', ts: 1 },
+        { role: 'assistant', text: 'old answer', run_id: '', ts: 2 }
+      ]
+    })
+  });
+  await settle();
+  assert.equal(thread.querySelectorAll('.exchange').length, 0, 'old turns were not drawn into the new session');
+  assert.ok(thread.querySelector('.hello'), 'only the fresh greeting is there');
 });

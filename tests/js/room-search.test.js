@@ -211,6 +211,12 @@ function boot() {
   nav.appendChild(theme);
   const sayInput = doc.el('input');
   sayInput.id = 'say';
+  const plan = doc.el('div');
+  plan.id = 'plan';
+  const planSteps = doc.el('ol');
+  planSteps.id = 'planSteps';
+  plan.appendChild(planSteps);
+  body.appendChild(plan);
   body.appendChild(stage);
   body.appendChild(nav);
   body.appendChild(sayInput);
@@ -727,4 +733,29 @@ test('Ctrl+F / Cmd+F opens the find bar and takes over the browser find; Esc clo
   state.finderOpen = true;
   e = press('f', { ctrlKey: true, altKey: true });
   assert.ok(!e.defaultPrevented && calls.length === 0, 'Ctrl+Alt+F and other modified keys are not hijacked');
+});
+
+test('/new closes the find bar and drops hits that point at detached rows', () => {
+  const ctx = boot();
+  addRow(ctx, 'old gateway question', 'old gateway answer');
+  ctx.room.openSearch();
+  type(ctx, 'gateway');
+  assert.equal(marksIn(ctx).length, 2);
+  const bar = ctx.room.searchBar();
+  const field = bar.querySelector('.room-search-field');
+  const count = bar.querySelector('.room-search-count');
+  const buttons = bar.querySelectorAll('button');
+  assert.match(count.textContent, /of 2 matches/);
+
+  assert.equal(ctx.room.startFreshConversation(), true);
+  assert.equal(bar.hidden, true, 'the find bar closes with the old conversation');
+  assert.equal(field.value, '', 'the old query is cleared');
+  assert.equal(count.textContent, '', 'the stale match count is gone');
+  assert.equal(buttons[0].disabled, true, 'Prev has nothing stale to step through');
+  assert.equal(buttons[1].disabled, true);
+  assert.equal(ctx.thread.querySelectorAll('.exchange').length, 0, 'old rows are gone');
+  assert.equal(marksIn(ctx).length, 0, 'no marks remain in the fresh thread');
+  ctx.room.searchStep(1);
+  assert.equal(count.textContent, '', 'stepping cannot resurrect a detached hit');
+  assert.equal(ctx.doc.activeElement, ctx.sayInput, 'focus lands on the fresh line');
 });
