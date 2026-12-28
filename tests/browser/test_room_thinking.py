@@ -106,6 +106,13 @@ def gateway(local_model, tmp_path_factory):
     home = temp_home(tmp_path_factory, scratch / "home")
     data = temp_home(tmp_path_factory, scratch / "data")
     home.mkdir(parents=True, exist_ok=True)
+    # Pin the Room's default model to the local stub and switch off the keyless
+    # backup so a long run can never reach a hosted provider.
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "model_preferences.json").write_text(
+        json.dumps({"version": 1, "selections": {"default": f"ollama/{_room_model.MODEL_NAME}"}}),
+        encoding="utf-8",
+    )
     (home / "onboarding.json").write_text(
         json.dumps(
             {
@@ -139,6 +146,7 @@ def gateway(local_model, tmp_path_factory):
             # The stub is the room's model; allow the local rung to pick it
             # even when the named pin is momentarily unresponsive.
             "ROVER_ALLOW_LOCAL_MODELS": "1",
+            "ROVER_ALLOW_KEYLESS_BACKUP": "0",
             "ROVER_PROFILE": "fairy",
             "ROVER_NO_DOTENV": "1",
             "PYTHONPATH": str(ROOT),
@@ -392,7 +400,10 @@ class TestThePlan:
 
             finished = room.surface()
             assert finished["receiptsInReplies"] == 0, "the evidence sentence is still inside the answer"
-            assert finished["under"] == "answered on this machine", (
+            # The footer opens with the one fact (where the words stayed); the
+            # turn's compact duration and token count may follow after a dot.
+            under_fact = finished["under"].split(chr(183))[0].strip()
+            assert under_fact == "answered on this machine", (
                 f"the footer must say one thing, not a model badge and a reason: {finished['under']!r}"
             )
             assert _room_model.MODEL_NAME in finished["underTitle"], "the exact model is still one hover away, in the title"

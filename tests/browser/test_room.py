@@ -46,16 +46,16 @@ pytestmark = pytest.mark.browser
 #: if a panel is added or renamed, this test says so instead of the surface
 #: quietly disappearing.
 SURFACES = [
-    ("overview", "Overview"),
-    ("jobs", "Jobs"),
-    ("missions", "Missions"),
-    ("approvals", "Approvals"),
+    ("overview", "Home"),
+    ("jobs", "Running now"),
+    ("missions", "Goals"),
+    ("approvals", "Waiting for you"),
     ("safety", "Safety"),
-    ("capabilities", "Capabilities"),
+    ("capabilities", "What it can do"),
     ("memory", "Memory"),
-    ("presence", "Presence"),
-    ("computer", "Computer"),
-    ("agents", "Agents"),
+    ("presence", "Who Rover is"),
+    ("computer", "Your computer"),
+    ("agents", "Helpers"),
     ("systems", "Diagnostics"),
 ]
 
@@ -139,6 +139,15 @@ def gateway(local_model, tmp_path_factory):
     home = temp_home(tmp_path_factory, scratch / "home")
     data = temp_home(tmp_path_factory, scratch / "data")
     home.mkdir(parents=True, exist_ok=True)
+    # Pin the Room's default model to the local stub. A web session resolves its
+    # model through the canonical ModelGateway every turn; with no saved
+    # preference the gateway re-ranks its catalog as it probes and can switch the
+    # default to a hosted model mid-run, which reaches the network from a test.
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "model_preferences.json").write_text(
+        json.dumps({"version": 1, "selections": {"default": f"ollama/{_room_model.MODEL_NAME}"}}),
+        encoding="utf-8",
+    )
     (home / "onboarding.json").write_text(
         json.dumps(
             {
@@ -169,6 +178,9 @@ def gateway(local_model, tmp_path_factory):
             # The stub is the room's model; allow the local rung to pick it
             # even when the named pin is momentarily unresponsive.
             "ROVER_ALLOW_LOCAL_MODELS": "1",
+            # Nothing in this suite may fall back to a keyless hosted provider:
+            # the local stub is the only model it is allowed to reach.
+            "ROVER_ALLOW_KEYLESS_BACKUP": "0",
             # The stub speaks the OpenAI-compatible SSE shape, not Ollama's
             # native one. Without this the product takes its native call (a
             # single JSON body) and "streaming" is a local re-chunking, which
@@ -407,7 +419,7 @@ class TestFirstContact:
             privacy = room.page.inner_text("#thread .first-look-privacy").strip()
             footer = room.page.inner_text("#under").strip()
             assert len(rows) == 4, f"{len(rows)} capability rows on first contact: {rows}"
-            assert rows[0].startswith("ANSWER") and "on this machine" in rows[0], rows
+            assert rows[0].upper().startswith("ANSWER") and "on this machine" in rows[0], rows
             assert privacy == "Answers stay on this machine.", privacy
             assert footer == "answers stay on this machine", footer
             assert len(_room_model.REQUESTS) == before, "the first answer called a model"
@@ -644,11 +656,18 @@ class TestSystemsStillReachesEverything:
             assert link["href"] == "/control"
             assert link["top"] >= 0 and link["bottom"] <= link["vh"] + 1, f"the footer link scrolled away: {link}"
 
-            # A click on the dimmed room (well left of the panel) closes it.
-            page.mouse.click(12, 200)
+            if box["left"] > 0:
+                # A click on the dimmed room (well left of the panel) closes it.
+                page.mouse.click(12, 200)
+                closed_by = "the backdrop click"
+            else:
+                # Phone: rover.css makes the sheet fill the screen, so there is
+                # no dimmed room to click; the pinned Close button is the way back.
+                page.click("#systemsClose")
+                closed_by = "the pinned Close button"
             page.wait_for_timeout(250)
             assert page.evaluate("() => document.querySelector('#systems').open === false"), (
-                "a click on the backdrop did not close the panel"
+                f"{closed_by} did not close the panel"
             )
             assert page.evaluate("() => document.activeElement.id") == "systemsBtn"
         finally:
@@ -699,9 +718,11 @@ class TestKeyboardFirst:
             items = room.page.evaluate(
                 "() => [...document.querySelectorAll('#palette .palette-item')].map(a => a.innerText.trim())"
             )
-            assert len(items) == len(SURFACES) + len(EXTRA), f"the palette lists {len(items)} destinations"
+            assert len(items) == len(SURFACES) + len(EXTRA) + 2, f"the palette lists {len(items)} destinations"
             for _tab, name in SURFACES:
                 assert any(name in item for item in items), f"{name} is missing from the palette"
+            for action in ("Save transcript", "New conversation"):
+                assert any(action in item for item in items), f"{action} is missing from the palette"
             room.page.keyboard.press("Escape")
             room.page.wait_for_timeout(250)
             assert room.page.evaluate("() => !document.querySelector('#palette').classList.contains('open')"), (
@@ -729,14 +750,16 @@ class TestKeyboardFirst:
     #: header's two quiet doors - the control room link, then the Diagnostics
     #: panel button - then the microphone and the live-call button (which sit
     #: to the left of the input line on screen, so they come before it), then
-    #: the input and Send. Nothing
-    #: in the room sets tabindex, so this is the DOM order exactly.
-    #: The live rail's three links follow the dock (open the browser, the
-    #: approvals, the missions). Its embedded browser iframe is a view, not a
-    #: stop: it is the one element marked tabindex="-1" on purpose, because
-    #: Tab walking into a second page inside the room would trap the walk.
+    #: the input and Send. Nothing before the live rail sets tabindex, so that
+    #: part is the DOM order exactly. The live rail follows the dock: its
+    #: recent activity list is an explicit
+    #: keyboard stop (tabindex="0") so a keyboard can scroll older rows even
+    #: before the list overflows, then its three links (open the browser, the
+    #: approvals, the goals). Its embedded browser iframe is a view, not a
+    #: stop: it is marked tabindex="-1" on purpose, because Tab walking into a
+    #: second page inside the room would trap the walk.
     FOCUS_ORDER = ["skipToInput", "themeToggle", "controlRoomLink", "systemsBtn", "mic", "call", "say", "go",
-                   "openBrowserLink", "liveApprovalsLink", "liveGoalsLink"]
+                   "liveFeed", "openBrowserLink", "liveApprovalsLink", "liveGoalsLink"]
 
     def test_tab_order_follows_the_screen(self, browser, gateway):
         """Tab from the top of the page; the walk is exactly ``FOCUS_ORDER``.
@@ -795,7 +818,9 @@ class TestKeyboardFirst:
             room.page.evaluate("() => document.activeElement && document.activeElement.blur()")
             for target in ("systemsBtn", "say", "go"):
                 reached = False
-                for _ in range(8):
+                # A full cycle is 11 controls plus the browser's own BODY stop;
+                # the live rail sits between Send and the top, so 8 was too few.
+                for _ in range(16):
                     room.page.keyboard.press("Tab")
                     if room.page.evaluate("() => document.activeElement.id") == target:
                         reached = True

@@ -234,7 +234,7 @@ class TestSystemsIsAnAnswer:
 
             rows = page.evaluate(
                 """() => [...document.querySelectorAll('#systemsRows .sheet-row')].map((r) => ({
-                    label: r.querySelector('.sheet-label').innerText.trim(),
+                    label: r.querySelector('.sheet-label').textContent.trim(),
                     value: r.querySelector('.sheet-value').innerText.trim(),
                     state: r.dataset.state || '',
                 }))"""
@@ -257,10 +257,13 @@ class TestSystemsIsAnAnswer:
             context.close()
 
     def test_a_missing_capability_carries_one_command(self, browser, gateway):
-        context, page = _open(browser, gateway, 1440)
+        context = browser.new_context(viewport={"width": 1440, "height": 900})
+        page = context.new_page()
         try:
             # A machine with nothing installed: the sheet still answers, and each
-            # missing row names exactly one way back.
+            # missing row names exactly one way back. Routes go in before the
+            # first load: boot fetches the state and the sheet reuses it for a
+            # minute, so routes added after `_open` would never be seen.
             route_json = lambda route, body: route.fulfill(  # noqa: E731
                 status=200, content_type="application/json", body=json.dumps(body)
             )
@@ -294,12 +297,14 @@ class TestSystemsIsAnAnswer:
                 "**/memory/stats",
                 lambda r: route_json(r, {"total": 9, "index": {"available": False}}),
             )
+            page.goto(gateway + "/companion", wait_until="load", timeout=60000)
+            page.wait_for_timeout(1200)
             _open_sheet(page)
             rows = {
                 r["label"]: r
                 for r in page.evaluate(
                     """() => [...document.querySelectorAll('#systemsRows .sheet-row')].map((row) => ({
-                        label: row.querySelector('.sheet-label').innerText.trim(),
+                        label: row.querySelector('.sheet-label').textContent.trim(),
                         value: row.querySelector('.sheet-value').innerText.trim(),
                         fix: (row.querySelector('.sheet-fix') || {}).innerText || '',
                     }))"""
@@ -335,7 +340,11 @@ class TestDiagnosticsIsDeliberate:
             _assert_no_status_board(body, "the Diagnostics disclosure")
             href = page.evaluate("() => document.querySelector('.sheet-diagnostics-link').getAttribute('href')")
             assert href == "/control?tab=systems", href
-            marked = page.evaluate("""() => getComputedStyle(document.querySelector('.sheet-diagnostics-mark')).transform""")
+            # Scope to the Diagnostics door: the sheet also contains the marks
+            # of the closed voice-more and sheet-more disclosures above it.
+            marked = page.evaluate(
+                """() => getComputedStyle(document.querySelector('#systemsDiagnostics .sheet-diagnostics-mark')).transform"""
+            )
             assert marked not in ("", "none"), "the chevron does not turn when the door opens"
             assert (
                 page.evaluate("() => document.querySelectorAll('#systems #consolePanels, #systems .console-card').length") == 0

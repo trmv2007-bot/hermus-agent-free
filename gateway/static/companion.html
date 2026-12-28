@@ -126,8 +126,8 @@
 </main>
 
 <!-- The dock reads left to right and tabs left to right: microphone, live
-     call, then the input line, then Send. Nothing in the room sets tabindex, so
-     the order a keyboard user walks is this markup, and
+     call, then the input line, then Send. Nothing before the live rail sets
+     tabindex, so the order a keyboard user walks is this markup, and
      tests/browser/test_room.py::TestKeyboardFirst holds it. -->
 <footer class="dock">
   <form class="line" id="line" autocomplete="off" novalidate>
@@ -159,8 +159,10 @@
 <!-- ================= Live rail: what Rover is doing right now =================
      Sits after the dock in document order so the room's keyboard walk is still
      skip -> theme -> control room -> diagnostics -> mic -> call -> say -> send, and the
-     three links below follow it. The embedded browser iframe is tabindex="-1":
-     it is a view, not a stop in the walk (tests/browser/test_room.py holds it).
+     recent activity list, then the three links below. The activity list is an
+     explicit tabindex="0" stop so a keyboard can scroll it. The embedded
+     browser iframe is tabindex="-1": it is a view, not a stop in the walk
+     (tests/browser/test_room.py holds it).
      Everything here is filled by room-live.js from the gateway; the markup is
      the empty, quiet state. -->
 <aside class="live-rail" id="liveRail" aria-label="What Rover is doing now">
@@ -204,7 +206,7 @@
       <h2 class="live-title" id="liveActivityTitle">Activity</h2>
       <span class="live-pill live-dot" id="liveLink" data-state="offline">offline</span>
     </div>
-    <ol class="live-feed" id="liveFeed" aria-label="Recent activity"></ol>
+    <ol class="live-feed" id="liveFeed" aria-label="Recent activity" tabindex="0"></ol>
     <p class="live-empty" id="liveFeedEmpty">Nothing yet.</p>
   </section>
 

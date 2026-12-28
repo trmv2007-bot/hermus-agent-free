@@ -7,6 +7,59 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-28 - Room browser suite green and isolated; stale registry-gate test updated
+
+* **`tests/browser/test_room.py` matches the current Room (26 passed).**
+  - `SURFACES` follows the visible labels (Home, Running now, Goals, Waiting
+    for you, What it can do, Who Rover is, Your computer, Helpers,
+    Diagnostics), and the palette count allows the two Room actions (Save
+    transcript, New conversation) that share it.
+  - The Diagnostics close test clicks the pinned `#systemsClose` on phone
+    widths where the sheet fills the screen, keeping the backdrop click at
+    desktop; the first-look label check is case-insensitive.
+  - `#liveFeed` is an explicit `tabindex="0"` stop so its scrollable list is
+    a deterministic keyboard stop; added to `FOCUS_ORDER` and the focus-ring
+    walk, with the stale "nothing sets tabindex" comments in `companion.html`
+    and the test corrected.
+  - **The gateway fixture can no longer reach hosted providers.** It now
+    writes `data/model_preferences.json` with default
+    `ollama/room-test:1b` and sets `ROVER_ALLOW_KEYLESS_BACKUP=0`. Before
+    this, once the local stub was marked non-answering the keyless ladder
+    (OVHcloud then Pollinations) answered the last test and added a
+    backup-model notice. Re-run job log: all 8 turns on the local stub, one
+    session, no hosted routes.
+* **`test_every_acknowledged_tool_is_refused_by_the_registry_gate` updated
+  for gate ordering (test only, no product change).** `run_elevated` is
+  `Risk.ADMIN, Decision.ASK`, so the permission gate returns
+  `APPROVAL_REQUIRED` before the acknowledgement gate
+  (`tests/test_elevate_tool.py` pins that hold). The loop now checks
+  `registry._check_acknowledgement` directly for that tool and keeps the
+  execute-path refusal assertion for every other acknowledged tool.
+* **`tests/browser/test_room_thinking.py` (12 passed) reads the footer fact
+  before telemetry.** The turn's compact duration and token count may follow
+  the one fact after a middle dot, so the test now compares only the first
+  segment (`answered on this machine`); its fixture also pins the local
+  model and disables keyless backup like `test_room.py`.
+* **`tests/browser/test_surfaces.py` (11 passed) reads labels as authored,
+  not CSS-uppercased.** Row labels use `textContent`; the Diagnostics
+  chevron selector is scoped to `#systemsDiagnostics` (an earlier
+  `.sheet-diagnostics-mark` belongs to the closed voice-more/sheet-more
+  disclosures); the missing-capability route mocks are installed before the
+  first page load because boot caches the state for 60 s.
+* **`tests/browser/test_first_answer.py` rewritten for the Room (6 passed).**
+  `/control` and `#command` were removed; the module now drives
+  `/companion` (`#say`, `#thread .exchange .reply`), boots the local
+  `_room_model` stub, excludes WebSocket handshakes from stuck/in-flight
+  counts, asserts no `/doctor` or `/engine` request is made, raises the
+  first-screen request bound to 60 (measured 42 with the embedded `/browse`
+  frame) and adds `test_the_room_does_not_poll_while_idle` (bound 2,
+  measured 0).
+* Tests: `tests/browser/test_room.py` 26 passed; `test_room_thinking.py` 12;
+  `test_surfaces.py` 11; `test_first_answer.py` 6; `test_mic_selftest_page.py`
+  3 (58 browser tests passed); `tests/test_undo_missions_media.py` 16 passed.
+  `test_first_answer.py` re-run independently: job log local-only
+  (`provider: ollama`, `hosted_models: []`, empty API keys).
+
 ## 2026-12-28 - Queued-turn end-to-end test is actually offline
 
 * **`test_queued_turn_is_pollable_end_to_end` no longer runs a live agent.**

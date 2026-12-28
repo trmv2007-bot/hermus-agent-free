@@ -396,6 +396,13 @@ def test_every_acknowledged_tool_is_refused_by_the_registry_gate(registry, ackno
         assert name != "computer_action", "the desktop has its own gate, tested in test_desktop_authority"
         monkeypatch.setitem(registry.executors, name, lambda **kw: {"success": True, "ran": True})
         result = registry.execute(name, {"probe": name})
+        if result.get("error_code") == "APPROVAL_REQUIRED":
+            # A yellow-zone ASK tool (run_elevated) is held by the permission
+            # gate first; tests/test_elevate_tool.py covers that hold. Its
+            # acknowledgement still applies once the person approves.
+            refusal, _record = registry._check_acknowledgement(name, {"probe": name})
+            assert refusal is not None and refusal.get("error") == "acknowledgement_required", (name, refusal)
+            continue
         if decision_for(name, {"probe": name}).guarantee != ACKNOWLEDGED:
             continue
         assert result.get("error") == "acknowledgement_required", (name, result)
