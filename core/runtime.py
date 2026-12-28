@@ -810,6 +810,33 @@ def execute(
     if prefer not in ("auto", "chat", "mission"):
         prefer = "auto"
 
+    # "/model [name|provider|auto]" is answered from the canonical catalog and
+    # preference store, never sent to a model. It runs here so every surface
+    # that funnels through the canonical runtime (the Room's queued turn,
+    # /command inline, /stream/command, channels, voice) gets the same switch.
+    try:
+        from .models.model_command import handle_model_command
+
+        model_command = handle_model_command(text)
+    except Exception:
+        model_command = None
+    if model_command is not None:
+        message = str(model_command.get("message") or "")
+        if on_event is not None:
+            try:
+                on_event("agent_response", {"text": message, "steps": 0, "tool_calls": [], "run_kind": "chat"})
+            except Exception:
+                pass
+        return {
+            "response": message,
+            "final_answer": message,
+            "steps": 0,
+            "run_kind": "chat",
+            "provider": "model_command",
+            "command": model_command,
+            "tool_calls": [],
+        }
+
     runtime_on = bool(getattr(config, "mission_runtime_enabled", True))
     kind = "chat"
     if prefer == "mission":

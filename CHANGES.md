@@ -7,6 +7,69 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-28 - Room voice speaks only the final brief; /model switches models from the room
+
+* **Room voice no longer narrates tool steps or reads whole answers.**
+  - `gateway/static/companion.js`: the incremental `speak.stream` /
+    `remainder` path is gone. `llm_delta` now only paints the reply;
+    `tool_call`/`tool_result` mark the turn as noisy (`speak.tool()`) and
+    deltas never reach speech.
+  - `speak.final(text)` voices the `agent_response` once per turn as a
+    brief: at most two plain-prose sentences and 200 characters, with think
+    blocks, fenced/inline code, Markdown, links and URLs stripped. A
+    code-only answer says "The answer is on screen." instead of reading code.
+  - `speak.flush()` falls back to the visible reply only for turns that used
+    no tools (a plain chat turn with no `agent_response`); a tool turn never
+    falls back to its last step narration. `say()` and `speak.reset()` clear
+    the new `noise` flag; `mute()` still silences the rest of the turn.
+* **`/model` slash command in the Room.** Uses the existing local model
+  endpoints (`/models/catalog?probe=true&refresh=true`, `/models/selected`,
+  `/models/select`), so it works on page reload with no gateway restart:
+  - `/model` lists the available count, providers and current choice;
+  - `/model <provider>` lists that provider's models (offline ones marked);
+    a provider with one model switches directly;
+  - `/model <name>` matches a full ref, bare id/name, prefix or substring;
+    several matches list candidates instead of guessing; no match says so;
+  - `/model auto` resets the default role to Auto (best available);
+  - a successful switch saves `{role:"default", model:ref}`, confirms in a
+    quiet exchange row, then refreshes `/api/v1/onboarding/state` and applies
+    the new room state so the footer and next turn use the chosen model.
+  - Slash submission keeps arguments (`submitLine` -> `runSlash(text)`), and
+    `/help` now says commands run in the room, never as a model turn.
+* **Server-side `/model` for every other surface.** New
+  `core/models/model_command.py` (`handle_model_command`, `parse_model_command`)
+  mirrors the Room command against the canonical `ModelGateway` catalog and
+  `model_preferences` store (same matching rules, offline markers, ambiguous
+  list, `auto`/`reset`). It never calls a model:
+  - `core/runtime.py::execute` answers `/model` before classification or
+    agent resolution and emits `agent_response` (covers queued
+    `runtime.turn`, `/stream/command`, channels, voice and the legacy
+    `agent.chat` job via `gateway/handlers.py::make_chat_handler`);
+  - `gateway/gateway.py::command_endpoint` answers it before creating an
+    agent or queueing a job, with the catalog probe on `asyncio.to_thread`;
+  - a successful switch saves the `default` role and mirrors into the Room's
+    onboarding record with `mirror_default_selection`.
+  - Server-side `/model` needs a gateway restart to go live; the Room's
+    client-side command already works on a page reload.
+* **Tests:** `tests/js/live-call.test.js` pins the new speech contract (no
+  inc. stream calls, 2-sentence/200-char brief, markup/code/URL stripping,
+  code-only fallback, tool-turn no-fallback, once per turn, mute/reset).
+  `tests/js/room-slash.test.js` adds eight `/model` tests (summary, switch,
+  args, bare id+provider listing, single-model provider, ambiguous/unknown,
+  auto, rejected selection+catalog failure) and updates command counts.
+  New `tests/test_model_command.py` adds 29 tests (parser, list/providers/
+  current, switch by id/ref/prefix/display name, offline/capped listings,
+  single-model provider, ambiguous/unknown, auto/reset, rejected selection,
+  catalog/empty failures, `runtime.execute` and legacy `agent.chat` hooks,
+  `POST /command` via TestClient). Verified: `node --check
+  gateway/static/companion.js`, `node --test "tests/js/*.test.js"` -> 397
+  passed, 0 failed; `pytest tests/browser -q` -> 58 passed;
+  `pytest tests/test_model_command.py -q` -> 29 passed; regression batch
+  (`test_dynamic_model_selection`, `test_pc_monitor`, `test_turn_bounds`,
+  `test_command_answer_loop`, `test_universal_runtime`, `test_gateway_hardening`,
+  `test_model_display_agreement`, `test_model_runtime_contract`,
+  `test_model_downgrade_notice`, `test_bugfixes`) -> 192 passed, 0 failed.
+
 ## 2026-12-28 - Room browser suite green and isolated; stale registry-gate test updated
 
 * **`tests/browser/test_room.py` matches the current Room (26 passed).**

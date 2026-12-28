@@ -1,8 +1,8 @@
 'use strict';
 /**
  * Quick chips above the line and slash commands answered in the room
- * (/new, /export, /help). Both are built by script so companion.html keeps
- * its single input, and both stay out of the Tab walk.
+ * (/new, /export, /model, /help). Both are built by script so companion.html
+ * keeps its single input, and both stay out of the Tab walk.
  *
  * Run: node --test tests/js/room-slash.test.js
  */
@@ -225,8 +225,9 @@ test('a task chip fills the line with the capture prefix instead of sending', ()
 
 test('slash commands match by prefix and findSlash is exact', () => {
   const { room } = boot();
-  assert.deepEqual(Array.from(room.slashMatchesFor(''), (c) => c.name), ['/new', '/export', '/help']);
+  assert.deepEqual(Array.from(room.slashMatchesFor(''), (c) => c.name), ['/new', '/export', '/model', '/help']);
   assert.deepEqual(Array.from(room.slashMatchesFor('ex'), (c) => c.name), ['/export']);
+  assert.deepEqual(Array.from(room.slashMatchesFor('mo'), (c) => c.name), ['/model']);
   assert.deepEqual(Array.from(room.slashMatchesFor('zzz'), (c) => c.name), []);
 });
 
@@ -236,8 +237,10 @@ test('/help answers in the room with the command list and never sends a turn', (
   const exchanges = thread.querySelectorAll('.exchange');
   assert.equal(exchanges.length, 1, 'help draws its own exchange');
   const reply = exchanges[0].querySelector('.reply');
-  assert.match(reply.textContent, /\/new — start a fresh conversation/);
+  assert.match(reply.textContent, /\/new \u2014 start a fresh conversation/);
   assert.match(reply.textContent, /\/export/);
+  assert.match(reply.textContent, /\/model \u2014 list or switch models/);
+  assert.match(reply.textContent, /\/help \u2014 list these commands/);
   assert.equal(sayInput.value, '');
 });
 
@@ -296,7 +299,12 @@ test('typing a slash command opens the list and Tab completes it', () => {
   assert.equal(items[0].getAttribute('data-command'), '/export');
   sayInput.value = '/';
   room.syncCapture();
-  assert.equal(dock.querySelector('.slash-menu').querySelectorAll('.slash-item').length, 3);
+  assert.equal(dock.querySelector('.slash-menu').querySelectorAll('.slash-item').length, 4);
+  sayInput.value = '/mo';
+  room.syncCapture();
+  const modelItems = dock.querySelector('.slash-menu').querySelectorAll('.slash-item');
+  assert.equal(modelItems.length, 1);
+  assert.equal(modelItems[0].getAttribute('data-command'), '/model');
   sayInput.value = 'hello';
   room.syncCapture();
   assert.equal(dock.querySelector('.slash-menu').hidden, true, 'a plain message closes the list');
@@ -348,6 +356,8 @@ test('closing the slash menu resets the highlight, so reopening starts on the fi
   sayInput.value = '/';
   room.syncCapture();
   room.sayKeydown({ key: 'ArrowDown', preventDefault() {} });
+  room.sayKeydown({ key: 'ArrowDown', preventDefault() {} });
+  assert.match(hint.textContent, /Enter runs \/model/);
   room.sayKeydown({ key: 'ArrowDown', preventDefault() {} });
   assert.match(hint.textContent, /Enter runs \/help/);
   room.sayKeydown({ key: 'Escape', preventDefault() {} });
@@ -577,5 +587,209 @@ test('a greeting drawn before onboarding state arrives picks up the companion na
   const hello = thread.querySelector('.hello');
   assert.equal(hello.textContent, 'I am Nova. Ask me anything.', 'the late onboarding state renames the greeting');
   assert.equal(thread.querySelectorAll('.hello').length, 1, 'no second greeting is appended');
+});
+
+/* ------------------------------------------------------- /model switching */
+
+const MODEL_CATALOG = {
+  probe: true,
+  count: 4,
+  providers: [
+    { provider: 'gemini', name: 'Gemini', model_count: 2 },
+    { provider: 'pooled', name: 'Pooled', model_count: 2 }
+  ],
+  models: [
+    { ref: 'pooled/pooled-deepseek', id: 'pooled-deepseek', provider: 'pooled', provider_name: 'Pooled', source: 'live', reachable: true, available: true, capabilities: { tools: 'yes' } },
+    { ref: 'pooled/pooled-qwen', id: 'pooled-qwen', provider: 'pooled', provider_name: 'Pooled', source: 'live', reachable: false, available: true, capabilities: { tools: 'yes' } },
+    { ref: 'gemini/models/gemini-2.5-flash', id: 'gemini-2.5-flash', provider: 'gemini', provider_name: 'Gemini', source: 'live', reachable: true, available: true, capabilities: { tools: 'yes' } },
+    { ref: 'gemini/models/gemini-2.5-pro', id: 'gemini-2.5-pro', provider: 'gemini', provider_name: 'Gemini', source: 'live', reachable: true, available: true, capabilities: { tools: 'yes' } }
+  ]
+};
+
+const MODEL_SELECTED = {
+  version: 1,
+  selections: { default: 'pooled/pooled-deepseek' },
+  roles: ['default', 'reasoning', 'vision', 'coding', 'background', 'doctor', 'voice'],
+  effective: {
+    configured: { ref: 'pooled/pooled-deepseek' },
+    answering: { ref: 'pooled/pooled-deepseek' },
+    resolved: { kind: 'pooled', model: 'pooled/pooled-deepseek', provider: 'pooled', name: 'pooled-deepseek' },
+    degraded: { active: false }
+  }
+};
+
+const ROOM_STATE = {
+  name: 'Rover',
+  resolved: { kind: 'pooled', model: 'gemini/models/gemini-2.5-flash', provider: 'gemini' },
+  answering: { ref: 'gemini/models/gemini-2.5-flash' },
+  brain: { kind: 'pooled' },
+  privacy: 'state privacy line',
+  fix: '',
+  degraded: { active: false }
+};
+
+const flushAll = async () => { for (let i = 0; i < 30; i += 1) await new Promise((r) => setTimeout(r, 0)); };
+
+function modelBoot(over) {
+  const o = over || {};
+  const fetches = [];
+  const fetch = (url, init) => {
+    const u = String(url);
+    const method = (init && init.method) || 'GET';
+    const body = init && init.body ? JSON.parse(init.body) : null;
+    fetches.push({ url: u, method, body, headers: (init && init.headers) || null });
+    if (u.indexOf('/models/catalog') === 0) {
+      if (o.catalogFail) return Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) });
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(o.catalog || MODEL_CATALOG) });
+    }
+    if (u === '/models/selected') return Promise.resolve({ ok: true, json: () => Promise.resolve(o.selected || MODEL_SELECTED) });
+    if (u === '/models/select') {
+      if (o.selectFail) return Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({ success: false, error: o.selectFail }) });
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({
+          success: true,
+          role: 'default',
+          model: body && body.model,
+          effective: (o.selected || MODEL_SELECTED).effective
+        })
+      });
+    }
+    if (u === '/api/v1/onboarding/state') {
+      if (o.stateFail) return Promise.reject(new Error('offline'));
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(o.state || ROOM_STATE) });
+    }
+    return Promise.reject(new Error('offline'));
+  };
+  return Object.assign(boot({ fetch }), { fetches });
+}
+
+test('/model lists the available models, providers and current choice without calling a model', async () => {
+  const { room, thread, sayInput, fetches } = modelBoot();
+  room.runSlash('/model');
+  await flushAll();
+  const exchanges = thread.querySelectorAll('.exchange');
+  assert.equal(exchanges.length, 1, '/model draws its own exchange');
+  const reply = exchanges[0].querySelector('.reply').textContent;
+  assert.match(reply, /4 models from 2 providers/);
+  assert.match(reply, /Now answering: pooled\/pooled-deepseek/);
+  assert.match(reply, /gemini \(2\)/);
+  assert.match(reply, /pooled \(2\)/);
+  assert.match(reply, /\/model <name> to switch/);
+  const catalog = fetches.find((f) => f.url.indexOf('/models/catalog') === 0);
+  assert.ok(catalog, 'the catalog was fetched');
+  assert.match(catalog.url, /probe=true&refresh=true/);
+  assert.ok(fetches.some((f) => f.url === '/models/selected'), 'the current choice was read');
+  assert.equal(fetches.filter((f) => f.method === 'POST').length, 0, 'listing switches nothing');
+  assert.ok(fetches.every((f) => f.url.indexOf('/models/') === 0 || f.url.indexOf('/api/v1/onboarding/') === 0),
+    'no turn or model call was made');
+  assert.equal(sayInput.value, '');
+});
+
+test('/model <name> switches the default model, saves it, and refreshes the room state', async () => {
+  const { room, thread, sayInput, fetches, underEl } = modelBoot();
+  room.runSlash('/model deepseek');
+  await flushAll();
+  const posts = fetches.filter((f) => f.url === '/models/select');
+  assert.equal(posts.length, 1, 'one selection was saved');
+  assert.equal(posts[0].method, 'POST');
+  assert.deepEqual(posts[0].body, { role: 'default', model: 'pooled/pooled-deepseek' });
+  assert.match(posts[0].headers['Content-Type'], /application\/json/);
+  const reply = thread.querySelectorAll('.exchange')[0].querySelector('.reply').textContent;
+  assert.match(reply, /Switched to pooled\/pooled-deepseek\. The next turn uses it\./);
+  assert.ok(fetches.some((f) => f.url === '/api/v1/onboarding/state'), 'room state refreshed after the switch');
+  assert.equal(underEl.title, 'state privacy line', 'applyRoomState ran on the fresh state');
+  assert.equal(thread.querySelectorAll('.exchange').length, 1, 'only the command row, never a model turn');
+  assert.equal(sayInput.value, '');
+});
+
+test('submitLine keeps the argument after the command word', async () => {
+  const { room, sayInput, fetches } = modelBoot();
+  sayInput.value = '/model gemini/models/gemini-2.5-flash';
+  room.submitLine({ preventDefault() {} });
+  await flushAll();
+  const posts = fetches.filter((f) => f.url === '/models/select');
+  assert.equal(posts.length, 1);
+  assert.deepEqual(posts[0].body, { role: 'default', model: 'gemini/models/gemini-2.5-flash' });
+  assert.equal(sayInput.value, '', 'the line is cleared');
+});
+
+test('/model matches a bare model id and reports an offline sibling in a provider listing', async () => {
+  const fuzzy = modelBoot();
+  fuzzy.room.runSlash('/model gemini-2.5-flash');
+  await flushAll();
+  let posts = fuzzy.fetches.filter((f) => f.url === '/models/select');
+  assert.equal(posts.length, 1);
+  assert.deepEqual(posts[0].body, { role: 'default', model: 'gemini/models/gemini-2.5-flash' });
+
+  const listed = modelBoot();
+  listed.room.runSlash('/model pooled');
+  await flushAll();
+  const reply = listed.thread.querySelectorAll('.exchange')[0].querySelector('.reply').textContent;
+  assert.match(reply, /pooled has 2 models:/);
+  assert.match(reply, /pooled\/pooled-deepseek/);
+  assert.match(reply, /pooled\/pooled-qwen \(offline\)/);
+  posts = listed.fetches.filter((f) => f.url === '/models/select');
+  assert.equal(posts.length, 0, 'a provider listing with several models switches nothing');
+});
+
+test('a provider with a single model switches directly', async () => {
+  const soloCatalog = {
+    probe: true,
+    count: 1,
+    providers: [{ provider: 'solo', name: 'Solo', model_count: 1 }],
+    models: [{ ref: 'solo/only-model', id: 'only-model', provider: 'solo', provider_name: 'Solo', source: 'live', reachable: true }]
+  };
+  const { room, fetches } = modelBoot({ catalog: soloCatalog });
+  room.runSlash('/model solo');
+  await flushAll();
+  const posts = fetches.filter((f) => f.url === '/models/select');
+  assert.equal(posts.length, 1);
+  assert.deepEqual(posts[0].body, { role: 'default', model: 'solo/only-model' });
+});
+
+test('an ambiguous or unknown /model name lists choices and switches nothing', async () => {
+  const ambiguous = modelBoot();
+  ambiguous.room.runSlash('/model gemini-2.5');
+  await flushAll();
+  const text = ambiguous.thread.querySelectorAll('.exchange')[0].querySelector('.reply').textContent;
+  assert.match(text, /Several models match "gemini-2.5"\. Pick one with the full name:/);
+  assert.match(text, /gemini\/models\/gemini-2\.5-flash/);
+  assert.match(text, /gemini\/models\/gemini-2\.5-pro/);
+  assert.equal(ambiguous.fetches.filter((f) => f.url === '/models/select').length, 0);
+
+  const unknown = modelBoot();
+  unknown.room.runSlash('/model claude');
+  await flushAll();
+  const miss = unknown.thread.querySelectorAll('.exchange')[0].querySelector('.reply').textContent;
+  assert.match(miss, /No available model matches "claude"\. Type \/model to see what is available\./);
+  assert.equal(unknown.fetches.filter((f) => f.url === '/models/select').length, 0);
+});
+
+test('/model auto resets the default role to Auto', async () => {
+  const { room, thread, fetches } = modelBoot();
+  room.runSlash('/model auto');
+  await flushAll();
+  const posts = fetches.filter((f) => f.url === '/models/select');
+  assert.equal(posts.length, 1);
+  assert.deepEqual(posts[0].body, { role: 'default', model: 'auto' });
+  const reply = thread.querySelectorAll('.exchange')[0].querySelector('.reply').textContent;
+  assert.match(reply, /Switched to Auto \(best available model\)\. The next turn uses it\./);
+});
+
+test('/model reports a rejected selection and a failed catalog on the row instead of throwing', async () => {
+  const rejected = modelBoot({ selectFail: 'model is not currently discoverable' });
+  rejected.room.runSlash('/model gemini-2.5-flash');
+  await flushAll();
+  const reply = rejected.thread.querySelectorAll('.exchange')[0].querySelector('.reply').textContent;
+  assert.match(reply, /Could not switch to gemini\/models\/gemini-2\.5-flash: model is not currently discoverable\./);
+  assert.ok(!rejected.fetches.some((f) => f.url === '/api/v1/onboarding/state'),
+    'a rejected switch does not pretend the room state changed');
+
+  const offline = modelBoot({ catalogFail: true });
+  offline.room.runSlash('/model deepseek');
+  await flushAll();
+  const failText = offline.thread.querySelectorAll('.exchange')[0].querySelector('.reply').textContent;
+  assert.match(failText, /Could not load the model list\. Check that the gateway is running, then try \/model again\./);
 });
 

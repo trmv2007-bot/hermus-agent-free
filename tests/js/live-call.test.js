@@ -716,55 +716,71 @@ test('a chunk error response or dropped request ends the listen and lets the cal
   assert.deepEqual(dropped.calls.liveMiss, [600]);
 });
 
-// --- speech covers the tail, with one plain-text index ---------------------
+// --- speech is the brief final answer, never tool narration ----------------
 
-test('speak.flush speaks the trailing text after the last complete sentence', () => {
-  const h = makeSpeakHarness();
-  h.speak.stream('First sentence. Second half');
-  assert.deepEqual(h.asked, ['First sentence.']);
-  h.replyEl.textContent = 'First sentence. Second half of the answer.';
-  h.speak.flush();
-  assert.deepEqual(h.asked, ['First sentence.', 'Second half of the answer.']);
-  assert.equal(h.speak.spoken, h.replyEl.textContent.length);
-  assert.equal(h.speak.source, h.replyEl.textContent);
-  h.speak.flush();
-  assert.deepEqual(h.asked, ['First sentence.', 'Second half of the answer.'], 'a second flush never repeats speech');
+test('the room speaks only the final answer: deltas never stream to speech', () => {
+  assert.ok(!/speak\.(stream|remainder|tail)\(/.test(JS), 'no incremental speech calls remain');
+  assert.ok(JS.includes('if (ev === "tool_call" || ev === "tool_result") speak.tool();'),
+    'tool events mark the turn as noisy');
+  assert.ok(JS.includes('speak.final(d.text);'), 'agent_response speaks the final answer');
+  assert.ok(JS.includes('if (this.source || this.noise) return;'),
+    'a tool turn never falls back to the visible step text');
+  const delta = JS.slice(JS.indexOf('if (ev === "llm_delta" && d.text) {'), JS.indexOf('if (ev === "agent_response") {'));
+  assert.ok(!delta.includes('speak.'), 'llm_delta touches no speech');
 });
 
-test('speak.flush speaks a multi-sentence tail a delta-only stream never asked for', () => {
+test('speak.final trims an answer to two plain sentences with markup stripped', () => {
   const h = makeSpeakHarness();
-  h.speak.stream('One. Two. Three');
-  assert.deepEqual(h.asked, ['One.']);
-  h.replyEl.textContent = 'One. Two. Three';
-  h.speak.flush();
-  assert.deepEqual(h.asked, ['One.', 'Two. Three']);
+  h.speak.final('**HoYoPlay is closed.** I stopped the process and checked the disk. A third sentence stays on screen.');
+  assert.deepEqual(h.asked, ['HoYoPlay is closed. I stopped the process and checked the disk.']);
+  assert.equal(h.speak.source, h.asked[0]);
+  assert.equal(h.speak.spoken, h.asked[0].length, 'spoken is the brief length, not the raw answer length');
 });
 
-test('speak.remainder speaks a revised final answer by plain-text index', () => {
+test('speak.brief drops think blocks, code, links and URLs and caps a long sentence', () => {
   const h = makeSpeakHarness();
-  h.speak.stream('<think>secret plan</think>Visible opener. Tail still coming');
-  assert.deepEqual(h.asked, ['Visible opener.'], 'think blocks never reach speech');
-  const finalText = 'Visible opener. Tail still coming, now complete.';
-  h.speak.remainder(finalText);
-  assert.deepEqual(h.asked, ['Visible opener.', 'Tail still coming, now complete.']);
-  assert.equal(h.speak.spoken, finalText.length, 'spoken is a plain-text length, not a raw delta length');
-  assert.equal(h.speak.source, finalText);
-  h.replyEl.textContent = finalText;
-  h.speak.flush();
-  assert.deepEqual(h.asked, ['Visible opener.', 'Tail still coming, now complete.'], 'flush does not repeat what remainder already spoke');
+  h.speak.final('<think>secret plan</think>See [the docs](https://example.com/a) and https://example.com/b. Done.');
+  assert.deepEqual(h.asked, ['See the docs and. Done.']);
+  const h2 = makeSpeakHarness();
+  h2.speak.final('word '.repeat(80).trim() + '.');
+  assert.equal(h2.asked.length, 1);
+  assert.ok(h2.asked[0].length <= 200, 'spoken brief stays inside 200 characters, got ' + h2.asked[0].length);
+  assert.ok(h2.asked[0].endsWith('...'), 'a cut sentence is marked with an ellipsis');
 });
 
-test('speak.remainder on a changed answer speaks the whole final text instead of bailing silently', () => {
+test('speak.final speaks once per turn and flush never repeats it', () => {
   const h = makeSpeakHarness();
-  h.speak.stream('Draft opening. Cut-off tail');
-  assert.deepEqual(h.asked, ['Draft opening.']);
-  const finalText = 'Different final answer.';
-  h.speak.remainder(finalText);
-  assert.deepEqual(h.asked, ['Draft opening.', finalText]);
-  assert.equal(h.speak.spoken, finalText.length);
-  h.replyEl.textContent = finalText;
+  h.speak.final('First answer.');
+  h.speak.final('A second agent_response in the same turn.');
+  assert.deepEqual(h.asked, ['First answer.']);
+  h.replyEl.textContent = 'First answer.';
   h.speak.flush();
-  assert.deepEqual(h.asked, ['Draft opening.', finalText]);
+  assert.deepEqual(h.asked, ['First answer.']);
+});
+
+test('a tool turn never voices its visible narration; only the final answer is spoken', () => {
+  const h = makeSpeakHarness();
+  h.speak.tool();
+  h.replyEl.textContent = 'Let me check your files.';
+  h.speak.flush();
+  assert.deepEqual(h.asked, [], 'no fallback to the last step text on a tool turn');
+  h.speak.final('Everything is backed up.');
+  assert.deepEqual(h.asked, ['Everything is backed up.']);
+});
+
+test('a plain turn with no agent_response falls back to the visible reply at turn end', () => {
+  const h = makeSpeakHarness();
+  h.replyEl.textContent = 'Plain **text** reply with a link https://example.com here.';
+  h.speak.flush();
+  assert.deepEqual(h.asked, ['Plain text reply with a link here.']);
+  h.speak.flush();
+  assert.deepEqual(h.asked, ['Plain text reply with a link here.'], 'one brief per turn');
+});
+
+test('a code-only answer says the answer is on screen instead of reading code', () => {
+  const h = makeSpeakHarness();
+  h.speak.final('```python\nprint("hello")\n```');
+  assert.deepEqual(h.asked, ['The answer is on screen.']);
 });
 
 // --- turn paths that can strand a live call --------------------------------
@@ -902,10 +918,10 @@ test('play() rejection and the error event for the same clip only advance once',
 
 // --- ending a call silences the rest of the answer, not just the playing clip
 
-test('speak.mute silences stream, remainder and flush, and reset() unmutes', () => {
+test('speak.mute silences final and flush, and reset() unmutes and clears noise', () => {
   const h = makeSpeakHarness();
-  h.speak.stream('First sentence. Second');
-  assert.deepEqual(h.asked, ['First sentence.']);
+  h.speak.final('First sentence. Second');
+  assert.deepEqual(h.asked, ['First sentence. Second']);
   h.speak.pending = 2;
   h.speak.mute();
   assert.equal(h.speak.muted, true);
@@ -914,16 +930,17 @@ test('speak.mute silences stream, remainder and flush, and reset() unmutes', () 
   assert.ok(gen > 0, 'late /voice/speak responses become stale');
   h.replyEl.textContent = 'First sentence. Second half. Third one.';
   h.speak.flush();
-  h.speak.remainder('First sentence. Second half. Third one.');
-  h.speak.stream('First sentence. Second half. Third one. More text.');
-  h.speak.remainder('A revised answer.');
-  assert.deepEqual(h.asked, ['First sentence.'], 'nothing more is asked once muted');
+  h.speak.final('First sentence. Second half. Third one.');
+  h.speak.final('A revised answer.');
+  assert.deepEqual(h.asked, ['First sentence. Second'], 'nothing more is asked once muted');
   h.speak.reset();
   assert.equal(h.speak.muted, false, 'a fresh conversation speaks again');
+  assert.equal(h.speak.noise, false, 'a fresh conversation is not marked as a tool turn');
+  assert.equal(h.speak.source, '', 'the once-per-turn guard is cleared');
   assert.ok(h.speak.generation > gen);
   h.replyEl.textContent = 'Fresh answer.';
   h.speak.flush();
-  assert.deepEqual(h.asked, ['First sentence.', 'Fresh answer.']);
+  assert.deepEqual(h.asked, ['First sentence. Second', 'Fresh answer.']);
 });
 
 test('ending a live call cuts the voice even when only synthesis is pending', () => {

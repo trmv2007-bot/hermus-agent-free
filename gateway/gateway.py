@@ -1286,6 +1286,27 @@ async def command_endpoint(request: Request):
             "monitor": _monitor_result,
             "run_id": str(payload.get("run_id") or f"run_{os.urandom(5).hex()}"),
         }
+    # "/model [name|provider|auto]" is answered from the canonical catalog and
+    # preference store before an agent is built or a job is queued, like the
+    # Room's slash command. The catalog probe is blocking, so keep it off the
+    # event loop. (The queued runtime.turn path catches it in core.runtime.)
+    try:
+        from core.models.model_command import handle_model_command
+
+        _model_result = await asyncio.to_thread(handle_model_command, text)
+    except Exception:
+        _model_result = None
+    if _model_result is not None:
+        _model_message = str(_model_result.get("message") or "")
+        return {
+            "success": True,
+            "response": _model_message,
+            "text": _model_message,
+            "steps": 0,
+            "provider": "model_command",
+            "command": _model_result,
+            "run_id": str(payload.get("run_id") or f"run_{os.urandom(5).hex()}"),
+        }
     model = payload.get("model")
     mode = payload.get("mode", "agent")
     api_key = payload.get("api_key")

@@ -891,12 +891,187 @@
     if (input) input.focus();
   }
 
+  /* /model: list what is available, list one provider, or switch the default
+     model by name. It talks only to the local gateway's model endpoints
+     (same ones the dashboard uses), so the switch applies to the next turn
+     without a restart. A slash command is never sent to a model. */
+  function slashModel(arg) {
+    var raw = String(arg || "").trim();
+    var made = exchange("/model" + (raw ? " " + raw : ""));
+    function finish(text) {
+      answer(made.reply, text, "quiet");
+      paintHint(idleHint(), "");
+      searchRefresh();
+      var input = $("#say");
+      if (input) input.focus();
+    }
+    function modelJSON(url, init) {
+      return fetch(url, init || { headers: headers() }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (body) {
+          return { ok: !!r.ok, body: body && typeof body === "object" ? body : {} };
+        });
+      }).catch(function () { return { ok: false, body: {} }; });
+    }
+    function refOf(row) {
+      return String(row.ref || ((row.provider || "provider") + "/" + (row.id || "model")));
+    }
+    function listRows(rows, title) {
+      var shown = rows.slice(0, 20).map(function (row) {
+        return refOf(row) + (row.reachable === false ? " (offline)" : "");
+      });
+      var more = rows.length > shown.length ? "\n...and " + (rows.length - shown.length) + " more - type a more specific name." : "";
+      finish(title + "\n" + shown.join("\n") + more);
+    }
+    function currentFrom(selected) {
+      var sel = (selected && selected.selections) || {};
+      var eff = (selected && selected.effective) || {};
+      var configured = (eff.configured && eff.configured.ref) || sel.default || "";
+      var answering = (eff.answering && eff.answering.ref) || "";
+      if (!configured) return "Auto" + (answering ? " (" + answering + ")" : "");
+      if (answering && answering !== configured) return configured + " (backup answering: " + answering + ")";
+      return configured;
+    }
+    function norm(value) {
+      return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+    }
+    function idOf(row) {
+      return row.id || String(row.ref || "").split("/").slice(1).join("/");
+    }
+    function pick(rows, query) {
+      var ql = query.toLowerCase();
+      var qn = norm(query);
+      var exact = rows.filter(function (r) { return String(r.ref || "").toLowerCase() === ql; });
+      if (exact.length === 1) return { hit: exact[0] };
+      if (!qn) return { matches: [] };
+      var ranked = [];
+      rows.forEach(function (r) {
+        var rid = norm(idOf(r));
+        var rbare = norm(String(r.ref || "").split("/").pop());
+        var rref = norm(r.ref || "");
+        var score = 0;
+        if (rid === qn || rbare === qn || rref === qn) score = 4;
+        else if (rid.indexOf(qn) === 0 || rbare.indexOf(qn) === 0 || rref.indexOf(qn) === 0) score = 3;
+        else if (rid.indexOf(qn) !== -1 || rref.indexOf(qn) !== -1) score = 2;
+        if (score) ranked.push({ row: r, score: score });
+      });
+      if (!ranked.length) return { matches: [] };
+      ranked.sort(function (a, b) {
+        return b.score - a.score || refOf(a.row).localeCompare(refOf(b.row));
+      });
+      var best = ranked[0].score;
+      var top = ranked.filter(function (x) { return x.score === best; }).map(function (x) { return x.row; });
+      return top.length === 1 ? { hit: top[0] } : { matches: top };
+    }
+    function switchTo(ref, label) {
+      return modelJSON("/models/select", {
+        method: "POST",
+        headers: headers({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ role: "default", model: ref })
+      }).then(function (res) {
+        var body = res.body || {};
+        if (!res.ok || body.success === false) {
+          finish("Could not switch to " + (label || ref) + ": " + (body.error || "the gateway refused the change") + ".");
+          return;
+        }
+        finish("Switched to " + (label || ref) + ". The next turn uses it.");
+        return modelJSON("/api/v1/onboarding/state").then(function (st) {
+          if (st.ok && st.body && typeof st.body === "object" && !Array.isArray(st.body) && (st.body.resolved || st.body.answering)) {
+            applyRoomState(st.body);
+            return;
+          }
+          var eff = body.effective || {};
+          if (eff.resolved || eff.answering) {
+            var fallback = {
+              name: name,
+              resolved: eff.resolved,
+              answering: eff.answering,
+              brain: { kind: (eff.resolved && eff.resolved.kind) || "" },
+              privacy: (eff.resolved && eff.resolved.privacy) || "",
+              fix: eff.fix || "",
+              degraded: eff.degraded || {}
+            };
+            applyRoomState(fallback);
+          }
+        });
+      });
+    }
+
+    if (!raw || raw.toLowerCase() === "list") {
+      answer(made.reply, "Checking available models...", "quiet");
+      return Promise.all([
+        modelJSON("/models/catalog?probe=true&refresh=true"),
+        modelJSON("/models/selected")
+      ]).then(function (res) {
+        var cat = res[0].body || {};
+        var rows = Array.isArray(cat.models) ? cat.models : [];
+        if (!rows.length) {
+          finish(res[0].ok
+            ? "No models are available from the configured providers right now."
+            : "Could not load the model list. Check that the gateway is running, then try /model again.");
+          return;
+        }
+        var providers = {};
+        rows.forEach(function (row) {
+          var p = String(row.provider || "other");
+          providers[p] = (providers[p] || 0) + 1;
+        });
+        var names = Object.keys(providers).sort();
+        var byProvider = names.map(function (p) { return p + " (" + providers[p] + ")"; }).join(", ");
+        finish(rows.length + " models from " + names.length + (names.length === 1 ? " provider" : " providers") +
+          ". Now answering: " + currentFrom(res[1].body) + ".\n" +
+          "Providers: " + byProvider + ".\n" +
+          "Use /model <name> to switch, /model <provider> to list one provider, or /model auto for the best available model.");
+      });
+    }
+
+    if (raw.toLowerCase() === "auto" || raw.toLowerCase() === "reset") {
+      answer(made.reply, "Switching back to Auto...", "quiet");
+      return switchTo("auto", "Auto (best available model)");
+    }
+
+    answer(made.reply, "Checking available models...", "quiet");
+    return modelJSON("/models/catalog?probe=true&refresh=true").then(function (res) {
+      var cat = res.body || {};
+      var rows = Array.isArray(cat.models) ? cat.models : [];
+      if (!rows.length) {
+        finish(res.ok
+          ? "No models are available from the configured providers right now."
+          : "Could not load the model list. Check that the gateway is running, then try /model again.");
+        return;
+      }
+      var qn = norm(raw);
+      var providerNames = {};
+      rows.forEach(function (row) {
+        var p = String(row.provider || "other");
+        if (!providerNames[p]) providerNames[p] = { key: p, name: String(row.provider_name || p) };
+      });
+      var provKeys = Object.keys(providerNames).filter(function (p) {
+        return p.toLowerCase() === raw.toLowerCase() || norm(p) === qn || norm(providerNames[p].name) === qn;
+      });
+      if (provKeys.length === 1) {
+        var own = rows.filter(function (row) { return String(row.provider || "other") === provKeys[0]; });
+        if (own.length === 1) return switchTo(refOf(own[0]));
+        listRows(own, provKeys[0] + " has " + own.length + " models:");
+        return;
+      }
+      var found = pick(rows, raw);
+      if (found.hit) return switchTo(refOf(found.hit));
+      if (found.matches && found.matches.length) {
+        var shown = found.matches.slice(0, 12).map(refOf);
+        var extra = found.matches.length > shown.length ? "\n...and " + (found.matches.length - shown.length) + " more." : "";
+        finish("Several models match \"" + raw + "\". Pick one with the full name:\n" + shown.join("\n") + extra);
+        return;
+      }
+      finish("No available model matches \"" + raw + "\". Type /model to see what is available.");
+    });
+  }
+
   function slashHelp() {
     var made = exchange("/help");
     var lines = SLASH.map(function (c) { return c.name + " — " + c.note; });
     lines.push("task: and note: at the start of a line save without sending.");
     answer(made.reply, lines.join(" · "), "quiet");
-    under("These commands stay on this machine.", "");
+    under("These commands run in the room, never as a model turn.", "");
     /* The command list is closed now: replace its "Enter runs /help ..."
        hint with the idle line, and keep an open find bar current. */
     paintHint(idleHint(), "");
@@ -956,6 +1131,7 @@
   var SLASH = [
     { name: "/new", note: "start a fresh conversation", run: startFreshConversation },
     { name: "/export", note: "save the transcript as Markdown", run: slashExport },
+    { name: "/model", note: "list or switch models: /model <name>, /model auto", run: slashModel },
     { name: "/help", note: "list these commands", run: slashHelp }
   ];
 
@@ -1037,16 +1213,20 @@
     paintSlash();
   }
 
-  function runSlash(name) {
+  function runSlash(text) {
+    var whole = String(text || "").trim();
+    var parts = whole.split(/\s+/);
+    var name = parts[0] || "";
+    var arg = whole.slice(name.length).trim();
     var cmd = findSlash(name);
     var input = $("#say");
     closeSlashMenu();
     if (input) input.value = "";
     if (!cmd) {
-      paintHint("Unknown command " + String(name || "") + ". Try /help.", "bad");
+      paintHint("Unknown command " + name + ". Try /help.", "bad");
       return false;
     }
-    cmd.run();
+    cmd.run(arg);
     return true;
   }
 
@@ -1930,6 +2110,7 @@
     speak.spoken = 0;
     speak.source = "";
     speak.muted = false;
+    speak.noise = false;
 
     /* "What can you help me with?" on first contact is answered from the
        product's own measured state, not from the model. The model used to
@@ -2015,6 +2196,9 @@
             ev === "tool_result" || ev === "result_nudge" || ev === "steer_applied") {
           deltaBreak = true;
         }
+        /* A turn that calls tools never speaks its deltas or step narration:
+           only the final agent_response is worth saying out loud. */
+        if (ev === "tool_call" || ev === "tool_result") speak.tool();
 
         if (ev === "approval_resolved") {
           /* Resolved while the turn was still streaming: the turn carries on,
@@ -2032,7 +2216,6 @@
           }
           raw += d.text;
           answer(reply, plain(raw));
-          speak.stream(raw);
           keepPinned();
           return;
         }
@@ -2042,8 +2225,7 @@
           if (d.text) {
             seen = true;
             answer(reply, plain(d.text));
-            speak.stream(raw);
-            speak.remainder(d.text);
+            speak.final(d.text);
             live("answer", String(d.text).slice(0, 80));
           }
           if (d.degraded && d.degraded.active) degradedNow = d.degraded;
@@ -2333,80 +2515,90 @@
   }
 
   var speak = {
-    spoken: 0,       /* plain-text characters of the current answer already handed to the gateway */
-    source: "",      /* plain text those characters came from; never raw markup */
+    spoken: 0,       /* plain-text characters of the turn's brief speech already handed to the gateway */
+    source: "",      /* brief speech already asked for this turn; also the once-per-turn guard */
     off: false,      /* set once when there is no local voice at all */
     muted: false,    /* a live call ended mid-answer: do not speak the rest of it */
+    noise: false,    /* this turn used tools; only its final answer may be spoken */
     generation: 0,
     pending: 0,      /* clips still being fetched; a live call waits for these */
 
-    /* The unspoken part of one plain-text body. Both the delta stream and the
-       final answer are reduced with plain() first, so one index means the same
-       thing in stream, remainder and flush. */
-    tail: function (body) {
-      var text = plain(body || "");
+    /* What is worth saying out loud: plain prose, no markup, no code, no URLs
+       and at most two sentences inside a short budget. Long answers stay on
+       screen; the voice gives the headline, not the essay. */
+    brief: function (raw) {
+      var text = plain(raw || "");
       if (!text) return "";
-      if (!this.spoken) return text;
-      var src = plain(this.source || "");
-      if (src && text.indexOf(src) === 0) return text.slice(src.length).trim();
-      /* The final answer can differ from the deltas. The answer on screen is
-         authoritative, so speak all of it rather than silently skipping the
-         tail just because the streamed prefix no longer matches. */
-      return text;
-    },
-
-    /* Speak whatever complete sentences have arrived, and nothing twice. */
-    stream: function (text) {
-      if (this.off || this.muted || !voice.tts || !voice.tts.available) return;
-      var body = plain(text || "");
-      if (body.length <= this.spoken) return;
-      var pending = body.slice(this.spoken);
-      var cut = -1;
-      for (var i = 0; i < pending.length - 1; i++) {
-        var ch = pending.charAt(i);
-        if (ch === "." || ch === "?" || ch === "!" || ch === "\n") {
-          if (pending.charAt(i + 1) === " ") { cut = i + 1; break; }
+      text = text
+        .replace(/```[\s\S]*?(```|$)/g, " ")
+        .replace(/`([^`]*)`/g, "$1")
+        .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+        .replace(/\b(?:https?:\/\/|www\.)\S+?(?=[.,;:!?]*(?:\s|$))/gi, " ")
+        .replace(/^\s{0,3}(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s+)+/gm, " ")
+        .replace(/[*_~`]+/g, "")
+        .replace(/\|/g, " ")
+        .replace(/\s+/g, " ")
+        .replace(/\s+([.,;:!?])/g, "$1")
+        .trim();
+      if (!text) return "";
+      var sentences = text.replace(/([.!?])\s+/g, "$1\u0002").split("\u0002");
+      var limit = 200;
+      var out = "";
+      for (var i = 0; i < sentences.length && i < 2; i++) {
+        var sentence = sentences[i].trim();
+        if (!sentence) continue;
+        var candidate = out ? out + " " + sentence : sentence;
+        if (candidate.length <= limit) { out = candidate; continue; }
+        if (!out) {
+          var cut = sentence.slice(0, Math.max(1, limit - 3));
+          var space = cut.lastIndexOf(" ");
+          if (space > 0) cut = cut.slice(0, space);
+          return cut.replace(/[,;:\-\s]+$/, "") + "...";
         }
+        break;
       }
-      if (cut === -1) return;
-      var sentence = pending.slice(0, cut).trim();
-      this.spoken += cut;
-      this.source = body.slice(0, this.spoken);
-      if (sentence) this.ask(sentence);
+      return out;
     },
 
-    /* The final answer can differ from the deltas; speak only what is new. */
-    remainder: function (finalText) {
+    /* A tool step marks the turn as noisy: deltas never reach speech, and the
+       turn's final answer is the only thing worth saying. */
+    tool: function () {
+      this.noise = true;
+    },
+
+    /* The final answer (agent_response or the turn-end fallback). Speak one
+       short brief per turn; a repeated call with the same turn is ignored. */
+    final: function (text) {
       if (this.off || this.muted || !voice.tts || !voice.tts.available) return;
-      if (!this.spoken) return;
-      var body = plain(finalText || "");
+      if (this.source) return;
+      var body = this.brief(text);
+      if (!body && String(text || "").trim()) body = "The answer is on screen.";
       if (!body) return;
-      var tail = this.tail(body);
       this.source = body;
       this.spoken = body.length;
-      if (tail) this.ask(tail);
+      this.ask(body);
     },
 
-    /* Anything still unspoken when the turn ends is worth saying. */
+    /* Anything still unspoken when the turn ends. A turn that used tools only
+       speaks through agent_response: the last visible text can be a step's
+       narration ("let me check..."), which is not the answer. */
     flush: function () {
       if (this.off || this.muted || !voice.tts || !voice.tts.available) return;
+      if (this.source || this.noise) return;
       var text = $("#thread .exchange:last-child .reply");
-      var body = plain(text ? text.textContent : "");
-      if (!body) return;
-      var tail = this.tail(body);
-      this.source = body;
-      this.spoken = body.length;
-      if (tail) this.ask(tail);
+      if (text) this.final(text.textContent || "");
     },
 
     /* Ending a live call silences the rest of the answer: whatever is queued
        or still being fetched is dropped (the generation bump makes late
-       /voice/speak responses stale) and stream/remainder/flush stay quiet
+       /voice/speak responses stale) and stream/final/flush stay quiet
        until the next turn or a fresh conversation. */
     mute: function () {
       this.muted = true;
       this.spoken = 0;
       this.source = "";
+      this.noise = false;
       this.pending = 0;
       this.generation += 1;
     },
@@ -2455,6 +2647,7 @@
       this.source = "";
       this.pending = 0;
       this.muted = false;
+      this.noise = false;
       this.generation += 1;
     }
   };
@@ -5148,12 +5341,17 @@
     if (!text) return;
     /* Slash commands are answered in the room: never sent to a model. */
     if (text.charAt(0) === "/") {
-      var name = text.split(/\s+/)[0];
+      var typed = text.split(/\s+/)[0];
+      var name = typed;
       if (slashOpen && slashMatches.length) {
         var picked = slashMatches[slashActive] || slashMatches[0];
         if (picked) name = picked.name;
       }
-      runSlash(name);
+      /* Arguments survive submission: /model deepseek switches the model
+         instead of running the bare command. With whitespace typed the
+         completion list is closed, so `name` is already the literal word. */
+      var arg = text.slice(typed.length).trim();
+      runSlash(arg ? name + " " + arg : name);
       return;
     }
     var kind = captureKind(text);

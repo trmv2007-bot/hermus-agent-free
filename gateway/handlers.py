@@ -160,6 +160,28 @@ def make_chat_handler(agent_getter: Callable[..., Any]):
         text = str(payload.get("text") or payload.get("message") or "")
         if not text.strip():
             return {"error": "text required"}
+        # "/model [name|provider|auto]" never reaches a model: answer it from
+        # the canonical catalog and preference store before creating an agent.
+        try:
+            from core.models.model_command import handle_model_command
+
+            model_command = handle_model_command(text)
+        except Exception:
+            model_command = None
+        if model_command is not None:
+            message = str(model_command.get("message") or "")
+            try:
+                ctx.emit("agent_response", {"text": message, "steps": 0, "tool_calls": [], "run_kind": "chat"})
+            except Exception:
+                pass
+            return {
+                "response": message,
+                "steps": 0,
+                "provider": "model_command",
+                "command": model_command,
+                "run_id": ctx.run_id,
+                "job_id": ctx.id,
+            }
         agent = agent_getter(
             payload.get("platform", "api"),
             payload.get("user_id", "anonymous"),
