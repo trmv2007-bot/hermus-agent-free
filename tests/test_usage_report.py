@@ -73,9 +73,18 @@ def seeded(tmp_path, monkeypatch):
     (data / "jobs" / "results").mkdir(parents=True)
     monkeypatch.setenv("ROVER_HOME", str(home))
     monkeypatch.setenv("ROVER_DATA_DIR", str(data))
+    from core import usage_report
     from gateway import routes_feedback
 
     routes_feedback.reset_rate_limiter()
+    # The stores below are pinned to NOW (2026-12-24). The HTTP route has no
+    # now parameter, so without a pinned default clock its 7-day window slides
+    # past that date and these tests fail on any later calendar day.
+    monkeypatch.setattr(
+        usage_report,
+        "_now_for",
+        lambda now=None: NOW if now is None else (now if now.tzinfo is not None else now.astimezone()),
+    )
 
     # --- jobs.jsonl: five in-window turns, one outside, one non-turn job, a truncated tail.
     job_rows: list[dict] = []

@@ -7,6 +7,41 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
 
 ---
 
+## 2026-12-29 - Unblock the Security audit and the CI test batches
+
+* **Dependency audit: excused the unfixed Pillow ImageMath advisory.**
+  `GHSA-rr9w-vmjp-9cg9` (CVE-2026-137940) was published 2026-12-22 against
+  Pillow 13.0.0 with no fixed release (13.0.0 is the newest on PyPI and is
+  listed as `last_affected`). `.github/audit-exceptions.json` gains a dated,
+  reviewable entry for pillow 13.0.0 (review by 2027-03-28); its evidence:
+  `rg -n 'ImageMath'` over the tree finds no import or call, and the Pillow
+  entry points ROVER does use (Image.open, ImageChops/ImageStat, ImageDraw,
+  ImageGrab) never reach ImageMath's integer division. Every other advisory
+  still fails the job as before.
+  `tests/test_dependency_audit.py` pins the shipped list as the four orjson
+  ids plus the one Pillow id on their exact versions.
+* **CI test batches: removed two non-product red herrings.**
+  - `tests/test_console_state.py::TestVramStaysOffTheLoop::test_vram_answer_is_reused_briefly`
+    raced a real background vram probe started by an earlier console-state
+    test: the probe held `routes_agents._VRAM_LOCK` and filled `_VRAM_CACHE`
+    with real data after the test reset it, so the fake probe was never called.
+    The test now drains `_VRAM_LOCK` before patching and resetting the cache.
+  - The pytest database guard (`tests/conftest.py`, on under
+    `ROVER_DB_GUARD=1`) reported tests that deliberately write garbage to
+    their own scratch `memory.db` inside pytest's temp folder
+    (`test_learned_report.py`, `test_obsidian_export.py`,
+    `test_usage_report.py`) as if they had damaged the product database. The
+    guard now skips candidate databases under the test's pytest tmp root; the
+    real product database is still checked, and the batch runner still fails on
+    any real record.
+  - `tests/test_usage_report.py`: the route tests read the real clock against
+    a fixture pinned to 2026-12-24, so the 7-day window slid past one turn and
+    two route tests failed from 2026-12-29 onward. The `seeded` fixture now
+    pins `usage_report._now_for` to the fixture's `NOW` for route calls; the
+    explicit-`now` unit tests are unchanged.
+* **Room/voice/model work from 4a7289e unchanged.** This entry only covers the
+  CI/security fixes.
+
 ## 2026-12-28 - Room voice speaks only the final brief; /model switches models from the room
 
 * **Room voice no longer narrates tool steps or reads whole answers.**

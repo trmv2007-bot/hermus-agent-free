@@ -22,6 +22,7 @@ from scripts import dependency_audit as dep_audit  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 FOUR = ("PYSEC-2026-4403", "PYSEC-2026-4404", "PYSEC-2026-4405", "PYSEC-2026-4406")
+PILLOW = "GHSA-rr9w-vmjp-9cg9"
 DAY = date(2026, 12, 20)
 
 
@@ -155,13 +156,13 @@ def test_the_command_line_returns_the_unlisted_exit_code(tmp_path, monkeypatch):
     assert dep_audit.main(["--requirements", "requirements.txt", "--exceptions", str(exceptions)]) == dep_audit.EXIT_UNLISTED
 
 
-def test_the_shipped_exception_file_names_exactly_the_four_orjson_advisories():
-    """The file in the tree is the review: four ids, one package version, dated."""
+def test_the_shipped_exception_file_names_exactly_the_orjson_and_pillow_advisories():
+    """The file in the tree is the review: four orjson ids on 3.13.0, one Pillow id on 13.0.0, dated."""
     path = ROOT / ".github" / "audit-exceptions.json"
     entries = dep_audit.load_exceptions(path)
 
-    assert [e.id for e in entries] == list(FOUR)
-    assert {(e.package, e.version) for e in entries} == {("orjson", "3.13.0")}
+    assert [e.id for e in entries] == [*FOUR, PILLOW]
+    assert {(e.package, e.version) for e in entries} == {("orjson", "3.13.0"), ("pillow", "13.0.0")}
     for excused in entries:
         assert excused.review_by > excused.written
         assert excused.reason and len(excused.reason) > 40

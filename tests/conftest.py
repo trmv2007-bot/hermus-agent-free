@@ -412,6 +412,18 @@ _DB_GUARD_LOG = os.environ.get("ROVER_DB_GUARD_LOG") or ""
 _DB_GUARD_REPORTED: set[str] = set()
 
 
+def _scratch_root(item) -> Path | None:
+    """The pytest temp folder holding every test's own scratch directories."""
+    funcargs = getattr(item, "funcargs", None)
+    tmp = funcargs.get("tmp_path") if isinstance(funcargs, dict) else None
+    if tmp is None:
+        return None
+    try:
+        return Path(str(tmp)).resolve().parent
+    except OSError:
+        return None
+
+
 def _check_product_databases(item) -> None:
     """Record the first test after which a product SQLite database is corrupt.
 
@@ -419,11 +431,17 @@ def _check_product_databases(item) -> None:
     database names the test that left it, instead of surfacing many tests later
     as `database disk image is malformed`. The check opens the file with its own
     connection and asks SQLite for a quick integrity check; it never writes.
+
+    Databases inside pytest's own temp folder are a test's scratch fixture, not
+    the product database: tests that prove graceful handling of a corrupt store
+    deliberately write garbage there, and that intentional damage is not a leak
+    the guard exists to catch.
     """
     if not _DB_GUARD or not _DB_GUARD_LOG:
         return
     import sqlite3
 
+    scratch = _scratch_root(item)
     module = sys.modules.get("core.memory")
     facade = getattr(module, "memory", None) if module is not None else None
     candidates = [getattr(getattr(facade, "_v1", None), "db_path", None)]
@@ -433,6 +451,12 @@ def _check_product_databases(item) -> None:
     for text in dict.fromkeys(str(path) for path in candidates if path):
         if text in _DB_GUARD_REPORTED or not Path(text).exists():
             continue
+        if scratch is not None:
+            try:
+                if Path(text).resolve().is_relative_to(scratch):
+                    continue
+            except OSError:
+                pass
         result = "no result"
         transient = (
             "unable to get the page",

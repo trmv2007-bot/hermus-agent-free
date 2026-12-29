@@ -1,5 +1,5 @@
 {
-  "note": "Advisories the dependency audit is allowed to pass over, one package version each, with the date they were written and a review date. Read by scripts/dependency_audit.py in the security job. An advisory is excused only when the id, the package AND the version all match an entry below and review_by has not passed; anything else fails the job. No fixed release exists for these four today: orjson 3.13.0 is the newest on PyPI and every version Scrapling accepts (orjson>=3.11.8) carries at least three of them. Delete an entry the moment a fixed orjson is published.",
+  "note": "Advisories the dependency audit is allowed to pass over, one package version each, with the date they were written and a review date. Read by scripts/dependency_audit.py in the security job. An advisory is excused only when the id, the package AND the version all match an entry below and review_by has not passed; anything else fails the job. No fixed release exists for any of these today: orjson 3.13.0 is the newest on PyPI and every version Scrapling accepts (orjson>=3.11.8) carries at least three of them; Pillow 13.0.0 is the newest on PyPI and every release carries GHSA-rr9w-vmjp-9cg9. Delete an entry the moment a fixed release is published.",
   "exceptions": [
     {
       "id": "PYSEC-2026-4403",
@@ -36,6 +36,15 @@
       "review_by": "2027-03-12",
       "reason": "orjson.dumps() can write the closing bracket past the end of the output buffer when nested arrays exhaust the reserved space (3.10.6 through 3.13.0), corrupting the heap. Nothing in this product calls orjson.dumps().",
       "evidence": "Same as PYSEC-2026-4404: 0 orjson.dumps calls in a real fetch, and the only dumps call sites in Scrapling 0.4.15 are the element-relocation store, AttributesHandler.json_string and the spider framework, none of which this product uses."
+    },
+    {
+      "id": "GHSA-rr9w-vmjp-9cg9",
+      "package": "pillow",
+      "version": "13.0.0",
+      "written": "2026-12-28",
+      "review_by": "2027-03-28",
+      "reason": "ImageMath's integer divide and modulo operators trap (SIGFPE) only when the left operand is INT32_MIN and the divisor is -1, with the INT32_MIN pixel obtainable from a crafted mode-I TIFF. ROVER never imports or calls PIL.ImageMath, so no ImageMath division or modulo runs on any image, trusted or untrusted.",
+      "evidence": "Reviewed 2026-12-28: rg -n 'ImageMath' over the whole tree (core, gateway, tools, rover_cli, scheduler, scripts, tests) finds no import or call. ROVER's Pillow use is limited to Image.open on documents/images (core/document_ingest.py:380, core/computer/recorder.py:71 and :108, tools/ocr.py:80 and :106), ImageChops/ImageStat (core/computer/frame_sampler.py:33), ImageDraw (core/computer/video_analyzer.py:87, tools/tray.py:29) and ImageGrab (core/computer/recorder.py:32); none of those paths invokes ImageMath. Pillow 13.0.0 is the newest release on PyPI (checked 2026-12-28) and the advisory lists last_affected 13.0.0, so no fixed version exists to pin."
     }
   ]
 }

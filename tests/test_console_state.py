@@ -216,8 +216,15 @@ class TestVramStaysOffTheLoop:
                 return {"recommended": {"provider": "ollama", "model": "mistral:7b"}}
 
         original = routes_agents.get_local_first
-        routes_agents.get_local_first = lambda: FakeLocalFirst()
-        routes_agents._VRAM_CACHE.update(at=0.0, data=None)
+        # Wait out any real probe a background gateway thread started earlier:
+        # it holds _VRAM_LOCK, and when it finishes it would fill the cache
+        # with real data that this test would then read as its own answer.
+        assert routes_agents._VRAM_LOCK.acquire(timeout=30), "a vram probe is stuck holding the cache lock"
+        try:
+            routes_agents.get_local_first = lambda: FakeLocalFirst()
+            routes_agents._VRAM_CACHE.update(at=0.0, data=None)
+        finally:
+            routes_agents._VRAM_LOCK.release()
         try:
             for _ in range(3):
                 assert routes_agents._vram_status_cached()["status"] == "ok"
