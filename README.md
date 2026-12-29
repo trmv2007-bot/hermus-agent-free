@@ -3,7 +3,7 @@
 <img src="docs/assets/rover-room.png" alt="The room: one character, one input line, and a single Systems control in the corner" width="820">
 
 <p align="center">
-<a href="https://github.com/trmv2007-bot/rover-agent-free/actions/workflows/test.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/trmv2007-bot/rover-agent-free/test.yml?branch=main&label=CI"></a>
+<a href="https://github.com/trmv2007-bot/hermus-agent-free/actions/workflows/test.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/trmv2007-bot/hermus-agent-free/test.yml?branch=main&label=CI"></a>
 </p>
 
 A free companion that runs on your own computer. It answers, remembers, can work
@@ -13,61 +13,51 @@ It is not a chatbot with a dashboard attached. You open it and there is one
 character and one input line; the machinery behind it is reachable, but it is not
 the product.
 
-## Install
+## Quick Start (3 steps)
 
-You need [Git](https://git-scm.com/downloads) and Python 3.10 or newer. The
-commands below make the checkout, install into it, and open the room.
-
-**Windows 10/11** — PowerShell, in the folder you want the checkout in:
-
+**Step 1:** Install
 ```powershell
-git clone https://github.com/trmv2007-bot/rover-agent-free
-cd rover-agent-free
+# Windows
+git clone https://github.com/trmv2007-bot/hermus-agent-free
+cd hermus-agent-free
 .\setup.cmd
+
+# Linux/macOS
+git clone https://github.com/trmv2007-bot/hermus-agent-free
+cd hermus-agent-free
+./setup.sh
+```
+
+**Step 2:** Start Rover
+```powershell
+# Basic start
+.\rover
+
+# With OS agent mode (full permissions, no approval cards):
+$env:ROVER_FULL_ACCESS = "1"
 .\rover
 ```
 
-**Linux, macOS, WSL or Termux**:
+**Step 3:** Use it
+- Type a question → get an answer
+- `rover undo` → undo last change
+- `rover understand` → what it can do on this machine
 
-```bash
-git clone https://github.com/trmv2007-bot/rover-agent-free
-cd rover-agent-free
-./setup.sh
-./rover
-```
+The room opens at `127.0.0.1:8000`.
 
-That is the whole install. It creates a project-local `.venv`, installs the
-packages, and opens the room on `127.0.0.1:8000`. It never touches your
-documents, and re-running the setup command is safe: it repairs what is already
-there. The first one takes a few minutes — it downloads Python packages and one
-Chromium for the browser tools, one phase at a time.
-
-Without Git yet? This one-liner downloads the same tree as a zip instead, into
-`%USERPROFILE%\rover` on Windows or `~/rover` elsewhere:
-
-```powershell
-$p = Join-Path $env:TEMP "rover-install.ps1"
-Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/trmv2007-bot/rover-agent-free/main/install.ps1" -OutFile $p
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p
-```
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/trmv2007-bot/rover-agent-free/main/install.sh | bash
-```
-
-## Renamed twice: rover, then Cato, now Rover
+## Renamed twice: HERMUS, then Cato, now Rover
 
 The product is called **Rover** now. There is nothing you have to do:
 
 - the command is `rover` (`rover`, `rover stop`, `rover mic selftest`). Both
-  older commands, `rover` and `rover`, still run, forward to `rover`, and print
+  older commands, `cato` and `hermus`, still run, forward to `rover`, and print
   one line saying the name changed. They are temporary and go away in a later
   release;
-- settings are `ROVER_*`. A `rover_*` or `rover_*` variable an existing install
-  exports is still read - `ROVER_*` wins, then `rover_*`, then `rover_*` - and
+- settings are `ROVER_*`. A `CATO_*` or `HERMUS_*` variable an existing install
+  exports is still read - `ROVER_*` wins, then `CATO_*`, then `HERMUS_*` - and
   one warning line names whatever old name took effect;
-- the home is `~/.rover`. On the first start your `~/.rover` data is **copied**
-  into it once (or `~/.rover` when there is no `~/.rover`); the old folder is
+- the home is `~/.rover`. On the first start your `~/.cato` data is **copied**
+  into it once (or `~/.hermus` when there is no `~/.cato`); the old folder is
   left exactly as it was as a fallback, and a `~/.rover` that already holds data
   is never written over.
 
