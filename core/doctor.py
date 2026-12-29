@@ -307,8 +307,8 @@ class RoverDoctor:
 
         Three repairs, all reversible or read-only:
 
-        * **Legacy env names** — a setting still carried under ``CATO_`` /
-          ``HERMUS_`` is copied to its ``ROVER_`` name in the process env
+        * **Legacy env names** — a setting still carried under ``rover_`` /
+          ``rover_`` is copied to its ``ROVER_`` name in the process env
           (the same copy ``env_alias`` already makes); persisted to the
           User environment on Windows so new shells stop warning. The old
           name is left in place — removing it silently could break a

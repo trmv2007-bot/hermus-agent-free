@@ -88,7 +88,7 @@ echo "╚═══════════════════════�
 echo
 
 # Create installation directory
-INSTALL_DIR="$HOME/rover-jarvis"
+INSTALL_DIR="$HOME/rover"
 if [ ! -d "$INSTALL_DIR" ]; then
     mkdir -p "$INSTALL_DIR"
     echo -e "${GREEN}[✓]${NC} Created installation directory: $INSTALL_DIR"
@@ -173,16 +173,16 @@ fi
 
 # Clone ROVER repository
 echo
-echo -e "${CYAN}=== Cloning ROVER JARVIS ===${NC}"
+echo -e "${CYAN}=== Cloning ROVER ===${NC}"
 cd "$INSTALL_DIR" || exit 1
 
-if [ -d "hermus-agent-free" ]; then
+if [ -d "rover" ]; then
     echo -e "${BLUE}[i]${NC} Repository already exists. Pulling latest changes..."
-    cd hermus-agent-free
+    cd rover
     git pull origin main
 else
-    git clone https://github.com/trmv2007-bot/hermus-agent-free.git
-    cd hermus-agent-free
+    git clone https://github.com/trmv2007-bot/rover-agent-free.git
+    cd rover
 fi
 echo -e "${GREEN}[✓]${NC} Repository ready"
 
@@ -254,102 +254,27 @@ Version=1.0
 Type=Application
 Name=ROVER JARVIS
 Comment=Local-First AI Assistant
-Exec=bash -c "cd $INSTALL_DIR/hermus-agent-free && source venv/bin/activate && python3 -m gateway.gateway"
+Exec=bash -c "cd $INSTALL_DIR/rover && source venv/bin/activate && python3 -m gateway.gateway"
 Icon=utilities-terminal
 Terminal=true
 Categories=Development;AI;
-Path=$INSTALL_DIR/hermus-agent-free
+Path=$INSTALL_DIR/rover
 EOF
     chmod +x "$HOME/Desktop/Start ROVER JARVIS.desktop"
     echo -e "${GREEN}[✓]${NC} Created desktop shortcut"
 fi
 
 # Launch script
-cat > "$INSTALL_DIR/hermus-agent-free/start.sh" << 'EOF'
+cat > "$INSTALL_DIR/rover/start.sh" << 'EOF'
 #!/bin/bash
 cd "$(dirname "$0")"
 source venv/bin/activate
 python3 -m gateway.gateway
 EOF
-chmod +x "$INSTALL_DIR/hermus-agent-free/start.sh"
+chmod +x "$INSTALL_DIR/rover/start.sh"
 echo -e "${GREEN}[✓]${NC} Created launch script"
 
 # Create systemd service (optional)
 read -p "Create systemd service for auto-start? [Y/n] " -n 1 -r
 if [[ $REPLY =~ ^[Yy]$ ]] || [[ -z $REPLY ]]; then
     echo
-echo -e "${BLUE}[→]${NC} Creating systemd service..."
-    
-    cat > /tmp/rover-jarvis.service << EOF
-[Unit]
-Description=ROVER JARVIS AI Assistant
-After=network.target
-
-[Service]
-Type=simple
-User=$USER
-WorkingDirectory=$INSTALL_DIR/hermus-agent-free
-Environment="PATH=$INSTALL_DIR/hermus-agent-free/venv/bin:$PATH"
-ExecStart=$INSTALL_DIR/hermus-agent-free/venv/bin/python3 -m gateway.gateway
-Restart=on-failure
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-EOF
-    
-    sudo mv /tmp/rover-jarvis.service /etc/systemd/system/rover-jarvis.service
-    sudo systemctl daemon-reload
-    sudo systemctl enable rover-jarvis.service
-    echo -e "${GREEN}[✓]${NC} Systemd service created"
-    echo "To start: sudo systemctl start rover-jarvis"
-    echo "To stop: sudo systemctl stop rover-jarvis"
-    echo "To check status: sudo systemctl status rover-jarvis"
-fi
-
-# Completion banner
-echo
-echo "╔════════════════════════════════════════════════════════════════╗"
-echo "║  ✅ ROVER JARVIS INSTALLATION COMPLETE!                     ║"
-echo "╚════════════════════════════════════════════════════════════════╝"
-echo
-echo "Installation Directory: $INSTALL_DIR/hermus-agent-free"
-echo
-echo "To start ROVER JARVIS:"
-echo "  1. Run: cd $INSTALL_DIR/hermus-agent-free && source venv/bin/activate && python3 -m gateway.gateway"
-echo "  2. Or use the desktop shortcut (if created)"
-echo "  3. Or use: $INSTALL_DIR/hermus-agent-free/start.sh"
-echo
-echo "Access the Control Room at: http://localhost:8000/control"
-echo
-echo "RTX 3050 Configuration:"
-echo "  - VRAM Safe Limit: 7GB (out of 8GB)"
-echo "  - Recommended Model: mistral:7b"
-echo "  - Quantization: 4bit"
-echo "  - Context Window: 4096"
-echo "  - Streaming: Enabled"
-echo
-echo "Features:"
-echo "  ✓ JARVIS Control Room with animated orb"
-echo "  ✓ Spacegrid particle background"
-echo "  ✓ Live VRAM monitor"
-echo "  ✓ Multi-agent system (10 keys/provider max)"
-echo "  ✓ Agent-to-agent communication"
-echo "  ✓ Voice chat (type or speak)"
-echo "  ✓ 100% Free & Local-First"
-echo
-echo "Environment Variables Set:"
-echo "  ROVER_VRAM_LIMIT=7"
-echo "  ROVER_GPU_MEMORY=7GB"
-echo "  ROVER_RECOMMENDED_MODEL=mistral:7b"
-echo
-
-# Start ROVER JARVIS (optional)
-read -p "Start ROVER JARVIS now? [Y/n] " -n 1 -r
-if [[ $REPLY =~ ^[Yy]$ ]] || [[ -z $REPLY ]]; then
-    echo
-echo -e "${BLUE}[→]${NC} Starting ROVER JARVIS..."
-    cd "$INSTALL_DIR/hermus-agent-free"
-    source venv/bin/activate
-    python3 -m gateway.gateway
-fi

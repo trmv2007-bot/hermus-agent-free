@@ -107,7 +107,7 @@ class MCPServerConnection:
                 {
                     "protocolVersion": "2024-11-05",
                     "capabilities": {},
-                    "clientInfo": {"name": "hermus-agent-free", "version": "2.1"},
+                    "clientInfo": {"name": "rover-agent-free", "version": "2.1"},
                 },
                 timeout=timeout,
             )

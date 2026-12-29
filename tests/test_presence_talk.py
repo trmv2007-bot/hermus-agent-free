@@ -1,4 +1,4 @@
-"""What the answer is about: resolution rules and the indicator's promise.
+"""What the answer is about: resolution rules and the indiroverr's promise.
 
 The point of these tests is the *refusal* side as much as the match: a wrong
 point is worse than no point, so ambiguity, short terms and unnameable windows

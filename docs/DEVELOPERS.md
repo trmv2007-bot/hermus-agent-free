@@ -12,8 +12,8 @@ needs are on the first screen of `rover --help`:
 
 The launcher is `./rover` (`bin/rover`) on Linux, macOS, WSL and Termux, and
 `.\rover` (`rover.cmd`) on Windows. It is not installed on `PATH`: run it from the
-folder the installer used (`~/hermus-agent-free` or
-`%USERPROFILE%\hermus-agent-free`), or add that folder to `PATH` yourself.
+folder the installer used (`~/rover-agent-free` or
+`%USERPROFILE%\rover-agent-free`), or add that folder to `PATH` yourself.
 
 `rover tui` is the terminal chat that used to be the default, kept for working
 without a browser.
@@ -23,8 +23,8 @@ without a browser.
 ## From a clone
 
 ```bash
-git clone https://github.com/trmv2007-bot/hermus-agent-free.git
-cd hermus-agent-free
+git clone https://github.com/trmv2007-bot/rover-agent-free.git
+cd rover-agent-free
 ./setup.sh            # Windows: .\setup.cmd
 ```
 

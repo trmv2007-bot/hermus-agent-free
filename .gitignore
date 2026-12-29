@@ -61,7 +61,7 @@ skills/.quarantine/
 checkpoints/
 artifacts/
 missions/
-.hermus/
+.rover/
 .rover/
 
 skills/success_ledger.json

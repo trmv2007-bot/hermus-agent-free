@@ -198,7 +198,7 @@ def test_the_room_keeps_the_launcher_token_across_the_root_redirect():
     """
     root = Path(__file__).resolve().parents[1]
     client = (root / "gateway" / "static" / "companion.js").read_text(encoding="utf-8")
-    assert 'localStorage.setItem("cato_gateway_token"' in client, "the room stores no token"
-    assert 'localStorage.getItem("cato_gateway_token")' in client, "the room reads no token"
+    assert 'localStorage.setItem("rover_gateway_token"' in client, "the room stores no token"
+    assert 'localStorage.getItem("rover_gateway_token")' in client, "the room reads no token"
     gateway_source = (root / "gateway" / "gateway.py").read_text(encoding="utf-8")
     assert 'query = f"?{request.url.query}"' in gateway_source, "the root redirect drops the query string"

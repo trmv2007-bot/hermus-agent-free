@@ -37,7 +37,7 @@ Without the shell you can still see everything in a browser tab:
 shell hosts, so screenshots, theming and testing all work without Electron.
 
 The shell keeps its Electron profile inside the install:
-`data/presence_shell/profile` (`ROVER_DATA_DIR`; a `CATO_DATA_DIR` or `HERMUS_DATA_DIR` from an
+`data/presence_shell/profile` (`ROVER_DATA_DIR`; a `rover_DATA_DIR` or `rover_DATA_DIR` from an
 older install is still read for this release). That is what makes the
 single-instance lock per install: two installs on two ports can each show a
 character. The launcher passes its resolved data
@@ -205,7 +205,7 @@ When a room turn ends, the character can show you the thing the answer is about.
 One class of reference is resolved today, and it needs no screen reading: **a
 window that is open on the desktop and that the answer names.** Both the inline
 `/command` path and the queued `/stream/command` path the room uses call the
-same indicator.
+same indiroverr.
 
 - Names come from the accessibility window list: the process stem
   (`notepad`, `chrome`) and the segments of the title (`notes.txt`,
@@ -220,7 +220,7 @@ same indicator.
   (`no window named`, `more than one window matches`).
 
 It never takes the pointer, never takes focus and never blocks the answer: the
-indicator runs on a daemon thread after the turn is already returned.
+indiroverr runs on a daemon thread after the turn is already returned.
 `ROVER_PRESENCE_TALK=0` disables it.
 
 Known limit, stated rather than papered over: this is a *window* class of

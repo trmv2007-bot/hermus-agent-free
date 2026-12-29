@@ -21,6 +21,15 @@ class SkillManager:
         self.skills_dir = Path(skills_dir or config.resolve_path(config.skills_dir))
         self.skills_dir.mkdir(parents=True, exist_ok=True)
 
+    def _cache_key(self, *parts: Any) -> str:
+        """Cache key scoped to this manager's skills directory.
+
+        The cache is process-global, so a key of just ("list_skills",) let a
+        manager pointed at the repo's skills/ directory answer for a manager
+        pointed at a fresh temp directory (and vice versa).
+        """
+        return skill_cache.make_key(str(self.skills_dir.resolve()), *parts)
+
     @staticmethod
     def _is_usable_skill(skill_dir: Path) -> bool:
         """True unless skill.py is a broken stub (placeholder text, bad syntax, no run())."""
@@ -41,7 +50,7 @@ class SkillManager:
 
     def list_skills(self) -> list[dict[str, Any]]:
         """List all skills - compatible with /skills command - Optimized with caching"""
-        cache_key = skill_cache.make_key("list_skills")
+        cache_key = self._cache_key("list_skills")
         cached = skill_cache.get(cache_key)
         if cached is not None:
             return cached
@@ -71,7 +80,7 @@ class SkillManager:
 
     def get_skill(self, name: str) -> dict[str, Any]:
         """Get skill by name - Optimized with caching"""
-        cache_key = skill_cache.make_key("get_skill", name)
+        cache_key = self._cache_key("get_skill", name)
         cached = skill_cache.get(cache_key)
         if cached is not None:
             return cached

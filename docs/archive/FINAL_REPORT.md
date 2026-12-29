@@ -7,7 +7,7 @@
 # Final Report — Branch Reconciliation (main + clean-slate/final-consolidation)
 
 This repository file records the two consolidated workstreams that were merged on
-the reconciliation branch (`arena/01a05dfc-hermus-agent-free`):
+the reconciliation branch (`arena/01a05dfc-rover-agent-free`):
 
 1. **`main`** — red-line autonomy control plane (approval bundles, mission
    pre-flight, capability ledger/registry, emergency stop, local-defense scanner,

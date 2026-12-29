@@ -10286,7 +10286,7 @@
     },
     {
       "name": "Statistics of the World",
-      "description": "Economic data for 218 countries — GDP, population, inflation, and 440+ indicators from IMF and World Bank",
+      "description": "Economic data for 218 countries — GDP, population, inflation, and 440+ indiroverrs from IMF and World Bank",
       "auth": "No",
       "https": "Yes",
       "cors": "Yes",
@@ -14219,7 +14219,7 @@
     },
     {
       "name": "owo",
-      "description": "A simple link obfuscator/shortener",
+      "description": "A simple link obfusroverr/shortener",
       "auth": "No",
       "https": "Yes",
       "cors": "Unknown",

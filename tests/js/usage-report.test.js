@@ -50,7 +50,7 @@ test('the report is fetched from the gated route with the token header through t
   assert.ok(JS.includes('out["X-Rover-Token"] = token'));
   assert.ok(JS.includes('headers: headers()'), 'the fetch fallback also carries the token header');
   assert.ok(!JS.includes('?token='), 'never puts the token in the URL');
-  assert.ok(JS.includes('cato_gateway_token'));
+  assert.ok(JS.includes('rover_gateway_token'));
   assert.ok(JS.includes('"Could not load the report: "'), 'failures are shown as a quiet line, not a crash');
 });
 

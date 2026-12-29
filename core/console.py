@@ -459,7 +459,7 @@ _TABLE = (
         "safety",
         "core/local_defense_scanner.py",
         "@local_defense",
-        "Read-only suspicious-indicator scans of approved folders",
+        "Read-only suspicious-indiroverr scans of approved folders",
     ),
     (
         "rollback",

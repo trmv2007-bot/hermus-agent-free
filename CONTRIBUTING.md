@@ -76,8 +76,8 @@ Use the [Feature Request template](.github/ISSUE_TEMPLATE/feature_request.md) an
 
 ```bash
 # Clone your fork
-git clone https://github.com/your-username/hermus-agent-free.git
-cd hermus-agent-free
+git clone https://github.com/your-username/rover-agent-free.git
+cd rover-agent-free
 
 # Create virtual environment
 python -m venv .venv

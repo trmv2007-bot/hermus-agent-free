@@ -57,12 +57,12 @@
      Room, so the room keeps working on a locked gateway. */
   var token = "";
   try {
-    token = new URLSearchParams(location.search).get("token") || localStorage.getItem("cato_gateway_token") || "";
-    if (token) localStorage.setItem("cato_gateway_token", token);
-    sessionId = localStorage.getItem("cato_room_session") || "";
+    token = new URLSearchParams(location.search).get("token") || localStorage.getItem("rover_gateway_token") || "";
+    if (token) localStorage.setItem("rover_gateway_token", token);
+    sessionId = localStorage.getItem("rover_room_session") || "";
     if (!sessionId) {
       sessionId = "room_" + Math.random().toString(36).slice(2, 12);
-      localStorage.setItem("cato_room_session", sessionId);
+      localStorage.setItem("rover_room_session", sessionId);
     }
   } catch (e) { /* private mode: no continuity, the room still answers */ }
 
@@ -1099,7 +1099,7 @@
     closeSlashMenu();
     restoreSeq += 1;
     sessionId = "room_" + Math.random().toString(36).slice(2, 12);
-    try { localStorage.setItem("cato_room_session", sessionId); } catch (err) {}
+    try { localStorage.setItem("rover_room_session", sessionId); } catch (err) {}
     hadTurns = false;
     restored = true;
     lastSaid = "";

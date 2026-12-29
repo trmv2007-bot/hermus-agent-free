@@ -58,12 +58,12 @@ def _probe_env(tmp_path: Path) -> dict[str, str]:
     The test session exports ``ROVER_CAPABILITY_LEDGER_PATH`` for every test; the
     probe drops it on purpose so the default resolution is what gets exercised.
     """
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("ROVER_", "HERMUS_"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("ROVER_", "rover_"))}
     env.update(
         {
             "ROVER_HOME": str(tmp_path / "home"),
             "ROVER_DATA_DIR": str(tmp_path / "data"),
-            "HERMUS_HOME": str(tmp_path / "no-legacy-home"),
+            "rover_HOME": str(tmp_path / "no-legacy-home"),
             "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONUTF8": "1",
             "PYTHONIOENCODING": "utf-8",

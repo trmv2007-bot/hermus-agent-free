@@ -4,10 +4,10 @@ param([switch]$Repair,[switch]$VerifyOnly,[switch]$SkipSystem,[switch]$SkipOptio
 $ErrorActionPreference='Stop'
 $Root=Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $Root
-# ROVER_* first, then CATO_*; the HERMUS_* names an existing profile exports still count.
-$MinPythonValue=if($env:ROVER_MIN_PYTHON){$env:ROVER_MIN_PYTHON}elseif($env:CATO_MIN_PYTHON){$env:CATO_MIN_PYTHON}elseif($env:HERMUS_MIN_PYTHON){$env:HERMUS_MIN_PYTHON}else{'3.10'}
+# ROVER_* first, then rover_*; the rover_* names an existing profile exports still count.
+$MinPythonValue=if($env:ROVER_MIN_PYTHON){$env:ROVER_MIN_PYTHON}elseif($env:rover_MIN_PYTHON){$env:rover_MIN_PYTHON}elseif($env:rover_MIN_PYTHON){$env:rover_MIN_PYTHON}else{'3.10'}
 $MinPython=[version]$MinPythonValue
-$InstallNodeSetting=if($null -ne $env:ROVER_INSTALL_NODE){$env:ROVER_INSTALL_NODE}elseif($null -ne $env:CATO_INSTALL_NODE){$env:CATO_INSTALL_NODE}else{$env:HERMUS_INSTALL_NODE}
+$InstallNodeSetting=if($null -ne $env:ROVER_INSTALL_NODE){$env:ROVER_INSTALL_NODE}elseif($null -ne $env:rover_INSTALL_NODE){$env:rover_INSTALL_NODE}else{$env:rover_INSTALL_NODE}
 $InstallNodeWhenMissing=$InstallNodeSetting -ne '0'
 function Info($m){Write-Host "[ROVER] $m" -ForegroundColor Cyan}
 function Good($m){Write-Host "[ OK ] $m" -ForegroundColor Green}

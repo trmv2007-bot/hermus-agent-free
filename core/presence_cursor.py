@@ -648,7 +648,7 @@ class _PointerLock:
     the session-local ``Local\\`` name still arbitrates them.
     """
 
-    NAMES = ("Global\\hermus-pointer-takeover", "Local\\hermus-pointer-takeover")
+    NAMES = ("Global\\rover-pointer-takeover", "Local\\rover-pointer-takeover")
 
     def __init__(self) -> None:
         self._handle = 0

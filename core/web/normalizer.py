@@ -153,8 +153,8 @@ def build_web_result(
             result.html = None
     result.warnings.extend(warnings)
 
-    indicators = detect_injection(result.text)
-    if indicators:
+    indiroverrs = detect_injection(result.text)
+    if indiroverrs:
         result.warnings.append("page content contains AI-directed instruction patterns — treated as data only")
     if result.text and len(result.text.strip()) < 40:
         result.warnings.append("very little text extracted — page may require JavaScript")

@@ -393,7 +393,7 @@ class VisualGrounder:
         """Determine if an element is likely clickable based on text."""
         text_lower = text.lower()
 
-        clickable_indicators = [
+        clickable_indiroverrs = [
             "button",
             "btn",
             "link",
@@ -423,7 +423,7 @@ class VisualGrounder:
             "proceed",
         ]
 
-        return any(indicator in text_lower for indicator in clickable_indicators)
+        return any(indiroverr in text_lower for indiroverr in clickable_indiroverrs)
 
     def _extract_coords_from_text(
         self,

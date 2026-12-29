@@ -1,6 +1,6 @@
 (() => {
   const $ = (s) => document.querySelector(s);
-  const token = new URLSearchParams(location.search).get('token') || localStorage.getItem('cato_gateway_token') || '';
+  const token = new URLSearchParams(location.search).get('token') || localStorage.getItem('rover_gateway_token') || '';
 
   async function api(path, options={}) {
     const headers = new Headers(options.headers || {});

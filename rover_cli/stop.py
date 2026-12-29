@@ -39,8 +39,8 @@ def _norm(path: str | os.PathLike[str]) -> str:
 #: The script names this product has been launched by. A room started before a
 #: rename upgrade is still this checkout's room: the path is the same folder and
 #: only the argument's spelling changed, so ``rover stop`` must recognise the
-#: launchers it shipped before (``cato.py``) and before that (``hermus.py``).
-LAUNCHER_SCRIPTS = ("rover.py", "cato.py", "hermus.py")
+#: launchers it shipped before (``rover.py``) and before that (``rover.py``).
+LAUNCHER_SCRIPTS = ("rover.py", "rover.py", "rover.py")
 
 
 def _belongs(pid: int | None, root: Path = ROOT) -> tuple[bool, dict | None]:

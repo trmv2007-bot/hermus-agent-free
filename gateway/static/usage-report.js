@@ -32,7 +32,7 @@
   /* ------------------------------------------------------------- transport */
   function gatewayToken() {
     try {
-      return window.__ROVER_GATEWAY_TOKEN || window.localStorage.getItem("cato_gateway_token") || "";
+      return window.__ROVER_GATEWAY_TOKEN || window.localStorage.getItem("rover_gateway_token") || "";
     } catch (err) {
       return window.__ROVER_GATEWAY_TOKEN || "";
     }

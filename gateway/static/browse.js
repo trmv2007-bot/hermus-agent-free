@@ -9,8 +9,8 @@
 
   var token = "";
   try {
-    token = new URLSearchParams(location.search).get("token") || localStorage.getItem("cato_gateway_token") || "";
-    if (token) localStorage.setItem("cato_gateway_token", token);
+    token = new URLSearchParams(location.search).get("token") || localStorage.getItem("rover_gateway_token") || "";
+    if (token) localStorage.setItem("rover_gateway_token", token);
   } catch (e) { /* private mode */ }
   var embed = false;
   try { embed = new URLSearchParams(location.search).get("embed") === "1"; } catch (e) { /* ignore */ }

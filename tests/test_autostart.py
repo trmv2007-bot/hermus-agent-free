@@ -241,7 +241,7 @@ def test_a_refused_registration_says_what_was_not_done(profile, root):
 
 
 def test_the_rerun_command_quotes_paths_that_may_contain_spaces(profile, tmp_path):
-    spaced = tmp_path / "J Smith" / "hermus-agent-free"
+    spaced = tmp_path / "J Smith" / "rover-agent-free"
     python = spaced / ".venv" / "Scripts" / "python.exe"
     room = autostart.rerun_command(autostart.GATEWAY, spaced, python)
     sentinel = autostart.rerun_command(autostart.SENTINEL, spaced, python)

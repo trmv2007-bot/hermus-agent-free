@@ -32,13 +32,13 @@ class _FreshController:
     """Build an isolated controller (no shared global emergency-stop state)."""
 
     @staticmethod
-    def make(frame_provider=None, locator=None, emergency=None, policy=None, mouse=None):
+    def make(frame_provider=None, loroverr=None, emergency=None, policy=None, mouse=None):
         return ComputerActionController(
             mouse=mouse or DryRunMouse(),
             keyboard=DryRunKeyboard(),
             window_manager=DryRunWindowBackend(),
             frame_provider=frame_provider,
-            target_detector=TargetDetector(locator=locator),
+            target_detector=TargetDetector(loroverr=loroverr),
             emergency=emergency or EmergencyStop(),
             policy=policy or ComputerPolicy(),
         )
@@ -102,14 +102,14 @@ def test_emergency_stop_persists_across_instances(tmp_path):
 
 
 def test_target_detector_scales_to_screen_coordinates():
-    locator = lambda frame, target: {  # noqa: E731
+    loroverr = lambda frame, target: {  # noqa: E731
         "found": True,
         "x": 50,
         "y": 25,
         "confidence": 0.9,
         "description": target,
     }
-    detector = TargetDetector(locator=locator)
+    detector = TargetDetector(loroverr=loroverr)
     image = Image.new("RGB", (320, 160), "white")
     frame = {"size": [640, 320], "data": None, "image": image}
     result = detector.find_on_screen(frame, "Install button")
@@ -131,7 +131,7 @@ def test_click_target_locates_then_clicks():
     state = {"frame": Image.new("RGB", (64, 48), "white")}
     controller = _FreshController.make(
         frame_provider=lambda: {"size": [64, 48], "image": state["frame"]},
-        locator=lambda frame, target: {"found": True, "x": 10, "y": 10, "confidence": 0.8, "description": target},
+        loroverr=lambda frame, target: {"found": True, "x": 10, "y": 10, "confidence": 0.8, "description": target},
     )
     result = controller.click_target("Install button")
     assert result["ok"] and result["action"] == "click_target"
@@ -144,7 +144,7 @@ def test_click_target_locates_then_clicks():
 def test_state_machine_runs_plan_to_success():
     controller = _FreshController.make(
         frame_provider=lambda: {"size": [64, 48], "image": Image.new("RGB", (64, 48), "white")},
-        locator=lambda frame, target: {"found": True, "x": 1, "y": 1, "confidence": 0.9, "description": target},
+        loroverr=lambda frame, target: {"found": True, "x": 1, "y": 1, "confidence": 0.9, "description": target},
     )
     plan = [
         {"name": "open", "expected": "", "action": {"kind": "open_application", "name": "Installer"}},
@@ -420,7 +420,7 @@ def test_state_machine_invokes_repair_then_retries_original():
     order = []
     controller = _FreshController.make(
         frame_provider=lambda: {"size": [64, 48], "image": Image.new("RGB", (64, 48), "white")},
-        locator=lambda frame, target: {"found": True, "x": 1, "y": 1, "confidence": 0.9, "description": target},
+        loroverr=lambda frame, target: {"found": True, "x": 1, "y": 1, "confidence": 0.9, "description": target},
     )
 
     def execute(spec):
@@ -505,7 +505,7 @@ def test_agent_run_produces_evidence_bundle_and_skill(tmp_path):
     )
     controller = _FreshController.make(
         frame_provider=recorder.latest,
-        locator=lambda frame, target: {"found": True, "x": 10, "y": 10, "confidence": 0.9, "description": target},
+        loroverr=lambda frame, target: {"found": True, "x": 10, "y": 10, "confidence": 0.9, "description": target},
         mouse=mouse,
     )
     policy = RecordingPolicy(str(tmp_path / "recordings"))
@@ -579,7 +579,7 @@ def test_agent_failure_is_diagnosed_not_blindly_repeated(tmp_path):
     recorder = ScreenRecorder(source=CallableSource(lambda: Image.new("RGB", (64, 48), "white")), fps=20, max_seconds=30)
     controller = _FreshController.make(
         frame_provider=recorder.latest,
-        locator=lambda frame, target: {"found": False, "confidence": 0.0, "description": "target not visible"},
+        loroverr=lambda frame, target: {"found": False, "confidence": 0.0, "description": "target not visible"},
     )
     policy = RecordingPolicy(str(tmp_path / "recordings"))
     agent = ComputerAgent(

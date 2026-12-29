@@ -113,22 +113,22 @@ test('attentionView filters dismissed items before capping and reports overflow'
 
 test('dismissAttention: Dismiss is a capped 50-entry history, Never show is permanent', () => {
   const { api, store } = attentionSandbox();
-  assert.equal(api.KEYS.soft, 'cato_attention_dismissed_v1');
-  assert.equal(api.KEYS.hard, 'cato_attention_forgotten_v1');
+  assert.equal(api.KEYS.soft, 'rover_attention_dismissed_v1');
+  assert.equal(api.KEYS.hard, 'rover_attention_forgotten_v1');
   for (let i = 0; i < 60; i += 1) api.dismissAttention(`soft-${i}`, false);
-  const soft = JSON.parse(store.map['cato_attention_dismissed_v1']);
+  const soft = JSON.parse(store.map['rover_attention_dismissed_v1']);
   assert.equal(soft.length, 50);
   assert.ok(!soft.includes('soft-0'), 'oldest dismissed key ages out');
   assert.ok(soft.includes('soft-59'));
-  assert.equal(store.map['cato_attention_forgotten_v1'], undefined);
+  assert.equal(store.map['rover_attention_forgotten_v1'], undefined);
 
   api.dismissAttention('perm-1', true);
   assert.equal(api.attentionDismissed().includes('perm-1'), true);
-  assert.equal(store.map['cato_attention_forgotten_v1'], JSON.stringify(['perm-1']));
+  assert.equal(store.map['rover_attention_forgotten_v1'], JSON.stringify(['perm-1']));
   // 80 more soft dismissals cannot evict the permanent key.
   for (let i = 0; i < 80; i += 1) api.dismissAttention(`later-${i}`, false);
   assert.equal(api.attentionDismissed().includes('perm-1'), true);
-  const hard = JSON.parse(store.map['cato_attention_forgotten_v1']);
+  const hard = JSON.parse(store.map['rover_attention_forgotten_v1']);
   assert.deepEqual(hard, ['perm-1']);
   // Permanent forget also removes the key from the soft ring; combinations
   // never duplicate a key.
@@ -138,7 +138,7 @@ test('dismissAttention: Dismiss is a capped 50-entry history, Never show is perm
   assert.equal(both.includes('perm-1'), true);
   // Empty key is ignored.
   api.dismissAttention('', true);
-  assert.deepEqual(JSON.parse(store.map['cato_attention_forgotten_v1']), ['perm-1', 'soft-59']);
+  assert.deepEqual(JSON.parse(store.map['rover_attention_forgotten_v1']), ['perm-1', 'soft-59']);
 });
 
 test('attentionRowHtml renders up to 3 inline approval rows with approve/deny actions', () => {
@@ -666,7 +666,7 @@ test('UI_PANEL_DESIGN.md documents HOLO tokens, pass 2 and the audit leftovers',
   assert.ok(DOCS.includes('| Shape | `--radius` / `--radius-sm` | 6px / 4px |'));
   assert.ok(!DOCS.includes('#ececee'), 'old neutral accent removed from the palette table');
   assert.ok(DOCS.includes('Never show'));
-  assert.ok(DOCS.includes('cato_attention_forgotten_v1'));
+  assert.ok(DOCS.includes('rover_attention_forgotten_v1'));
   assert.ok(DOCS.includes('.attention-more'));
   assert.ok(DOCS.includes('theme-color #030812'));
   assert.ok(DOCS.includes('/control?tab=missions'));

@@ -12,7 +12,7 @@ from pathlib import Path
 # Ensure imports work when invoked as `python rover.py` (bin/rover also sets PYTHONPATH).
 sys.path.insert(0, str(Path(__file__).parent))
 
-# A HERMUS_* variable becomes its ROVER_* name before any module can read a
+# A rover_* variable becomes its ROVER_* name before any module can read a
 # setting, so nothing imports with half a configuration.
 from core.env_alias import install_env_aliases  # noqa: E402
 

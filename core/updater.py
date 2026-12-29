@@ -11,7 +11,7 @@ from .config import config
 class Updater:
     """Check for GitHub updates and show in dashboard and CLI - free"""
 
-    def __init__(self, repo_owner: str = "trmv2007-bot", repo_name: str = "hermus-agent-free"):
+    def __init__(self, repo_owner: str = "trmv2007-bot", repo_name: str = "rover-agent-free"):
         self.repo_owner = repo_owner
         self.repo_name = repo_name
         self.repo_url = f"https://github.com/{repo_owner}/{repo_name}"

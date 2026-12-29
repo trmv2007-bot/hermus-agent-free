@@ -6,7 +6,7 @@ from _control_room_source import control_room_source
 from core.local_defense_scanner import read_scan_report, save_scan_report, scan_folder
 
 
-def test_local_folder_defensive_scan_reports_indicators_without_contents(tmp_path):
+def test_local_folder_defensive_scan_reports_indiroverrs_without_contents(tmp_path):
     sample = tmp_path / "Downloads"
     sample.mkdir()
     (sample / "setup.exe").write_bytes(b"MZfake")

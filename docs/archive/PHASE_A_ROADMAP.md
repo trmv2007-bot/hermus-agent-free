@@ -21,7 +21,7 @@ Phase A implements the core foundation for reliable autonomous computer operatio
 ### Start the Dashboard
 
 ```bash
-cd hermus-agent-free
+cd rover-agent-free
 python -m gateway.gateway start
 # Open http://localhost:8000/gateway/dashboard_computer.html
 ```

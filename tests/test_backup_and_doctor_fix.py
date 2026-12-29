@@ -59,8 +59,8 @@ def test_doctor_apply_fixes_on_healthy_machine_skips(tmp_path, monkeypatch):
     from core.doctor import RoverDoctor
 
     # No legacy names set: every fix is an honest skip, never a fake apply.
-    monkeypatch.delenv("CATO_POOLED_API_KEY", raising=False)
-    monkeypatch.delenv("HERMUS_POOLED_API_KEY", raising=False)
+    monkeypatch.delenv("rover_POOLED_API_KEY", raising=False)
+    monkeypatch.delenv("rover_POOLED_API_KEY", raising=False)
     result = RoverDoctor().apply_fixes()
     assert result["applied"] == []
     skipped = {s.get("fix") for s in result["skipped"]}
@@ -93,7 +93,7 @@ def test_doctor_apply_fixes_maps_legacy_names_without_leaking(tmp_path, monkeypa
             winreg, "SetValueEx", lambda key, name, reserved, typ, value: persisted.append((name, value))
         )
 
-    monkeypatch.setenv("CATO_POOLED_API_KEY", "test-value-xyz")
+    monkeypatch.setenv("rover_POOLED_API_KEY", "test-value-xyz")
     monkeypatch.delenv("ROVER_POOLED_API_KEY", raising=False)
     result = RoverDoctor().apply_fixes()
     applied = {a.get("fix") for a in result["applied"]}

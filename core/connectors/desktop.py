@@ -72,7 +72,7 @@ PRIVATE_HINTS = (
     "nordpass",
     "proton pass",
     "password",
-    "authenticator",
+    "authentiroverr",
     "incognito",
     "inprivate",
     "private browsing",

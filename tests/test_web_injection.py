@@ -2,7 +2,7 @@
 
 Fixtures include webpages that try to steer the agent (reveal keys, run tools,
 redefine policy). These tests prove the boundary: content stays labeled data,
-injection indicators are surfaced as warnings, sanitization neutralizes fake
+injection indiroverrs are surfaced as warnings, sanitization neutralizes fake
 prompt structure, and nothing in the pipeline executes page-sourced text.
 """
 

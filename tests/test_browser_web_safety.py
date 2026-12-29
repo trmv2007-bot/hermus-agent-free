@@ -9,7 +9,7 @@ Covers the security-audit fixes:
 3. DEFAULT_POLICY classifies every browser tool (click/type/extract/close).
 4. browser_screenshot can only write inside Rover's workspace home.
 5. browser_extract / the text action return page content sanitized and
-   labelled as untrusted data, with an injection warning when indicators exist.
+   labelled as untrusted data, with an injection warning when indiroverrs exist.
 6. Redirect/subresource TOCTOU: a per-request route guard (make_request_guard)
    is installed on the session context, Scrapling's dynamic/stealth browsers
    (page_setup), captured XHR is dropped when its URL is blocked, and web

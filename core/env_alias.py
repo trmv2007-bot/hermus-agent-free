@@ -1,4 +1,4 @@
-"""Two releases of dual naming: ``ROVER_*`` first, ``CATO_*`` and ``HERMUS_*`` still honoured.
+"""Two releases of dual naming: ``ROVER_*`` first, ``rover_*`` and ``rover_*`` still honoured.
 
 The product has been renamed twice. It reads ``ROVER_`` now; an existing machine
 carries earlier names in a shell profile, a service unit, or a pooled API key the
@@ -6,7 +6,7 @@ KeyPool was configured with. A rename that made those stop working would break a
 install that is working, so for this release every spelling is read:
 
 * ``ROVER_*`` always wins when it is set;
-* otherwise ``CATO_*`` is used, and failing that ``HERMUS_*``;
+* otherwise ``rover_*`` is used, and failing that ``rover_*``;
 * the legacy name that was actually used is copied to its ``ROVER_`` name and
   recorded;
 * the recorded names become exactly one warning line, printed once per process.
@@ -22,7 +22,7 @@ import sys
 from collections.abc import MutableMapping
 
 #: Newest first: the first prefix present for a setting is the one that counts.
-PREFIXES = ("ROVER_", "CATO_", "HERMUS_")
+PREFIXES = ("ROVER_", "rover_", "rover_")
 CURRENT_PREFIX = PREFIXES[0]
 LEGACY_PREFIXES = PREFIXES[1:]
 
@@ -50,7 +50,7 @@ def install_env_aliases(env: MutableMapping[str, str] | None = None) -> list[str
         current = CURRENT_PREFIX + suffix
         if current in source:
             continue
-        # Rank 0 is CATO_, rank 1 is HERMUS_: the newer name is the one in effect.
+        # Rank 0 is rover_, rank 1 is rover_: the newer name is the one in effect.
         legacy = min(keys)[1]
         source[current] = source[legacy]
         mapped.append(legacy)

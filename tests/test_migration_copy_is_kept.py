@@ -54,7 +54,7 @@ class _Sink:
 def test_a_slow_copy_says_how_far_it_has_got(tmp_path, monkeypatch):
     old = _source(tmp_path, files=4)
     new = tmp_path / "new-home"
-    monkeypatch.setenv("CATO_HOME", str(old))
+    monkeypatch.setenv("rover_HOME", str(old))
     monkeypatch.setenv("ROVER_HOME", str(new))
     # Every file is a heartbeat: the interval is what makes it silent, not logic.
     monkeypatch.setattr(home_migration, "HEARTBEAT_S", 0)
@@ -74,7 +74,7 @@ def test_a_slow_copy_says_how_far_it_has_got(tmp_path, monkeypatch):
 def test_a_quick_copy_says_nothing_extra(tmp_path, monkeypatch):
     old = _source(tmp_path, files=2)
     new = tmp_path / "new-home"
-    monkeypatch.setenv("CATO_HOME", str(old))
+    monkeypatch.setenv("rover_HOME", str(old))
     monkeypatch.setenv("ROVER_HOME", str(new))
     sink = _Sink()
     monkeypatch.setattr(home_migration.sys, "stderr", sink)
@@ -86,7 +86,7 @@ def test_a_quick_copy_says_nothing_extra(tmp_path, monkeypatch):
 def test_a_target_that_appears_mid_copy_keeps_the_finished_work(tmp_path, monkeypatch):
     old = _source(tmp_path, files=3)
     new = tmp_path / "new-home"
-    monkeypatch.setenv("CATO_HOME", str(old))
+    monkeypatch.setenv("rover_HOME", str(old))
     monkeypatch.setenv("ROVER_HOME", str(new))
     real_copy = home_migration._copy_tree
 
@@ -113,7 +113,7 @@ def test_a_target_that_appears_mid_copy_keeps_the_finished_work(tmp_path, monkey
 def test_an_empty_target_that_appears_mid_copy_is_filled(tmp_path, monkeypatch):
     old = _source(tmp_path, files=2)
     new = tmp_path / "new-home"
-    monkeypatch.setenv("CATO_HOME", str(old))
+    monkeypatch.setenv("rover_HOME", str(old))
     monkeypatch.setenv("ROVER_HOME", str(new))
     real_copy = home_migration._copy_tree
 
@@ -134,7 +134,7 @@ def test_an_empty_target_that_appears_mid_copy_is_filled(tmp_path, monkeypatch):
 def test_an_interrupted_copy_leaves_no_half_home(tmp_path, monkeypatch):
     old = _source(tmp_path, files=3)
     new = tmp_path / "new-home"
-    monkeypatch.setenv("CATO_HOME", str(old))
+    monkeypatch.setenv("rover_HOME", str(old))
     monkeypatch.setenv("ROVER_HOME", str(new))
 
     def dies_halfway(source, staging, target, **kwargs):
@@ -159,7 +159,7 @@ def test_a_second_attempt_does_not_reuse_the_first_staging_folder(tmp_path, monk
     stale = tmp_path / f"new-home.incoming-{os.getpid()}"
     stale.mkdir()
     (stale / "stale.json").write_text("{}", encoding="utf-8")
-    monkeypatch.setenv("CATO_HOME", str(old))
+    monkeypatch.setenv("rover_HOME", str(old))
     monkeypatch.setenv("ROVER_HOME", str(new))
 
     line = home_migration.migrate_legacy_home()

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import os
 import shutil
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 _GIT_BASH_LOCATIONS = (
     r"C:\Program Files\Git\bin\bash.exe",
@@ -28,12 +28,22 @@ _GIT_BASH_LOCATIONS = (
 
 
 def is_wsl_stub(path: str | os.PathLike[str]) -> bool:
-    """True for the Windows WSL launcher, which is not a shell that runs a script."""
-    p = Path(path)
+    """True for the Windows WSL launcher, which is not a shell that runs a script.
+
+    The question is about a Windows path, so parse it as one even when this
+    runs on another OS: a POSIX Path() would keep the whole backslash string
+    as one name and misread every Windows launcher as a real shell.
+    """
+    p = PureWindowsPath(str(path))
     if p.name.lower() != "bash.exe":
         return False
     parts = {part.lower() for part in p.parts}
     return "system32" in parts or "windowsapps" in parts
+
+
+def _is_windows() -> bool:
+    """Host check kept in one seam so tests never patch the global os.name."""
+    return os.name == "nt"
 
 
 def find_bash() -> str | None:
@@ -42,7 +52,7 @@ def find_bash() -> str | None:
     if explicit and Path(explicit).is_file():
         return explicit
 
-    if os.name != "nt":
+    if not _is_windows():
         return shutil.which("bash")
 
     on_path = shutil.which("bash")

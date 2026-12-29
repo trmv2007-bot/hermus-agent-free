@@ -4,7 +4,7 @@ Written 2026-11-23 for HRS-6. Everything here is measured against the code and a
 running instance, not against the README. Where a claim could not be verified,
 it says so.
 
-**How this was produced.** A fresh worktree of `trmv2007-bot/hermus-agent-free`
+**How this was produced.** A fresh worktree of `trmv2007-bot/rover-agent-free`
 @ `3046846`, a project-local venv, the gateway on port **8123** with
 `ROVER_HOME` and `ROVER_DATA_DIR` pointed at a scratch folder so the person's
 `~/.rover` (585 MB, with real credentials) and `.env` were never touched. The

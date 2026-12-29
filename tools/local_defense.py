@@ -13,7 +13,7 @@ def local_folder_defensive_scan(
     save_report: bool = False,
     mission_id: str = "",
 ) -> dict:
-    """Read-only local folder scan for suspicious indicators.
+    """Read-only local folder scan for suspicious indiroverrs.
 
     Returns file paths/reasons only, never file contents.
     """
@@ -32,7 +32,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "local_folder_defensive_scan",
-            "description": "Read-only defensive scan of an approved local folder for suspicious indicators. Returns paths/reasons only, never file contents.",
+            "description": "Read-only defensive scan of an approved local folder for suspicious indiroverrs. Returns paths/reasons only, never file contents.",
             "parameters": {
                 "type": "object",
                 "properties": {

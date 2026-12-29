@@ -61,13 +61,13 @@ class TargetDetector:
     def __init__(
         self,
         vision_model: Callable[[Any, str], Any] | None = None,
-        locator: Callable[[Any, str], dict[str, Any]] | None = None,
+        loroverr: Callable[[Any, str], dict[str, Any]] | None = None,
         min_confidence: float = 0.4,
     ):
         # vision_model(image, prompt) -> dict|str  (same contract as VideoAnalyzer)
-        # locator(frame, target) -> dict — a fully custom lookup for tests.
+        # loroverr(frame, target) -> dict — a fully custom lookup for tests.
         self.vision_model = vision_model
-        self.locator = locator
+        self.loroverr = loroverr
         self.min_confidence = max(0.0, min(float(min_confidence), 1.0))
 
     def _call_vision(self, image: Any, prompt: str) -> dict[str, Any]:
@@ -127,8 +127,8 @@ class TargetDetector:
         if image is None:
             return {"found": False, "confidence": 0.0, "description": "no frame image", "target": target}
 
-        if self.locator is not None:
-            raw = self.locator(frame, target) or {}
+        if self.loroverr is not None:
+            raw = self.loroverr(frame, target) or {}
         else:
             raw = self._locate_with_vision(image, decoded_size, target)
 

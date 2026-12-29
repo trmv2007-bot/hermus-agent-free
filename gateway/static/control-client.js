@@ -935,7 +935,7 @@ function createVoiceLoop(deps, opts) {
 
 /**
  * Wire a real microphone into a voice loop. Browser-only; resolves once the mic
- * is open so the caller can show an "armed" indicator.
+ * is open so the caller can show an "armed" indiroverr.
  */
 async function attachMic(loop, opts) {
   const o = opts || {};

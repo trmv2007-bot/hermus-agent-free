@@ -208,7 +208,7 @@ def _no_key_store(monkeypatch):
         if not env_key:
             continue
         monkeypatch.delenv(env_key, raising=False)
-        # Every spelling, not only ROVER_: a legacy HERMUS_/CATO_ variable left in
+        # Every spelling, not only ROVER_: a legacy rover_/rover_ variable left in
         # the developer's shell is copied back onto the ROVER_ name the next time
         # the config is read (core/env_alias.py), which put a live pooled key on
         # the "no model backend" fixture's PC and made three contract tests run a

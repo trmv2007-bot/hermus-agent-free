@@ -258,13 +258,13 @@ test('/export downloads the transcript and says which file it saved', () => {
 test('/new clears the thread, starts a new session id and re-greets', () => {
   const { room, thread, store } = boot();
   thread.appendChild(turnRow('old question', 'old answer'));
-  const before = store.cato_room_session;
+  const before = store.rover_room_session;
   assert.equal(room.startFreshConversation(), true);
   assert.equal(thread.children.length, 1, 'only the greeting is left');
   const hello = thread.querySelector('.hello');
   assert.ok(hello, 'the room greets again');
-  assert.notEqual(store.cato_room_session, before);
-  assert.match(store.cato_room_session, /^room_/);
+  assert.notEqual(store.rover_room_session, before);
+  assert.match(store.rover_room_session, /^room_/);
 });
 
 test('an unknown slash command says so and reaches no model', () => {
@@ -406,7 +406,7 @@ test('/new stops the voice: queued clips are dropped and the old session is told
     return Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true }) });
   };
   const { room, store, audio } = boot({ fetch });
-  const oldSession = store.cato_room_session;
+  const oldSession = store.rover_room_session;
   assert.match(oldSession, /^room_/);
   room.speak.ask('The old answer is still being spoken.');
   await settle();
@@ -416,7 +416,7 @@ test('/new stops the voice: queued clips are dropped and the old session is told
   const stop = fetches.find((f) => f.url === '/voice/speak/stop');
   assert.ok(stop, 'the gateway is told the old voice is stale');
   assert.equal(JSON.parse(stop.init.body).session_id, oldSession, 'stopped for the old session, not the new one');
-  assert.notEqual(store.cato_room_session, oldSession);
+  assert.notEqual(store.rover_room_session, oldSession);
   assert.equal(room.player.busy(), false, 'queued clips from the old reply are dropped');
   assert.equal(audio.paused, 1, 'the clip that was playing is paused');
   assert.equal(room.speak.pending, 0);
@@ -471,7 +471,7 @@ test('/new ignores a stored-conversation redraw that resolves after the fresh se
     return Promise.reject(new Error('offline'));
   };
   const { room, thread, store } = boot({ fetch });
-  const oldSession = store.cato_room_session;
+  const oldSession = store.rover_room_session;
   room.restore();
   assert.ok(urls.some((u) => u.indexOf('/conversation/' + oldSession) === 0), 'the old snapshot was requested');
   assert.equal(room.startFreshConversation(), true);
@@ -566,7 +566,7 @@ test('/new resets the old turn footer: text, hover detail, tone and mood', () =>
   assert.equal(underEl.textContent, '', 'no telemetry from the old conversation');
   assert.equal(underEl.title, '', 'no old routing detail on hover');
   assert.equal(underEl.getAttribute('data-tone'), null);
-  assert.notEqual(store.cato_room_session, undefined);
+  assert.notEqual(store.rover_room_session, undefined);
 
   room.applyRoomState({ name: 'Rover', resolved: { kind: 'stub' }, brain: { kind: 'stub' } });
   assert.match(underEl.textContent, /no model yet/);

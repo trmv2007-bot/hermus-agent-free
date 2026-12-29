@@ -17,7 +17,7 @@ it and their routes/assets removed.
 If `ROVER_GATEWAY_TOKEN` is configured, open the room as
 `/control?token=...`. The browser forwards it as an auth header for HTTP and as
 a query credential only where browser SSE/WebSocket APIs cannot set headers.
-The browser may also use a token saved under `cato_gateway_token` in local
+The browser may also use a token saved under `rover_gateway_token` in local
 storage. Keys and provider credentials remain server-side.
 
 ## Design language: the Flight Deck

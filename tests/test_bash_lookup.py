@@ -29,7 +29,7 @@ def test_an_explicit_bash_wins(tmp_path, monkeypatch):
 
 def test_the_launcher_on_path_is_skipped_for_a_real_one(monkeypatch):
     monkeypatch.delenv("ROVER_TEST_BASH", raising=False)
-    monkeypatch.setattr(_bash.os, "name", "nt")
+    monkeypatch.setattr(_bash, "_is_windows", lambda: True)
     monkeypatch.setattr(_bash.shutil, "which", lambda name: r"C:\Windows\System32\bash.exe")
     monkeypatch.setattr(_bash.Path, "is_file", lambda self: str(self).lower() == r"c:\program files\git\bin\bash.exe")
 
@@ -38,7 +38,7 @@ def test_the_launcher_on_path_is_skipped_for_a_real_one(monkeypatch):
 
 def test_no_real_bash_means_none_not_the_launcher(monkeypatch):
     monkeypatch.delenv("ROVER_TEST_BASH", raising=False)
-    monkeypatch.setattr(_bash.os, "name", "nt")
+    monkeypatch.setattr(_bash, "_is_windows", lambda: True)
     monkeypatch.setattr(_bash.shutil, "which", lambda name: r"C:\Windows\System32\bash.exe")
     monkeypatch.setattr(_bash.Path, "is_file", lambda self: False)
 

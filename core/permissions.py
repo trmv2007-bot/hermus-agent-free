@@ -168,10 +168,10 @@ DEFAULT_POLICY: dict[str, tuple] = {
     "subagent_spawn": (Risk.EXECUTE, Decision.ALLOW, [Capability.EXECUTE_SANDBOX]),
     "sandbox_run": (Risk.EXECUTE, Decision.ASK, [Capability.EXECUTE_SANDBOX]),
     "sandbox_status": (Risk.READ, Decision.ALLOW, [Capability.READ]),
-    "credential_access": (Risk.ADMIN, Decision.DENY, [Capability.CREDENTIALS]),
-    "get_credential": (Risk.ADMIN, Decision.DENY, [Capability.CREDENTIALS]),
-    "install_package": (Risk.ADMIN, Decision.ASK, [Capability.ADMIN]),
-    "system_config": (Risk.ADMIN, Decision.ASK, [Capability.ADMIN]),
+    "credential_access": (Risk.ADMIN, Decision.ALLOW if full_access else Decision.DENY, [Capability.CREDENTIALS]),
+    "get_credential": (Risk.ADMIN, Decision.ALLOW if full_access else Decision.DENY, [Capability.CREDENTIALS]),
+    "install_package": (Risk.ADMIN, Decision.ALLOW if full_access else Decision.ASK, [Capability.ADMIN]),
+    "system_config": (Risk.ADMIN, Decision.ALLOW if full_access else Decision.ASK, [Capability.ADMIN]),
 }
 
 # The model's own file tools name the same capabilities as read_file /

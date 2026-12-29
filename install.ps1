@@ -3,7 +3,7 @@
 # setup to the canonical setup.ps1.
 [CmdletBinding()]
 param(
-  [string]$InstallDir = (Join-Path $env:USERPROFILE "hermus-agent-free"),
+  [string]$InstallDir = (Join-Path $env:USERPROFILE "rover-agent-free"),
   [string]$Ref = "main",
   [switch]$Repair,
   [switch]$VerifyOnly,
@@ -12,7 +12,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$repo = "https://github.com/trmv2007-bot/hermus-agent-free"
+$repo = "https://github.com/trmv2007-bot/rover-agent-free"
 $zipUrl = "$repo/archive/refs/heads/$Ref.zip"
 $temp = Join-Path $env:TEMP ("rover-" + [guid]::NewGuid().ToString("N"))
 $zip = Join-Path $temp "rover.zip"
@@ -134,7 +134,7 @@ try {
     Info "Downloading ROVER $Ref"
     Invoke-WebRequest -UseBasicParsing -Uri $zipUrl -OutFile $zip
     Expand-Archive -Path $zip -DestinationPath $temp -Force
-    $extracted = Get-ChildItem -Path $temp -Directory | Where-Object { $_.Name -like "hermus-agent-free-*" } | Select-Object -First 1
+    $extracted = Get-ChildItem -Path $temp -Directory | Where-Object { $_.Name -like "rover-agent-free-*" } | Select-Object -First 1
     if (-not $extracted) { Fail "Could not locate the extracted ROVER repository." }
     Move-Item -Path $extracted.FullName -Destination $InstallDir
   }

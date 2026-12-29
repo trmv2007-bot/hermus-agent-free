@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "hermus-agent-free"
+name = "rover-agent-free"
 version = "0.1.0"
 description = "A free, open-source, self-hosted AI agent for coding, research, automation and multi-agent work."
 requires-python = ">=3.10"

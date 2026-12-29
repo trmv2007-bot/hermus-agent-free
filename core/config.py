@@ -5,7 +5,7 @@ from pathlib import Path
 
 from .env_alias import install_env_aliases
 
-# A machine that ran the HERMUS-era product has HERMUS_ variables exported or
+# A machine that ran the rover-era product has rover_ variables exported or
 # in its .env. Map them onto their ROVER_ names before anything reads a setting,
 # so one spelling reaches pydantic, os.getenv and every child process. The
 # mapped names are what the CLI's one warning line is built from.
@@ -301,6 +301,11 @@ class Config(BaseSettings):
     # machine — no approval cards, no red-line refusals, no undo-inventory
     # refusals, no sandbox jail, no desktop approval gate, and no web
     # private-address block. Emergency stop stays live as the owner's brake.
+    # Set via environment: ROVER_FULL_ACCESS=1 (or .env: full_access=True)
+    # When enabled, the agent operates with the owner's own permissions:
+    # no approval cards, no red-line refusals, no undo-inventory refusals,
+    # no sandbox jail, no desktop approval gate, no web private-address block.
+    # Emergency stop remains live as the owner's brake.
     full_access: EnvFlag = Field(default=False, validation_alias="ROVER_FULL_ACCESS")
     # Whether the run_elevated tool may ask Windows for administrator rights via
     # the real UAC prompt. Even when enabled the person clicks Yes in UAC, and
@@ -675,7 +680,7 @@ class Config(BaseSettings):
 
 config = Config()
 
-# First Rover start on a machine that still has ~/.cato (or ~/.hermus): copy it
+# First Rover start on a machine that still has ~/.rover (or ~/.rover): copy it
 # into ~/.rover once, never move or delete the old folder. Done here because
 # every entry point imports config before it reads the home.
 from .home_migration import migrate_legacy_home  # noqa: E402

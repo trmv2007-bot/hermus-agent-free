@@ -2,14 +2,14 @@
 
 Three contracts, each with a way for it to fail that a person would feel:
 
-* a setting exported as ``CATO_*`` or ``HERMUS_*`` still takes effect,
-  ``ROVER_*`` wins over both and ``CATO_*`` over ``HERMUS_*``, and the person is
+* a setting exported as ``rover_*`` or ``rover_*`` still takes effect,
+  ``ROVER_*`` wins over both and ``rover_*`` over ``rover_*``, and the person is
   told once - in one line - which old name is in use;
-* the home moved to ``~/.rover`` and the first start copies ``~/.cato`` into it
-  (``~/.hermus`` when there is no ``~/.cato``) instead of asking anyone to move
+* the home moved to ``~/.rover`` and the first start copies ``~/.rover`` into it
+  (``~/.rover`` when there is no ``~/.rover``) instead of asking anyone to move
   data; the old folder is never moved, never deleted, and a home that already
   holds data is never written over;
-* the ``cato`` and ``hermus`` commands still run, forwarding to ``rover`` and
+* the ``rover`` and ``rover`` commands still run, forwarding to ``rover`` and
   saying so in one line on stderr, so a script parsing stdout is unaffected.
 """
 
@@ -38,7 +38,7 @@ def _fresh_alias_state():
 
 def run_cli(script: str, *args: str, home: Path, env: dict[str, str] | None = None):
     """Run one of the checkout's launchers against a temp home, as a person would."""
-    base = {k: v for k, v in os.environ.items() if not k.startswith(("ROVER_", "CATO_", "HERMUS_"))}
+    base = {k: v for k, v in os.environ.items() if not k.startswith(("ROVER_", "rover_", "rover_"))}
     base.update(
         {
             "ROVER_HOME": str(home),
@@ -63,45 +63,45 @@ def run_cli(script: str, *args: str, home: Path, env: dict[str, str] | None = No
 # -- environment --------------------------------------------------------
 
 
-def test_a_hermus_name_is_copied_to_the_new_one_and_reported():
-    env = {"HERMUS_MODEL": "mock/mock"}
+def test_a_rover_name_is_copied_to_the_new_one_and_reported():
+    env = {"rover_MODEL": "mock/mock"}
     mapped = env_alias.install_env_aliases(env)
 
-    assert mapped == ["HERMUS_MODEL"]
+    assert mapped == ["rover_MODEL"]
     assert env["ROVER_MODEL"] == "mock/mock"
-    assert env_alias.legacy_names() == ["HERMUS_MODEL"]
-    assert "HERMUS_MODEL" in env_alias.legacy_notice()
+    assert env_alias.legacy_names() == ["rover_MODEL"]
+    assert "rover_MODEL" in env_alias.legacy_notice()
 
 
-def test_a_cato_name_is_copied_to_the_new_one_too():
-    env = {"CATO_MODEL": "mock/mock"}
+def test_a_rover_name_is_copied_to_the_new_one_too():
+    env = {"rover_MODEL": "mock/mock"}
     mapped = env_alias.install_env_aliases(env)
 
-    assert mapped == ["CATO_MODEL"]
+    assert mapped == ["rover_MODEL"]
     assert env["ROVER_MODEL"] == "mock/mock"
-    assert "CATO_MODEL" in env_alias.legacy_notice()
+    assert "rover_MODEL" in env_alias.legacy_notice()
 
 
 def test_the_newest_name_in_effect_wins():
-    """ROVER_ beats CATO_ beats HERMUS_, and the notice names only what was read."""
-    env = {"HERMUS_MODEL": "oldest", "CATO_MODEL": "newer", "ROVER_MODEL": "newest"}
+    """ROVER_ beats rover_ beats rover_, and the notice names only what was read."""
+    env = {"rover_MODEL": "oldest", "rover_MODEL": "newer", "ROVER_MODEL": "newest"}
     assert env_alias.install_env_aliases(env) == []
     assert env["ROVER_MODEL"] == "newest"
     assert env_alias.legacy_notice() == ""
 
-    env = {"HERMUS_MODEL": "oldest", "CATO_MODEL": "newer"}
-    assert env_alias.install_env_aliases(env) == ["CATO_MODEL"]
+    env = {"rover_MODEL": "oldest", "rover_MODEL": "newer"}
+    assert env_alias.install_env_aliases(env) == ["rover_MODEL"]
     assert env["ROVER_MODEL"] == "newer"
-    assert "CATO_MODEL" in env_alias.legacy_notice()
+    assert "rover_MODEL" in env_alias.legacy_notice()
 
 
 def test_the_warning_is_one_line_and_is_printed_once():
-    env = {"CATO_MODEL": "mock/mock", "HERMUS_POOLED_API_KEY": "k"}
+    env = {"rover_MODEL": "mock/mock", "rover_POOLED_API_KEY": "k"}
     env_alias.install_env_aliases(env)
 
     notice = env_alias.legacy_notice()
     assert "\n" not in notice
-    assert "CATO_MODEL" in notice and "HERMUS_POOLED_API_KEY" in notice
+    assert "rover_MODEL" in notice and "rover_POOLED_API_KEY" in notice
 
     first, second = [], []
     assert env_alias.print_legacy_notice(type("S", (), {"write": lambda self, s: first.append(s)})()) is True
@@ -110,23 +110,23 @@ def test_the_warning_is_one_line_and_is_printed_once():
 
 
 def test_a_legacy_pooled_key_is_used_untouched(monkeypatch):
-    """His KeyPool is configured with HERMUS_POOLED_API_KEY and must not need re-issuing."""
+    """His KeyPool is configured with rover_POOLED_API_KEY and must not need re-issuing."""
     from core import key_sources
 
     monkeypatch.delenv("ROVER_POOLED_API_KEY", raising=False)
-    monkeypatch.delenv("CATO_POOLED_API_KEY", raising=False)
-    monkeypatch.setenv("HERMUS_POOLED_API_KEY", "pooled-key-value")
+    monkeypatch.delenv("rover_POOLED_API_KEY", raising=False)
+    monkeypatch.setenv("rover_POOLED_API_KEY", "pooled-key-value")
     env_alias.install_env_aliases()
 
     assert os.environ["ROVER_POOLED_API_KEY"] == "pooled-key-value"
     assert ("pooled-key-value", "your environment") in key_sources.sources("pooled")
-    assert "HERMUS_POOLED_API_KEY" in env_alias.legacy_names()
+    assert "rover_POOLED_API_KEY" in env_alias.legacy_names()
 
 
 def test_the_configured_home_is_the_new_folder(monkeypatch):
     from core.config import Config
 
-    for name in ("ROVER_HOME", "CATO_HOME", "HERMUS_HOME"):
+    for name in ("ROVER_HOME", "rover_HOME", "rover_HOME"):
         monkeypatch.delenv(name, raising=False)
     assert str(Config().workspace_dir).endswith(".rover")
 
@@ -134,7 +134,7 @@ def test_the_configured_home_is_the_new_folder(monkeypatch):
 # -- home migration -----------------------------------------------------
 
 
-def _legacy_home(parent: Path, name: str = "old-home", who: str = "cato") -> Path:
+def _legacy_home(parent: Path, name: str = "old-home", who: str = "rover") -> Path:
     old = parent / name
     (old / "memory").mkdir(parents=True)
     (old / "memory" / "facts.json").write_text('{"fact": "the sky is blue"}', encoding="utf-8")
@@ -142,10 +142,10 @@ def _legacy_home(parent: Path, name: str = "old-home", who: str = "cato") -> Pat
     return old
 
 
-def test_the_first_start_copies_the_cato_home_and_leaves_it_alone(tmp_path, monkeypatch):
+def test_the_first_start_copies_the_rover_home_and_leaves_it_alone(tmp_path, monkeypatch):
     old = _legacy_home(tmp_path)
     new = tmp_path / "new-home"
-    monkeypatch.setenv("CATO_HOME", str(old))
+    monkeypatch.setenv("rover_HOME", str(old))
     monkeypatch.setenv("ROVER_HOME", str(new))
 
     line = home_migration.migrate_legacy_home()
@@ -157,26 +157,26 @@ def test_the_first_start_copies_the_cato_home_and_leaves_it_alone(tmp_path, monk
     assert (old / "onboarding.json").exists()
 
 
-def test_the_cato_home_is_preferred_over_the_hermus_one(tmp_path, monkeypatch):
-    newer = _legacy_home(tmp_path, "cato-home", who="cato")
-    older = _legacy_home(tmp_path, "hermus-home", who="hermus")
+def test_the_rover_home_is_preferred_over_the_rover_one(tmp_path, monkeypatch):
+    newer = _legacy_home(tmp_path, "rover-home", who="rover")
+    older = _legacy_home(tmp_path, "rover-home", who="rover")
     new = tmp_path / "new-home"
-    monkeypatch.setenv("CATO_HOME", str(newer))
-    monkeypatch.setenv("HERMUS_HOME", str(older))
+    monkeypatch.setenv("rover_HOME", str(newer))
+    monkeypatch.setenv("rover_HOME", str(older))
     monkeypatch.setenv("ROVER_HOME", str(new))
 
     line = home_migration.migrate_legacy_home()
 
     assert line and str(newer) in line and str(older) not in line
-    assert (new / "onboarding.json").read_text(encoding="utf-8") == '{"done": true, "who": "cato"}'
+    assert (new / "onboarding.json").read_text(encoding="utf-8") == '{"done": true, "who": "rover"}'
     assert (older / "onboarding.json").exists()
 
 
-def test_with_no_cato_home_the_hermus_one_is_copied(tmp_path, monkeypatch):
-    old = _legacy_home(tmp_path, "hermus-home", who="hermus")
+def test_with_no_rover_home_the_rover_one_is_copied(tmp_path, monkeypatch):
+    old = _legacy_home(tmp_path, "rover-home", who="rover")
     new = tmp_path / "new-home"
-    monkeypatch.delenv("CATO_HOME", raising=False)
-    monkeypatch.setenv("HERMUS_HOME", str(old))
+    monkeypatch.delenv("rover_HOME", raising=False)
+    monkeypatch.setenv("rover_HOME", str(old))
     monkeypatch.setenv("ROVER_HOME", str(new))
 
     line = home_migration.migrate_legacy_home()
@@ -191,7 +191,7 @@ def test_a_home_that_already_has_data_is_never_overwritten(tmp_path, monkeypatch
     new = tmp_path / "new-home"
     new.mkdir()
     (new / "onboarding.json").write_text('{"done": false, "who": "rover"}', encoding="utf-8")
-    monkeypatch.setenv("CATO_HOME", str(old))
+    monkeypatch.setenv("rover_HOME", str(old))
     monkeypatch.setenv("ROVER_HOME", str(new))
 
     line = home_migration.migrate_legacy_home()
@@ -204,7 +204,7 @@ def test_a_home_that_already_has_data_is_never_overwritten(tmp_path, monkeypatch
 def test_migration_is_done_once_per_process(tmp_path, monkeypatch):
     old = _legacy_home(tmp_path)
     new = tmp_path / "new-home"
-    monkeypatch.setenv("CATO_HOME", str(old))
+    monkeypatch.setenv("rover_HOME", str(old))
     monkeypatch.setenv("ROVER_HOME", str(new))
 
     line = home_migration.migrate_legacy_home()
@@ -217,7 +217,7 @@ def test_migration_is_done_once_per_process(tmp_path, monkeypatch):
 def test_an_alternate_home_is_not_handed_the_real_folder(tmp_path, monkeypatch):
     old = _legacy_home(tmp_path)
     new = tmp_path / "scratch"
-    monkeypatch.setenv("CATO_HOME", str(old))
+    monkeypatch.setenv("rover_HOME", str(old))
     monkeypatch.setenv("ROVER_HOME", str(new))
     monkeypatch.setattr(home_migration, "_may_migrate", lambda: False)
 
@@ -230,7 +230,7 @@ def test_an_empty_old_home_migrates_nothing(tmp_path, monkeypatch):
     old = tmp_path / "old-home"
     old.mkdir()
     new = tmp_path / "new-home"
-    monkeypatch.setenv("CATO_HOME", str(old))
+    monkeypatch.setenv("rover_HOME", str(old))
     monkeypatch.setenv("ROVER_HOME", str(new))
 
     line = home_migration.migrate_legacy_home()
@@ -246,10 +246,10 @@ def test_the_new_command_prints_its_own_name(tmp_path):
 
     assert proc.returncode == 0, proc.stderr
     assert "usage: rover" in proc.stdout
-    assert "hermus" not in proc.stderr.lower()
+    assert "rover" not in proc.stderr.lower()
 
 
-@pytest.mark.parametrize("script", ["cato.py", "hermus.py"])
+@pytest.mark.parametrize("script", ["rover.py", "rover.py"])
 def test_an_old_command_forwards_and_says_the_name_changed_once(script, tmp_path):
     proc = run_cli(script, "--help", home=tmp_path)
 
@@ -275,7 +275,7 @@ def test_the_android_companion_is_packaged_as_rover():
     stale = [
         f"{p.relative_to(ROOT)}"
         for p in files
-        if any(old in p.read_text(encoding="utf-8").lower() for old in ("hermus", "cato"))
+        if any(old in p.read_text(encoding="utf-8").lower() for old in ("rover", "rover"))
     ]
     assert not stale, f"old product name left in the Android companion: {stale}"
 
@@ -296,4 +296,4 @@ def test_the_android_companion_is_packaged_as_rover():
 def test_the_license_names_rover():
     license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")
     assert "Rover contributors" in license_text
-    assert "hermus" not in license_text.lower()
+    assert "rover" not in license_text.lower()

@@ -7,15 +7,15 @@
 
 **One sentence:** Free, autonomous multi-model AI agent that lives on your machine/server, remembers your work, auto-creates skills, writes & verifies code, executes browser automation, and connects to your phone over Tailscale — 100% free with zero paywalls.
 
-> **GitHub:** https://github.com/trmv2007-bot/hermus-agent-free
+> **GitHub:** https://github.com/trmv2007-bot/rover-agent-free
 
 ---
 
 ## ⚡ Fast 1-Step Installation (Linux / WSL / macOS)
 
 ```bash
-git clone https://github.com/trmv2007-bot/hermus-agent-free.git
-cd hermus-agent-free
+git clone https://github.com/trmv2007-bot/rover-agent-free.git
+cd rover-agent-free
 bash setup.sh
 ```
 

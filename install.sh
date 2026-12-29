@@ -5,20 +5,20 @@
 # delegates the actual environment setup to the canonical setup.sh.
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/trmv2007-bot/hermus-agent-free/main/install.sh -o /tmp/rover-install.sh
+#   curl -fsSL https://raw.githubusercontent.com/trmv2007-bot/rover-agent-free/main/install.sh -o /tmp/rover-install.sh
 #   bash /tmp/rover-install.sh
 #
 # Optional environment variables:
-#   ROVER_INSTALL_DIR   target directory (default: ~/hermus-agent-free)
+#   ROVER_INSTALL_DIR   target directory (default: ~/rover-agent-free)
 #   ROVER_REF           branch/tag (default: main)
 #   ROVER_REPO          repository URL (default: the upstream on GitHub)
 #
 set -Eeuo pipefail
 
-# ROVER_* first, then CATO_*, then the HERMUS_* names an older profile still exports.
-REPO="${ROVER_REPO:-${CATO_REPO:-${HERMUS_REPO:-https://github.com/trmv2007-bot/hermus-agent-free}}}"
-REF="${ROVER_REF:-${CATO_REF:-${HERMUS_REF:-main}}}"
-DEST="${ROVER_INSTALL_DIR:-${CATO_INSTALL_DIR:-${HERMUS_INSTALL_DIR:-$HOME/hermus-agent-free}}}"
+# ROVER_* first, then rover_*, then the rover_* names an older profile still exports.
+REPO="${ROVER_REPO:-${rover_REPO:-${rover_REPO:-https://github.com/trmv2007-bot/rover-agent-free}}}"
+REF="${ROVER_REF:-${rover_REF:-${rover_REF:-main}}}"
+DEST="${ROVER_INSTALL_DIR:-${rover_INSTALL_DIR:-${rover_INSTALL_DIR:-$HOME/rover-agent-free}}}"
 
 # A mirror may be given either as a web URL or as a Git clone URL; the archive
 # fallback below always wants the web form, so the suffix is added once here.
@@ -143,7 +143,7 @@ else
       fail "curl or wget is required to download ROVER."
     fi
     tar -xzf "$TMP/rover.tar.gz" -C "$TMP"
-    EXTRACTED="$(find "$TMP" -mindepth 1 -maxdepth 1 -type d -name 'hermus-agent-free-*' | head -n 1)"
+    EXTRACTED="$(find "$TMP" -mindepth 1 -maxdepth 1 -type d -name 'rover-agent-free-*' | head -n 1)"
     [ -n "$EXTRACTED" ] || fail "Could not locate the extracted ROVER repository."
     mv "$EXTRACTED" "$DEST"
   fi

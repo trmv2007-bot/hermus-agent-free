@@ -133,7 +133,7 @@ activation requires its own explicit approved `capability_activate` request. The
 local folder defensive scanner is an example green-line capability when scoped:
 it is read-only, requires approval for broad/private folders, can save Markdown
 report artifacts/mission evidence, supports a deterministic gated scan mission
-workflow, lists/downloads saved reports through a narrow report endpoint, and reports indicators/paths without returning file contents.
+workflow, lists/downloads saved reports through a narrow report endpoint, and reports indiroverrs/paths without returning file contents.
 
 See [`CAPABILITY_LEDGER.md`](CAPABILITY_LEDGER.md) for the current ledger and [`policies/red_lines.json`](policies/red_lines.json) for the machine-readable policy used by tests and future enforcement.
 

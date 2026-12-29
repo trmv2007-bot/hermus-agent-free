@@ -125,7 +125,7 @@ def test_bare_wrong_incorrect_or_said_is_not_a_user_correction():
         "as I said, run the tests first",
         "the output has incorrect values",
         "no, not sure yet",
-        "You are HERMUS in Personal Space. The owner has not given you a new request.",
+        "You are rover in Personal Space. The owner has not given you a new request.",
     ):
         reflection = _reflect([{"role": "user", "content": text}])
         assert reflection["user_corrections"] == [], text

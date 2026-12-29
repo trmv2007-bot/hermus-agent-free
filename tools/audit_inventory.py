@@ -107,7 +107,7 @@ for f in list(iter_py("core")):
             break
 
 inv = {
-    "repo": "hermus-agent-free",
+    "repo": "rover-agent-free",
     "head": "a0dc13d",
     "module_files": len(imports),
     "import_graph": imports,

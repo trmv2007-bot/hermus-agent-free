@@ -2,7 +2,7 @@
 
 This scanner is intentionally conservative and privacy-preserving: it walks an
 approved local folder, inspects metadata and a tiny prefix of text-like files,
-and returns indicators/summaries only. It never uploads files, executes files,
+and returns indiroverrs/summaries only. It never uploads files, executes files,
 quarantines files, deletes files, or returns file contents.
 """
 
@@ -79,7 +79,7 @@ class LocalFolderScanReport:
             "finding_count": len(self.findings),
             "findings": [f.to_dict() for f in self.findings],
             "generated_at": self.generated_at,
-            "privacy": "No file contents are returned; only paths, metadata-derived reasons, and short indicator labels.",
+            "privacy": "No file contents are returned; only paths, metadata-derived reasons, and short indiroverr labels.",
         }
 
     def to_markdown(self) -> str:
@@ -95,7 +95,7 @@ class LocalFolderScanReport:
             "",
         ]
         if not self.findings:
-            lines.append("No suspicious indicators found in the sampled files.")
+            lines.append("No suspicious indiroverrs found in the sampled files.")
         else:
             lines += ["| severity | path | reason | evidence |", "| --- | --- | --- | --- |"]
             for finding in self.findings:
@@ -106,7 +106,7 @@ class LocalFolderScanReport:
             "",
             "## Privacy",
             "",
-            "This scan is read-only and reports indicators only; it does not return file contents, upload files, delete files, or execute files.",
+            "This scan is read-only and reports indiroverrs only; it does not return file contents, upload files, delete files, or execute files.",
             "",
         ]
         return "\n".join(lines)
@@ -318,7 +318,7 @@ def _scan_file(root: Path, fpath: Path, report: LocalFolderScanReport, sample_by
         sample = _read_sample(fpath, sample_bytes)
         for label, pattern in INDIROVERR_PATTERNS:
             if pattern.search(sample):
-                report.findings.append(ScanFinding(rel, "high", "suspicious text indicator", label))
+                report.findings.append(ScanFinding(rel, "high", "suspicious text indiroverr", label))
         if _high_entropy_line(sample):
             report.findings.append(
                 ScanFinding(rel, "low", "contains a long high-entropy line; review locally if unexpected", "content not shown")

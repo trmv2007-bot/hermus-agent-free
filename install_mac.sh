@@ -97,13 +97,13 @@ echo
 echo -e "${BLUE}[→]${NC} Cloning ROVER JARVIS repository..."
 cd "$INSTALL_DIR" || exit 1
 
-if [ -d "hermus-agent-free" ]; then
+if [ -d "rover-agent-free" ]; then
     echo -e "${BLUE}[i]${NC} Repository already exists. Pulling latest changes..."
-    cd hermus-agent-free
+    cd rover-agent-free
     git pull origin main
 else
-    git clone https://github.com/trmv2007-bot/hermus-agent-free.git
-    cd hermus-agent-free
+    git clone https://github.com/trmv2007-bot/rover-agent-free.git
+    cd rover-agent-free
 fi
 echo -e "${GREEN}[✓]${NC} Repository ready"
 
@@ -152,20 +152,20 @@ echo
 echo -e "${BLUE}[→]${NC} Creating startup script..."
 cat > "$HOME/Desktop/Start ROVER JARVIS.command" << 'EOF'
 #!/bin/bash
-cd "$HOME/rover-jarvis/hermus-agent-free"
+cd "$HOME/rover-jarvis/rover-agent-free"
 source venv/bin/activate
 python3 -m gateway.gateway
 EOF
 chmod +x "$HOME/Desktop/Start ROVER JARVIS.command"
 
 # Create launch script in installation directory
-cat > "$INSTALL_DIR/hermus-agent-free/start.sh" << 'EOF'
+cat > "$INSTALL_DIR/rover-agent-free/start.sh" << 'EOF'
 #!/bin/bash
 cd "$(dirname "$0")"
 source venv/bin/activate
 python3 -m gateway.gateway
 EOF
-chmod +x "$INSTALL_DIR/hermus-agent-free/start.sh"
+chmod +x "$INSTALL_DIR/rover-agent-free/start.sh"
 
 # Completion banner
 echo
@@ -173,11 +173,11 @@ echo "╔═══════════════════════�
 echo "║  ✅ ROVER JARVIS INSTALLATION COMPLETE!                     ║"
 echo "╚════════════════════════════════════════════════════════════════╝"
 echo
-echo "Installation Directory: $INSTALL_DIR/hermus-agent-free"
+echo "Installation Directory: $INSTALL_DIR/rover-agent-free"
 echo
 echo "To start ROVER JARVIS:"
 echo "  1. Double-click 'Start ROVER JARVIS' on your Desktop"
-echo "  2. Or run: cd $INSTALL_DIR/hermus-agent-free && source venv/bin/activate && python3 -m gateway.gateway"
+echo "  2. Or run: cd $INSTALL_DIR/rover-agent-free && source venv/bin/activate && python3 -m gateway.gateway"
 echo
 echo "Access the Control Room at: http://localhost:8000/control"
 echo
@@ -203,7 +203,7 @@ read -p "Start ROVER JARVIS now? [Y/n] " -n 1 -r
 if [[ $REPLY =~ ^[Yy]$ ]] || [[ -z $REPLY ]]; then
     echo
 echo -e "${BLUE}[→]${NC} Starting ROVER JARVIS..."
-    cd "$INSTALL_DIR/hermus-agent-free"
+    cd "$INSTALL_DIR/rover-agent-free"
     source venv/bin/activate
     python3 -m gateway.gateway
 fi

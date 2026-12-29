@@ -1,15 +1,15 @@
 (() => {
   const $ = (s) => document.querySelector(s);
-  const token = new URLSearchParams(location.search).get('token') || localStorage.getItem('cato_gateway_token') || '';
-  if (token) localStorage.setItem('cato_gateway_token', token);
-  const state = { online:false, busy:false, mission:null, kernel:null, runStream:null, missionLive:false, missionData:null, workshop:false, workshopProject:null, workshopFile:null, workshopDirty:false, sessionId:localStorage.getItem('cato_session_id')||'', mediaRecorder:null, voiceChunks:[], voiceActive:false, _kernelEvents:new Set(), streamWatchdog:null, firstRunEventAt:0, attentionExpanded:false, attentionBusy:new Set() };
+  const token = new URLSearchParams(location.search).get('token') || localStorage.getItem('rover_gateway_token') || '';
+  if (token) localStorage.setItem('rover_gateway_token', token);
+  const state = { online:false, busy:false, mission:null, kernel:null, runStream:null, missionLive:false, missionData:null, workshop:false, workshopProject:null, workshopFile:null, workshopDirty:false, sessionId:localStorage.getItem('rover_session_id')||'', mediaRecorder:null, voiceChunks:[], voiceActive:false, _kernelEvents:new Set(), streamWatchdog:null, firstRunEventAt:0, attentionExpanded:false, attentionBusy:new Set() };
 
   async function ensureSession(){
     if(state.sessionId) return state.sessionId;
     try{
       const data=await api('/conversation/session',{method:'POST',body:JSON.stringify({user_id:'default',platform:'web'})});
       state.sessionId=String(data.session_id||'');
-      if(state.sessionId) localStorage.setItem('cato_session_id',state.sessionId);
+      if(state.sessionId) localStorage.setItem('rover_session_id',state.sessionId);
     }catch{}
     return state.sessionId;
   }
@@ -110,7 +110,7 @@
    * answer was lost. The transcript renders it, keeps the last stretch of
    * the conversation in localStorage so a refresh does not erase it, and
    * turns "no model backend" answers into a one-click fix. */
-  const TRANSCRIPT_KEY='cato_transcript_v1';
+  const TRANSCRIPT_KEY='rover_transcript_v1';
   const MODEL_HELP_RE=/ollama|no usable (hosted )?provider|no model backend|model backend|api key|provider.*not|not running at/i;
   function transcriptLoad(){
     try{ const raw=JSON.parse(localStorage.getItem(TRANSCRIPT_KEY)||'[]'); return Array.isArray(raw)?raw.slice(-20):[]; }catch{ return []; }
@@ -916,11 +916,11 @@
 
   /* Attention dismissal is per-browser and keyed on title+detail so a real
    * new problem (different text) always resurfaces. */
-  const ATTENTION_DISMISS_KEY='cato_attention_dismissed_v1';
+  const ATTENTION_DISMISS_KEY='rover_attention_dismissed_v1';
   /* "Never show" is permanent and separate from the capped Dismiss history:
    * a problem dismissed for good must not fall out of a 50-row ring and
    * resurface later. Unique by key, never evicted. */
-  const ATTENTION_FORGOT_KEY='cato_attention_forgotten_v1';
+  const ATTENTION_FORGOT_KEY='rover_attention_forgotten_v1';
   function attentionKey(item){
     const ids=item&&Array.isArray(item.ids)&&item.ids.length ? '|'+item.ids.join(',') : '';
     return String((item&&item.title)||'')+'|'+String((item&&item.detail)||'')+ids;

@@ -15,14 +15,14 @@ everything a person never needs.
 
 ```powershell
 $p = Join-Path $env:TEMP "rover-install.ps1"
-Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/trmv2007-bot/hermus-agent-free/main/install.ps1" -OutFile $p
+Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/trmv2007-bot/rover-agent-free/main/install.ps1" -OutFile $p
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p
 ```
 
 **macOS, Linux, WSL or Termux** — paste this in a terminal:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/trmv2007-bot/hermus-agent-free/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/trmv2007-bot/rover-agent-free/main/install.sh | bash
 ```
 
 It takes a few minutes, installs into its own folder, never touches your
@@ -53,13 +53,13 @@ The installer puts Rover in its own folder and does not add it to `PATH`, so sta
 from there:
 
 ```bash
-cd ~/hermus-agent-free && ./rover
+cd ~/rover-agent-free && ./rover
 ```
 
 Windows, in PowerShell:
 
 ```powershell
-cd $env:USERPROFILE\hermus-agent-free; .\rover
+cd $env:USERPROFILE\rover-agent-free; .\rover
 ```
 
 That is the whole command. If Rover is not installed it installs first; if it is
@@ -131,8 +131,8 @@ what each command is for, is `docs/DEVELOPERS.md`.
 ## From a clone
 
 ```bash
-git clone https://github.com/trmv2007-bot/hermus-agent-free.git
-cd hermus-agent-free
+git clone https://github.com/trmv2007-bot/rover-agent-free.git
+cd rover-agent-free
 ./setup.sh            # Windows: .\setup.cmd
 ```
 

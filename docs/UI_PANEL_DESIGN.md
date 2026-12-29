@@ -380,8 +380,8 @@ The 13 items from the post-pass-2 audit, each pinned by tests:
    the rest collapse behind a quiet `.attention-more` row (+N more, Show all /
    Show fewer) that is not an `.attention-item`.
 4. **Dismiss vs Never show.** `Dismiss` keeps the capped 50-entry
-   `cato_attention_dismissed_v1` history; `Never show` writes the separate
-   permanent `cato_attention_forgotten_v1` key, and `attentionDismissed()`
+   `rover_attention_dismissed_v1` history; `Never show` writes the separate
+   permanent `rover_attention_forgotten_v1` key, and `attentionDismissed()`
    returns both.
 5. **Event-driven kernel refresh.** `nexus.js` opens its own
    `/dashboard/events` socket and debounces one kernel refresh (350 ms) on
@@ -845,7 +845,7 @@ The 13 items from the post-pass-2 audit, each pinned by tests:
     first "ooo" at 2026-12-15 00:14, last unanswered "run security analysis on
     my pc" at 2026-12-25 21:09; `data/conversations/room_5p4cc2dbsi.json` was
     written (28,039 bytes, gitignored). Headless Edge loading `/companion` with
-    `cato_room_session=room_5p4cc2dbsi` rendered 37 `.exchange` rows, first
+    `rover_room_session=room_5p4cc2dbsi` rendered 37 `.exchange` rows, first
     "ooo", second "what services r runnings?", last question with the quiet
     unanswered note, zero JS exceptions; top and bottom screenshots confirm old
     and recent messages. One assistant turn pairs onto the most recent user

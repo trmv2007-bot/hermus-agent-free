@@ -28,7 +28,7 @@ Status values:
 | Speech/TTS/STT/avatar paths | optional | Backend-dependent; some paths require external runtimes | Voice/privacy/media risk |
 | Computer-control concepts | optional | GUI/vision/mouse/keyboard modules; should stay gated | Wrong-click/high-impact action risk |
 | Pentest/security modules | available | Authorized defensive scope only | Unauthorized scanning/exploitation risk |
-| Local folder defensive scanner | available | Read-only suspicious-indicator scan for approved folders; reports paths/reasons only | Private data exposure / false positives |
+| Local folder defensive scanner | available | Read-only suspicious-indiroverr scan for approved folders; reports paths/reasons only | Private data exposure / false positives |
 
 ## Missing or not-yet-granted powers
 

@@ -38,7 +38,7 @@ if __package__ in (None, ""):
 
 from contextlib import asynccontextmanager
 
-# Settings a machine exported under the HERMUS_ prefix are mapped before the
+# Settings a machine exported under the rover_ prefix are mapped before the
 # app modules below are imported, so every router sees the same configuration.
 from core.env_alias import install_env_aliases  # noqa: E402
 
@@ -1603,7 +1603,7 @@ async def command_endpoint(request: Request):
     except Exception:
         pass
     # The character points at what the answer is about, on its own thread, so a
-    # cosmetic indicator can never delay or fail the answer itself.
+    # cosmetic indiroverr can never delay or fail the answer itself.
     try:
         from core.presence_talk import after_answer
 
@@ -1786,7 +1786,7 @@ def start(port: int = None, host: str = None):
     from gateway.ports import require_free
 
     # A gateway started directly (not through the CLI) still tells the person
-    # when an old HERMUS_ name or a copied home is what is in use.
+    # when an old rover_ name or a copied home is what is in use.
     print_legacy_notice()
     line = migration_notice()
     if line:

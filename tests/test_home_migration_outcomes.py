@@ -73,9 +73,9 @@ def _rows(path: Path) -> int:
 
 
 def _env(monkeypatch, source: Path, target: Path) -> None:
-    monkeypatch.setenv("CATO_HOME", str(source))
+    monkeypatch.setenv("rover_HOME", str(source))
     monkeypatch.setenv("ROVER_HOME", str(target))
-    monkeypatch.delenv("HERMUS_HOME", raising=False)
+    monkeypatch.delenv("rover_HOME", raising=False)
 
 
 def test_row_count_skips_a_table_name_that_is_not_an_identifier(tmp_path):

@@ -74,7 +74,7 @@ test('room-live.js: no interval, one guarded reconnect timer, token as a header 
   assert.equal(count(LIVE_JS, 'setInterval('), 0, 'no polling interval');
   assert.equal(count(LIVE_JS, 'setTimeout('), 1, 'only the reconnect delay');
   assert.ok(LIVE_JS.includes('}, 2500);'), 'reconnect delay is 2.5 s');
-  assert.equal(count(LIVE_JS, 'cato_gateway_token'), 1);
+  assert.equal(count(LIVE_JS, 'rover_gateway_token'), 1);
   assert.ok(LIVE_JS.includes('h["X-Rover-Token"] = token'), 'token goes in the header');
   assert.ok(LIVE_JS.includes('"/dashboard/events"'), 'uses the dashboard event socket');
   assert.ok(LIVE_JS.includes('?token=" + encodeURIComponent(token)'), 'WS carries the token in the query (only transport that can)');

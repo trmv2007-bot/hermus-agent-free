@@ -59,7 +59,7 @@ def test_the_entry_point_configures_the_console_before_anything_runs(monkeypatch
     assert steps == ["console", "logging"]
 
 
-@pytest.mark.parametrize("script", ["rover.py", "cato.py", "hermus.py"])
+@pytest.mark.parametrize("script", ["rover.py", "rover.py", "rover.py"])
 def test_mem2_remember_lands_on_a_cp1252_console(script, tmp_path):
     """The reported defect, through every launcher this product ships."""
     home = tmp_path / "home"

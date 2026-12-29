@@ -33,7 +33,7 @@ def test_corrupt_shape_is_ignored_without_breaking_boot(tmp_path):
 
 
 def test_legacy_default_identity_name_migrates_to_rover(tmp_path):
-    """A state file from an older release shows HERMUS on the dashboard.
+    """A state file from an older release shows rover on the dashboard.
 
     Only the old default names migrate; a custom name the person chose stays.
     """

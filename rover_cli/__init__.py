@@ -99,13 +99,13 @@ def main() -> None:
     # name the person typed - and Windows hands a redirected stdout the console
     # code page (cp1252 by default), so the first of those raised
     # UnicodeEncodeError and killed the command after its work was done. This is
-    # the one entry point every launcher reaches (`rover.py`, `cato.py`,
-    # `hermus.py`, `bin/rover`, `rover.cmd`), so the stream is made writable
+    # the one entry point every launcher reaches (`rover.py`, `rover.py`,
+    # `rover.py`, `bin/rover`, `rover.cmd`), so the stream is made writable
     # once here rather than guarded at each print.
     configure_console()
     setup_logging()
     # The first run under the new name says what it is running on: a legacy
-    # HERMUS_ variable, or data copied out of the old home. One line each.
+    # rover_ variable, or data copied out of the old home. One line each.
     from core.env_alias import print_legacy_notice
     from core.home_migration import notice as migration_notice
 

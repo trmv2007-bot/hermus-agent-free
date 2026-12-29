@@ -3,7 +3,7 @@
 <img src="docs/assets/rover-room.png" alt="The room: one character, one input line, and a single Systems control in the corner" width="820">
 
 <p align="center">
-<a href="https://github.com/trmv2007-bot/hermus-agent-free/actions/workflows/test.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/trmv2007-bot/hermus-agent-free/test.yml?branch=main&label=CI"></a>
+<a href="https://github.com/trmv2007-bot/rover-agent-free/actions/workflows/test.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/trmv2007-bot/rover-agent-free/test.yml?branch=main&label=CI"></a>
 </p>
 
 A free companion that runs on your own computer. It answers, remembers, can work
@@ -21,8 +21,8 @@ commands below make the checkout, install into it, and open the room.
 **Windows 10/11** — PowerShell, in the folder you want the checkout in:
 
 ```powershell
-git clone https://github.com/trmv2007-bot/hermus-agent-free
-cd hermus-agent-free
+git clone https://github.com/trmv2007-bot/rover-agent-free
+cd rover-agent-free
 .\setup.cmd
 .\rover
 ```
@@ -30,8 +30,8 @@ cd hermus-agent-free
 **Linux, macOS, WSL or Termux**:
 
 ```bash
-git clone https://github.com/trmv2007-bot/hermus-agent-free
-cd hermus-agent-free
+git clone https://github.com/trmv2007-bot/rover-agent-free
+cd rover-agent-free
 ./setup.sh
 ./rover
 ```
@@ -43,31 +43,31 @@ there. The first one takes a few minutes — it downloads Python packages and on
 Chromium for the browser tools, one phase at a time.
 
 Without Git yet? This one-liner downloads the same tree as a zip instead, into
-`%USERPROFILE%\hermus-agent-free` on Windows or `~/hermus-agent-free` elsewhere:
+`%USERPROFILE%\rover` on Windows or `~/rover` elsewhere:
 
 ```powershell
 $p = Join-Path $env:TEMP "rover-install.ps1"
-Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/trmv2007-bot/hermus-agent-free/main/install.ps1" -OutFile $p
+Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/trmv2007-bot/rover-agent-free/main/install.ps1" -OutFile $p
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p
 ```
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/trmv2007-bot/hermus-agent-free/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/trmv2007-bot/rover-agent-free/main/install.sh | bash
 ```
 
-## Renamed twice: HERMUS, then Cato, now Rover
+## Renamed twice: rover, then Cato, now Rover
 
 The product is called **Rover** now. There is nothing you have to do:
 
 - the command is `rover` (`rover`, `rover stop`, `rover mic selftest`). Both
-  older commands, `cato` and `hermus`, still run, forward to `rover`, and print
+  older commands, `rover` and `rover`, still run, forward to `rover`, and print
   one line saying the name changed. They are temporary and go away in a later
   release;
-- settings are `ROVER_*`. A `CATO_*` or `HERMUS_*` variable an existing install
-  exports is still read - `ROVER_*` wins, then `CATO_*`, then `HERMUS_*` - and
+- settings are `ROVER_*`. A `rover_*` or `rover_*` variable an existing install
+  exports is still read - `ROVER_*` wins, then `rover_*`, then `rover_*` - and
   one warning line names whatever old name took effect;
-- the home is `~/.rover`. On the first start your `~/.cato` data is **copied**
-  into it once (or `~/.hermus` when there is no `~/.cato`); the old folder is
+- the home is `~/.rover`. On the first start your `~/.rover` data is **copied**
+  into it once (or `~/.rover` when there is no `~/.rover`); the old folder is
   left exactly as it was as a fallback, and a `~/.rover` that already holds data
   is never written over.
 

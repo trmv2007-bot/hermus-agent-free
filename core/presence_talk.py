@@ -11,7 +11,7 @@ Design rules carried over from the pointer slice:
 
 * **Never guess.** :mod:`presence_app.references` decides; this module only
   obeys. A tie is not broken, it is refused.
-* **Never interrupt.** No focus change, no input, no modal: this indicator only
+* **Never interrupt.** No focus change, no input, no modal: this indiroverr only
   draws in the overlay that is already click-through.
 * **Never outstay.** The hold is bounded and the character returns on its own.
 * **Never raise.** It runs on a daemon thread after the answer is already on its
@@ -152,7 +152,7 @@ def anchor_for(rect: dict[str, float], *, inset: float = 64.0) -> tuple[float, f
     return (x, y)
 
 
-# ------------------------------------------------------------------ indicator
+# ------------------------------------------------------------------ indiroverr
 def _bridge():
     try:
         from presence_app.bridge import get_presence_bridge

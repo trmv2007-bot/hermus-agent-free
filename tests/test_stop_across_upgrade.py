@@ -1,7 +1,7 @@
 """``rover stop`` after an upgrade: the room it started yesterday is still its room.
 
 A room started by the previous build carries that build's launcher name in its
-command line (``hermus.py``, then ``cato.py``, now ``rover.py``). The sweep that
+command line (``rover.py``, then ``rover.py``, now ``rover.py``). The sweep that
 renamed the product changed the name the check looked for, so an upgraded
 checkout refused to stop the room it had started itself - the exact thing the
 command exists to do. These three hold the boundary:
@@ -74,7 +74,7 @@ def _stop_with(monkeypatch, *, health_install: str):
     return killed
 
 
-@pytest.mark.parametrize("launcher", ["hermus.py", "cato.py", "rover.py"])
+@pytest.mark.parametrize("launcher", ["rover.py", "rover.py", "rover.py"])
 def test_a_room_started_by_any_generation_of_this_checkout_is_stopped(monkeypatch, capsys, launcher):
     _gateway_process(monkeypatch, script=ROOT / launcher)
     killed = _stop_with(monkeypatch, health_install=ports.install_id(ROOT))
@@ -86,7 +86,7 @@ def test_a_room_started_by_any_generation_of_this_checkout_is_stopped(monkeypatc
 
 def test_a_room_belonging_to_another_install_is_refused(monkeypatch, capsys):
     """Same folder, different install id in the health answer: never killed."""
-    _gateway_process(monkeypatch, script=ROOT / "cato.py")
+    _gateway_process(monkeypatch, script=ROOT / "rover.py")
     killed = _stop_with(monkeypatch, health_install="0" * 12)
 
     assert stop.stop_room() == 1
@@ -99,8 +99,8 @@ def test_a_room_belonging_to_another_install_is_refused(monkeypatch, capsys):
 def test_a_room_started_from_another_checkout_is_refused(monkeypatch, capsys, tmp_path):
     other = tmp_path / "another-install"
     other.mkdir()
-    (other / "cato.py").write_text("", encoding="utf-8")
-    _gateway_process(monkeypatch, script=other / "cato.py")
+    (other / "rover.py").write_text("", encoding="utf-8")
+    _gateway_process(monkeypatch, script=other / "rover.py")
     killed = _stop_with(monkeypatch, health_install=ports.install_id(other))
 
     assert stop.stop_room() == 1
@@ -111,10 +111,10 @@ def test_a_room_started_from_another_checkout_is_refused(monkeypatch, capsys, tm
 
 def test_a_record_written_by_the_previous_build_is_read_as_this_checkout(monkeypatch):
     """The record names this install and a legacy launcher: proof, not a refusal."""
-    _gateway_process(monkeypatch, script=ROOT / "cato.py")
+    _gateway_process(monkeypatch, script=ROOT / "rover.py")
     monkeypatch.setattr(ports, "live_gateway", lambda port: {"status": "ok", "install": ports.install_id(ROOT)})
 
     ours, info, why = stop._record_is_ours({"pid": 4321, "port": 8124}, ROOT)
 
     assert ours is True, why
-    assert info and str(info["cmdline"][1]).endswith("cato.py")
+    assert info and str(info["cmdline"][1]).endswith("rover.py")

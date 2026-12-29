@@ -228,7 +228,7 @@ def job(source: Path, body: str, extra_setup: str = "") -> dict:
 NEXUS_BOOT = """
     global.__nx = window.RoverNexus;
     global.__els = REGISTRY;
-    global.__lastSaved = () => JSON.parse(LS.store["cato_transcript_v1"] || "[]");
+    global.__lastSaved = () => JSON.parse(LS.store["rover_transcript_v1"] || "[]");
 """
 
 

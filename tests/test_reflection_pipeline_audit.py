@@ -33,7 +33,7 @@ def test_directed_correction_predicate():
         "check whether the code is wrong?",
         "is the answer wrong?",
         "I meant to ask about the docs",
-        "You are HERMUS in Personal Space.",
+        "You are rover in Personal Space.",
     ):
         assert is_directed_correction(text) is False, text
 

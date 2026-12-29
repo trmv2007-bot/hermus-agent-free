@@ -249,7 +249,7 @@ class PresenceManager:
                 # product name (Hermus / Cato / Fairy) as the default identity.
                 # Move it to the current name once, preserving any real custom
                 # name the person set themselves.
-                migrated_name = str(identity.get("name") or "").strip().lower() in {"hermus", "cato", "fairy"}
+                migrated_name = str(identity.get("name") or "").strip().lower() in {"rover", "rover", "fairy"}
                 if migrated_name:
                     identity["name"] = "Rover"
                 presence_state = self._data["presence"]

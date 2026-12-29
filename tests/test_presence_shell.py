@@ -25,7 +25,7 @@ def test_the_electron_profile_is_scoped_to_the_install_data_dir():
     main = _source("main.js")
     assert 'app.setPath("userData"' in main
     assert "ROVER_DATA_DIR" in main
-    assert "HERMUS_DATA_DIR" in main  # the one-release legacy fallback
+    assert "rover_DATA_DIR" in main  # the one-release legacy fallback
     assert main.index('app.setPath("userData"') < main.index("requestSingleInstanceLock")
 
 

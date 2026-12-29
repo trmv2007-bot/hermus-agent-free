@@ -144,7 +144,7 @@ def measure(base: str, out: Path, prompt: str, answer_timeout: float) -> dict[st
         report["jobs_server_ms"] = _post_jobs_direct(base)
 
         # In-page POST /jobs: measured while the page is still holding sockets.
-        page.evaluate("() => localStorage.removeItem('cato_transcript_v1')")
+        page.evaluate("() => localStorage.removeItem('rover_transcript_v1')")
         jobs_in_page = page.evaluate(
             """async () => {
                 const t0 = performance.now();

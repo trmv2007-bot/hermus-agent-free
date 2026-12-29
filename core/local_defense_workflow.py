@@ -27,7 +27,7 @@ def _full_access() -> bool:
 
 
 def start_local_scan_mission(path: str, *, purpose: str = "malware", max_files: int = 500) -> MissionReport:
-    goal = f"Local folder defensive scan: scan {path} for {purpose} indicators and save a report"
+    goal = f"Local folder defensive scan: scan {path} for {purpose} indiroverrs and save a report"
     mid = f"msn_scan_{int(time.time())}_{os.urandom(2).hex()}"
     preflight = preflight_goal(goal).to_dict()
     full_access = _full_access()
@@ -139,7 +139,7 @@ def run_local_scan_mission(mission_id: str) -> MissionReport:
         )
         report.final_proof = (
             f"LOCAL DEFENSE SCAN COMPLETE: scanned {result.get('scanned_files')} files, "
-            f"found {result.get('finding_count')} suspicious indicators. Report: {result.get('report_path') or art_id}"
+            f"found {result.get('finding_count')} suspicious indiroverrs. Report: {result.get('report_path') or art_id}"
         )
         try:
             from .capability_registry import get_capability_registry

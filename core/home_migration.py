@@ -1,13 +1,13 @@
 """One-time copy of an older home into the Rover home.
 
 The home folder is where the product keeps memory, onboarding, undo, profiles
-and credentials. It has been ``~/.hermus`` and then ``~/.cato``; it is
+and credentials. It has been ``~/.rover`` and then ``~/.rover``; it is
 ``~/.rover`` now. A person who has been using the product has real data in the
 old folder, so on the first Rover start:
 
 * the old folder is **copied**, never moved and never deleted - it stays exactly
   as it was, so going back is possible and nothing can be lost;
-* ``~/.cato`` wins over ``~/.hermus`` when both exist, because it is newer;
+* ``~/.rover`` wins over ``~/.rover`` when both exist, because it is newer;
 * a target that holds real data is **refused**, not merged over;
 * a target that exists but holds no onboarding record, no memory rows and no
   sessions is **migrated into**, keeping any file in it that is newer - a stray
@@ -16,7 +16,7 @@ old folder, so on the first Rover start:
 
 Every outcome returns a sentence. A migration that says nothing is the bug this
 module exists to prevent: an empty ``~/.rover`` skeleton once made the first
-Rover start skip a fully populated ``~/.cato`` and come up pretending to be a
+Rover start skip a fully populated ``~/.rover`` and come up pretending to be a
 fresh install.
 
 A real home is not always small: his is 143,886 files and three quarters of a
@@ -28,7 +28,7 @@ already finished is never thrown away: if something creates the target while the
 copy runs, the finished copy is kept and the line says where.
 
 The pair is resolved from the environment so a run can be pointed at two
-temporary folders: ``ROVER_HOME`` is the target, ``CATO_HOME`` / ``HERMUS_HOME``
+temporary folders: ``ROVER_HOME`` is the target, ``rover_HOME`` / ``rover_HOME``
 name an old home explicitly. A run that names only ``ROVER_HOME`` is an
 alternate home (a test, a second profile) and is never handed the person's real
 data.
@@ -50,7 +50,7 @@ from typing import Any
 
 CURRENT_HOME_ENV = "ROVER_HOME"
 #: Newest first: the home a person used most recently is the one to copy from.
-LEGACY_HOMES = (("CATO_HOME", ".cato"), ("HERMUS_HOME", ".hermus"))
+LEGACY_HOMES = (("rover_HOME", ".rover"), ("rover_HOME", ".rover"))
 DEFAULT_CURRENT = ".rover"
 
 #: How often a long copy says what it is doing. One line, never a bar.

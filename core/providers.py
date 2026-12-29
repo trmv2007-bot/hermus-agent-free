@@ -110,7 +110,7 @@ PROVIDER_PRESETS: dict[str, dict[str, Any]] = {
         "supports_tools": True,
         "env_key": "OPENROUTER_API_KEY",
         "extra_headers": {
-            "HTTP-Referer": "https://github.com/trmv2007-bot/hermus-agent-free",
+            "HTTP-Referer": "https://github.com/trmv2007-bot/rover-agent-free",
             "X-Title": "Rover",
         },
         "notes": "Hundreds of models; ':free' variants capped at 20 RPM (50/day, 1000/day after $10 topped up)",

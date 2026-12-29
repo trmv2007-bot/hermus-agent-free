@@ -901,25 +901,32 @@ def test_sse_stream_has_no_wall_clock_cap_in_full_access(monkeypatch):
     from gateway import realtime
 
     class _Bus:
+        def __init__(self, closed=True):
+            self.closed = closed
+
         def subscribe(self, run_id, loop=None, after=0):
             queue: asyncio.Queue = asyncio.Queue()
-            queue.put_nowait({"id": 1, "type": "__closed__", "status": "ok"})
+            if self.closed:
+                queue.put_nowait({"id": 1, "type": "__closed__", "status": "ok"})
 
             async def _put() -> None:
                 return None
 
             return queue, (lambda: None)
 
-    async def _collect(explicit=None):
+    async def _collect(explicit=None, closed=True, keepalive=0.05):
         kwargs = {} if explicit is None else {"max_seconds": explicit}
         out = []
-        async for frame in realtime._stream_run(_Bus(), "run_x", keepalive=0.05, **kwargs):
+        async for frame in realtime._stream_run(_Bus(closed), "run_x", keepalive=keepalive, **kwargs):
             out.append(frame)
         return out
 
     _enable(monkeypatch, False)
     assert realtime._default_stream_cap() == 1800.0
-    capped = asyncio.run(_collect(0.000001))
+    # A quiet stream with a real (millisecond-scale) cap: the cap must fire
+    # regardless of how fast the machine is. A microsecond budget was a race
+    # between the loop's own overhead and the deadline check.
+    capped = asyncio.run(_collect(0.05, closed=False, keepalive=0.01))
     assert any("stream_timeout" in frame for frame in capped), "an explicit caller cap still bounds the stream"
 
     _enable(monkeypatch, True)
@@ -927,7 +934,7 @@ def test_sse_stream_has_no_wall_clock_cap_in_full_access(monkeypatch):
     free = asyncio.run(_collect())
     assert not any("stream_timeout" in frame for frame in free)
     assert any("stream_end" in frame for frame in free)
-    explicit = asyncio.run(_collect(0.000001))
+    explicit = asyncio.run(_collect(0.05, closed=False, keepalive=0.01))
     assert any("stream_timeout" in frame for frame in explicit), "an explicit max_seconds is not discarded in full access"
 
 

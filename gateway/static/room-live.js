@@ -9,7 +9,7 @@
 
   var token = "";
   try {
-    token = new URLSearchParams(location.search).get("token") || localStorage.getItem("cato_gateway_token") || "";
+    token = new URLSearchParams(location.search).get("token") || localStorage.getItem("rover_gateway_token") || "";
   } catch (e) { /* private mode */ }
 
   var MAX_FEED = 30;
