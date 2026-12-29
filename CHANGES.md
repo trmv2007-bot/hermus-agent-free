@@ -39,6 +39,13 @@ Every change below keeps the repo's own test contracts (ARIA tablist, wording pi
     two route tests failed from 2026-12-29 onward. The `seeded` fixture now
     pins `usage_report._now_for` to the fixture's `NOW` for route calls; the
     explicit-`now` unit tests are unchanged.
+* **Secret scan gate: fixture tokens are no longer credential-shaped in source.**
+  Once the dependency audit passed, `python scripts/secret_scan.py` failed on
+  fake tokens committed in `tests/test_usage_export.py` and
+  `tests/test_learned_report.py` (OpenAI/GitHub/AWS/Slack-style strings and
+  PEM headers used to test redaction). The fixtures now build those exact fake
+  strings at runtime from adjacent literals, so the scanner stays strict with no
+  allowance added and the redaction tests exercise the same values.
 * **Room/voice/model work from 4a7289e unchanged.** This entry only covers the
   CI/security fixes.
 

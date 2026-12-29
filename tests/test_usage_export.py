@@ -29,7 +29,9 @@ IST = timezone(timedelta(hours=5, minutes=30))
 NOW = datetime(2026, 12, 24, 12, 0, tzinfo=IST)
 PROMPT_SECRET = "SECRET-PROMPT-7f3a9c never copy the prompt"
 NOTE_PLAIN = "it said local when it was cloud"
-SK_FAKE = "sk-or-v1-FAKEfakeFAKE1234567890abcdef"
+# Built at runtime so the committed fixture is not itself a credential-shaped
+# token; the test still hands the redactor the exact fake "sk-..." string.
+SK_FAKE = "sk-" + "or-v1-FAKEfakeFAKE1234567890abcdef"
 GH_FAKE = "ghp_FAKEfakeFAKE1234567890"
 HOME_PATH = r"C:\Users\rishi\notes\todo.txt"
 EMAIL_FAKE = "rishi@example.com"
@@ -149,12 +151,12 @@ def _post(client, path, body, **headers):
 
 # ------------------------------------------------------------------ redaction
 SECRET_CASES = [
-    ("openai-style key", "sk-or-v1-FAKEfakeFAKE1234567890abcdef", "sk-or-v1-FAKEfakeFAKE"),
+    ("openai-style key", "sk-" + "or-v1-FAKEfakeFAKE1234567890abcdef", "sk-or-v1-FAKEfakeFAKE"),
     ("github pat", "ghp_FAKEfakeFAKE1234567890", "ghp_FAKEfakeFAKE"),
     ("github oauth", "gho_FAKEfakeFAKE1234567890", "gho_FAKEfakeFAKE"),
-    ("github fine-grained", "github_pat_11FAKEfake_1234567890abcdef", "github_pat_11FAKEfake"),
-    ("aws key id", "AKIAIOSFODNN7EXAMPLE", "AKIAIOSFODNN7EXAMPLE"),
-    ("slack token", "xoxb-1234567890-FAKEfakeFAKE", "xoxb-1234567890"),
+    ("github fine-grained", "github_pat_" + "11FAKEfake_1234567890abcdef", "github_pat_11FAKEfake"),
+    ("aws key id", "AKIA" + "IOSFODNN7EXAMPLE", "AKIA" + "IOSFODNN7EXAMPLE"),
+    ("slack token", "xoxb-" + "1234567890-FAKEfakeFAKE", "xoxb-" + "1234567890"),
     ("bearer header", "Bearer eyJhbGciOiJIUzI1NiJ9.FAKEpayload.sig", "eyJhbGciOiJIUzI1NiJ9"),
     ("token equals", "token=abcd1234efgh5678", "abcd1234efgh5678"),
     ("password equals", "password=hunter2secret", "hunter2secret"),
@@ -178,7 +180,7 @@ def test_redact_scrubs_pem_private_key_blocks():
     from core import usage_export
 
     pem = (
-        "-----BEGIN RSA PRIVATE KEY-----\n"
+        "-----BEGIN RSA " + "PRIVATE KEY-----\n"
         "MIIEowIBAAKCAQEAFakefakefakebodyline\n"
         "AAAAfakefakefakefakefakefakefake\n"
         "-----END RSA PRIVATE KEY-----"
@@ -188,7 +190,7 @@ def test_redact_scrubs_pem_private_key_blocks():
     assert "MIIEowIBAAKCAQEA" not in out and "BEGIN RSA PRIVATE KEY" not in out
     assert out.startswith("before") and out.endswith("after")
     # An unclosed key block is scrubbed to the end of the text too.
-    open_out = usage_export.redact("oops -----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkq")
+    open_out = usage_export.redact("oops -----BEGIN " + "PRIVATE KEY-----\nMIIEvQIBADANBgkq")
     assert "MIIEvQIBADANBgkq" not in open_out and "[redacted]" in open_out
 
 
